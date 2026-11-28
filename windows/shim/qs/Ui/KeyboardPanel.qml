@@ -61,11 +61,13 @@ Window {
     else root.open = false
   }
 
-  // The corner by the clock: the work area's bottom right, wherever the
-  // taskbar is.
+  // The corner by the clock: top right under the menu bar on macOS, bottom
+  // right above the taskbar on Windows.
   function place() {
     root.x = Math.round(root.area.x + root.area.width - root.width - root.margin)
-    root.y = Math.round(root.area.y + root.area.height - root.height - root.margin)
+    root.y = Qt.platform.os === "osx"
+      ? Math.round(root.area.y + root.margin)
+      : Math.round(root.area.y + root.area.height - root.height - root.margin)
   }
   function screenNamed(name) {
     var all = Qt.application.screens

@@ -1,0 +1,257 @@
+"""macOS AppKit / Cocoa window integration via the Objective-C runtime.
+
+Uses ctypes against /usr/lib/libobjc.A.dylib and AppKit directly (no pyobjc
+dependency). Every objc_msgSend call casts the function pointer to its exact
+C prototype so calls with doubles, booleans, or integers are ABI-safe on both
+Apple Silicon (arm64) and Intel (x86_64).
+
+What this does for Longhand on macOS:
+- `paint_title_bar`: sets the NSWindow's appearance (Aqua / DarkAqua), makes
+  the title bar transparent, and paints the window background in the page's
+  paper colour so the title bar reads as the top of the sheet (including the
+  sunk paper of private notes) while keeping native traffic-light buttons,
+  dragging, resizing, and green fullscreen/tiling.
+- `configure_overlay`: places the quick overlay above all windows and across
+  every Space (including over fullscreen apps) with no drop shadow.
+- `configure_popup`: floats the timer and deadline popups at menu-bar popup
+  level on the active Space with macOS's native window shadow.
+- `activate_app`: activates Longhand above other applications when summoned
+  by a global hotkey, menu bar item, or a second `longhand` invocation.
+"""
+from __future__ import annotations
+
+import ctypes
+import sys
+
+# NSWindowCollectionBehavior flags
+NSWindowCollectionBehaviorCanJoinAllSpaces = 1 << 0
+NSWindowCollectionBehaviorMoveToActiveSpace = 1 << 1
+NSWindowCollectionBehaviorTransient = 1 << 3
+NSWindowCollectionBehaviorIgnoresCycle = 1 << 6
+NSWindowCollectionBehaviorFullScreenAuxiliary = 1 << 8
+
+# NSWindowLevel constants
+NSStatusWindowLevel = 25
+NSPopUpMenuWindowLevel = 101
+
+_objc = None
+_appkit = None
+
+
+def _load():
+    global _objc, _appkit
+    if _objc is not None:
+        return _objc
+    if sys.platform != "darwin":
+        return None
+    try:
+        _appkit = ctypes.CDLL("/System/Library/Frameworks/AppKit.framework/AppKit")
+        objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+        objc.objc_getClass.argtypes = (ctypes.c_char_p,)
+        objc.objc_getClass.restype = ctypes.c_void_p
+        objc.sel_registerName.argtypes = (ctypes.c_char_p,)
+        objc.sel_registerName.restype = ctypes.c_void_p
+        _objc = objc
+        return objc
+    except OSError:
+        return None
+
+
+def _msg(restype, *argtypes):
+    objc = _load()
+    fn = ctypes.CFUNCTYPE(restype, ctypes.c_void_p, ctypes.c_void_p, *argtypes)(
+        ("objc_msgSend", objc)
+    )
+    return fn
+
+
+def _cls(name: bytes) -> int:
+    objc = _load()
+    return objc.objc_getClass(name) if objc else 0
+
+
+def _sel(name: bytes) -> int:
+    objc = _load()
+    return objc.sel_registerName(name) if objc else 0
+
+
+def _nsstring(text: str) -> int:
+    cls = _cls(b"NSString")
+    if not cls:
+        return 0
+    return _msg(ctypes.c_void_p, ctypes.c_char_p)(cls, _sel(b"stringWithUTF8String:"), text.encode("utf-8"))
+
+
+def rgb(hex_colour: str) -> tuple[float, float, float]:
+    c = str(hex_colour).strip().lstrip("#")[-6:]
+    return int(c[0:2], 16) / 255.0, int(c[2:4], 16) / 255.0, int(c[4:6], 16) / 255.0
+
+
+def is_dark(hex_colour: str) -> bool:
+    """Whether a ground wants DarkAqua appearance and light title-bar controls."""
+    r, g, b = rgb(hex_colour)
+
+    def ch(x: float) -> float:
+        return x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4
+
+    return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b) < 0.18
+
+
+def native_window(window) -> int:
+    """Return the NSWindow* for a Qt QWindow, or 0 on offscreen/non-macOS."""
+    if sys.platform != "darwin" or window is None or _load() is None:
+        return 0
+    try:
+        from PySide6.QtGui import QGuiApplication
+        if QGuiApplication.platformName() in ("offscreen", "minimal"):
+            return 0
+        view = int(window.winId())
+        if not view:
+            return 0
+        ns_win = _msg(ctypes.c_void_p)(view, _sel(b"window"))
+        return int(ns_win or 0)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def paint_title_bar(window, ground: str, text: str = "") -> bool:
+    """Blend the macOS title bar into the page's paper colour."""
+    ns_win = native_window(window)
+    if not ns_win:
+        return False
+    try:
+        dark = is_dark(ground)
+        r, g, b = rgb(ground)
+        ns_color_cls = _cls(b"NSColor")
+        color = _msg(ctypes.c_void_p, ctypes.c_double, ctypes.c_double, ctypes.c_double, ctypes.c_double)(
+            ns_color_cls, _sel(b"colorWithSRGBRed:green:blue:alpha:"), r, g, b, 1.0
+        )
+        if color:
+            _msg(None, ctypes.c_void_p)(ns_win, _sel(b"setBackgroundColor:"), color)
+        _msg(None, ctypes.c_bool)(ns_win, _sel(b"setTitlebarAppearsTransparent:"), True)
+
+        ns_app_cls = _cls(b"NSAppearance")
+        name = _nsstring("NSAppearanceNameDarkAqua" if dark else "NSAppearanceNameAqua")
+        if ns_app_cls and name:
+            appearance = _msg(ctypes.c_void_p, ctypes.c_void_p)(ns_app_cls, _sel(b"appearanceNamed:"), name)
+            if appearance:
+                _msg(None, ctypes.c_void_p)(ns_win, _sel(b"setAppearance:"), appearance)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def configure_overlay(window) -> bool:
+    """Make the overlay appear across all Spaces and over fullscreen apps."""
+    ns_win = native_window(window)
+    if not ns_win:
+        return False
+    try:
+        behavior = (
+            NSWindowCollectionBehaviorCanJoinAllSpaces
+            | NSWindowCollectionBehaviorTransient
+            | NSWindowCollectionBehaviorIgnoresCycle
+            | NSWindowCollectionBehaviorFullScreenAuxiliary
+        )
+        _msg(None, ctypes.c_ulong)(ns_win, _sel(b"setCollectionBehavior:"), behavior)
+        _msg(None, ctypes.c_long)(ns_win, _sel(b"setLevel:"), NSPopUpMenuWindowLevel)
+        _msg(None, ctypes.c_bool)(ns_win, _sel(b"setHasShadow:"), False)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def configure_popup(window) -> bool:
+    """Float a menu-bar popup on the active Space with native macOS shadow."""
+    ns_win = native_window(window)
+    if not ns_win:
+        return False
+    try:
+        behavior = (
+            NSWindowCollectionBehaviorMoveToActiveSpace
+            | NSWindowCollectionBehaviorTransient
+            | NSWindowCollectionBehaviorFullScreenAuxiliary
+        )
+        _msg(None, ctypes.c_ulong)(ns_win, _sel(b"setCollectionBehavior:"), behavior)
+        _msg(None, ctypes.c_long)(ns_win, _sel(b"setLevel:"), NSStatusWindowLevel)
+        _msg(None, ctypes.c_bool)(ns_win, _sel(b"setHasShadow:"), True)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def activate_app() -> bool:
+    """Bring Longhand to the foreground above other macOS applications."""
+    if sys.platform != "darwin" or _load() is None:
+        return False
+    try:
+        from PySide6.QtGui import QGuiApplication
+        if QGuiApplication.platformName() in ("offscreen", "minimal"):
+            return False
+        ra_cls = _cls(b"NSRunningApplication")
+        if ra_cls:
+            cur = _msg(ctypes.c_void_p)(ra_cls, _sel(b"currentApplication"))
+            if cur:
+                # NSApplicationActivateAllWindows (1<<0) | NSApplicationActivateIgnoringOtherApps (1<<1)
+                _msg(ctypes.c_bool, ctypes.c_ulong)(cur, _sel(b"activateWithOptions:"), 3)
+        cls = _cls(b"NSApplication")
+        if cls:
+            ns_app = _msg(ctypes.c_void_p)(cls, _sel(b"sharedApplication"))
+            if ns_app:
+                _msg(None, ctypes.c_bool)(ns_app, _sel(b"activateIgnoringOtherApps:"), True)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+# The Dock's click, as AppKit asks the app delegate: Qt's own delegate
+# answers it, and this goes in front of Qt's answer, which it still gives.
+_REOPEN = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool)
+_reopen_held: list = []
+
+
+def on_reopen(callback) -> bool:
+    """`callback()` when the Dock's icon is clicked (or Longhand opened from
+    Finder or Spotlight) while it runs — AppKit's
+    applicationShouldHandleReopen:hasVisibleWindows:, and only that.
+
+    Qt turns that click into an ApplicationActivate event, but sends the
+    same event whenever Longhand comes to the front, so a filter on it also
+    opened the page under the overlay or a popup a global key had just
+    brought forward. Needs a QGuiApplication on the cocoa platform; False
+    where there is none (offscreen, not macOS)."""
+    if sys.platform != "darwin" or _load() is None:
+        return False
+    try:
+        from PySide6.QtGui import QGuiApplication
+        if QGuiApplication.platformName() != "cocoa":
+            return False
+        objc = _objc
+        cls = _cls(b"QCocoaApplicationDelegate")
+        if not cls:
+            return False
+        objc.class_getInstanceMethod.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
+        objc.class_getInstanceMethod.restype = ctypes.c_void_p
+        objc.method_setImplementation.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
+        objc.method_setImplementation.restype = ctypes.c_void_p
+        method = objc.class_getInstanceMethod(cls, _sel(b"applicationShouldHandleReopen:hasVisibleWindows:"))
+        if not method:
+            return False
+        before: list = [None]
+
+        def reopen(this, sel, app, visible):
+            try:
+                callback()
+            except Exception as e:  # noqa: BLE001  (an error here must not reach AppKit)
+                print("longhand: Dock click:", e, file=sys.stderr)
+            if before[0]:
+                return bool(before[0](this, sel, app, visible))
+            return True
+
+        imp = _REOPEN(reopen)
+        old = objc.method_setImplementation(method, ctypes.cast(imp, ctypes.c_void_p))
+        before[0] = _REOPEN(old) if old else None
+        _reopen_held.append((imp, before))
+        return True
+    except Exception:  # noqa: BLE001
+        return False

@@ -953,7 +953,7 @@ Item {
     // The touchpad's travel times TouchScroll's gain: 2 on Omarchy (its
     // 0.4 taken back), the travel itself on Windows (2026-11-25, the mouse
     // pass: it was twice the note's speed there).
-    var gain = Qt.platform.os === "windows" ? 1 : 2
+    var gain = (Qt.platform.os === "windows" || Qt.platform.os === "osx") ? 1 : 2
     var dy = ev.pixelDelta.y !== 0 ? ev.pixelDelta.y * gain : ev.angleDelta.y / 120 * page.sp(60)
     var dx = ev.pixelDelta.x !== 0 ? ev.pixelDelta.x * gain : ev.angleDelta.x / 120 * page.sp(60)
     // Shift and the wheel: sideways, as a wide table in the note does

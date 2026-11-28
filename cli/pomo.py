@@ -225,6 +225,8 @@ def is_expired_running() -> bool:
 # ------------------------------------------------------------------ bell
 
 WINDOWS_DIR = os.path.join(SCRIPT_DIR, "..", "windows")
+MACOS_DIR = os.path.join(SCRIPT_DIR, "..", "macos")
+MACOS = sys.platform == "darwin"
 
 
 def windows_helper(name: str, *args: str) -> None:
@@ -235,6 +237,12 @@ def windows_helper(name: str, *args: str) -> None:
                      close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def macos_helper(name: str, *args: str) -> None:
+    """macos/<name>.py, started and left: pomo does not wait on afplay or osascript."""
+    subprocess.Popen([sys.executable, os.path.join(MACOS_DIR, name + ".py"), *args], start_new_session=True,
+                     close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def notify(message: str) -> None:
     if os.name == "nt":
         # Windows has no notify-send: the running Longhand says it from the
@@ -242,6 +250,13 @@ def notify(message: str) -> None:
         if not os.environ.get("LONGHAND_SILENT") and os.path.isfile(os.path.join(WINDOWS_DIR, "notify.py")):
             try:
                 windows_helper("notify", "Pomodoro", message)
+            except OSError:
+                pass
+        return
+    if MACOS:
+        if not os.environ.get("LONGHAND_SILENT") and os.path.isfile(os.path.join(MACOS_DIR, "notify.py")):
+            try:
+                macos_helper("notify", "Pomodoro", message)
             except OSError:
                 pass
         return
@@ -262,6 +277,10 @@ def play_sound() -> None:
             # (windows/play_sound.py asks Windows, as the shell is asked below).
             if os.path.isfile(SOUND_FILE):
                 windows_helper("play_sound", "--volume", "0.6", SOUND_FILE)
+            return
+        if MACOS:
+            if os.path.isfile(SOUND_FILE) and os.path.isfile(os.path.join(MACOS_DIR, "play_sound.py")):
+                macos_helper("play_sound", "--volume", "0.6", SOUND_FILE)
             return
         if shutil.which("omarchy-shell"):
             dnd = subprocess.run(["omarchy-shell", "notifications", "isDnd"], capture_output=True, text=True)

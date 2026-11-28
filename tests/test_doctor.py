@@ -18,6 +18,7 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DOCTOR = ROOT / "tools" / "doctor"
 WINDOWS = os.name == "nt"
+MACOS = sys.platform == "darwin"
 failures = 0
 
 
@@ -67,6 +68,10 @@ def main() -> int:
         # Windows: Antigravity's sign-in looked for under a name no one has,
         # never the machine's own.
         LONGHAND_AGY_CREDENTIAL="LonghandDoctorTest:no-such-sign-in",
+        # macOS: throwaway Applications, LaunchAgents, and bin dir.
+        LONGHAND_APPS_DIR=str(tmp / "apps"),
+        LONGHAND_LAUNCH_AGENTS=str(tmp / "launch_agents"),
+        LONGHAND_BIN=str(bin_dir),
     )
     base_env.pop("LONGHAND_CONFIG", None)
 
@@ -177,6 +182,24 @@ def main() -> int:
         r7 = subprocess.run([sys.executable, str(DOCTOR)], env=base_env, capture_output=True, text=True)
         check(any(l.startswith("ok") and "start menu" in l for l in r7.stdout.splitlines()),
               "Windows: …and an entry there is ok")
+        print("PASS" if failures == 0 else f"{failures} FAILED")
+        return 1 if failures else 0
+
+    if MACOS:
+        lines = r3.stdout.splitlines()
+        check(any(l.startswith("ok") and "page (longhand)" in l for l in lines), "macOS: the page's host is found")
+        check(any(l.startswith("WARN") and "Applications" in l and "longhand install" in l for l in lines),
+              "macOS: missing Longhand.app is named, with what makes one")
+        check(any(l.startswith("WARN") and "at login" in l for l in lines),
+              "macOS: missing LaunchAgent is named")
+        check(not any("omarchy plugins" in l or "shell.json" in l for l in lines),
+              "macOS: Omarchy's plugins are not asked for")
+        plist = tmp / "apps" / "Longhand.app" / "Contents" / "Info.plist"
+        plist.parent.mkdir(parents=True)
+        plist.write_text("")
+        r7 = subprocess.run([sys.executable, str(DOCTOR)], env=base_env, capture_output=True, text=True)
+        check(any(l.startswith("ok") and "Applications" in l for l in r7.stdout.splitlines()),
+              "macOS: …and an app bundle there is ok")
         print("PASS" if failures == 0 else f"{failures} FAILED")
         return 1 if failures else 0
 

@@ -19,11 +19,12 @@
 // no action can be moved onto them and take typing away.
 .pragma library
 
-// On Windows the host stands in for the shell and Hyprland (windows/):
-// what the sheet says of the system is said in Windows' words there.
+// On Windows and macOS the host stands in for the shell and Hyprland:
+// what the sheet says of the system is said in that system's words there.
 var onWindows = typeof Qt !== "undefined" && Qt.platform.os === "windows"
+var onMac = typeof Qt !== "undefined" && Qt.platform.os === "osx"
 // What keeps the six keys that reach the page from outside it, by name.
-var systemName = onWindows ? "Windows" : "Hyprland"
+var systemName = onWindows ? "Windows" : onMac ? "macOS" : "Hyprland"
 
 // Where an action works. "any" is everywhere in the page; the typing ones
 // are where a bare letter has to stay a letter.
@@ -74,7 +75,7 @@ var groups = [
   { id: "margin", title: "The margin" },
   { id: "settings", title: "Settings" },
   { id: "typing", title: "Typing (the text field's own, not changeable)" },
-  { id: "system", title: onWindows ? "Outside the page (anywhere in Windows)" : "Outside the page (Hyprland)" }
+  { id: "system", title: onWindows ? "Outside the page (anywhere in Windows)" : onMac ? "Outside the page (anywhere on macOS)" : "Outside the page (Hyprland)" }
 ]
 
 // A key is global ("any") when it is about the page itself or where you
@@ -415,7 +416,7 @@ var actions = [
   { id: "exportPick", group: "export", places: ["export"], does: "Put the block in, or leave it out", keys: ["Space"] },
   { id: "exportPrevSection", group: "export", places: ["export"], does: "From a deadline: the section found before (its likelier one)", keys: ["Left"] },
   { id: "exportNextSection", group: "export", places: ["export"], does: "From a deadline: the next section found", keys: ["Right"] },
-  { id: "exportLook", group: "export", places: ["export"], does: "The look: minimal or your " + (onWindows ? "Windows colours" : "Omarchy theme"), keys: ["L"] },
+  { id: "exportLook", group: "export", places: ["export"], does: "The look: minimal or your " + (onWindows ? "Windows colours" : onMac ? "macOS colours" : "Omarchy theme"), keys: ["L"] },
   { id: "exportTitle", group: "export", places: ["export"], does: "Edit the title (Tab: on to your name; Enter: back to the blocks; Esc: as it was)", keys: ["Tab"] },
   { id: "exportWrite", group: "export", places: ["export"], does: "Write the PDF and open it", keys: ["Enter"] },
   { id: "exportClose", group: "export", places: ["export"], does: "Close it, back to the note (or the dashboard it came from)", keys: ["Esc"] },
@@ -543,8 +544,8 @@ function canonical(s) {
   var ctrl = false, alt = false, shift = false, meta = false
   for (var i = 0; i < parts.length - 1; i++) {
     var p = parts[i].trim().toLowerCase()
-    if (p === "ctrl" || p === "control") ctrl = true
-    else if (p === "alt") alt = true
+    if (p === "ctrl" || p === "control" || p === "cmd" || p === "command") ctrl = true
+    else if (p === "alt" || p === "opt" || p === "option") alt = true
     else if (p === "shift") shift = true
     else if (p === "super" || p === "meta" || p === "win" || p === "mod") meta = true
     else return ""
@@ -567,9 +568,19 @@ function show(seq) {
   if (parts.length === 1 && last.length === 1) last = last.toLowerCase()   // a bare letter is the letter you type
   parts[parts.length - 1] = last
   // Windows calls Super its own key's name, and says it first: Win+Alt+=
-  // (as agent/manual.py tells the agent).
+  // (as agent/manual.py tells the agent). On macOS Qt maps Cmd to Ctrl, Opt
+  // to Alt, and physical Ctrl to Super: show macOS's names (Cmd+T, Opt+↑,
+  // Ctrl+Opt+=).
   var sup = parts.indexOf("Super")
   if (onWindows && sup >= 0 && sup < parts.length - 1) parts = ["Win"].concat(parts.slice(0, sup), parts.slice(sup + 1))
+  else if (onMac && parts.length > 1) {
+    var mods = parts.slice(0, -1), mapped = []
+    if (mods.indexOf("Super") >= 0) mapped.push("Ctrl")
+    if (mods.indexOf("Ctrl") >= 0) mapped.push("Cmd")
+    if (mods.indexOf("Alt") >= 0) mapped.push("Opt")
+    if (mods.indexOf("Shift") >= 0) mapped.push("Shift")
+    parts = mapped.concat([last])
+  }
   return parts.join("+")
 }
 
@@ -583,6 +594,40 @@ for (var a = 0; a < actions.length; a++) {
 }
 for (var f = 0; f < fixed.length; f++)
   for (var q = 0; q < fixed[f].keys.length; q++) fixed[f].keys[q] = canonical(fixed[f].keys[q])
+
+// macOS keeps a few keys before the page hears them (2026-11-28, the Mac
+// port). Qt calls Cmd "Ctrl" there and the Control key "Super", so Ctrl+H
+// is Cmd+H, which hides the app from its menu; Cmd+` goes to its next
+// window; F11 shows the desktop. On a Mac those actions take the Mac's own
+// keys in their place: Cmd+Shift+H is Finder's Home, Ctrl+Cmd+F the Mac's
+// full screen.
+var macDefaults = {
+  today: ["Ctrl+Shift+H", "Alt+Home"],
+  code: ["Ctrl+E"],
+  pin: ["Ctrl+Super+F", "Ctrl+Alt+P"]
+}
+// What macOS does with a key itself, for the sheet to refuse it there.
+var macOwn = {
+  "Ctrl+H": "hides Longhand",
+  "Ctrl+Alt+H": "hides the other apps",
+  "Ctrl+Q": "quits Longhand",
+  "Ctrl+M": "puts the window in the Dock",
+  "Ctrl+`": "goes to Longhand's next window",
+  "Ctrl+Tab": "switches apps",
+  "Ctrl+Space": "opens Spotlight",
+  "Ctrl+Alt+Space": "searches in Finder",
+  "Ctrl+Alt+Esc": "force quits apps",
+  "Ctrl+Alt+D": "shows or hides the Dock",
+  "Ctrl+Super+Q": "locks the screen",
+  "Ctrl+Super+Space": "opens the emoji picker",
+  "F11": "shows the desktop"
+}
+for (var mk in macDefaults)
+  for (var mq = 0; mq < macDefaults[mk].length; mq++) macDefaults[mk][mq] = canonical(macDefaults[mk][mq])
+var macOwnKeys = {}
+for (var mo in macOwn) macOwnKeys[canonical(mo)] = macOwn[mo]
+if (onMac)
+  for (var md in macDefaults) if (byId[md]) byId[md].keys = macDefaults[md].slice()
 
 var changed = {}   // id → [keys], only what differs from the action's own
 
@@ -708,6 +753,8 @@ function check(id, seq) {
   var taken = []
   for (var s = 0; s < seqs.length; s++) {
     var cur = seqs[s]
+    if (onMac && macOwnKeys[cur] !== undefined)
+      return { ok: false, reason: show(cur) + " is macOS's own: it " + macOwnKeys[cur], taken: [] }
     var parts = cur.split("+")
     var bare = parts.length === 1 || (parts.length === 2 && parts[0] === "Shift")
     var printable = parts[parts.length - 1].length === 1 || parts[parts.length - 1] === "Space" || parts[parts.length - 1] === "Plus"

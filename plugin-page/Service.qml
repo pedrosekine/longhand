@@ -365,7 +365,9 @@ Item {
         } else if (s.indexOf("missing:") === 0) {
           root.toolWarning = "not installed:" + s.slice(8) + (Qt.platform.os === "windows"
             ? " — `pip install -e windows` (from the repo) makes them beside Longhand's Python"
-            : " — tools/install links them into ~/.local/bin")
+            : Qt.platform.os === "osx"
+              ? " — run `tools/install` (from the repo) to install them into Longhand's Python"
+              : " — tools/install links them into ~/.local/bin")
         } else {
           root.toolWarning = ""
         }

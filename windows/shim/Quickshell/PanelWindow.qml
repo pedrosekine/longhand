@@ -39,6 +39,7 @@ Window {
     if (!visible) return
     var s = panel.screenNamed(Host.screenHere())
     panel.cover(s)
+    Host.configureOverlay(panel)
     // Moved onto a screen scaled otherwise than the one it opened on,
     // Windows shifts the window as the scale changes under it (2026-11-24:
     // 282 px to the right on a monitor at 150% beside a laptop at 125%,

@@ -49,12 +49,16 @@ process.stdout.write(JSON.stringify({
 
 def system_keys():
     """The six keys from anywhere, as this machine keeps them, in hyprkeys.py's
-    words: Hyprland's, or on Windows the host's (the same six, in the same
+    words: Hyprland's, or on Windows/macOS the host's (the same six, in the same
     order)."""
     if os.name == "nt":
         sys.path.insert(0, str(ROOT / "windows"))
         import winkeys
         return winkeys.state()
+    if sys.platform == "darwin":
+        sys.path.insert(0, str(ROOT / "macos"))
+        import mackeys
+        return mackeys.state()
     return hyprkeys.state()
 
 

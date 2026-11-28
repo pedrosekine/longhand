@@ -131,10 +131,11 @@ Item {
   id: root
 
   property string omarchyPath: Quickshell.env("OMARCHY_PATH")
-  // On Windows the host stands in for the shell (windows/): what the page
-  // says of the system, it says in Windows' words there.
+  // On Windows and macOS the host stands in for the shell: what the page
+  // says of the system, it says in that system's words there.
   readonly property bool onWindows: Sc.onWindows
-  readonly property string themeName: onWindows ? "Windows colours" : "Omarchy theme"
+  readonly property bool onMac: Sc.onMac
+  readonly property string themeName: onWindows ? "Windows colours" : onMac ? "macOS colours" : "Omarchy theme"
   property var shell: null
   property var manifest: null
 
@@ -3114,10 +3115,10 @@ Item {
     root.used("edit-menu", "note")
     var sel = editor.hasSelection(), ro = editor.readOnly
     editMenu.openAt(editor, x, y, [
-      { text: "Cut", key: "Ctrl+X", enabled: sel && !ro, run: function () { editor.editAct(Qt.Key_X) } },
-      { text: "Copy", key: "Ctrl+C", enabled: sel, run: function () { editor.editAct(Qt.Key_C) } },
-      { text: "Paste", key: "Ctrl+V", enabled: !ro && editor.pasteText() !== "", run: function () { editor.editAct(Qt.Key_V) } },
-      { text: "Select more", key: "Ctrl+A", run: function () { editor.editAct(Qt.Key_A) } }
+      { text: "Cut", key: Sc.show("Ctrl+X"), enabled: sel && !ro, run: function () { editor.editAct(Qt.Key_X) } },
+      { text: "Copy", key: Sc.show("Ctrl+C"), enabled: sel, run: function () { editor.editAct(Qt.Key_C) } },
+      { text: "Paste", key: Sc.show("Ctrl+V"), enabled: !ro && editor.pasteText() !== "", run: function () { editor.editAct(Qt.Key_V) } },
+      { text: "Select more", key: Sc.show("Ctrl+A"), run: function () { editor.editAct(Qt.Key_A) } }
     ])
   }
   function copyChatSelection(event, box) {
@@ -4112,7 +4113,7 @@ Item {
   // (cursor:hide_on_key_press), so a warp there was seen as the pointer
   // jumping by itself. Settings → The pointer still turns it on.
   readonly property string pointerMode: ["panes", "every", "off"].indexOf(root.settingsData.pointer) >= 0 ? root.settingsData.pointer
-    : root.onWindows ? "off" : "panes"
+    : (root.onWindows || root.onMac) ? "off" : "panes"
   property var marks: ({})          // pane -> the item selected in it, as rows say (`selected`)
   property real handMovedAt: 0      // the student's own pointer, last moved
   property real warpedAt: 0
@@ -4168,7 +4169,11 @@ Item {
   function ctrlKey(id) {
     root.keysVersion
     var ks = Sc.keysOf(id)
-    for (var i = 0; i < ks.length; i++) if (ks[i].indexOf("Ctrl+") === 0) return Sc.show(ks[i]).substring(5)
+    var prefix = Sc.onMac ? "Cmd+" : "Ctrl+"
+    for (var i = 0; i < ks.length; i++) if (ks[i].indexOf("Ctrl+") === 0) {
+      var shown = Sc.show(ks[i])
+      return shown.indexOf(prefix) === 0 ? shown.substring(prefix.length) : shown
+    }
     return ""
   }
   // What Ctrl does here that no badge shows, most used first.
@@ -6371,6 +6376,7 @@ Item {
     if (row.kind === "fixed") {
       root.keysNote = row.where === Sc.systemName
         ? (Sc.onWindows ? "Windows' key, not the page's: the row above lets the page keep it"
+           : Sc.onMac ? "macOS's key, not the page's: the row above lets the page keep it"
            : "Hyprland's key, not the page's: the row above lets the page keep it, or change it in your Hyprland bindings (~/.config/hypr/bindings.lua)")
         : "The text field's own key: it stays, so writing works the same everywhere"
       return
@@ -11495,7 +11501,7 @@ Item {
     // Hyprland tiles it; Windows opens it at this size the first time,
     // wide enough for the note and one pane beside it (2026-11-27: at 680
     // the chat opened over a note at its floor).
-    implicitWidth: Style.space(root.onWindows ? 1100 : 680)
+    implicitWidth: Style.space((root.onWindows || root.onMac) ? 1100 : 680)
     implicitHeight: Style.space(900)
     minimumSize: Qt.size(Style.space(360), Style.space(300))
     onVisibleChanged: {

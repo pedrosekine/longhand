@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-POMO = ROOT / "cli" / "pomo"
+POMO = ROOT / "cli" / ("pomo.py" if sys.platform == "darwin" else "pomo")
 CHECK = ROOT / "cli" / "longhand-check"
 sys.path.insert(0, str(ROOT / "agent"))
 import dsync  # noqa: E402

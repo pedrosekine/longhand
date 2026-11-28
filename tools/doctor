@@ -19,10 +19,14 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WINDOWS = os.name == "nt"
+MACOS = sys.platform == "darwin"
 # Where the commands come from: tools/install links them into ~/.local/bin
-# on Omarchy; on Windows `pip install -e windows` makes them as .exe files
-# beside the Python the host runs on.
-INSTALL = "`pip install -e windows` (from the repo, into Longhand's Python)" if WINDOWS else "tools/install"
+# on Omarchy; on Windows/macOS `pip install -e windows|macos` makes them beside
+# Longhand's Python (tools/install runs it and links them).
+INSTALL = (
+    "`pip install -e windows` (from the repo, into Longhand's Python)" if WINDOWS
+    else "tools/install"
+)
 PLUGINS = ("longhand.page", "longhand.pomo", "longhand.deadline")
 
 # A model route: its prefix, the config key that can name its program, and
@@ -61,8 +65,8 @@ def _bin_found(name: str, extra_path: str = "", strict: bool = False) -> str:
     found = shutil.which(name)
     if found:
         return found
-    beside = pathlib.Path(sys.executable).with_name(name + ".exe")    # where pip puts Longhand's .exe files
-    if WINDOWS and beside.is_file():
+    beside = pathlib.Path(sys.executable).with_name(name + (".exe" if WINDOWS else ""))
+    if (WINDOWS or MACOS) and beside.is_file() and os.access(beside, os.X_OK):
         return str(beside)
     local = pathlib.Path.home() / ".local" / "bin" / name
     if local.is_file() and os.access(local, os.X_OK):
@@ -159,7 +163,7 @@ def diagnose() -> tuple[list[tuple[str, str, str]], bool]:
             rows.append(("warn", label, f"{named} not found (needed for {key} {model or 'opencode'})"))
 
     # 5. What starts the page
-    rows += _windows_rows() if WINDOWS else _omarchy_rows()
+    rows += _windows_rows() if WINDOWS else _macos_rows() if MACOS else _omarchy_rows()
 
     # 6. Optional helpers
     for opt, why in (
@@ -308,6 +312,42 @@ def _windows_rows() -> list[tuple[str, str, str]]:
     else:
         rows.append(("warn", "with the session", "not started at sign-in, so its keys work only once it is opened "
                                                  "— run `longhand install`"))
+    return rows
+
+
+def _macos_rows() -> list[tuple[str, str, str]]:
+    """What stands in for the shell's plugins on macOS: the page's host
+    (`longhand`), `~/Applications/Longhand.app`, and the login LaunchAgent,
+    written by `longhand install` (macos/shortcuts.py)."""
+    rows: list[tuple[str, str, str]] = []
+    host = _bin_found("longhand")
+    if host:
+        rows.append(("ok", "page (longhand)", host))
+    else:
+        rows.append(("fail", "page (longhand)", f"longhand not on PATH — run {INSTALL}"))
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("longhand_macos_shortcuts", ROOT / "macos" / "shortcuts.py")
+        sc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sc)
+        bundle, started = sc.app_path(), sc.autostart()
+        unreached = [name for name in sc.COMMANDS if not sc.reachable(name)]
+        reached = sc.reachable(sc.COMMANDS[0])
+    except Exception as e:  # noqa: BLE001 — a check, not a crash
+        return rows + [("warn", "Applications", f"could not look: {e}")]
+    if not unreached:
+        rows.append(("ok", "commands by name", f"reachable ({pathlib.Path(reached).parent})"))
+    else:
+        rows.append(("warn", "commands by name", f"not found: {', '.join(unreached)} — run `longhand install`"))
+    if bundle.is_dir() and (bundle / "Contents" / "Info.plist").is_file():
+        rows.append(("ok", "Applications", str(bundle)))
+    else:
+        rows.append(("warn", "Applications", f"no app bundle at {bundle} — run `longhand install`"))
+    if started:
+        rows.append(("ok", "at login", started))
+    else:
+        rows.append(("warn", "at login", "not started at login, so global keys work only once Longhand is opened "
+                                         "— run `longhand install`"))
     return rows
 
 

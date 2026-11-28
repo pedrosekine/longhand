@@ -67,11 +67,13 @@ def main() -> int:
     check(manual.render("{key:deadline}", {}) == "(a key: see the keys list, Ctrl+/)", "…without node, it says where the keys are")
     check("{os:" not in t, "the system's own words are filled in")
     raw = manual.MANUAL.read_text()
-    omarchy, windows = manual.render(raw, k, "omarchy"), manual.render(raw, k, "windows")
+    omarchy, windows, macos = manual.render(raw, k, "omarchy"), manual.render(raw, k, "windows"), manual.render(raw, k, "macos")
     check("Omarchy shell" in omarchy and "bar's glyph" in omarchy and "tray" not in omarchy,
           "on Omarchy the manual speaks of the shell and the bar")
     check("Omarchy" not in windows and not re.search(r"\bbar's", windows) and "tray" in windows,
           "on Windows, of the tray and the Start menu, never the bar")
+    check("Omarchy" not in macos and not re.search(r"\bbar's", macos) and "menu bar" in macos and "Applications" in macos,
+          "on macOS, of the menu bar and Applications, never the bar or Start menu")
     pages = manual.pages(cfgdir)
     check(pages[0].startswith("## The page") and any(p.startswith("## Deadlines") for p in pages), "cut into its sections")
 

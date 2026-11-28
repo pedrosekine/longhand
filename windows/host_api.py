@@ -12,6 +12,17 @@ import qs_io
 from pyshim.longhand_replace import BRIEF, replace
 
 REPO = Path(__file__).resolve().parent.parent
+MACOS = sys.platform == "darwin"
+MACOS_DIR = REPO / "macos"
+
+
+def _cocoa():
+    if not MACOS:
+        return None
+    if str(MACOS_DIR) not in sys.path:
+        sys.path.insert(0, str(MACOS_DIR))
+    import cocoa
+    return cocoa
 
 QML_IMPORT_NAME = "LonghandHost"
 QML_IMPORT_MAJOR_VERSION = 1
@@ -99,12 +110,18 @@ def write_once(path: Path, text: str) -> bool:
 
 def themed_icon(background: str, foreground: str, accent: str) -> str:
     import hashlib
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("longhand_theme_icon", REPO / "tools" / "theme_icon.py")
-    ti = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(ti)
-    tile, mark = ti.colours({"background": hexed(background), "foreground": hexed(foreground), "accent": hexed(accent)})
-    svg = ti.render(tile, mark)
+    if MACOS:
+        # macOS menu bar: the canonical A2 seal silhouette without a tile, in
+        # the menu bar's foreground ink (docs/brand/README.md).
+        fg = hexed(foreground)
+        svg = (REPO / "launcher" / "longhand-mark.svg").read_text(encoding="utf-8").replace("currentColor", fg)
+    else:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("longhand_theme_icon", REPO / "tools" / "theme_icon.py")
+        ti = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ti)
+        tile, mark = ti.colours({"background": hexed(background), "foreground": hexed(foreground), "accent": hexed(accent)})
+        svg = ti.render(tile, mark)
     out = state_dir() / "icon" / "tray"
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"longhand-{hashlib.sha256(svg.encode()).hexdigest()[:10]}.svg"
@@ -124,10 +141,10 @@ GLYPH_KEEP = 120          # glyph pictures kept: a minute each for two hours, an
 def tray_glyph(text: str, role: str, background: str, foreground: str, accent: str, muted: str, urgent: str) -> str:
     """A tray icon that says a word or two, as the bar's labels do: the
     timer's minutes, the next deadline's distance. The tile in the ground,
-    as the seal's; the text in the role's colour: "accent" (the accent
-    moved towards the text until it reads, as the seal's mark), "text",
-    "muted", "urgent". An SVG, so Windows draws it sharp at its own size;
-    a file URL whose name carries a hash of what it shows."""
+    as the seal's (transparent on macOS's menu bar); the text in the role's
+    colour: "accent" (the accent moved towards the text until it reads, as
+    the seal's mark), "text", "muted", "urgent". An SVG, sharp at whatever
+    size the system asks; a file URL whose name carries a hash of what it shows."""
     import hashlib
     import html
     import importlib.util
@@ -140,9 +157,12 @@ def tray_glyph(text: str, role: str, background: str, foreground: str, accent: s
     else:
         ink = {"muted": hexed(muted), "urgent": hexed(urgent)}.get(role, fg)
     size = {1: 27, 2: 23}.get(len(text), 16)
+    # One family: Qt draws the SVG and reads a CSS list as one name it cannot find.
+    font = ".AppleSystemUIFont" if MACOS else "Segoe UI"
+    tile = "" if MACOS else f'<rect x="1" y="1" width="30" height="30" rx="7" fill="{bg}"/>'
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">'
-           f'<rect x="1" y="1" width="30" height="30" rx="7" fill="{bg}"/>'
-           f'<text x="16" y="{16 + size * 0.36:.1f}" text-anchor="middle" font-family="Segoe UI" '
+           f'{tile}'
+           f'<text x="16" y="{16 + size * 0.36:.1f}" text-anchor="middle" font-family="{font}" '
            f'font-weight="700" font-size="{size}" fill="{ink}">{html.escape(text)}</text></svg>')
     out = state_dir() / "icon" / "tray"
     out.mkdir(parents=True, exist_ok=True)
@@ -289,15 +309,28 @@ class Host(QObject):
         """The page's window's title bar in the page's paper and text, asked
         each time the paper changes (shim/Quickshell/FloatingWindow.qml)."""
         ground, text = hexed(ground), hexed(text)
-        took = dwm.paint_title_bar(dwm.native(window), ground, text)
+        if MACOS:
+            took = _cocoa().paint_title_bar(window, ground, text)
+        else:
+            took = dwm.paint_title_bar(dwm.native(window), ground, text)
         FRAMES[window.title() or "window"] = {"ground": ground, "text": text, "took": took}
 
     @Slot(QObject)
     def roundCorners(self, window):
         """A popup by the clock with Windows 11's corners, shadow and edge
-        (shim/qs/Ui/KeyboardPanel.qml), asked each time it opens."""
-        took = dwm.round_corners(dwm.native(window))
+        (or macOS's floating popup level and shadow), asked each time it opens."""
+        if MACOS:
+            took = _cocoa().configure_popup(window)
+        else:
+            took = dwm.round_corners(dwm.native(window))
         FRAMES[window.title() or "popup"] = {"rounded": True, "took": took}
+
+    @Slot(QObject)
+    def configureOverlay(self, window):
+        """Elevate the overlay across all Spaces and over fullscreen apps on macOS."""
+        if MACOS:
+            took = _cocoa().configure_overlay(window)
+            FRAMES[window.title() or "overlay"] = {"overlay": True, "took": took}
 
     @Slot("QVariantList")
     def execDetached(self, command):

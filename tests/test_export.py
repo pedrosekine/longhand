@@ -227,6 +227,28 @@ def units() -> None:
             check(export.theme_colors(pathlib.Path(t) / "none.toml") == {},
                   "a colors.toml asked for by name and missing is still no colours")
 
+    if sys.platform == "darwin":
+        have = export.installed_fonts()
+        check("Helvetica Neue" in have or "Helvetica" in have, "macOS font discovery finds system fonts via CoreText")
+        sample = "Helvetica Neue" if "Helvetica Neue" in have else "Helvetica"
+        check(export.font(sample) == sample, f"export.font({sample!r}) resolves an installed macOS face")
+        check(export.font("NoSuchLonghandFontXYZ") == export.font(),
+              "export.font passes over a face asked for that is not installed")
+        sys.path.insert(0, str(ROOT / "macos"))
+        import palette as mac_palette  # noqa: E402
+        for dark in (False, True):
+            got = mac_palette.theme(dark)
+            check(got["background"] == mac_palette.GROUND[dark][0] and got["foreground"] == mac_palette.GROUND[dark][1]
+                  and got["accent"].startswith("#") and len(got["accent"]) == 7,
+                  f"macOS's {'dark' if dark else 'light'} ground, text and accent under a theme's names")
+        if not export.COLORS.is_file():
+            got = export.theme_colors()
+            check({"background", "foreground", "accent", "muted", "blue"} <= set(got)
+                  and all(len(v) == 6 and not v.startswith("#") for v in got.values()),
+                  "no colors.toml on macOS: the theme's colours are macOS's own")
+            check(r"\pagecolor{lhbg}" in export.look_tex("omarchy", got),
+                  "…and the omarchy look is drawn in them, not a white page")
+
 
 def end_to_end() -> None:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="export-test-"))

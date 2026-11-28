@@ -170,3 +170,38 @@ jobs:
           name: page-log
           path: ${{ runner.temp }}/page.log
           if-no-files-found: ignore
+
+  macos:
+    name: macOS (${{ matrix.part }})
+    runs-on: macos-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [suite, page]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Longhand's Python and the tools the suite calls
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --quiet -e macos
+          brew install gitleaks poppler node
+      - name: The suite
+        if: matrix.part == 'suite'
+        run: .venv/bin/python tests/run_all.py
+      - name: The page, live, over the macOS host
+        if: matrix.part == 'page'
+        env:
+          PAGE_LOG: ${{ runner.temp }}/page.log
+          LONGHAND_HOST_TRACE: "1"
+        run: .venv/bin/python -u tests/page/run.py --host qt
+      - name: What the page said, when it failed
+        if: failure() && matrix.part == 'page'
+        uses: actions/upload-artifact@v4
+        with:
+          name: page-log-macos
+          path: ${{ runner.temp }}/page.log
+          if-no-files-found: ignore

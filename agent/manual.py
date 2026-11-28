@@ -53,9 +53,13 @@ def keys(config_home: Path | None = None) -> dict[str, list[str]]:
         return {}
     out = {a["id"]: a["keys"] for a in d["actions"]}
     for (aid, *_), h in zip(hyprkeys.ACTIONS, d["hypr"]):
-        # Windows calls Super its own key's name, and says it first
-        # (windows/winkeys.py keeps them there).
-        out["sys:" + aid] = [win_first(k) for k in h["keys"]] if os.name == "nt" else h["keys"]
+        # Windows and macOS name the system modifier in their own words, first.
+        if os.name == "nt":
+            out["sys:" + aid] = [win_first(k) for k in h["keys"]]
+        elif sys.platform == "darwin":
+            out["sys:" + aid] = [mac_first(k) for k in h["keys"]]
+        else:
+            out["sys:" + aid] = h["keys"]
     return out
 
 
@@ -64,20 +68,46 @@ def win_first(key: str) -> str:
     return "Win+" + key.replace("Super+", "", 1) if "Super+" in key else key
 
 
-SYSTEM = "windows" if os.name == "nt" else "omarchy"
-OS_WORDS = re.compile(r"\{os:([^{}|]*)\|([^{}|]*)\}")
+def mac_first(key: str) -> str:
+    """"Alt+Super+=" as macOS says it: "Ctrl+Opt+="."""
+    parts = key.split("+")
+    if len(parts) <= 1:
+        return key
+    mods, last = parts[:-1], parts[-1]
+    out = []
+    if "Super" in mods:
+        out.append("Ctrl")
+    if "Alt" in mods:
+        out.append("Opt")
+    if "Ctrl" in mods:
+        out.append("Cmd")
+    if "Shift" in mods:
+        out.append("Shift")
+    return "+".join(out + [last])
+
+
+SYSTEM = "windows" if os.name == "nt" else "macos" if sys.platform == "darwin" else "omarchy"
+OS_WORDS = re.compile(r"\{os:([^{}|]*)\|([^{}|]*)(?:\|([^{}|]*))?\}")
 
 
 def render(text: str, k: dict[str, list[str]], system: str = SYSTEM) -> str:
     """The manual as this student reads it: their keys, and the words for
-    the system it runs on ({os:Omarchy's|Windows'})."""
+    the system it runs on ({os:Omarchy's|Windows'|macOS'})."""
     def one(m):
         ks = k.get(m.group(1))
         if not ks:
             return "(its key: see the keys list)" if k else "(a key: see the keys list, Ctrl+/)"
         return " or ".join(f"`` {x} ``" if "`" in x else f"`{x}`" for x in ks[:2])
+
+    def pick_os(m):
+        if system == "windows":
+            return m.group(2)
+        if system == "macos":
+            return m.group(3) if m.group(3) is not None else m.group(2)
+        return m.group(1)
+
     text = re.sub(r"<!--.*?-->\n*", "", text, flags=re.S)
-    text = OS_WORDS.sub(lambda m: m.group(2) if system == "windows" else m.group(1), text)
+    text = OS_WORDS.sub(pick_os, text)
     return re.sub(r"\{key:([\w:]+)\}", one, text)
 
 

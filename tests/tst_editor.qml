@@ -16,7 +16,7 @@ Item {
     width: 560
     height: implicitHeight
     textSize: 16
-    fontFamily: "monospace"   // so "the same place on the next line" is a column
+    fontFamily: Qt.platform.os === "osx" ? "Menlo" : "monospace"   // so "the same place on the next line" is a column
   }
 
   // Somewhere else the keys can be: another pane's box.
@@ -26,7 +26,7 @@ Item {
   // A note not read yet: no lines.
   Component {
     id: unreadEditor
-    NoteEditor { width: 560; height: implicitHeight; textSize: 16; fontFamily: "monospace" }
+    NoteEditor { width: 560; height: implicitHeight; textSize: 16; fontFamily: Qt.platform.os === "osx" ? "Menlo" : "monospace" }
   }
 
   SignalSpy { id: kept; target: ed; signalName: "cueDismissed" }

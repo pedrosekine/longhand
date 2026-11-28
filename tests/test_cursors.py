@@ -116,8 +116,8 @@ def main() -> int:
         for _ in range(3):
             wheel(QPoint(0, -10), QPoint(0, -30), Qt.ScrollPhase.ScrollUpdate)
         # 30 px of travel: twice that on Omarchy, which scales a touchpad by
-        # 0.4; the travel itself on Windows, which does not (TouchScroll.qml).
-        want = 30 if os.name == "nt" else 60
+        # 0.4; the travel itself on Windows and macOS, which do not (TouchScroll.qml).
+        want = 30 if (os.name == "nt" or sys.platform == "darwin") else 60
         check(flick.property("contentY") == want, f"the touchpad scrolls by its gain ({flick.property('contentY')})")
         wheel(QPoint(0, 0), QPoint(0, 0), Qt.ScrollPhase.ScrollEnd)
         QTest.qWait(50)
