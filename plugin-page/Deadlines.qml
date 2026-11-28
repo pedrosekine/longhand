@@ -38,9 +38,14 @@ Item {
       if (want !== undefined && out[i].status !== want) out[i] = root.withStatus(out[i], want)
       map[out[i].id] = out[i]
     }
-    root.items = out
+    // The map first: the page catches its lines up with the store when
+    // `items` changes, and reads them there by id (Page.reconcile). Set
+    // after, it read the store as it was, called the catch-up done, and
+    // the fresh store caught nothing up (2026-11-28, macOS CI: a deadline
+    // removed elsewhere kept its anchor in the note).
     root.byId = map
     root.loaded = true
+    root.items = out
   }
 
   FileView {
@@ -49,7 +54,7 @@ Item {
     watchChanges: true
     printErrors: false
     onLoaded: root.parse(text())
-    onLoadFailed: { root.items = []; root.byId = ({}); root.loaded = false }
+    onLoadFailed: { root.byId = ({}); root.loaded = false; root.items = [] }
     onFileChanged: reload()
   }
 
