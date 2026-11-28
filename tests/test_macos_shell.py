@@ -285,6 +285,63 @@ def main() -> int:
     else:
         check(got == ["True", "True", "1"], f"cocoa.on_reopen: the Dock's click is heard once, Qt still answers ({got} {r.stderr.strip()[-200:]})")
 
+    # ------------------------------------------------------------ a notification, said
+    # The running Longhand says pomo's notifications by osascript: Qt's tray
+    # message has no centre to go to on macOS (2026-11-28).
+    said_probe = (
+        "import sys, threading\n"
+        f"sys.path.insert(0, {str(ROOT / 'windows')!r})\n"
+        "import longhand_host\n"
+        "notify = longhand_host.mac_module('notify')\n"
+        "heard = []\n"
+        "notify.osascript_notify = lambda t, b: heard.append((t, b))\n"
+        "class Bridge:\n"
+        "    class notifyRequested:\n"
+        "        @staticmethod\n"
+        "        def emit(*a): heard.append(('tray',) + a)\n"
+        "longhand_host.say(Bridge, 'Pomodoro', 'Break over')\n"
+        "for t in threading.enumerate():\n"
+        "    if t is not threading.current_thread(): t.join(5)\n"
+        "print(heard)\n"
+    )
+    r = subprocess.run([sys.executable, "-c", said_probe], cwd=str(tmp), capture_output=True, text=True,
+                       env={**os.environ, "QT_QPA_PLATFORM": "offscreen"}, timeout=60)
+    check(r.stdout.strip() == "[('Pomodoro', 'Break over')]",
+          f"say: a notification goes to macOS, not to the tray ({r.stdout.strip()} {r.stderr.strip()[-200:]})")
+
+    # ------------------------------------------------------------ the app's name
+    # Longhand runs as the venv's Python: without cocoa.name_app the app
+    # menu said "Quit python3.13" (2026-11-28).
+    named = (
+        "import ctypes, sys\n"
+        f"sys.path.insert(0, {str(ROOT / 'macos')!r})\n"
+        "import cocoa\n"
+        "print(cocoa.name_app('Longhand'))\n"
+        "from PySide6.QtGui import QGuiApplication\n"
+        "from PySide6.QtCore import QTimer\n"
+        "app = QGuiApplication([])\n"
+        "if app.platformName() != 'cocoa':\n"
+        "    print('skip'); sys.exit(0)\n"
+        "m, sel = cocoa._msg, cocoa._sel\n"
+        "def text(o): return (m(ctypes.c_char_p)(o, sel(b'UTF8String')) or b'').decode()\n"
+        "def look():\n"
+        "    ns = m(ctypes.c_void_p)(cocoa._cls(b'NSApplication'), sel(b'sharedApplication'))\n"
+        "    menu = m(ctypes.c_void_p)(ns, sel(b'mainMenu'))\n"
+        "    sub = m(ctypes.c_void_p)(m(ctypes.c_void_p, ctypes.c_long)(menu, sel(b'itemAtIndex:'), 0), sel(b'submenu'))\n"
+        "    for i in range(m(ctypes.c_long)(sub, sel(b'numberOfItems'))):\n"
+        "        print(repr(text(m(ctypes.c_void_p)(m(ctypes.c_void_p, ctypes.c_long)(sub, sel(b'itemAtIndex:'), i), sel(b'title')))))\n"
+        "    app.quit()\n"
+        "QTimer.singleShot(200, look)\n"
+        "app.exec()\n"
+    )
+    r = subprocess.run([sys.executable, "-c", named], cwd=str(tmp), capture_output=True, text=True, env=env, timeout=60)
+    got = r.stdout.splitlines()
+    if got[1:2] == ["skip"]:
+        print("skip the app's name: no cocoa platform here")
+    else:
+        check(got[:1] == ["True"] and "'Quit Longhand'" in got and "'Hide Longhand'" in got,
+              f"cocoa.name_app: the app menu says Longhand ({got} {r.stderr.strip()[-200:]})")
+
     print("PASS" if failures == 0 else f"{failures} FAILED")
     return 1 if failures else 0
 

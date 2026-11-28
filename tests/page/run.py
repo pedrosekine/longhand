@@ -65,6 +65,40 @@ import desktop  # noqa: E402
 CALL_TIMEOUT = 30
 
 
+
+# On a Mac the page has a Mac's keys for what macOS keeps or its text keys
+# are (Shortcuts.js macDefaults): what this file presses as on Omarchy is
+# pressed there as the page has it. Only the keys of actions moved; a
+# word's Ctrl+←/→ and the rest are sent as written.
+MAC_KEYS = sys.platform == "darwin"
+_C, _A, _S, _M = 0x04000000, 0x08000000, 0x02000000, 0x10000000
+_LT, _UP, _RT, _DN, _F11 = 0x01000012, 0x01000013, 0x01000014, 0x01000015, 0x0100003a
+MAC_KEY = {
+    (_LT, _A): (_LT, _C | _A), (_RT, _A): (_RT, _C | _A),                       # the panes
+    (_LT, _A | _S): (_LT, _C | _A | _S), (_RT, _A | _S): (_RT, _C | _A | _S),   # the pane's width
+    (_LT, _C | _A): (0x5b, _C), (_RT, _C | _A): (0x5d, _C),                     # back, on: Cmd+[ Cmd+]
+    (_UP, _C): (_UP, _C | _A), (_DN, _C): (_DN, _C | _A),                       # the block's edges
+    (_UP, _C | _S): (_UP, _C | _A | _S), (_DN, _C | _S): (_DN, _C | _A | _S),
+    (0x48, _C): (0x48, _C | _S),                                                # today: Cmd+Shift+H
+    (_F11, 0): (0x46, _C | _M),                                                 # full screen: Ctrl+Cmd+F
+    (0x60, _C): (0x45, _C),                                                     # inline code: Cmd+E
+}
+
+
+def mac_keys(fn, args):
+    """(…, key, modifiers, …) as a Mac's page has the key: the first two
+    whole numbers in a row that MAC_KEY knows are the key and its modifiers."""
+    out = list(args)
+    for i in range(len(out) - 1):
+        try:
+            pair = (int(out[i]), int(out[i + 1]))
+        except (TypeError, ValueError):
+            continue
+        if pair in MAC_KEY:
+            out[i], out[i + 1] = MAC_KEY[pair]
+            break
+    return tuple(out)
+
 class PageFrozen(Exception):
     pass
 
@@ -478,6 +512,8 @@ esac
             self.wait(lambda: self.call("state").startswith("{"), 10)
 
     def call(self, fn, *args):
+        if self.qt and MAC_KEYS and (fn.endswith("Key") or fn.startswith("key")):
+            args = mac_keys(fn, args)
         if self.qt:
             try:
                 req = json.dumps({"fn": fn, "args": [str(a) for a in args]}) + "\n"
@@ -5377,7 +5413,7 @@ def checks() -> int:
         KEY_CTRL_ALONE = 0x01000021
         p.call("keyPage", KEY_CTRL_ALONE, CTRL)
         check(p.wait(lambda: p.call("ctrlShown") == "true", 3), "Ctrl held a moment shows its keys")
-        check(p.call("ctrlKey", "checkbox") == "L" and p.call("ctrlKey", "pin") == kshow("Alt+P") and p.call("ctrlKey", "dashDone") == "L",
+        check(p.call("ctrlKey", "checkbox") == "L" and p.call("ctrlKey", "pin") == ("Ctrl+F" if MAC_KEYS else "Alt+P") and p.call("ctrlKey", "dashDone") == "L",
               f"…each the rest of its key after Ctrl ({p.call('ctrlKey', 'pin')!r})")
         check(any(i["words"] == "every key" for i in json.loads(p.call("ctrlStrip"))), "…and the strip names the rest")
         p.call("keyPage", KEY_A, 0)

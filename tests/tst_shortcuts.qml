@@ -45,7 +45,9 @@ TestCase {
     verify(Sc.hit(ev(Qt.Key_Backslash, Qt.ControlModifier), "sidebar"))
     verify(Sc.hit(ev(Qt.Key_Bar, Qt.ControlModifier | Qt.ShiftModifier), "day"))
     verify(!Sc.hit(ev(Qt.Key_BracketLeft, Qt.ControlModifier), "sidebar"))
-    verify(Sc.hit(ev(Qt.Key_Left, Qt.AltModifier), "paneLeft"))
+    // Opt+← is a word on a Mac: the panes are Cmd+Opt+← there (macDefaults).
+    compare(Sc.hit(ev(Qt.Key_Left, Qt.AltModifier), "paneLeft"), Qt.platform.os !== "osx")
+    compare(Sc.hit(ev(Qt.Key_Left, Qt.ControlModifier | Qt.AltModifier), "paneLeft"), Qt.platform.os === "osx")
     verify(Sc.hit(ev(Qt.Key_BracketLeft, Qt.AltModifier), "dayPrev"))
   }
 
@@ -166,10 +168,47 @@ TestCase {
     compare(Sc.hit(ev(Qt.Key_F, Qt.ControlModifier | Qt.MetaModifier), "pin"), onMac)
     var c = Sc.check("bold", "Ctrl+Q")
     compare(c.ok, !onMac)
+    // Cmd+W puts the page away, as a Mac app closes its window; only there.
+    compare(Sc.byId.closeWindow !== undefined, onMac)
+    if (onMac) verify(Sc.hit(ev(Qt.Key_W, Qt.ControlModifier), "closeWindow"))
     if (onMac) {
       verify(c.reason.indexOf("macOS's own") >= 0, c.reason)
       compare(Sc.show("Ctrl+Super+F"), "Ctrl+Cmd+F")
       verify(!Sc.check("today", "Ctrl+H").ok)
+    }
+  }
+
+  // A Mac's text keys in the note's words (Sc.macText), on any platform
+  // with `mac` given.
+  function test_mac_text() {
+    function said(k, m) {
+      var e = ev(k, m)
+      var t = Sc.macText(e, true)
+      return t === e ? "same" : Sc.fromEvent(t)
+    }
+    compare(said(Qt.Key_Left, Qt.AltModifier), "Ctrl+Left")
+    compare(said(Qt.Key_Right, Qt.AltModifier | Qt.ShiftModifier), "Ctrl+Shift+Right")
+    compare(said(Qt.Key_Backspace, Qt.AltModifier), "Ctrl+Backspace")
+    compare(said(Qt.Key_Delete, Qt.AltModifier), "Ctrl+Del")
+    compare(said(Qt.Key_Left, Qt.ControlModifier), "Home")
+    compare(said(Qt.Key_Right, Qt.ControlModifier | Qt.ShiftModifier), "Shift+End")
+    compare(said(Qt.Key_Up, Qt.ControlModifier | Qt.ShiftModifier), "Ctrl+Shift+Home")
+    compare(said(Qt.Key_Down, Qt.ControlModifier | Qt.ShiftModifier), "Ctrl+Shift+End")
+    // Left as they are: Cmd+↑/↓ (the note's ends, an action), Cmd+Opt (the
+    // panes, the block), the Control key, plain keys, and Opt+↑/↓ (a line moved).
+    compare(said(Qt.Key_Up, Qt.ControlModifier), "same")
+    compare(said(Qt.Key_Left, Qt.ControlModifier | Qt.AltModifier), "same")
+    compare(said(Qt.Key_Left, Qt.MetaModifier), "same")
+    compare(said(Qt.Key_Left, 0), "same")
+    compare(said(Qt.Key_Up, Qt.AltModifier), "same")
+    compare(said(Qt.Key_B, Qt.ControlModifier), "same")
+    var e = ev(Qt.Key_Left, Qt.AltModifier)
+    compare(Sc.macText(e, false), e, "not on a Mac: the event itself")
+    // A Mac's text keys are the text field's own there: no action takes them.
+    if (Qt.platform.os === "osx") {
+      verify(!Sc.check("bold", "Alt+Left").ok)
+      verify(!Sc.check("bold", "Alt+Backspace").ok)
+      compare(Sc.show("Ctrl+Alt+Left"), "Cmd+Opt+←")
     }
   }
 

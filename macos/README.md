@@ -46,8 +46,8 @@ Inside the page, Qt maps **Command (`⌘`)** to `Ctrl` and **Option (`⌥`)** to
 `Cmd+Z`, `Cmd+F`, `Cmd+S`, `Cmd+O`, `Cmd+Enter`, `Cmd+1/2/3`, `Cmd+,`, `Cmd+/`),
 and hints and the keys sheet (`Cmd+/`) show macOS modifier names.
 
-macOS keeps a few keys before the page hears them, so on a Mac three
-actions have the Mac's keys instead (`macDefaults` in
+macOS keeps a few keys before the page hears them, and its text keys are
+its own, so on a Mac the page's own actions have the Mac's keys instead (`macDefaults` in
 `plugin-page/Shortcuts.js`):
 
 | Action | Linux / Windows | macOS | Why |
@@ -55,6 +55,18 @@ actions have the Mac's keys instead (`macDefaults` in
 | Today's note | `Ctrl+H` · `Alt+Home` | `Cmd+Shift+H` · `Opt+Home` | `Cmd+H` hides the app |
 | Inline code | ``Ctrl+` `` · `Ctrl+E` | `Cmd+E` | ``Cmd+` `` goes to the app's next window |
 | Full screen / keep the overlay | `F11` · `Ctrl+Alt+P` | `Ctrl+Cmd+F` · `Cmd+Opt+P` | `F11` shows the desktop |
+| The pane to the left / right | `Alt+←/→` | `Cmd+Opt+←/→` | `Opt+←/→` is a word; a browser's tabs |
+| The agent's pane wider / narrower | `Alt+Shift+←/→` | `Cmd+Opt+Shift+←/→` | `Opt+Shift+←/→` selects a word |
+| Back / on again | `Ctrl+[` · `Ctrl+Alt+←`, `Ctrl+]` · `Ctrl+Alt+→` | `Cmd+[`, `Cmd+]` | Safari's and Finder's |
+| The block's start / end | `Ctrl+↑/↓` | `Cmd+Opt+↑/↓` | `Cmd+↑/↓` is the note's start and end |
+| The note's start / end | `Ctrl+Home/End` | `Cmd+↑/↓` · `Cmd+Home/End` | as in every Mac text |
+| Put the page away | — | `Cmd+W` | as a Mac app closes its window |
+
+In the note, text moves as it does everywhere on a Mac: `Opt+←/→` a word
+(to the word's end going right), `Cmd+←/→` the line's start and end,
+`Cmd+Shift+↑/↓` selecting to the note's start and end, `Opt+⌫` a word back
+(`Shortcuts.js` `macText`, read by `NoteEditor.key`). `Opt+↑/↓` still move
+the line, as in VS Code on a Mac.
 
 The keys sheet refuses keys macOS keeps for itself (`Cmd+H`, `Cmd+Q`,
 `Cmd+M`, ``Cmd+` ``, `Cmd+Tab`, `Cmd+Space`, `F11`, and a few more:
@@ -90,9 +102,17 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
   (`CanJoinAllSpaces | FullScreenAuxiliary`).
 - **Sounds & Focus**: Plays at 0.6 volume via macOS's built-in `afplay`,
   staying quiet when Focus / Do Not Disturb is active.
-- **Notifications**: Delivered via the running menu-bar host over a stable
-  Unix domain socket (`/tmp/longhand-<uid>-<hash>.sock`), falling back to
-  `osascript` when `pomo` runs standalone.
+- **Notifications**: `pomo` hands them to the running Longhand over its
+  Unix domain socket (`/tmp/longhand-<uid>-<hash>.sock`, the same one a
+  second `longhand` uses), which posts them with `osascript`, as `pomo` does
+  with no Longhand running. Qt's tray message is not used on macOS: it goes
+  through `NSUserNotificationCenter`, which gives the venv's Python (no app
+  bundle of its own) no centre, so nothing would show.
+- **The app's name**: the app menu, the Dock and Activity Monitor say
+  "Longhand" (`cocoa.name_app`), not the Python it runs as. `Cmd+Q` quits
+  Longhand (what is typed is saved first); `Cmd+W` puts the page away and
+  leaves it in the menu bar; a click on the Dock's icon with nothing showing
+  opens today's note.
 - **Colours & PDF export**: Follows macOS light/dark appearance and Accent
   colour live (`macos/palette.py`); PDF export (`Cmd+Shift+E`) discovers
   installed fonts via CoreText without needing `fc-list`.

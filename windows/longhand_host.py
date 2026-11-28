@@ -96,6 +96,21 @@ def instance_name() -> str:
     return "longhand-" + hashlib.md5(os.path.normcase(os.path.abspath(config)).encode()).hexdigest()[:12]
 
 
+def say(bridge, title: str, body: str) -> None:
+    """A notification from the running Longhand. Windows' comes from the
+    tray (Main.qml). On macOS the tray's goes nowhere: Qt posts it through
+    NSUserNotificationCenter, which gives a program with no bundle of its
+    own (the venv's Python) no centre, and drops it without a word
+    (2026-11-28). There it is said as `pomo` says it with no Longhand
+    running, by osascript, off the main thread: it takes a moment."""
+    if MACOS:
+        import threading
+        notify = mac_module("notify")
+        threading.Thread(target=notify.osascript_notify, args=(title, body), daemon=True).start()
+        return
+    bridge.notifyRequested.emit(title, body)
+
+
 def tell_running(message: dict) -> bool:
     """Hand what was asked to the Longhand already running; False when none is."""
     from PySide6.QtNetwork import QLocalSocket
@@ -264,6 +279,9 @@ def main() -> int:
     # blurs. LONGHAND_TEXT_RENDERING=qt goes back to Qt's own.
     if os.name == "nt" and os.environ.get("LONGHAND_TEXT_RENDERING", "").lower() != "qt":
         QQuickWindow.setTextRenderType(QQuickWindow.TextRenderType.NativeTextRendering)
+    if MACOS:
+        import cocoa
+        cocoa.name_app("Longhand")             # the app menu says "Quit Longhand", not the Python's name
     app = QGuiApplication(sys.argv[:1])
     app.setApplicationName("Longhand")
     app.setQuitOnLastWindowClosed(False)       # the page put away is not Longhand gone
@@ -345,7 +363,7 @@ def main() -> int:
         elif do == "notify":
             # `pomo` said something (a session ran out), as notify-send
             # says it on Omarchy: the tray says it here.
-            bridge.notifyRequested.emit(str(message.get("title") or "Longhand"), str(message.get("body") or ""))
+            say(bridge, str(message.get("title") or "Longhand"), str(message.get("body") or ""))
         elif do == "quit":
             bridge.quitRequested.emit()
 

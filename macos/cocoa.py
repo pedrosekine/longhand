@@ -255,3 +255,29 @@ def on_reopen(callback) -> bool:
         return True
     except Exception:  # noqa: BLE001
         return False
+
+
+def name_app(name: str) -> bool:
+    """Longhand's name where macOS says the app's: the menu bar's app menu
+    ("Hide Longhand", "Quit Longhand"), the Dock's label, Activity Monitor.
+
+    Longhand runs as the venv's Python, which has no bundle of its own, so
+    macOS and Qt took the program's name ("Python"). The main bundle's
+    info dictionary is read for it, so the name is put there and in the
+    process's own; before QGuiApplication, which builds the app menu."""
+    if sys.platform != "darwin" or _load() is None:
+        return False
+    try:
+        bundle = _msg(ctypes.c_void_p)(_cls(b"NSBundle"), _sel(b"mainBundle"))
+        info = _msg(ctypes.c_void_p)(bundle, _sel(b"infoDictionary")) if bundle else 0
+        mutable = info and _msg(ctypes.c_bool, ctypes.c_void_p)(info, _sel(b"isKindOfClass:"), _cls(b"NSMutableDictionary"))
+        value = _nsstring(name)
+        if mutable and value:
+            for key in ("CFBundleName", "CFBundleDisplayName"):
+                _msg(None, ctypes.c_void_p, ctypes.c_void_p)(info, _sel(b"setObject:forKey:"), value, _nsstring(key))
+        process = _msg(ctypes.c_void_p)(_cls(b"NSProcessInfo"), _sel(b"processInfo"))
+        if process and value:
+            _msg(None, ctypes.c_void_p)(process, _sel(b"setProcessName:"), value)
+        return bool(mutable)
+    except Exception:  # noqa: BLE001
+        return False

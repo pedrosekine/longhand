@@ -48,42 +48,23 @@ def keys(config_home: Path | None = None) -> dict[str, list[str]]:
         mine = json.loads(path.read_text()) if path.exists() else {}
         # node needs none of the XDG folders, and a version manager's shim
         # can fail when they point somewhere else (a test's state folder).
-        d = keys_guide.read(mine, env={k: v for k, v in os.environ.items() if not k.startswith("XDG_")})
+        # On a Mac the page has a Mac's keys, said in a Mac's words (Cmd+[,
+        # Ctrl+Opt+=): the manual tells the agent those.
+        d = keys_guide.read(mine, env={k: v for k, v in os.environ.items() if not k.startswith("XDG_")},
+                            platform="osx" if sys.platform == "darwin" else None)
     except Exception:  # noqa: BLE001 — a manual without keys still answers, and says where they are
         return {}
     out = {a["id"]: a["keys"] for a in d["actions"]}
     for (aid, *_), h in zip(hyprkeys.ACTIONS, d["hypr"]):
         # Windows and macOS name the system modifier in their own words, first.
-        if os.name == "nt":
-            out["sys:" + aid] = [win_first(k) for k in h["keys"]]
-        elif sys.platform == "darwin":
-            out["sys:" + aid] = [mac_first(k) for k in h["keys"]]
-        else:
-            out["sys:" + aid] = h["keys"]
+        # On a Mac they come in its words already (Shortcuts.js show).
+        out["sys:" + aid] = [win_first(k) for k in h["keys"]] if os.name == "nt" else h["keys"]
     return out
 
 
 def win_first(key: str) -> str:
     """"Alt+Super+=" as Windows says it: "Win+Alt+="."""
     return "Win+" + key.replace("Super+", "", 1) if "Super+" in key else key
-
-
-def mac_first(key: str) -> str:
-    """"Alt+Super+=" as macOS says it: "Ctrl+Opt+="."""
-    parts = key.split("+")
-    if len(parts) <= 1:
-        return key
-    mods, last = parts[:-1], parts[-1]
-    out = []
-    if "Super" in mods:
-        out.append("Ctrl")
-    if "Alt" in mods:
-        out.append("Opt")
-    if "Ctrl" in mods:
-        out.append("Cmd")
-    if "Shift" in mods:
-        out.append("Shift")
-    return "+".join(out + [last])
 
 
 SYSTEM = "windows" if os.name == "nt" else "macos" if sys.platform == "darwin" else "omarchy"
@@ -96,7 +77,7 @@ def render(text: str, k: dict[str, list[str]], system: str = SYSTEM) -> str:
     def one(m):
         ks = k.get(m.group(1))
         if not ks:
-            return "(its key: see the keys list)" if k else "(a key: see the keys list, Ctrl+/)"
+            return "(its key: see the keys list)" if k else f"(a key: see the keys list, {'Cmd' if system == 'macos' else 'Ctrl'}+/)"
         return " or ".join(f"`` {x} ``" if "`" in x else f"`{x}`" for x in ks[:2])
 
     def pick_os(m):

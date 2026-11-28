@@ -1332,7 +1332,7 @@ Item {
     // With Ctrl, a word at a time; at a line's edge, into the next line.
     if (k === Qt.Key_Left) return col > 0 ? ed.absOf(i, ed.restCol(i, ctrl ? Rows.wordStep(r.body, col, -1) : col - 1, -1))
       : (i > 0 && ed.isShown(i - 1) ? ed.absOf(i - 1, ed.rows[i - 1].body.length) : pos)
-    if (k === Qt.Key_Right) return col < r.body.length ? ed.absOf(i, ed.restCol(i, ctrl ? Rows.wordStep(r.body, col, 1) : col + 1, 1))
+    if (k === Qt.Key_Right) return col < r.body.length ? ed.absOf(i, ed.restCol(i, ctrl ? Rows.wordStep(r.body, col, 1, Sc.onMac) : col + 1, 1))
       : (i + 1 < n && ed.isShown(i + 1) ? ed.absOf(i + 1, 0) : pos)
     if (k === Qt.Key_Home) return ed.absOf(i, 0)
     if (k === Qt.Key_End) return ed.absOf(i, r.body.length)
@@ -2088,7 +2088,7 @@ Item {
 
     if ((k === Qt.Key_Left || k === Qt.Key_Right) && !(sel && !shift)) {
       var dir = k === Qt.Key_Right ? 1 : -1
-      var to = ctrl ? Rows.wordStep(r.body, col, dir) : col + dir
+      var to = ctrl ? Rows.wordStep(r.body, col, dir, Sc.onMac) : col + dir
       if (to < 0 || to > len || (to === col && !shift)) return false          // the next line's business
       to = ed.restCol(i, to, dir)
       if (!shift) { f.cursorPosition = to; return true }
@@ -2113,7 +2113,7 @@ Item {
         a = col
         for (x = 0; x < runs.length; x++) if (a >= runs[x].a && a < runs[x].b) a = runs[x].b
         if (a >= len) return false                  // the line's own end, as before
-        b = ctrl ? Rows.wordStep(r.body, a, 1) : a + 1
+        b = ctrl ? Rows.wordStep(r.body, a, 1, Sc.onMac) : a + 1
       }
       // An arrow goes whole, as the one character it looks like.
       for (x = 0; x < arrows.length; x++) {
@@ -2132,8 +2132,36 @@ Item {
     return false
   }
 
+  // A Mac's text keys are read here in the note's own words (Sc.macText):
+  // Opt+←/→ a word, Cmd+←/→ the line's ends. What the page and the menus
+  // ask of the key (firstKey, keyFilter, chatKey) is the key as pressed.
   function key(event, item) {
     if (ed.firstKey && ed.firstKey(event)) { event.accepted = true; return }
+    var ev = Sc.macText(event)
+    ed.rowKey(ev, item, event)
+    if (ev === event) return
+    // Home and End the note leaves to the field; the field was pressed
+    // Cmd+←/→, which is not its Home everywhere Qt runs: done here.
+    if (!ev.accepted && (ev.key === Qt.Key_Home || ev.key === Qt.Key_End) && !(ev.modifiers & Qt.ControlModifier)) {
+      ed.lineEdge(item, ev.key === Qt.Key_End, !!(ev.modifiers & Qt.ShiftModifier))
+      ev.accepted = true
+    }
+    if (ev.accepted) event.accepted = true
+  }
+
+  // The cursor to its line's start or end, as it shows (a wrapped line's
+  // own part), selecting with Shift.
+  function lineEdge(item, end, shift) {
+    var f = item.field
+    var c = f.cursorRectangle
+    var to = ed.restCol(item.index, f.positionAt(end ? f.width + 1000 : -1000, c.y + c.height / 2), 0)
+    if (!shift) { f.deselect(); f.cursorPosition = to; return }
+    var anchor = f.selectedText !== "" ? (f.cursorPosition === f.selectionEnd ? f.selectionStart : f.selectionEnd) : f.cursorPosition
+    if (to === anchor) { f.deselect(); f.cursorPosition = to }
+    else f.select(anchor, to)
+  }
+
+  function rowKey(event, item, real) {
     var f = item.field
     var i = item.index
     var fresh = ed.freshCue
@@ -2148,11 +2176,11 @@ Item {
         && !Sc.hit(event, "bold") && !Sc.hit(event, "italic") && !Sc.hit(event, "code") && !Sc.hit(event, "strike")) ed.escapeAt = -1
 
     if (k === Qt.Key_Escape && !ctrl && !alt && (ed.spanning || !noSel)) { ed.letGo(item); event.accepted = true; return }
-    if (ed.keyFilter && ed.keyFilter(event)) { event.accepted = true; return }
+    if (ed.keyFilter && ed.keyFilter(real)) { event.accepted = true; return }
     // Words dragged over in an agent's answer beside the note leave the
     // keys here (2026-11-25, the mouse pass): Ctrl+C copies them unless the
     // note has words of its own selected, and Ctrl+R answers them.
-    if (ed.chatKey && ed.chatKey(event, ed.spanning || !noSel)) { event.accepted = true; return }
+    if (ed.chatKey && ed.chatKey(real, ed.spanning || !noSel)) { event.accepted = true; return }
     // Which keys do what comes from Shortcuts.js; the student can move them.
     var toStart = Sc.hit(event, "selectBlockStart")
     if (toStart || Sc.hit(event, "selectBlockEnd")) {

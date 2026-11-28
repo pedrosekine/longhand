@@ -51,7 +51,7 @@ on purpose, asks "due?" on a line with no date, and on a bound line
 reschedules it (empty unbinds). The line is the task: its words are the
 title, its `#tag` (or the tagged heading above it) the project; a tick or a
 date changed anywhere reaches everywhere. Deleting the line cancels the
-deadline, and Ctrl+Z brings it back (a line deleted in Obsidian: undo it
+deadline, and {os:Ctrl+Z|Ctrl+Z|Cmd+Z} brings it back (a line deleted in Obsidian: undo it
 there). The {os:bar's deadline popup|deadline popup by the clock|deadline popup in the menu bar}
 ({key:sys:deadlines}) is the glance.
 

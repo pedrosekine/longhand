@@ -3819,6 +3819,7 @@ Item {
   function anywhereKey(event) {
     if (root.editMenuKey(event)) return true
     root.keysTook(event)   // every pane's keys come through here first
+    if (Sc.hit(event, "closeWindow")) { root.putAway(); return true }
     if (Sc.hit(event, "zoomIn")) { root.zoomBy(1); return true }
     if (Sc.hit(event, "zoomOut")) { root.zoomBy(-1); return true }
     if (Sc.hit(event, "zoomReset")) { root.setZoom(1); return true }
@@ -4169,10 +4170,14 @@ Item {
   function ctrlKey(id) {
     root.keysVersion
     var ks = Sc.keysOf(id)
-    var prefix = Sc.onMac ? "Cmd+" : "Ctrl+"
     for (var i = 0; i < ks.length; i++) if (ks[i].indexOf("Ctrl+") === 0) {
+      // The rest after Ctrl (Cmd on a Mac), in the system's words: with
+      // modifiers of its own, shown as they are (Ctrl+Cmd+F leaves Ctrl+F);
+      // a key alone, as it shows after the modifier (L, +).
+      var rest = ks[i].substring(5)
+      if (rest.split("+").length > 1 && rest.indexOf("Plus") < 0) return Sc.show(rest)
       var shown = Sc.show(ks[i])
-      return shown.indexOf(prefix) === 0 ? shown.substring(prefix.length) : shown
+      return shown.substring(shown.indexOf("+") + 1)
     }
     return ""
   }
@@ -4452,6 +4457,16 @@ Item {
     root.close()
     if (root.shell && typeof root.shell.hide === "function")
       root.shell.hide((root.manifest && root.manifest.id) || "longhand.page")
+  }
+
+  // Cmd+W on a Mac (Shortcuts.js closeWindow): the overlay goes, or the
+  // window does, as its close button closes it; Longhand stays running.
+  function putAway() {
+    if (root.overlayOpen) { root.dismiss(); return }
+    if (!root.windowOpen) return
+    root.stopListening()
+    root.flush()
+    root.windowOpen = false
   }
 
   function raiseWindow() {
@@ -9958,7 +9973,14 @@ Item {
     var gone = out.cancelled || [], back = out.restored || [], moved = out.renumbered || []
     // Ctrl+Z is offered only when this page's own edit took every line away.
     var here = gone.length > 0 && gone.every(function (c) { return !!root.goneHere[String(c.id)] })
-    root.goneHere = ({})
+    // Only what this check answered for is let go: a check already running
+    // when the page took a line away reads the note from before, and once
+    // cleared everything, so the check after it, which found the line
+    // gone, no longer knew the page had taken it and offered no Ctrl+Z
+    // (2026-11-28, the Mac's slower start of a Python).
+    var left = Object.assign({}, root.goneHere)
+    gone.concat(back).forEach(function (c) { delete left[String(c.id)] })
+    root.goneHere = left
     var undo = here ? " · " + root.keyName("undo") + " brings it back" : ""
     if (moved.length === 1) root.showHint("“" + moved[0].title + "” and “" + moved[0].kept + "” had one number from two machines: each has its own now")
     else if (moved.length > 1) root.showHint(moved.length + " deadlines had another's number from another machine: each has its own now")

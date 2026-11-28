@@ -40,6 +40,13 @@ Item {
     name: "NoteEditor"
     when: windowShown
 
+    // A Mac's own text keys (Shortcuts.js macText, macDefaults): a word is
+    // Opt there, and the block's edges Cmd+Opt; Ctrl (Cmd) goes to the
+    // line's and the note's ends.
+    readonly property bool mac: Qt.platform.os === "osx"
+    readonly property int wordMod: mac ? Qt.AltModifier : Qt.ControlModifier
+    readonly property int blockMod: mac ? (Qt.ControlModifier | Qt.AltModifier) : Qt.ControlModifier
+
     function focused() { return ed.rowItem(ed.focusedRow).field }
 
     function start(t, pos) {
@@ -417,13 +424,13 @@ after")
     // pair would come back for a space nobody can see.
     function test_ctrl_backspace_takes_the_word_and_its_emphasis() {
       start("\na **bold** c", 1 + 10)      // the end of the bold word
-      keyClick(Qt.Key_Backspace, Qt.ControlModifier)
+      keyClick(Qt.Key_Backspace, wordMod)
       compare(ed.text, "\na  c")
     }
 
     function test_ctrl_backspace_leaves_a_longer_emphasis_standing() {
       start("\na **two words** c", 1 + 15)
-      keyClick(Qt.Key_Backspace, Qt.ControlModifier)
+      keyClick(Qt.Key_Backspace, wordMod)
       compare(ed.text, "\na **two** c")
       compare(ed.rowItem(1).rich, true)
     }
@@ -1375,6 +1382,10 @@ after")
       compare(Rows.wordStep("one two  three", 0, 1), 4)
       compare(Rows.wordStep("one two  three", 5, 1), 9)
       compare(Rows.wordStep("one two  three", 9, -1), 4)
+      // A Mac's Opt+→: to the end of the word.
+      compare(Rows.wordStep("one two  three", 0, 1, true), 3)
+      compare(Rows.wordStep("one two  three", 3, 1, true), 7)
+      compare(Rows.wordStep("one two  three", 7, 1, true), 14)
       compare(Rows.wordStep("one two", 7, -1), 4)
       compare(Rows.wordStep("ação e año", 0, 1), 5)        // accents stay inside a word
       compare(Rows.wordStep("end.", 0, 1), 4)
@@ -1382,32 +1393,55 @@ after")
 
     function test_ctrl_shift_right_selects_a_word() {
       start("\nalpha beta gamma\nnext line", 1)
-      keyClick(Qt.Key_Right, Qt.ControlModifier | Qt.ShiftModifier)
+      keyClick(Qt.Key_Right, wordMod | Qt.ShiftModifier)
       verify(!ed.spanning)
       compare(focused().selectedText.trim(), "alpha")
-      keyClick(Qt.Key_Right, Qt.ControlModifier | Qt.ShiftModifier)
+      keyClick(Qt.Key_Right, wordMod | Qt.ShiftModifier)
       compare(focused().selectedText.trim(), "alpha beta")
     }
 
     function test_ctrl_shift_left_selects_a_word_back() {
       start("\nalpha beta gamma", 17)   // end of the line
-      keyClick(Qt.Key_Left, Qt.ControlModifier | Qt.ShiftModifier)
+      keyClick(Qt.Key_Left, wordMod | Qt.ShiftModifier)
       compare(focused().selectedText, "gamma")
     }
 
     function test_ctrl_shift_right_carries_on_by_word_across_lines() {
       start("\nalpha\nnext line", 6)   // end of "alpha"
-      keyClick(Qt.Key_Right, Qt.ControlModifier | Qt.ShiftModifier)   // the line break
+      keyClick(Qt.Key_Right, wordMod | Qt.ShiftModifier)   // the line break
       verify(ed.spanning)
-      keyClick(Qt.Key_Right, Qt.ControlModifier | Qt.ShiftModifier)   // "next "
-      compare(ed.text.slice(ed.selStart, ed.selEnd), "\nnext ")
+      keyClick(Qt.Key_Right, wordMod | Qt.ShiftModifier)   // "next " (a Mac's Opt: "next", to the word's end)
+      compare(ed.text.slice(ed.selStart, ed.selEnd), mac ? "\nnext" : "\nnext ")
     }
 
     function test_ctrl_right_at_line_end_goes_on() {
       start("\nalpha\nnext", 6)
-      keyClick(Qt.Key_Right, Qt.ControlModifier)
+      keyClick(Qt.Key_Right, wordMod)
       compare(ed.focusedRow, 2)
       compare(focused().cursorPosition, 0)
+    }
+
+    // On a Mac the note answers to the Mac's own text keys (2026-11-28).
+    function test_mac_text_keys() {
+      if (!mac) skip("macOS's own text keys: run on macOS")
+      start("\none two three\nnext", 5)                     // after "one"
+      keyClick(Qt.Key_Right, Qt.ControlModifier)            // Cmd+→: the line's end
+      compare(Rows.columnIn(ed.rows[1], ed.cursorPosition), "one two three".length)
+      keyClick(Qt.Key_Left, Qt.ControlModifier)             // Cmd+←: its start
+      compare(Rows.columnIn(ed.rows[1], ed.cursorPosition), 0)
+      keyClick(Qt.Key_Right, Qt.AltModifier)                // Opt+→: a word
+      compare(Rows.columnIn(ed.rows[1], ed.cursorPosition), 3)
+      keyClick(Qt.Key_Right, Qt.AltModifier | Qt.ShiftModifier)   // Opt+Shift+→: a word more, selected
+      compare(focused().selectedText, " two")
+      keyClick(Qt.Key_Right, Qt.ControlModifier | Qt.ShiftModifier) // Cmd+Shift+→: on to the line's end
+      compare(focused().selectedText, " two three")
+      ed.setCursor(ed.rows[1].start + 7, true)
+      keyClick(Qt.Key_Backspace, Qt.AltModifier)            // Opt+⌫: the word before
+      compare(ed.text, "\none  three\nnext")
+      start("\nalpha\nnext", 2)
+      keyClick(Qt.Key_Down, Qt.ControlModifier | Qt.ShiftModifier)  // Cmd+Shift+↓: selected to the note's end
+      verify(ed.spanning)
+      compare(ed.selEnd, ed.text.length)
     }
 
     function test_ctrl_shift_end_still_reaches_the_note_end() {
@@ -1420,34 +1454,34 @@ after")
     function test_ctrl_shift_up_selects_to_block_start() {
       // One paragraph of three lines, then a blank, then another block.
       start("\nfirst line\nsecond line\nthird line\n\nnext block", 20)   // "second l|ine"
-      keyClick(Qt.Key_Up, Qt.ControlModifier | Qt.ShiftModifier)
+      keyClick(Qt.Key_Up, blockMod | Qt.ShiftModifier)
       verify(ed.spanning)
       compare(ed.text.slice(ed.selStart, ed.selEnd), "first line\nsecond l")
     }
 
     function test_ctrl_shift_down_selects_to_block_end() {
       start("\nfirst line\nsecond line\nthird line\n\nnext block", 18)   // after "first l" + "ine\ns"
-      keyClick(Qt.Key_Down, Qt.ControlModifier | Qt.ShiftModifier)
+      keyClick(Qt.Key_Down, blockMod | Qt.ShiftModifier)
       compare(ed.text.slice(ed.selStart, ed.selEnd), ed.text.slice(18, ed.text.indexOf("\n\nnext")))
     }
 
     function test_ctrl_shift_again_takes_the_next_block() {
       start("\nfirst block\n\nsecond block\nstill second\n\nthird", 2)
-      keyClick(Qt.Key_Down, Qt.ControlModifier | Qt.ShiftModifier)   // to the end of "first block"
+      keyClick(Qt.Key_Down, blockMod | Qt.ShiftModifier)   // to the end of "first block"
       compare(ed.selEnd, ed.text.indexOf("\n\nsecond"))
-      keyClick(Qt.Key_Down, Qt.ControlModifier | Qt.ShiftModifier)   // on through the second block
+      keyClick(Qt.Key_Down, blockMod | Qt.ShiftModifier)   // on through the second block
       compare(ed.selStart, 2)
       compare(ed.selEnd, ed.text.indexOf("\n\nthird"))
       // Up takes the top edge up, to its block's start; the bottom stays
       // (2026-11-11: it had moved the cursor's end, shrinking it).
-      keyClick(Qt.Key_Up, Qt.ControlModifier | Qt.ShiftModifier)
+      keyClick(Qt.Key_Up, blockMod | Qt.ShiftModifier)
       compare(ed.selStart, 1)
       compare(ed.selEnd, ed.text.indexOf("\n\nthird"))
     }
 
     function test_ctrl_shift_up_on_a_list_item_stops_at_its_text() {
       start("\n- [ ] read ch.7 carefully", 17)   // "read ch.7 |carefully"
-      keyClick(Qt.Key_Up, Qt.ControlModifier | Qt.ShiftModifier)
+      keyClick(Qt.Key_Up, blockMod | Qt.ShiftModifier)
       compare(ed.text.slice(ed.selStart, ed.selEnd), "read ch.7 ")   // the box is not part of the words
     }
 
@@ -1516,11 +1550,11 @@ after")
       keyClick(Qt.Key_A, Qt.ControlModifier)
       keyClick(Qt.Key_A, Qt.ControlModifier)
       compare(ed.text.slice(ed.selStart, ed.selEnd), "first para\nstill para")
-      keyClick(Qt.Key_Down, Qt.ControlModifier | Qt.ShiftModifier)
+      keyClick(Qt.Key_Down, blockMod | Qt.ShiftModifier)
       compare(ed.text.slice(ed.selStart, ed.selEnd), "first para\nstill para\n\n- one")
-      keyClick(Qt.Key_Up, Qt.ControlModifier | Qt.ShiftModifier)
+      keyClick(Qt.Key_Up, blockMod | Qt.ShiftModifier)
       compare(ed.text.slice(ed.selStart, ed.selEnd), "## Seminar\nfirst para\nstill para\n\n- one")   // the heading whole
-      keyClick(Qt.Key_Up, Qt.ControlModifier | Qt.ShiftModifier)
+      keyClick(Qt.Key_Up, blockMod | Qt.ShiftModifier)
       compare(ed.text.slice(ed.selStart, ed.selEnd), "intro words\n\n## Seminar\nfirst para\nstill para\n\n- one")
       var top = ed.selStart, bottom = ed.selEnd
       keyClick(Qt.Key_Down, Qt.ShiftModifier)                          // the cursor's end is the top one now
@@ -1839,7 +1873,7 @@ after")
     // a line's start joins the one before (it did nothing).
     function test_ctrl_delete_at_the_end_joins_the_next_line() {
       start("\none\ntwo", 4)
-      keyClick(Qt.Key_Delete, Qt.ControlModifier)
+      keyClick(Qt.Key_Delete, wordMod)
       compare(ed.text, "\nonetwo")
     }
 
@@ -1974,16 +2008,17 @@ after")
     // Ctrl and the arrows step a word the same way on every line.
     function test_ctrl_arrows_step_words_alike() {
       start("\nfoo.bar baz\n**x** foo.bar baz", 1)
-      keyClick(Qt.Key_Right, Qt.ControlModifier)
-      compare(Rows.columnIn(ed.rows[1], ed.cursorPosition), 4)
+      // To the next word; on a Mac, to this word's end.
+      keyClick(Qt.Key_Right, wordMod)
+      compare(Rows.columnIn(ed.rows[1], ed.cursorPosition), mac ? 3 : 4)
       ed.setCursor(ed.rows[2].start + 6, true)
-      keyClick(Qt.Key_Right, Qt.ControlModifier)
-      compare(Rows.columnIn(ed.rows[2], ed.cursorPosition), 10)
+      keyClick(Qt.Key_Right, wordMod)
+      compare(Rows.columnIn(ed.rows[2], ed.cursorPosition), mac ? 9 : 10)
       start("\none\ntwo", 5)
-      keyClick(Qt.Key_Left, Qt.ControlModifier)
+      keyClick(Qt.Key_Left, wordMod)
       compare(ed.cursorPosition, 4, "at a line's start, to the end of the one before")
       start("\none two", 8)
-      keyClick(Qt.Key_Backspace, Qt.ControlModifier)
+      keyClick(Qt.Key_Backspace, wordMod)
       compare(ed.text, "\none ")
     }
 
