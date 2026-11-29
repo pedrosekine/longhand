@@ -857,6 +857,49 @@ Looked at and left:
   account or a certificate of the author's, and Flatpak's sandbox would
   keep the agent from the model programs it runs.
 
+## Built: buttons for the mouse (2026-11-29)
+
+Tried on a Mac: "should we have buttons for next and skip?" Each step was
+a list where a click or Enter on a row is the step forward, and going
+back, skipping and the rest were keys named in small print at the foot
+("Esc back"). Nobody on a Mac looks for Esc. Each step now has buttons
+under the list, its key on each (KeyCaps, as the margin's are drawn), so
+the hand learns the key:
+
+- **Back · Esc** on every step but the first, and from Settings back to
+  Settings. While a sign-in runs it is **Stop waiting · Esc**, what Esc did.
+- **Not now** on the steps that can be left: the model (**S**, its new
+  key; "Not now" is no longer the list's last row, and with no program
+  ready the question starts on no row instead of on it) and Hyprland's
+  keys (Esc there, as before; the "Later" row's words are the question's
+  line now). Obsidian's daily notes keep their two rows: "Leave Obsidian
+  as it is" is the skip, and the answer Enter takes.
+- **Continue · Enter** only where a path is typed, quiet while there is
+  nothing typed or it is being looked at. A choice step has no Next: the
+  row clicked is the answer.
+- **Try again · Enter** and **Back** on an error, whose words no longer
+  end in "Enter tries again, Esc goes back".
+- "Another folder" under "No folder there yet" was Back by another name:
+  gone. The notes' folder needs no new default: "A new notes folder"
+  (`~/Longhand`) is the one-click answer; `setup detect` stopped when a
+  file had that name, and passes over it now (`firstrun.new_folder`).
+- The buttons sit just under the list and stay there: a short window or a
+  large zoom scrolls the list above them, a hairline between ("Not now"
+  out of reach, above, cannot come back), and they stack when the two
+  sides do not fit. Their colours are the page's; the hand's hover and
+  press marks only while the hand is on the mouse; a click never takes
+  the keys from the list or the path. The foot's keys line says only what
+  no button does (↑↓, Enter on a row, R, C, Tab).
+- The sheet now lies over the note's own Flickable (`z: 1`), which Page.qml
+  keeps shown under it: its MouseArea took clicks on the sheet's right
+  half, so Continue, Not now and Try again did nothing to a mouse.
+- Tests: the live page (`first_run`) clicks Back, Continue, Not now and
+  Try again through the window as a hand does and checks the same answers
+  as the keys, where the keys are after, no buttons on the first question,
+  and Back only from Settings (S nothing there); `first_run_keys` takes
+  Not now by S, and on Omarchy the keys' Not now by Esc;
+  `test_firstrun.py` the file named Longhand.
+
 ## Making a release
 
 The one line and `longhand update` take the newest GitHub release, so a

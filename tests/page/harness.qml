@@ -19,6 +19,8 @@ ShellRoot {
     id: fakeShell
     function hide(id) { page.close(); return true }
     property var seenRows: []    // dashDrawn's: the drawn rows seen so far
+    // The first run's sheet, or the one Settings asks again with.
+    function sheetOf(sheet) { return sheet === "model" ? page.modelItem.setupRef : sheet === "notes" ? page.notesItem.setupRef : page.setupItem }
     // What keys put in a line's field. A key inserts characters; `insert`
     // on a rich field reads html — so a row drawn rich for its leading
     // (NoteEditor.leading, 2026-11-19) takes them as text kept as typed:
@@ -58,6 +60,28 @@ ShellRoot {
                               lines: [page.welcomeWrite, page.welcomeAsk, page.welcomePrivate, page.welcomeHold, page.welcomeKeys].filter(function (t) { return t !== "" }) })
     }
     function setupKey(k: int): string { return String(page.setupItem.key({ key: k })) }
+    // The sheet's buttons (2026-11-29, the buttons pass): those shown, and
+    // one clicked through the window as a hand clicks it, at its middle
+    // (false when it is not shown, or not clickable). `sheet` is "setup",
+    // "model" or "notes".
+    function setupButtons(sheet: string): string {
+      var s = fakeShell.sheetOf(sheet)
+      return JSON.stringify(s.buttons.map(function (n) { var b = s.buttonItem(n); return { name: n, label: b.label, key: b.key, on: b.on } }))
+    }
+    function setupClick(sheet: string, name: string): bool {
+      var b = fakeShell.sheetOf(sheet).buttonItem(name)
+      if (!b || !b.visible || !b.on) return false
+      pointer.mouseClick(b, b.width / 2, b.height / 2, Qt.LeftButton)
+      return true
+    }
+    // A step that failed, as a command that fails makes it (its Enter and
+    // Try again run the step's command again; Esc and Back go to `from`).
+    function setupFail(sheet: string, text: string, from: string): void { fakeShell.sheetOf(sheet).fail(text, from) }
+    // Whether the keys are where they were: the list's, or the path's.
+    function setupFocus(sheet: string): string {
+      var s = fakeShell.sheetOf(sheet)
+      return s.pathFocus ? "path" : s.listFocus ? "list" : s.filterFocus ? "filter" : "none"
+    }
     // A key as the sheet's own keys take it on a first run: the window's few first, then the sheet's.
     function setupPageKey(k: int, mods: int): string {
       var ev = { key: k, text: "", modifiers: mods }
