@@ -50,6 +50,19 @@ ShellRoot {
                               titles: s.options.map(function (o) { return o.title }) })
     }
     function setupKey(k: int): string { return String(page.setupItem.key({ key: k })) }
+    // The path's field: typed into, and a key in it (Tab completes).
+    function setupPath(): string { return JSON.stringify({ text: page.setupItem.pathText, matches: page.setupItem.matches }) }
+    function setupType(t: string): void { page.setupItem.pathText = t }
+    function setupPathKey(k: int): string { return String(page.setupItem.pathKey({ key: k, text: "", modifiers: 0 })) }
+    // The model question again, from Settings (ModelSheet.qml).
+    function modelState(): string {
+      var s = page.modelItem.setupRef
+      return JSON.stringify({ visible: s.visible, step: s.step, pick: s.pick, found: s.found !== null, error: s.error, signing: s.signing,
+                              view: page.settingsOpen ? page.settingsView : "", said: page.sayModel(),
+                              titles: s.options.map(function (o) { return o.title }),
+                              current: s.options.map(function (o) { return !!o.current }) })
+    }
+    function modelKey(k: int): string { return String(page.modelItem.setupRef.key({ key: k })) }
     // The note
     function text(): string { return page.editorItem.text }
     // A line of the note holds the window's keys (whether or not the

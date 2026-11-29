@@ -67,20 +67,61 @@ agent off until one is chosen.
 - Tests: `tests/test_firstrun.py`; the live page walks the sheet by keys
   (`tests/page/run.py`, `first_run`).
 
+## Built: the gaps it left (2026-11-29)
+
+- **The model, later.** Settings → The agent has a row for it, first in the
+  section ("No model: the agent is off" · choose one; Enter or Space, as
+  every row). It opens the sheet's model question in Settings' place
+  (`ModelSheet.qml`, the same `SetupSheet.qml` in mode `model`), the model
+  answering now picked; Esc goes back. `longhand-agent setup model --model
+  M` changes only `model` and `variant` in the person's `config.json`,
+  keeps the file as it was in `config.json.bak`, and writes the new one
+  whole (a temporary file moved into place). From `none` to a model it also
+  does what `setup write` leaves out with no model: Longhand's daily
+  template when the config names none, and `longhand-agent install` (the
+  agent's folders and definitions). The same model again changes nothing.
+- **Windows and macOS.** PR #86's CI ran `first_run()` in the `--smoke`
+  page pass on both, and it passed as it was; the new steps are in the same
+  pass.
+- **Signing in from the page.** `setup login --route codex|claude|opencode`.
+  Claude Code's `claude auth login` opens the browser and takes the sign-in
+  back on localhost, so it runs unseen, as Codex's does. opencode's
+  `opencode auth login` asks which provider in its own prompts, so it runs
+  in a terminal Longhand opens (Omarchy's floating terminal, else
+  `xdg-terminal-exec`; Terminal.app on a Mac; PowerShell on Windows), and
+  the runner waits for the exit code the terminal's script leaves. Then the
+  sheet detects again and takes the model if it is signed in. Esc stops
+  waiting.
+- **The folder.** Tab in the typed path completes it as a shell does
+  (`setup complete`: as far as the folders agree, their names listed when
+  several are left; `~` kept; case ignored on a Mac and Windows). There,
+  Finder's or Explorer's own picker is beside it too (Ctrl+B, or the row
+  under the field), run by the runner as a program of its own (`setup
+  pick`): a Mac's `choose folder` (osascript), Windows' folder dialog
+  through PowerShell (PowerShell 7's, Explorer's own, when it is there),
+  owned by a form kept on top so it is not behind the overlay. Never on
+  Omarchy, which keeps the typed path. Qt Quick's `FolderDialog` was tried
+  first: loading its module stopped the page on both hosts in CI.
+
 ## Next
 
-1. **Choosing a model later, from Settings.** Today a "not now" can only be
-   undone by editing `config.json` (or deleting it, which runs the first run
-   again). Settings → The agent wants a row that opens the sheet's model
-   question.
-2. **One line to paste**: `install.sh` and `install.ps1` that fetch uv (which
+1. **One line to paste**: `install.sh` and `install.ps1` that fetch uv (which
    brings Python), download a tagged release, run `tools/install`, and open
    the page; `longhand update` and `longhand uninstall` on all three systems.
    Releases from tags rather than `main`.
-3. **A fresh install in CI**, on each system.
-4. **Downloads** for people who never open a terminal: a signed `.dmg` and
+2. **A fresh install in CI**, on each system.
+3. **Downloads** for people who never open a terminal: a signed `.dmg` and
    `.exe` that ship only the runtime (Python, Qt, a launcher), with
    Longhand's code fetched as a release, so an app change never rebuilds the
    signed installer. Hosted on GitHub Releases. Needs an Apple developer
    account (signing and notarization) and a Windows signing certificate.
-5. A folder picker on macOS and Windows, beside the typed path.
+4. **opencode with no model of its own.** After `opencode auth login` the
+   provider is there but `opencode.json` often names no model, and the
+   sheet then writes `"model": ""`: the agent definition's own model
+   (`opencode-go/…`), which may not be the provider signed in to. The sheet
+   could offer that provider's models (`opencode models`, about 1.5 s).
+5. The folder picker is untested by hand on a Mac and Windows: CI checks
+   the command and what is done with its answer, not the dialog (it would
+   wait for a click). Worth one look on each: that it comes up above the
+   overlay. In Windows PowerShell 5.1, without PowerShell 7, the dialog is
+   the older tree of folders.

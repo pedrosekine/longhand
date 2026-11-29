@@ -543,6 +543,17 @@ esac
         if os.name != "nt" and sys.platform != "darwin":
             (self.home / ".local" / "bin").mkdir(parents=True, exist_ok=True)
             (self.home / ".local" / "bin" / "longhand-agent").symlink_to(ROOT / "agent" / "longhand-agent")
+        # opencode, ready on a model of its own: the one model sure to be
+        # found on every system, chosen later from Settings. (Windows finds
+        # a program by its extension; the stub has none.)
+        if os.name == "nt":
+            (self.tmp / "bin" / "opencode.cmd").write_text("@echo off\n")
+        oc = pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "opencode"
+        oc.mkdir(parents=True, exist_ok=True)
+        (oc / "opencode.json").write_text(json.dumps({"model": "prov/m-1"}, indent=2))
+        # Folders for Tab to complete in the typed path.
+        for name in ("Alpha", "Alphabet", "Beta"):
+            (self.tmp / "Folders" / name).mkdir(parents=True)
 
     def call(self, fn, *args):
         if self.qt and MAC_KEYS and (fn.endswith("Key") or fn.startswith("key")):
@@ -738,16 +749,36 @@ def first_run() -> None:
     """No config yet (2026-11-29): the page asks where the notes are and
     which model answers, by keys alone, writes the config, and opens today's
     note. Obsidian's vault is offered first; its daily notes at its top are
-    not Longhand's, so it says so and asks about Obsidian's setting."""
+    not Longhand's, so it says so and asks about Obsidian's setting.
+    Another folder's path is completed by Tab. Then "not now" undone from
+    Settings → The agent: the model alone changed in config.json, a copy
+    kept, and the agent's folders and daily template made."""
     p = Page(configured=False)
     try:
         st = lambda: json.loads(p.call("setupState"))  # noqa: E731
-        enter, down, up = 0x01000004, 0x01000015, 0x01000013
+        enter, down, up, esc, tab = 0x01000004, 0x01000015, 0x01000013, 0x01000000, 0x01000001
         p.call("summon", "{}")
         check(p.wait(lambda: st()["visible"] and st()["found"], 15), f"no config: the setup sheet, with what it found ({st()})")
         s = st()
         check(s["step"] == "notes" and s["titles"][0] == "Your Obsidian vault “Notes”" and "A new notes folder" in s["titles"],
               f"…Obsidian's vault first, a new folder offered too ({s['titles']})")
+        p.call("setupKey", up)                          # from the first, up is the last: another folder
+        p.call("setupKey", enter)
+        check(st()["step"] == "path", f"…another folder: its path asked for ({st()['step']})")
+        want = ["Choose it in " + ("Explorer…" if os.name == "nt" else "Finder…")] if os.name == "nt" or sys.platform == "darwin" else []
+        check(st()["titles"] == want, f"…the system's folder picker beside it where there is one ({st()['titles']})")
+        folders = (p.tmp / "Folders").as_posix()
+        path = lambda: json.loads(p.call("setupPath"))  # noqa: E731
+        p.call("setupType", folders + "/Al")
+        p.call("setupPathKey", tab)
+        check(p.wait(lambda: path()["text"] == folders + "/Alpha", 10) and path()["matches"] == ["Alpha", "Alphabet"],
+              f"…Tab: as far as the folders agree, and their names ({path()})")
+        p.call("setupType", folders + "/B")
+        p.call("setupPathKey", tab)
+        check(p.wait(lambda: path()["text"] == folders + "/Beta/", 10) and path()["matches"] == [],
+              f"…one folder: the whole of it ({path()})")
+        p.call("setupPathKey", esc)
+        check(st()["step"] == "notes" and st()["pick"] == 0, f"…Esc: back to where the notes are ({st()})")
         p.call("setupKey", enter)
         check(st()["step"] == "daily", f"…daily notes at the vault's top: asked about Obsidian's setting ({st()})")
         p.call("setupKey", down)
@@ -764,6 +795,36 @@ def first_run() -> None:
         check(p.wait(lambda: json.loads(p.call("state"))["ready"] and not st()["visible"], 15),
               "…and today's note is open, ready to write")
         check(not (p.notes / "agents").exists(), "…with no model, nothing of the agent's in the vault")
+
+        ms = lambda: json.loads(p.call("modelState"))  # noqa: E731
+        p.call("settings")
+        p.call("settingsPick", "model")
+        p.call("settingsKey", enter, 0)
+        check(p.wait(lambda: ms()["visible"] and ms()["found"], 15) and ms()["view"] == "model",
+              f"Settings → the model: the model question again ({ms()})")
+        s = ms()
+        check(s["step"] == "agent" and s["titles"][-1] == "No model" and s["current"][s["pick"]] and s["pick"] == len(s["titles"]) - 1,
+              f"…no model picked, as it is now ({s})")
+        want = next((i for i, t in enumerate(s["titles"]) if t.startswith("opencode")), -1)
+        check(want >= 0, f"…opencode offered ({s['titles']})")
+        for _ in range(len(s["titles"])):
+            if ms()["pick"] == want:
+                break
+            p.call("modelKey", down)
+        before = cfg
+        p.call("modelKey", enter)
+        read = lambda: json.loads(p.cfg_file.read_text()) if p.cfg_file.is_file() else {}  # noqa: E731
+        check(p.wait(lambda: read().get("model") == "prov/m-1", 15), f"…Enter: opencode's model in the config ({read()})")
+        cfg = read()
+        bak = p.cfg_file.with_name("config.json.bak")
+        check(bak.is_file() and json.loads(bak.read_text()) == before, "…config.json as it was kept first")
+        check({k: v for k, v in cfg.items() if k not in ("model", "daily")} == {k: v for k, v in before.items() if k not in ("model", "daily", "variant")}
+              and cfg["daily"] == dict(before["daily"], template="agents/longhand/templates/daily"),
+              f"…nothing else changed but the daily template, there now ({cfg})")
+        check((p.notes / "agents" / "longhand" / "templates" / "daily.md").is_file(),
+              "…and from no model, the agent's folders and the template made")
+        check(p.wait(lambda: ms()["view"] == "main" and "opencode (prov/m-1)" in ms()["said"], 10),
+              f"…back in Settings, saying which model answers ({ms()['view']}, {ms()['said']})")
     finally:
         p.close()
 

@@ -1258,9 +1258,16 @@ Small, when passing by:
     now), and writes the config (`longhand-agent setup`, `SetupSheet.qml`);
     `"model": "none"` keeps the agent off; `tools/install` switches the
     plugins on in `shell.json` and opens the page; the doctor lists optional
-    tools as features to add. *Next:* choosing a model later from Settings;
-    a one-line install for each system, with releases from tags and
-    `longhand update`; a fresh install in CI; then signed downloads.
+    tools as features to add. Then (the same day) the four gaps it left: the
+    model chosen or changed later from Settings → The agent (the sheet's
+    model question again; `setup model` changes only the model in
+    `config.json`, a copy kept, and from none makes what the agent needs);
+    the first run checked on Windows and macOS in CI (it passed as it was);
+    Claude Code and opencode signed in from the page (the browser; a
+    terminal for opencode's provider picker); Tab completing a typed path,
+    and the system's folder picker on a Mac and Windows. *Next:* a one-line
+    install for each system, with releases from tags and `longhand update`;
+    a fresh install in CI; then signed downloads.
 
 - ~~**Tag suggestions while typing**~~ *done 2026-10-18*: `#` and a letter
   offer the tags that exist — the projects', then those written in the

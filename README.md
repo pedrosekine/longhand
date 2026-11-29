@@ -54,7 +54,13 @@ margin (a program it found installed, or not now). It writes
 nothing to edit by hand. Your vault's daily-note settings in Obsidian are
 kept, except daily notes at the vault's top (Longhand keeps them in
 `Daily/`) and a date format with words in it (`YYYY-MM-DD`); it says so and
-asks before changing Obsidian's setting to match. `tools/install --vault
+asks before changing Obsidian's setting to match. A model program not
+signed in yet signs in from the page: Codex and Claude Code in the browser,
+opencode in a terminal it opens. Another folder's path completes with Tab;
+on a Mac and on Windows, Finder's or Explorer's own picker is beside it
+(Ctrl+B). Not now is never for good: Settings → The agent → the model asks
+the same question again and changes only `model` in `config.json` (a copy
+kept as `config.json.bak`). `tools/install --vault
 PATH` writes the same config without asking (the first model found signed
 in, else none); `--no-open` leaves the page closed. A config that is there
 is never written over.

@@ -144,6 +144,8 @@ Item {
   // Handles for a test harness driving the page over IPC.
   readonly property alias editorItem: editor
   readonly property alias setupItem: setupSheet   // the first run (tests/page)
+  readonly property alias modelItem: modelSheet   // the model, from Settings (tests/page)
+  readonly property bool modelChosen: svc.agentModel  // a model chosen: not "none" (Settings' model row)
 
   // The vault's notes and pictures, as paths (Links.js): read when a note
   // first needs them — a picture or a link in it — and read again on a
@@ -4058,7 +4060,8 @@ Item {
     if (v === "keys") keysSheet.keysFieldRef.forceActiveFocus()
     else if (v === "settings") {
       var sv = root.settingsView
-      if (sv === "notebook") (root.notebookCorrecting ? notebookSheet.notebookFieldRef : notebookSheet.notebookKeysRef).forceActiveFocus()
+      if (sv === "model") modelSheet.setupRef.focusKeys()
+      else if (sv === "notebook") (root.notebookCorrecting ? notebookSheet.notebookFieldRef : notebookSheet.notebookKeysRef).forceActiveFocus()
       else if (sv === "autonomy") autonomySheet.autonomyKeysRef.forceActiveFocus()
       else if (sv === "search") searchSheet.searchKeysRef.forceActiveFocus()
       else if (sv === "checkin") checkinSheet.checkinKeysRef.forceActiveFocus()
@@ -4402,7 +4405,7 @@ Item {
     var v = root.centerView
     if (v === "dash") return dash
     if (v === "keys") return keysSheet
-    if (v === "settings") return root.settingsView === "notebook" ? notebookSheet : root.settingsView === "autonomy" ? autonomySheet
+    if (v === "settings") return root.settingsView === "model" ? modelSheet : root.settingsView === "notebook" ? notebookSheet : root.settingsView === "autonomy" ? autonomySheet
       : root.settingsView === "search" ? searchSheet : root.settingsView === "checkin" ? checkinSheet : settingsSheet
     return sheet
   }
@@ -5358,7 +5361,7 @@ Item {
   // The week's review is a row too, once there is one (2026-11-28: a link
   // ↑↓ passed over, which the page's own hint sent the student to).
   readonly property bool hasReview: !!root.agentChecks && (root.agentChecks.latest_review || "") !== ""
-  readonly property var settingsKinds: ["field", "notebook", "autonomy", "search", "checkin"]
+  readonly property var settingsKinds: ["field", "model", "notebook", "autonomy", "search", "checkin"]
     .concat(root.hasReview ? ["review"] : [], ["sound", "pointer"])
   readonly property int calendarCount: root.settingsState && root.settingsState.configured ? root.settingsState.calendars.length : 0
   property int settingsAsking: -1      // the calendar Del asked about, until Enter or Esc
@@ -5380,6 +5383,7 @@ Item {
   function changeSetting(kind) {
     root.used("setting", kind)        // by key: a click goes straight to its own
     if (kind === "calendar") root.fetchCalendar(root.settingsFocus)
+    else if (kind === "model") root.openModel()
     else if (kind === "notebook") root.openNotebook()
     else if (kind === "autonomy") root.openAutonomy()
     else if (kind === "search") root.openSearchFolders()
@@ -5606,6 +5610,26 @@ Item {
     var last = d.weeks.length > 0 ? d.weeks[d.weeks.length - 1] : null
     return d.due ? "this week: not answered yet" + (last && !last.skipped ? " · last: practical " + root.signed(last.pragmatic) + ", pleasant " + root.signed(last.hedonic) : "")
       : last.skipped ? "this week: skipped" : "this week: practical " + root.signed(last.pragmatic) + " · pleasant " + root.signed(last.hedonic)
+  }
+
+  // Which model answers (Settings → The agent, 2026-11-29): the first
+  // run's model question again (ModelSheet.qml), so a "not now" is undone,
+  // or the model changed, without editing config.json.
+  function openModel() {
+    root.settingsView = "model"
+    root.used("model")
+    Qt.callLater(modelSheet.setupRef.focusKeys)
+  }
+  function closeModel() {
+    root.settingsView = "main"
+    Qt.callLater(settingsSheet.focusActive)
+  }
+  function sayModel() {
+    var m = svc.config && svc.config.model !== undefined ? String(svc.config.model) : ""
+    if (m === "none") return "No model: the agent is off"
+    var by = m.indexOf("claude-code/") === 0 ? "Claude Code" : m.indexOf("codex/") === 0 ? "Codex"
+      : m.indexOf("antigravity/") === 0 ? "Antigravity" : "opencode"
+    return "Answering through " + by + (m !== "" ? " (" + m + ")" : "")
   }
 
   function openAutonomy() {
@@ -10514,6 +10538,9 @@ Item {
   Service {
     id: svc
     onConfiguredChanged: root.afterSetup()
+    // A model chosen in Settings after "not now" (it is open only then, not
+    // while the page starts): what the agent's side reads at the start, read now.
+    onAgentModelChanged: if (agentModel && root.settingsOpen) { agent.reload(); root.loadHorizon() }
     // Another note in the sheet: the whole of it (a project's part is
     // asked for again by openSection, once it has loaded).
     onFilePathChanged: editor.focusTag = ""
@@ -11789,6 +11816,8 @@ Item {
 
     // What the agent may do: Settings' third view. (AutonomySheet.qml)
     AutonomySheet { id: autonomySheet; page: root }
+    // Which model answers: Settings' view of the first run's model question. (ModelSheet.qml)
+    ModelSheet { id: modelSheet; page: root; svc: svc }
     // How it feels, once a week: Settings' fourth view. (CheckinSheet.qml)
     CheckinSheet { id: checkinSheet; page: root }
 

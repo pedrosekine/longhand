@@ -104,6 +104,9 @@ def main() -> int:
     check(ms["claude"]["signedIn"] is False and ms["claude"]["model"] == "claude-code/sonnet", f"Claude Code with no sign-in ({ms['claude']})")
     check(ms["codex"]["signedIn"] is False and ms["codex"]["signIn"] == "login" and ms["codex"]["model"] == "codex/" + firstrun.CODEX_MODEL,
           f"Codex not signed in for Longhand, and the page can sign it in ({ms['codex']})")
+    check(ms["claude"]["signIn"] == "login", f"…Claude Code signed in from the page too, in the browser ({ms['claude']})")
+    check(ms["opencode"]["signIn"] == "terminal" and ms["opencode"]["signInCommand"] == "opencode auth login",
+          f"…opencode in a terminal: it asks which provider ({ms['opencode']})")
     check(ms["opencode"]["signedIn"] is False and ms["opencode"]["model"] == "", f"opencode with no key ({ms['opencode']})")
     (home / ".claude").mkdir()
     (home / ".claude" / ".credentials.json").write_text("{}")
@@ -151,6 +154,125 @@ def main() -> int:
           and json.loads((worded / ".obsidian" / "daily-notes.json").read_text())["format"] == "YYYY-MM-DD",
           "…with Obsidian's old settings kept beside them")
 
+    # --- the model, later (Settings → The agent)
+    mp = tmp / "m1" / "config.json"
+    firstrun.write(mp, str(top), {}, "none")
+    mine = json.loads(mp.read_text())
+    mine["languages"] = ["Português"]                         # the person's own edit, kept
+    mp.write_text(json.dumps(mine, indent=2, ensure_ascii=False) + "\n")
+    said = firstrun.set_model(mp, "codex/gpt-test")
+    after = json.loads(mp.read_text())
+    check(said["was"] == "none" and said["changed"] and after["model"] == "codex/gpt-test" and after["variant"] == "high",
+          f"none → Codex: the model and its effort ({said}, {after.get('variant')})")
+    check(after["daily"]["template"] == firstrun.TEMPLATE and said["template"] == firstrun.TEMPLATE,
+          f"…Longhand's daily template, which the first run left out with no model ({after['daily']})")
+    check({k: v for k, v in after.items() if k not in ("model", "variant", "daily")} == {k: v for k, v in mine.items() if k not in ("model", "daily")}
+          and after["languages"] == ["Português"], "…and nothing else of the person's changed")
+    check(json.loads((tmp / "m1" / "config.json.bak").read_text()) == mine and not (tmp / "m1" / "config.json.tmp").exists(),
+          "…the config as it was kept first, the new one written whole")
+    said = firstrun.set_model(mp, "codex/gpt-test")
+    check(not said["changed"] and said["backup"] == "", "the same model again: nothing written")
+    firstrun.set_model(mp, "prov/m-1")
+    after = json.loads(mp.read_text())
+    check(after["model"] == "prov/m-1" and "variant" not in after and after["daily"]["template"] == firstrun.TEMPLATE,
+          "Codex → an opencode model: no effort from here, the template left as it is")
+    firstrun.set_model(mp, "none")
+    check(json.loads(mp.read_text())["model"] == "none", "a model → none: the agent off again")
+    mine = json.loads(mp.read_text())
+    mine["daily"]["template"] = "tpl/mine"
+    mp.write_text(json.dumps(mine))
+    firstrun.set_model(mp, "claude-code/sonnet")
+    check(json.loads(mp.read_text())["daily"]["template"] == "tpl/mine", "…and back to a model: the person's own template kept")
+    try:
+        firstrun.set_model(tmp / "nowhere.json", "codex/x")
+        check(False, "no config: refused")
+    except FileNotFoundError:
+        check(not (tmp / "nowhere.json").exists(), "no config to change: refused, nothing made")
+    (tmp / "broken.json").write_text("{nope")
+    try:
+        firstrun.set_model(tmp / "broken.json", "codex/x")
+        check(False, "a broken config: refused")
+    except ValueError:
+        check((tmp / "broken.json").read_text() == "{nope" and not (tmp / "broken.json.bak").exists(),
+              "a config that does not read: refused, left as it is")
+
+    # --- Tab in the typed path
+    fs = tmp / "Folders"
+    for name in ("Alpha", "Alphabet", "Beta", ".hidden"):
+        (fs / name).mkdir(parents=True)
+    (fs / "Alfile.md").write_text("")
+    # The paths are this system's, so the platform is too: Linux's rules
+    # where it is Linux, a Mac's where it is a Mac, Windows' on Windows.
+    plat = "windows" if WINDOWS else "macos" if sys.platform == "darwin" else "linux"
+    base = fs.as_posix()
+    c = firstrun.complete(base + "/Al", platform=plat)
+    check(c == {"text": base + "/Alpha", "matches": ["Alpha", "Alphabet"]}, f"Tab: as far as the folders agree; files left out ({c})")
+    c = firstrun.complete(base + "/B", platform=plat)
+    check(c == {"text": base + "/Beta/", "matches": ["Beta"]}, f"…one folder: all of it, and on into it ({c})")
+    check(firstrun.complete(base + "/", platform=plat)["matches"] == ["Alpha", "Alphabet", "Beta"], "…a hidden folder only when its dot is typed")
+    check(firstrun.complete(base + "/.h", platform=plat)["text"] == base + "/.hidden/", "…as it is then")
+    c = firstrun.complete(base + "/al", platform=plat)
+    if plat == "linux":
+        check(c["matches"] == [], "…case counts on Linux")
+        c = firstrun.complete(base + "/al", platform="macos")
+    check(c["text"] == base + "/Alpha" and len(c["matches"]) == 2, f"…not on a Mac or Windows, and the folder's own case is given ({c})")
+    if WINDOWS:
+        c = firstrun.complete(str(fs) + "\\B", platform="windows")
+        check(c["text"] == base + "/Beta/", f"…Windows' backslashes read, / given back ({c})")
+    (home / "Notes").mkdir()
+    c = firstrun.complete("~/No", {"HOME": str(home)}, plat)
+    check(c["text"] == "~/Notes/", f"…~ stays ~ ({c})")
+    check(firstrun.complete("Notes", {"HOME": str(home)}, plat) == {"text": "Notes", "matches": []}, "…a relative path: nothing guessed")
+    check(firstrun.complete(base + "/Zz", platform=plat) == {"text": base + "/Zz", "matches": []}, "…no match: as typed")
+
+    # --- a sign-in in a terminal
+    marker = tmp / "sign" / "done"
+    marker.parent.mkdir()
+    cmd, files = firstrun.terminal_command(["/x/opencode", "auth", "login"], marker, "macos")
+    check(cmd[0] == "osascript" and 'tell application "Terminal"' in cmd and str(marker.parent / "sign-in.sh") == cmd[-1]
+          and "/x/opencode auth login; echo $? > " in next(iter(files.values())), f"a Mac: Terminal.app, running the sign-in ({cmd})")
+    cmd, files = firstrun.terminal_command(["C:/x/opencode.cmd", "auth", "login"], marker, "windows")
+    body = next(iter(files.values()))
+    check(cmd[:3] == ["cmd.exe", "/c", "start"] and "powershell.exe" in cmd and cmd[-1].endswith("sign-in.ps1")
+          and "& 'C:/x/opencode.cmd' 'auth' 'login'" in body and "Set-Content -LiteralPath" in body,
+          f"Windows: PowerShell in a window of its own ({cmd})")
+    tbin = tmp / "tbin"
+    tbin.mkdir()
+    if not WINDOWS:
+        launcher = tbin / "omarchy-launch-floating-terminal-with-presentation"
+        launcher.write_text('#!/bin/sh\n(sleep 0.3; sh -c "$*") >/dev/null 2>&1 &\n')
+        launcher.chmod(0o755)
+        (tbin / "signin").write_text("#!/bin/sh\nexit 3\n")
+        (tbin / "signin").chmod(0o755)
+        cmd, _ = firstrun.terminal_command(["signin"], marker, "linux", {"PATH": str(tbin)})
+        check(cmd[0] == str(launcher), f"Omarchy: its floating terminal ({cmd})")
+        code = firstrun.in_terminal([str(tbin / "signin")], "linux", {"PATH": str(tbin) + os.pathsep + os.environ.get("PATH", "")},
+                                    timeout=20, poll=0.1)
+        check(code == 3, f"…waited for, its exit code given back ({code})")
+    try:
+        firstrun.terminal_command(["signin"], marker, "linux", {"PATH": str(tmp / "empty")})
+        check(False, "no terminal: said")
+    except FileNotFoundError as e:
+        check("signin" in str(e), f"no terminal at all: said, with the command to run ({e})")
+
+    # --- the system's folder picker
+    check(firstrun.pick_command("linux") == [], "Linux: no picker, the path is typed")
+    mac = firstrun.pick_command("macos")
+    check(mac[0] == "osascript" and "choose folder" in mac[-1], f"a Mac: choose folder ({mac})")
+    win = firstrun.pick_command("windows", {"PATH": str(tmp / "empty")})
+    check(win[0] == "powershell.exe" and "-STA" in win and "FolderBrowserDialog" in win[-1] and "TopMost = $true" in win[-1],
+          f"Windows: its folder dialog, owned by a form on top ({win[:3]})")
+
+    class Ran:
+        def __init__(self, code, out):
+            self.returncode, self.stdout = code, out.encode("utf-8")
+    said = lambda code, out, plat: firstrun.pick_folder(plat, {}, run=lambda *a, **k: Ran(code, out))  # noqa: E731
+    check(said(0, "/Users/me/Notes/\n", "macos") == "/Users/me/Notes", "a Mac's answer: the path, no slash at its end")
+    check(said(1, "", "macos") == "", "…closed: nothing")
+    check(said(0, "C:\\Users\\me\\Notes", "windows") == "C:/Users/me/Notes", "Windows' answer: with / between its parts")
+    check(said(0, "D:\\", "windows") == "D:/", "…a drive's top kept as it is")
+    check(said(0, "", "windows") == "", "…cancelled: nothing")
+
     # --- the runner, with no config, then with "none"
     xdg = tmp / "x"
     run_env = dict(os.environ, XDG_CONFIG_HOME=str(xdg / "config"), XDG_STATE_HOME=str(xdg / "state"), HOME=str(home),
@@ -177,6 +299,24 @@ def main() -> int:
                        stdin=subprocess.DEVNULL, timeout=60)
     check("none chosen yet: the agent is off" in r.stdout and "model route" not in r.stdout,
           f"the doctor: the agent off, no route asked for ({r.stdout[:400]})")
+    r = subprocess.run([sys.executable, str(AGENT), "setup", "model"], env=run_env, capture_output=True, text=True,
+                       stdin=subprocess.DEVNULL, timeout=60)
+    check(r.returncode == 2 and "needs --model" in r.stderr, f"`setup model` with no model named: refused ({r.stderr.strip()})")
+    r = subprocess.run([sys.executable, str(AGENT), "setup", "model", "--model", "prov/m-1"], env=run_env, capture_output=True,
+                       text=True, stdin=subprocess.DEVNULL, timeout=60)
+    out = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 and r.stdout.strip() else {}
+    cfg = json.loads((xdg / "config" / "longhand" / "config.json").read_text())
+    check(r.returncode == 0 and out.get("was") == "none" and out.get("model") == "prov/m-1" and cfg["model"] == "prov/m-1",
+          f"`setup model`: the model changed, said in one line of JSON ({r.stdout[-200:]} {r.stderr[-200:]})")
+    check((notes / "agents" / "longhand").is_dir() and (notes / "agents" / "longhand" / "templates" / "daily.md").is_file()
+          and (xdg / "config" / "opencode" / "agent" / "longhand.md").is_file(),
+          "…from none: what `install` makes, the agent's folders, its definitions and the daily template")
+    r = subprocess.run([sys.executable, str(AGENT), "setup", "complete", "--path", base + "/B"], env=run_env, capture_output=True,
+                       text=True, stdin=subprocess.DEVNULL, timeout=60)
+    check(r.returncode == 0 and json.loads(r.stdout)["text"] == base + "/Beta/", f"`setup complete` ({r.stdout.strip()})")
+    r = subprocess.run([sys.executable, str(AGENT), "setup", "login", "--route", "claude"], env=dict(run_env, PATH=str(tmp / "empty")),
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    check(r.returncode == 2 and "Claude Code is not installed" in r.stderr, f"a sign-in with the program not there: said ({r.stderr.strip()})")
 
     # --- tools/install: shell.json, and the doctor's features
     loader = importlib.machinery.SourceFileLoader("longhand_install_probe", str(ROOT / "tools" / "install"))

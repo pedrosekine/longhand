@@ -313,6 +313,13 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Forget the picked note, or take a correction back (it asks first) | `Del` · `Backspace` | in what the agent knows |
 | In settings and its sheets: a few rows up or down | `PgUp` · `PgDn` | |
 
+## The first run
+
+| | Keys | Works |
+|---|---|---|
+| In the folder's path: complete the folder's name (several: they are listed) | `Tab` | in the first run's questions, and the model's from Settings |
+| In the folder's path: choose it in Explorer (on a Mac and Windows) | `Ctrl+B` | in the first run's questions, and the model's from Settings |
+
 ## Typing (the text field's own, not changeable)
 
 | | Keys | Works |
