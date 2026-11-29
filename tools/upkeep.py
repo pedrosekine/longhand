@@ -591,13 +591,31 @@ def remove(path: pathlib.Path, say) -> None:
         say(f"not removed: {path} ({e.strerror or e})")
 
 
+def interactive() -> bool:
+    """Whether a person can answer on stdin. On Windows NUL (a pipe from
+    nowhere, `stdin=DEVNULL`) says isatty() too, being a character device;
+    a console's handle is the one GetConsoleMode answers for."""
+    if sys.stdin is None or not sys.stdin.isatty():
+        return False
+    if not WINDOWS:
+        return True
+    try:
+        import ctypes
+        import msvcrt
+        handle = msvcrt.get_osfhandle(sys.stdin.fileno())
+        mode = ctypes.c_ulong()
+        return bool(ctypes.windll.kernel32.GetConsoleMode(ctypes.c_void_p(handle), ctypes.byref(mode)))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def declined(what: str, say, ask: bool = True) -> bool:
     """From a terminal, `longhand uninstall` asks once before it removes
     anything, the same on every system (2026-11-29: macOS, Windows and
     other Linux desktops removed at once). True when the answer was not
     yes: nothing is removed, and that is said. No terminal, or `--yes`:
     not asked."""
-    if not ask or sys.stdin is None or not sys.stdin.isatty():
+    if not ask or not interactive():
         return False
     try:
         answer = input(f"Take Longhand off this computer ({what})?\nYour notes and settings stay. [y/N] ")
