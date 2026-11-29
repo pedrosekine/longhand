@@ -236,8 +236,14 @@ def whats_new():
 def changelog():
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     heads = [line for line in text.splitlines() if line.startswith("## ")]
-    check(heads[:2] == ["## Unreleased", "## v0.1.0 — 2026-11-29"], f"CHANGELOG.md: Unreleased, then v0.1.0, newest first ({heads[:2]})")
-    check(updates.section(text, "v0.1.0") != "" and updates.section(text, "Unreleased") != "", "…each with words")
+    # Its shape, not its words, which every release changes (2026-11-29,
+    # v0.2.0): Unreleased first (empty just after a release), then each
+    # release, newest first, each with words.
+    tags = [h[3:].split(" ")[0] for h in heads[1:]]
+    check(heads[:1] == ["## Unreleased"] and "v0.1.0" in tags, f"CHANGELOG.md: Unreleased first, then the releases ({heads[:3]})")
+    check(all(updates.parse(t) for t in tags) and [updates.parse(t) for t in tags] == sorted((updates.parse(t) for t in tags), reverse=True),
+          f"…newest first ({tags})")
+    check(all(updates.section(text, t) != "" for t in tags), "…each with words")
     r = subprocess.run([sys.executable, str(ROOT / "tools" / "updates.py"), "--changelog", "v0.1.0"], capture_output=True,
                        text=True, stdin=subprocess.DEVNULL, encoding="utf-8")
     check(r.returncode == 0 and r.stdout.strip() == updates.section(text, "v0.1.0"), "--changelog v0.1.0: the release's notes")
