@@ -4490,6 +4490,12 @@ Item {
   }
   // Cmd+M on a Mac: the window to the Dock, as every Mac app's Window menu
   // has it (Longhand has no such menu: the page answers it here).
+  // A Mac's Window → Zoom: the window to the screen's room and back, as
+  // its title bar's double click does.
+  function zoomWindow() {
+    if (root.overlayOpen || !root.windowOpen || win.visibility === Window.FullScreen) return
+    win.visibility = win.visibility === Window.Maximized ? Window.Windowed : Window.Maximized
+  }
   function minimizeWindow() {
     if (root.overlayOpen || !root.windowOpen || win.visibility === Window.FullScreen) return
     win.showMinimized()
