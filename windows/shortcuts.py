@@ -22,13 +22,16 @@ users, nothing that needs an administrator):
   venv's Scripts folder itself: that would put its python.exe, pip.exe and
   pyside6-*.exe on PATH too. A copy is enough: each launcher holds the
   path of the python.exe it starts, and runs the script in the repo, so a
-  pull is still the update (`with_path=False`, `--no-path`, leaves this out).
+  pull is still the code's update, and `longhand update` the whole one
+  (`with_path=False`, `--no-path`, leaves this out).
 
 `longhand uninstall` takes them away, and the icon: the copies, and the
 folder off PATH when nothing else is left in it (uv puts its tools there too).
 It quits the Longhand running first, deletes a copy that is running (itself,
 typed in a terminal) once it ends, and says what it leaves: the notes, the
-config, the state folder, Longhand's Python and the code (2026-11-29).
+config, the state folder, Longhand's Python and the code (2026-11-29). The
+agent's definitions in opencode's folder go too, and what is left is said
+in the same words on every system (tools/upkeep.py).
 
 Where they go can be moved for a test: APPDATA (the Start menu is under
 it), XDG_STATE_HOME (the icon), LONGHAND_RUN_KEY (the key under
@@ -445,22 +448,20 @@ def quit_running(wait: float = 5.0) -> bool:
     return True
 
 
+def _upkeep():
+    """tools/upkeep.py: what every system's uninstall says it leaves, and the
+    agent's definitions it takes away (2026-11-29)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("longhand_upkeep", REPO / "tools" / "upkeep.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def left_behind() -> list[str]:
     """What uninstall leaves, so that nothing surprises: the person's own,
-    and what a reinstall would use again."""
-    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "longhand"
-    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "longhand"
-    vault = ""
-    try:
-        vault = str(json.loads((config / "config.json").read_text(encoding="utf-8")).get("vault") or "")
-    except (OSError, ValueError, AttributeError):
-        pass
-    lines = [f"  your notes: {os.path.expanduser(vault)}" if vault else "",
-             f"  the config: {config}" if config.exists() else "",
-             f"  Longhand's state (the agent's runs, the icon's folder, host.log): {state}" if state.exists() else "",
-             f"  Longhand's Python: {Path(sys.prefix)}" if sys.prefix != getattr(sys, "base_prefix", sys.prefix) else "",
-             f"  the code: {REPO}"]
-    return [line for line in lines if line]
+    and what a reinstall would use again (the same on every system)."""
+    return _upkeep().left_behind()
 
 
 def install(with_autostart: bool = True, out=None, with_path: bool = True) -> int:
@@ -508,7 +509,7 @@ def uninstall(out=None) -> int:
         set_autostart(False)
         say("no longer started with the session")
     remove_commands(say)
-    say("left as they are (delete them yourself to remove everything):")
-    for line in left_behind():
-        say(line)
+    upkeep = _upkeep()
+    upkeep.remove_agent_definitions(say)
+    upkeep.say_left_behind(say)
     return 0

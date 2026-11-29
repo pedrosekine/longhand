@@ -1,0 +1,433 @@
+#!/usr/bin/env python3
+"""upkeep — `longhand update` and `longhand uninstall`, the same words on
+every system (2026-11-29; docs/install.md).
+
+Until then nothing updated Longhand as a whole. On Omarchy the commands are
+links into the checkout but the plugins are copies (tools/install-plugins),
+so a `git pull` left the page as it was; on macOS and Windows a Longhand
+running kept the old code, and a dependency changed needed `pip install`
+again. Nothing said so. And on Linux nothing took Longhand away.
+
+`longhand update` (cli/longhand on Omarchy, the host's `longhand` on macOS
+and Windows):
+  1. Refuses, saying why, when the checkout has changes of the person's own
+     (commit or stash them), is on no branch, or its branch follows no
+     remote one; then `git pull --ff-only`, which refuses a branch that has
+     moved on both sides.
+  2. On macOS and Windows, quits the Longhand running (what is typed is
+     saved as it quits), so nothing of the old code holds a file pip would
+     replace.
+  3. `tools/install --no-open` again, which is idempotent: the plugins
+     copied and the links made again, `pip install -e` (quiet; only what
+     changed is fetched), `longhand-agent install` when the config has a
+     model (it refreshes the agent's definitions; a prompt changed that has
+     not passed its eval cases is held back, as always), then the doctor.
+     The person's earlier choices are kept: no start with the session, or
+     no commands on PATH, when those are not there now.
+  4. Starts Longhand again where it was running (in the menu bar or the
+     tray). On Omarchy nothing is restarted: the shell picks up a plugin
+     changed in its folder by itself, and the page reloads.
+  5. Says the commits, old → new.
+
+`longhand uninstall` on Linux (macOS and Windows have theirs in
+macos/shortcuts.py and windows/shortcuts.py) takes away what tools/install
+and the page put outside the checkout, and only what is Longhand's:
+  - the keys the page keeps in Hyprland (hyprkeys.py release: longhand.lua
+    gone, bindings.lua as it was, the person's own lines it commented out
+    back);
+  - the three plugins in shell.json's plugins[] and bar.layout (the file as
+    it was kept beside it first, as tools/install does), and their folders;
+  - the launcher's entry and icon when they are Longhand's (a link into
+    this checkout, or the entry tools/theme_icon.py writes), the themed
+    icons, and theme_icon's theme-set hook;
+  - the links in ~/.local/bin that point into this checkout;
+  - the agent's definitions in opencode's folder (`longhand-agent install`
+    writes them, on every system).
+With a terminal it asks once (y/N; `--yes` does not ask). Every uninstall
+then says what it leaves (`left_behind`): the notes, the config, the state
+folder, Longhand's Python, the checkout.
+"""
+from __future__ import annotations
+
+import datetime
+import importlib.util
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+WINDOWS = os.name == "nt"
+MACOS = sys.platform == "darwin"
+
+# What tools/install links into ~/.local/bin on Omarchy, by name.
+COMMANDS = ("pomo", "longhand-agent", "longhand-check", "longhand-read", "longhand-doctor", "longhand")
+PLUGINS = ("longhand.page", "longhand.pomo", "longhand.deadline")
+# What `longhand-agent install` writes into opencode's agent folder (cmd_install).
+AGENT_DEFINITIONS = ("longhand.md", "longhand-plan.md", "longhand-judge.md", "longhand-day.md")
+
+
+def _say(out):
+    return lambda line: print(line, file=out or sys.stdout, flush=True)
+
+
+def config_home() -> pathlib.Path:
+    return pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config")
+
+
+def state_home() -> pathlib.Path:
+    return pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local" / "state")
+
+
+def data_home() -> pathlib.Path:
+    return pathlib.Path(os.environ.get("XDG_DATA_HOME") or pathlib.Path.home() / ".local" / "share")
+
+
+# ------------------------------------------------------------ update
+
+
+def git(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
+
+
+def why_not_update() -> str:
+    """Why this checkout cannot be pulled as it is; "" when it can."""
+    if not shutil.which("git"):
+        return "git is not here, and the update is a `git pull`: install git, then `longhand update` again"
+    if git("rev-parse", "--git-dir").returncode != 0:
+        return f"{ROOT} is not a git checkout: Longhand updates by `git pull`"
+    branch = git("symbolic-ref", "-q", "--short", "HEAD").stdout.strip()
+    if not branch:
+        return (f"the checkout ({ROOT}) is on no branch (a commit or a tag is checked out): "
+                f"`git -C \"{ROOT}\" switch main`, then `longhand update` again")
+    if git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").returncode != 0:
+        return (f"the branch {branch} follows no remote branch: "
+                f"`git -C \"{ROOT}\" branch --set-upstream-to=origin/{branch}`, then `longhand update` again")
+    changed = [line[3:] for line in git("status", "--porcelain", "--untracked-files=no").stdout.splitlines() if line]
+    if changed:
+        shown = ", ".join(changed[:3]) + (f" and {len(changed) - 3} more" if len(changed) > 3 else "")
+        return (f"the checkout has changes of yours ({shown}): commit them, or `git -C \"{ROOT}\" stash`, "
+                "then `longhand update` again")
+    return ""
+
+
+def head() -> str:
+    return git("rev-parse", "--short", "HEAD").stdout.strip()
+
+
+def shortcuts():
+    """macos/shortcuts.py or windows/shortcuts.py, by its path (the two
+    share a name; longhand_host.mac_module)."""
+    folder = ROOT / ("macos" if MACOS else "windows")
+    if WINDOWS and str(folder) not in sys.path:
+        sys.path.insert(0, str(folder))          # its pyshim
+    spec = importlib.util.spec_from_file_location("longhand_upkeep_shortcuts", folder / "shortcuts.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def kept_choices() -> list[str]:
+    """The install's flags that keep what the person chose at install, on
+    macOS and Windows: not started with the session, the commands not on
+    PATH."""
+    if not (WINDOWS or MACOS):
+        return []
+    try:
+        sc = shortcuts()
+        flags = [] if sc.autostart() else ["--no-autostart"]
+        placed = sc.bin_dir() / ("longhand.exe" if WINDOWS else "longhand")
+        if not (placed.exists() or placed.is_symlink()):
+            flags.append("--no-path")
+        return flags
+    except Exception:  # noqa: BLE001 — the install's defaults, then
+        return []
+
+
+def console_python() -> str:
+    """The Python to run the install with: on Windows the console one
+    beside pythonw.exe (`longhand` is a program with no console)."""
+    exe = pathlib.Path(sys.executable)
+    if WINDOWS and exe.stem.lower() == "pythonw" and exe.with_name("python.exe").is_file():
+        return str(exe.with_name("python.exe"))
+    return sys.executable
+
+
+def quit_running() -> bool:
+    """The Longhand running on macOS or Windows asked to quit; whether one
+    ran. On Windows in a process of its own: the question goes through Qt,
+    whose files pip may have to replace once this one holds them."""
+    try:
+        if MACOS:
+            return shortcuts().quit_running()
+        if WINDOWS:
+            code = (f"import sys; sys.path.insert(0, {str(ROOT / 'windows')!r}); import shortcuts; "
+                    "sys.exit(0 if shortcuts.quit_running() else 3)")
+            return subprocess.run([console_python(), "-c", code], stdin=subprocess.DEVNULL,
+                                  capture_output=True, timeout=60).returncode == 0
+    except (Exception, subprocess.SubprocessError):  # noqa: BLE001 — none to quit, then
+        pass
+    return False
+
+
+def start_again(say) -> None:
+    """Longhand again, in the menu bar or the tray, as it starts with the session."""
+    scripts = pathlib.Path(sys.executable).parent
+    exe = scripts / ("longhand.exe" if WINDOWS else "longhand")
+    try:
+        if WINDOWS:
+            flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            subprocess.Popen([str(exe), "--tray"], creationflags=flags, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            subprocess.Popen([str(exe), "--tray"], start_new_session=True, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        say("Longhand started again" + (" (by the clock)" if WINDOWS else " (in the menu bar)"))
+    except OSError as e:
+        say(f"Longhand did not start again ({e}): open it as you always do")
+
+
+def _passed_through(stream):
+    """A stream a child can write to directly, else None (the child's own)."""
+    try:
+        stream.fileno()
+        return stream
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def update(out=None) -> int:
+    say = _say(out)
+    problem = why_not_update()
+    if problem:
+        say(f"longhand update: {problem}. Nothing changed.")
+        return 1
+    old = head()
+    upstream = git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").stdout.strip()
+    say(f"git pull --ff-only ({upstream})")
+    r = git("pull", "--ff-only")
+    if r.returncode != 0:
+        say(f"longhand update: git pull --ff-only failed, nothing changed:\n{(r.stderr or r.stdout).strip()}\n"
+            f"(when the branch and {upstream} have each moved on, merge or rebase by hand, then `longhand update`)")
+        return 1
+    new = head()
+    running = (WINDOWS or MACOS) and quit_running()
+    if running:
+        say("quit the Longhand running: it starts again once updated")
+    print_to = _passed_through(out or sys.stdout)
+    code = subprocess.run([console_python(), str(ROOT / "tools" / "install"), "--no-open", *kept_choices()],
+                          stdin=subprocess.DEVNULL, stdout=print_to, stderr=print_to).returncode
+    if running:
+        start_again(say)
+    elif not (WINDOWS or MACOS):
+        say("the page reloads by itself: Omarchy's shell picks up the plugins changed in its folder (nothing restarted)")
+    if old == new:
+        say(f"\nLonghand was up to date ({new}); the install ran again all the same")
+    else:
+        count = git("rev-list", "--count", f"{old}..{new}").stdout.strip() or "?"
+        say(f"\nLonghand updated: {old} → {new} ({count} commit{'' if count == '1' else 's'})")
+    if code != 0:
+        say("the install did not end well: what it said is above (the doctor's last)")
+    return code
+
+
+# ------------------------------------------------------------ uninstall
+
+
+def left_behind() -> list[str]:
+    """What uninstall leaves, on every system, so that nothing surprises:
+    the person's own, and what a reinstall would use again."""
+    config = config_home() / "longhand"
+    state = state_home() / "longhand"
+    vault = ""
+    try:
+        vault = str(json.loads((config / "config.json").read_text(encoding="utf-8")).get("vault") or "")
+    except (OSError, ValueError, AttributeError):
+        pass
+    lines = [f"  your notes: {os.path.expanduser(vault)}" if vault else "",
+             f"  the config: {config}" if config.exists() else "",
+             f"  Longhand's state (the agent's runs, the timer, logs): {state}" if state.exists() else "",
+             f"  Longhand's Python: {pathlib.Path(sys.prefix)}" if sys.prefix != getattr(sys, "base_prefix", sys.prefix) else "",
+             f"  the code: {ROOT}"]
+    return [line for line in lines if line]
+
+
+def say_left_behind(say) -> None:
+    say("left as they are (delete them yourself to remove everything):")
+    for line in left_behind():
+        say(line)
+
+
+def remove_agent_definitions(say) -> None:
+    """The agent's definitions `longhand-agent install` wrote into
+    opencode's folder; nothing else of opencode's."""
+    folder = config_home() / "opencode" / "agent"
+    for name in AGENT_DEFINITIONS:
+        path = folder / name
+        try:
+            path.unlink()
+            say(f"removed {path}")
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            say(f"not removed: {path} ({e.strerror or e})")
+
+
+def into_checkout(path: pathlib.Path) -> bool:
+    """A link that points into this checkout."""
+    if not path.is_symlink():
+        return False
+    target = pathlib.Path(os.path.realpath(path))
+    return target == ROOT or ROOT in target.parents
+
+
+def unregister_plugins(xdg_cfg: pathlib.Path, say) -> None:
+    """The three ids out of shell.json's plugins[] and every bar.layout
+    section, the file as it was kept beside it first (register_plugins in
+    tools/install, the other way)."""
+    shell_json = xdg_cfg / "omarchy" / "shell.json"
+    try:
+        sh = json.loads(shell_json.read_text())
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError) as e:
+        say(f"{shell_json} could not be read ({e}): Longhand's plugins may still be named in it")
+        return
+    if not isinstance(sh, dict):
+        return
+
+    def ours(w):
+        return str(w.get("id") if isinstance(w, dict) else w) in PLUGINS
+
+    changed = False
+    if isinstance(sh.get("plugins"), list) and any(ours(p) for p in sh["plugins"]):
+        sh["plugins"] = [p for p in sh["plugins"] if not ours(p)]
+        changed = True
+    layout = (sh.get("bar") or {}).get("layout") if isinstance(sh.get("bar"), dict) else None
+    if isinstance(layout, dict):
+        for section, side in layout.items():
+            if isinstance(side, list) and any(ours(w) for w in side):
+                layout[section] = [w for w in side if not ours(w)]
+                changed = True
+    if not changed:
+        return
+    backup = shell_json.with_name(f"shell.json.bak-longhand-{datetime.datetime.now():%Y%m%d-%H%M%S}")
+    if backup.exists():                         # the install's, of this same second: kept too
+        backup = backup.with_name(backup.name + "-uninstall")
+    shutil.copy2(shell_json, backup)
+    tmp = shell_json.with_name("shell.json.tmp")
+    tmp.write_text(json.dumps(sh, indent=2, ensure_ascii=False) + "\n")
+    os.replace(tmp, shell_json)
+    say(f"switched off in {shell_json}: {', '.join(PLUGINS)} (the file as it was: {backup.name})")
+
+
+def launcher_ours(entry: pathlib.Path, icons: pathlib.Path) -> bool:
+    """The launcher's entry is Longhand's: a link into this checkout, or the
+    file tools/theme_icon.py writes (its Icon= in Longhand's icon folder, or
+    the repo's entry with only Icon= changed)."""
+    if entry.is_symlink():
+        return into_checkout(entry)
+    try:
+        text = entry.read_text(errors="replace")
+        repo = (ROOT / "launcher" / "longhand.desktop").read_text(errors="replace")
+    except OSError:
+        return False
+    if f"Icon={icons}" in text:
+        return True
+    strip = lambda s: [line for line in s.splitlines() if not line.startswith("Icon=")]  # noqa: E731
+    return strip(text) == strip(repo)
+
+
+def hyprkeys():
+    spec = importlib.util.spec_from_file_location("longhand_upkeep_hyprkeys", ROOT / "plugin-page" / "hyprkeys.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def remove(path: pathlib.Path, say) -> None:
+    try:
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+        say(f"removed {path}")
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        say(f"not removed: {path} ({e.strerror or e})")
+
+
+def uninstall(yes: bool = False, out=None) -> int:
+    """`longhand uninstall` on Linux (module docstring)."""
+    say = _say(out)
+    if not yes and sys.stdin is not None and sys.stdin.isatty():
+        try:
+            answer = input("Take Longhand off this computer (its commands, launcher entry, plugins and keys)?\n"
+                           "Your notes and settings stay. [y/N] ")
+        except EOFError:
+            answer = ""
+        if answer.strip().lower() not in ("y", "yes"):
+            say("nothing removed")
+            return 1
+    xdg_cfg, xdg_data, home = config_home(), data_home(), pathlib.Path.home()
+    code = 0
+
+    # 1. The keys the page keeps in Hyprland, the person's own lines back.
+    try:
+        done = hyprkeys().release()
+    except Exception as e:  # noqa: BLE001 — the rest is still taken away
+        done = f"error: {e}"
+    if done.startswith("error: "):
+        say(f"the page's Hyprland keys were not given back: {done[7:]}")
+        code = 1
+    elif done:
+        say(done)
+
+    # 2. The plugins: out of shell.json, then their folders.
+    unregister_plugins(xdg_cfg, say)
+    for pid in PLUGINS:
+        folder = xdg_cfg / "omarchy" / "plugins" / pid
+        if folder.exists() or folder.is_symlink():
+            remove(folder, say)
+
+    # 3. The launcher's entry and icon, the themed icons, the theme-set hook.
+    icons = state_home() / "longhand" / "icon"
+    entry = xdg_data / "applications" / "longhand.desktop"
+    if entry.exists() or entry.is_symlink():
+        if launcher_ours(entry, icons):
+            remove(entry, say)
+        else:
+            say(f"left: {entry} (not the one this checkout installed)")
+    icon = xdg_data / "icons" / "hicolor" / "scalable" / "apps" / "longhand.svg"
+    if into_checkout(icon):
+        remove(icon, say)
+    for themed in sorted(icons.glob("longhand-*.svg")) if icons.is_dir() else ():
+        remove(themed, say)
+    if icons.is_dir() and not any(icons.iterdir()):
+        icons.rmdir()
+    hook = home / ".config" / "omarchy" / "hooks" / "theme-set.d" / "longhand-icon"
+    try:
+        if str(ROOT / "tools" / "theme_icon.py") in hook.read_text(errors="replace"):
+            remove(hook, say)
+    except OSError:
+        pass
+
+    # 4. The commands: only the links into this checkout.
+    bindir = home / ".local" / "bin"
+    for name in COMMANDS:
+        path = bindir / name
+        if into_checkout(path):
+            remove(path, say)
+        elif path.is_symlink() and "longhand" in os.path.realpath(path):
+            say(f"left: {path} → {os.path.realpath(path)} (another checkout's)")
+
+    # 5. The agent's definitions.
+    remove_agent_definitions(say)
+
+    say("Longhand is off this computer.")
+    say_left_behind(say)
+    return code

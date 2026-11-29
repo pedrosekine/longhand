@@ -87,7 +87,10 @@ That brings PySide6 (6.12, the Qt the page is written for) and makes the
 commands beside `python.exe`: `pomo.exe`, `longhand-agent.exe`,
 `longhand-check.exe`, `longhand-read.exe`, `longhand-doctor.exe`
 (`longhand_launch.py`), and `longhand.exe`, the page. Each runs the
-script in the repo, so a pull is the update. The host puts that folder on
+script in the repo, so a pull is the code's update; `longhand update`
+is the whole one (the pull, `pip install -e windows` again, the
+launchers copied again, the Longhand running quit first and started
+again in the tray, then the doctor). The host puts that folder on
 its children's PATH. For a terminal, `longhand install` does what
 Omarchy's `tools/install` does with `~/.local/bin`: it copies the six
 launchers into `%USERPROFILE%\.local\bin` and adds that folder at the end
@@ -115,6 +118,7 @@ longhand quit
 
 ```powershell
 longhand install      # the commands on PATH, in the Start menu, and started with the session (in the tray)
+longhand update       # git pull, the install again, Longhand started again
 longhand uninstall
 longhand-doctor       # what is there and what is missing (tools/doctor), read-only
 ```
