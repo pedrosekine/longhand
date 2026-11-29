@@ -62,9 +62,17 @@ Window {
   }
 
   // The corner by the clock: top right under the menu bar on macOS, bottom
-  // right above the taskbar on Windows.
+  // right above the taskbar on Windows. On a Mac opened from its menu bar
+  // item, under that item (`anchorRect`, the item's place on the screen, set
+  // by windows/Main.qml): its right edge at the item's, as a menu bar
+  // item's own card hangs, kept on the screen.
+  property var anchorRect: null
   function place() {
-    root.x = Math.round(root.area.x + root.area.width - root.width - root.margin)
+    var right = root.area.x + root.area.width - root.margin
+    var a = root.anchorRect
+    if (Qt.platform.os === "osx" && a && a.width > 0 && a.x >= root.area.x && a.x < root.area.x + root.area.width)
+      right = Math.min(right, Math.max(root.area.x + root.margin + root.width, a.x + a.width))
+    root.x = Math.round(right - root.width)
     root.y = Qt.platform.os === "osx"
       ? Math.round(root.area.y + root.margin)
       : Math.round(root.area.y + root.area.height - root.height - root.margin)

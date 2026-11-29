@@ -20,6 +20,7 @@ LONGHAND_BIN.
 """
 from __future__ import annotations
 
+import functools
 import os
 import plistlib
 import shlex
@@ -68,6 +69,35 @@ def bin_dir() -> Path:
     return Path(os.environ.get("LONGHAND_BIN") or Path.home() / ".local" / "bin")
 
 
+def login_path() -> list[str]:
+    """The PATH a Terminal window has: the person's login shell asked once,
+    at install. Started from the Dock or at login, Longhand gets launchd's
+    bare PATH, which has none of what a shell's startup adds: nvm's, fnm's,
+    volta's, mise's or asdf's node, bun, pnpm, npm's global prefix — where
+    claude, codex and opencode are often installed (2026-11-29). Empty when
+    the shell cannot be asked, or in tests (LONGHAND_LOGIN_PATH stands in)."""
+    given = os.environ.get("LONGHAND_LOGIN_PATH")
+    if given is not None:
+        return [p for p in given.split(":") if p]
+    if sys.platform != "darwin":
+        return []
+    return list(_shell_path())
+
+
+@functools.lru_cache(maxsize=1)
+def _shell_path() -> tuple[str, ...]:
+    shell = os.environ.get("SHELL") or "/bin/zsh"
+    try:
+        r = subprocess.run([shell, "-l", "-i", "-c", 'printf "\n__LONGHAND_PATH__%s\n" "$PATH"'],
+                           capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return ()
+    for line in r.stdout.splitlines():
+        if line.startswith("__LONGHAND_PATH__"):
+            return tuple(p for p in line[len("__LONGHAND_PATH__"):].split(":") if p and os.path.isabs(p))
+    return ()
+
+
 def _default_path_env() -> str:
     parts = [
         str(Path(sys.executable).parent),
@@ -76,6 +106,7 @@ def _default_path_env() -> str:
         "/opt/homebrew/sbin",
         "/usr/local/bin",
         "/Library/TeX/texbin",
+        *login_path(),
         "/usr/bin",
         "/bin",
         "/usr/sbin",

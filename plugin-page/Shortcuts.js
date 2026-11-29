@@ -34,7 +34,7 @@ var places = {
   mention: "while @ or # lists tags, or @ blocks, tasks, notes and papers in the day's box",
   cue: "while a box's date lights up as it is typed",
   search: "in find (the note's, or a PDF's)",
-  switcher: "in the switcher (Ctrl+O)",
+  switcher: "in the switcher (" + (onMac ? "Cmd" : "Ctrl") + "+O)",
   dash: "in the dashboard",
   strip: "on the dashboard's course strip",
   calendar: "in the calendar",
@@ -85,8 +85,8 @@ var groups = [
 // a key a text field types or uses. Everything else works in its place.
 // docs/navigation.md has the whole model.
 var actions = [
-  { id: "zoomIn", group: "page", places: ["any"], does: "Zoom in (or Ctrl+wheel up)", keys: ["Ctrl+=", "Ctrl+Plus"] },
-  { id: "zoomOut", group: "page", places: ["any"], does: "Zoom out (or Ctrl+wheel down)", keys: ["Ctrl+-", "Ctrl+_"] },
+  { id: "zoomIn", group: "page", places: ["any"], does: "Zoom in (or " + (onMac ? "Cmd" : "Ctrl") + "+wheel up)", keys: ["Ctrl+=", "Ctrl+Plus"] },
+  { id: "zoomOut", group: "page", places: ["any"], does: "Zoom out (or " + (onMac ? "Cmd" : "Ctrl") + "+wheel down)", keys: ["Ctrl+-", "Ctrl+_"] },
   { id: "zoomReset", group: "page", places: ["any"], does: "Zoom back to 100%", keys: ["Ctrl+0"] },
   { id: "keys", group: "page", places: ["any"], does: "Show these keys", keys: ["Ctrl+/"] },
   // `?` where nothing is typed, as Gmail, Todoist and GitHub have it: in
@@ -466,8 +466,9 @@ var fixed = [
   { group: "typing", places: ["search", "chat", "switcher"], does: "Select all", show: ["Ctrl+A"], keys: ["Ctrl+A"] },
   { group: "typing", places: ["note"], does: "Let go of a selection (Esc again: close the overlay)", show: ["Esc"], keys: [] },
   { group: "typing", places: ["note", "search", "chat", "switcher"], does: "Copy, cut, paste", show: ["Ctrl+C", "Ctrl+X", "Ctrl+V"], keys: ["Ctrl+C", "Ctrl+X", "Ctrl+V"] },
-  { group: "typing", places: ["note", "search", "chat", "switcher", "strip", "mention", "cue"], does: "Delete a letter; a word with " + (onMac ? "Opt" : "Ctrl"),
-    show: ["Backspace", "Del", onMac ? "Alt+Backspace" : "Ctrl+Backspace"],
+  { group: "typing", places: ["note", "search", "chat", "switcher", "strip", "mention", "cue"],
+    does: onMac ? "Delete a letter; a word with Opt, to the line's start with Cmd" : "Delete a letter; a word with Ctrl",
+    show: onMac ? ["Backspace", "Del", "Alt+Backspace", "Ctrl+Backspace"] : ["Backspace", "Del", "Ctrl+Backspace"],
     keys: ["Backspace", "Del", "Ctrl+Backspace", "Ctrl+Del"].concat(onMac ? ["Alt+Backspace", "Alt+Del"] : []) },
   { group: "typing", places: [], does: "In a box that asks \"when?\": confirm, or leave it", show: ["Enter", "Esc"], keys: [] },
   // Every list in the page answers to the same few keys (2026-11-25, the
@@ -563,6 +564,35 @@ function canonical(s) {
   return compose(ctrl, alt, shift, meta, name)
 }
 
+// A key that types a character rather than being a key (2026-11-29, the
+// Mac pass): no Ctrl, Alt or Super; on Windows Ctrl and Alt together with
+// a character, which is AltGr (@, \, [, { on a German keyboard); on a Mac
+// Option with a character, as Option is how a Mac types what the keys do
+// not show (# on a British keyboard, [ ] | { } @ on a German one, – and
+// … on any). Cmd (Qt's Ctrl) and Control (Qt's Meta) never type.
+function types(event, mac) {
+  var m = event.modifiers & (CTRL | ALT | META)
+  var t = event.text || ""
+  var printable = t.length >= 1 && t >= " " && t !== "\u007f"
+  if (m === 0) return true
+  if (!printable) return false
+  if (mac === undefined ? onMac : mac) return m === ALT
+  return m === (CTRL | ALT)
+}
+
+// A key typed into the sheet's search, in the words the sheet shows: on a
+// Mac "cmd" is Qt's Ctrl and "ctrl" the Control key (Qt's Super), as
+// `show` names them, so "ctrl+opt+=" finds what is shown Ctrl+Opt+=.
+function typedKey(s) {
+  if (!onMac) return canonical(s)
+  var parts = String(s || "").split("+").map(function (p, i, all) {
+    if (i === all.length - 1) return p
+    var w = p.trim().toLowerCase()
+    return w === "ctrl" || w === "control" || w === "⌃" ? "Super" : w === "cmd" || w === "command" || w === "⌘" ? "Ctrl" : p
+  })
+  return canonical(parts.join("+"))
+}
+
 // A key as the sheet and the hints show it.
 var glyphs = { Up: "↑", Down: "↓", Left: "←", Right: "→", Plus: "+" }
 function show(seq) {
@@ -632,7 +662,18 @@ var macDefaults = {
   selectBlockStart: ["Ctrl+Alt+Shift+Up"],
   selectBlockEnd: ["Ctrl+Alt+Shift+Down"],
   noteStart: ["Ctrl+Up", "Ctrl+Home"],
-  noteEnd: ["Ctrl+Down", "Ctrl+End"]
+  noteEnd: ["Ctrl+Down", "Ctrl+End"],
+  // Option with a letter, a digit or a symbol types on a Mac (`types`):
+  // Opt+3 is # on a British keyboard, Opt+5…9 [ ] | { } on a German one.
+  // The page's Alt keys that are characters move off it (2026-11-29): a
+  // project is the Control key and its digit, as Mission Control numbers
+  // its desktops; the rest take Cmd beside Opt, which types nothing.
+  projectKey: ["Super+1", "Super+2", "Super+3", "Super+4", "Super+5", "Super+6", "Super+7", "Super+8", "Super+9"],
+  paneFlip: ["Ctrl+Alt+Z"],
+  dayPrev: ["Ctrl+Alt+[", "Ctrl+PgUp"],
+  dayNext: ["Ctrl+Alt+]", "Ctrl+PgDn"],
+  dayHelpful: ["Ctrl+Alt+="],
+  dayNotHelpful: ["Ctrl+Alt+-"]
 }
 // What macOS does with a key itself, for the sheet to refuse it there.
 var macOwn = {
@@ -648,6 +689,7 @@ var macOwn = {
   "Ctrl+Alt+D": "shows or hides the Dock",
   "Ctrl+Super+Q": "locks the screen",
   "Ctrl+Super+Space": "opens the emoji picker",
+  "Ctrl+Shift+Q": "logs out",
   "F11": "shows the desktop"
 }
 for (var mk in macDefaults)
@@ -675,9 +717,13 @@ function macText(event, mac) {
   if (opt && (k === LEFT || k === RIGHT || k === BACKSPACE || k === DELETE)) mods = CTRL | shift
   else if (cmd && (k === LEFT || k === RIGHT)) { key = k === LEFT ? HOME : END; mods = shift }
   else if (cmd && shift && (k === UP || k === DOWN)) { key = k === UP ? HOME : END; mods = CTRL | SHIFT }
+  // Cmd+⌫ to the line's start, Cmd+Del (Fn+Cmd+⌫) to its end, as every
+  // Mac text has them: plain keys, `lineDelete` telling the note to take
+  // the line's part (NoteEditor.key); at the line's edge, they join lines.
+  else if (cmd && !shift && (k === BACKSPACE || k === DELETE)) mods = 0
   if (mods < 0) return event
   return { key: key, modifiers: (m & ~(CTRL | ALT | SHIFT)) | mods, text: "", isAutoRepeat: !!event.isAutoRepeat,
-           count: 1, accepted: false, macFrom: event }
+           count: 1, accepted: false, macFrom: event, lineDelete: cmd && !shift && (k === BACKSPACE || k === DELETE) }
 }
 
 var changed = {}   // id → [keys], only what differs from the action's own
@@ -774,6 +820,13 @@ function digitFamily(seq) {
   return out
 }
 
+// The key that reaches the n-th project (1–9), as shown; "" when none does.
+function projectKeyLabel(n) {
+  var ks = keysOf("projectKey")
+  for (var i = 0; i < ks.length; i++) if (/[1-9]$/.test(ks[i]) && ks[i].slice(-1) === String(n)) return show(ks[i])
+  return ""
+}
+
 // Nine digits under one modifier ("Alt+1"…"Alt+9") draw as one pill
 // ("Alt+1…9") instead of nine that squeeze the row's words.
 function displayKeys(ks) {
@@ -798,7 +851,7 @@ function check(id, seq) {
   var seqs = [seq]
   if (id === "projectKey") {
     var fam = digitFamily(seq)
-    if (!fam) return { ok: false, reason: "project keys end in a digit 1–9 (Alt+1…9, Ctrl+Alt+1…9)", taken: [] }
+    if (!fam) return { ok: false, reason: "project keys end in a digit 1–9 (" + (onMac ? "Ctrl+1…9, Cmd+Opt+1…9" : "Alt+1…9, Ctrl+Alt+1…9") + ")", taken: [] }
     seqs = fam
   }
   var taken = []
@@ -807,13 +860,15 @@ function check(id, seq) {
     if (onMac && macOwnKeys[cur] !== undefined)
       return { ok: false, reason: show(cur) + " is macOS's own: it " + macOwnKeys[cur], taken: [] }
     var parts = cur.split("+")
-    var bare = parts.length === 1 || (parts.length === 2 && parts[0] === "Shift")
+    // On a Mac, Option with a character types it, as Shift does.
+    var mods = parts.slice(0, -1).filter(function (p) { return p !== "Shift" })
+    var bare = parts.length === 1 || (parts.length === 2 && parts[0] === "Shift") || (onMac && mods.length === 1 && mods[0] === "Alt")
     var printable = parts[parts.length - 1].length === 1 || parts[parts.length - 1] === "Space" || parts[parts.length - 1] === "Plus"
     if (bare && printable) {
       for (var i = 0; i < act.places.length; i++) {
         var p = act.places[i]
         if (p === "any" || typing[p])
-          return { ok: false, reason: show(cur) + " would be typed " + places[p] + " — add Ctrl or Alt", taken: [] }
+          return { ok: false, reason: show(cur) + " would be typed " + places[p] + (onMac ? " — add Cmd or Ctrl" : " — add Ctrl or Alt"), taken: [] }
       }
     }
     for (var f = 0; f < fixed.length; f++) {
@@ -897,7 +952,7 @@ function does(id) { return byId[id] ? byId[id].does : id }
 function rows(filter, outside) {
   var raw = String(filter || "").trim()
   var words = raw === "" ? [] : norm(raw).split(/\s+/).filter(function (w) { return w !== "" })
-  var wantKey = raw.indexOf("+") > 0 ? canonical(raw) : ""   // "super+alt+k" finds Alt+Super+K
+  var wantKey = raw.indexOf("+") > 0 ? typedKey(raw) : ""   // "super+alt+k" finds Alt+Super+K
   function keep(text, ks, extra) {
     if (words.length === 0) return true
     if (wantKey !== "") {
@@ -911,7 +966,7 @@ function rows(filter, outside) {
     for (var w = 0; w < words.length; w++) {
       var word = words[w]
       if (hay.indexOf(word) >= 0) continue
-      var wk = word.indexOf("+") > 0 ? canonical(word) : ""
+      var wk = word.indexOf("+") > 0 ? typedKey(word) : ""
       var matched = false
       if (wk !== "") {
         for (var m = 0; m < ks.length; m++) if (canonical(ks[m]) === wk) { matched = true; break }

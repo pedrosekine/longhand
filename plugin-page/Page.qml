@@ -8810,14 +8810,10 @@ Item {
   }
   // A key that types (2026-11-25): no Ctrl, Alt or Super — or Ctrl and Alt
   // together with a letter to show, which is AltGr on a Windows keyboard
-  // (@, \, [, { on a German one; measured on the ThinkPad). The page's
-  // own Ctrl+Alt keys (Ctrl+Alt+P) are read before anything types.
-  function typing(e) {
-    var m = e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)
-    if (m === 0) return true
-    var t = e.text || ""
-    return m === (Qt.ControlModifier | Qt.AltModifier) && t.length === 1 && t >= " "
-  }
+  // (@, \, [, { on a German one; measured on the ThinkPad), and on a Mac
+  // Option with one (2026-11-29). The page's own Ctrl+Alt keys
+  // (Ctrl+Alt+P) are read before anything types (Sc.types).
+  function typing(e) { return Sc.types(e) }
   // ⌕'s line of text (Dashboard.qml, 2026-11-13): what it holds is shown
   // at once, and the list narrowed to it a moment later, so the frame with
   // the letter is drawn before the list is worked out — the first letter
@@ -8875,6 +8871,11 @@ Item {
     return false
   }
   function typeInto(e) {
+    // Cmd+Backspace on a Mac: the whole line, as in every Mac text.
+    if (Sc.onMac && e.key === Qt.Key_Backspace && (e.modifiers & Qt.ControlModifier) && !(e.modifiers & Qt.AltModifier)) {
+      root.dashQuery = ""
+      return true
+    }
     // Ctrl+Backspace takes the word before the cursor, as in the note
     // (2026-11-13: it took a letter, so a search went letter by letter).
     if (e.key === Qt.Key_Backspace && (e.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
@@ -12795,8 +12796,8 @@ Item {
                     // A note the vault does not have is drawn faint; the
                     // hint says why, rather than offering to open it
                     // (2026-11-27).
-                    if (!root.linkKnown(l)) return root.tips([["No note “" + l.target + "” in the vault", ""], ["Edit it: Alt+click", ""]])
-                    return root.tips([["Open " + to, "followLink"], ["Edit it: Alt+click", ""]])
+                    if (!root.linkKnown(l)) return root.tips([["No note “" + l.target + "” in the vault", ""], ["Edit it: " + (Sc.onMac ? "Opt" : "Alt") + "+click", ""]])
+                    return root.tips([["Open " + to, "followLink"], ["Edit it: " + (Sc.onMac ? "Opt" : "Alt") + "+click", ""]])
                   }
                 }
               }
@@ -13239,7 +13240,7 @@ Item {
         spacing: root.sp(14)
         Text {
           textFormat: Text.PlainText
-          text: "Ctrl +"
+          text: Sc.onMac ? "Cmd +" : "Ctrl +"
           color: root.faint
           font.family: root.fontFamily
           font.styleName: root.fontStyle

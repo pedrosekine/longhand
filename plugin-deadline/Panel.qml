@@ -55,6 +55,8 @@ Panel {
   moduleName: "longhand.deadline"
   ipcTarget: "longhand.deadline"
 
+  // Cmd on a Mac, where Qt calls it Ctrl: what the hints name.
+  readonly property string cmd: Qt.platform.os === "osx" ? "Cmd" : "Ctrl"
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property color background: Commons.Color.menu.background
   function mix(a, b, t) { return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1) }
@@ -238,12 +240,12 @@ Panel {
   function hideItem(item) {
     root.changed(item, "hid", { status: "hidden" })
     svc.hide(item.id)
-    root.say("hid “" + item.title + "” · Ctrl+Z brings it back")
+    root.say("hid “" + item.title + "” · " + root.cmd + "+Z brings it back")
   }
   function cancelItem(item) {
     root.changed(item, "cancelled", { status: "cancelled" })
     svc.cancel(item.id)
-    root.say("cancelled “" + item.title + "” · Ctrl+Z brings it back")
+    root.say("cancelled “" + item.title + "” · " + root.cmd + "+Z brings it back")
   }
 
   // The tick, as the page's (2026-10-18): a short, soft sound when a
@@ -603,8 +605,8 @@ Panel {
               // The grade itself is on the right already: once there is one,
               // the button only says what it does.
               { col: 1, label: "grade", tip: row.item.grade ? "Change the grade (g)" : "Type the grade (g)" },
-              { col: 2, label: "hide", tip: "Keep the record, drop it from the list · Ctrl+Z brings it back" },
-              { col: 3, label: "✕", tip: "Cancel (x) · Ctrl+Z brings it back" }
+              { col: 2, label: "hide", tip: "Keep the record, drop it from the list · " + root.cmd + "+Z brings it back" },
+              { col: 3, label: "✕", tip: "Cancel (x) · " + root.cmd + "+Z brings it back" }
             ]
 
             HandButton {
@@ -868,7 +870,7 @@ Panel {
             ? "Enter saves the grade · Esc cancels"
             : root.shown.length === 0
               ? "w waiting · Tab the timer · Esc"
-              : "↑↓ ←→ move · Enter its line · Space or Ctrl+L done · g grade · x cancel · Ctrl+Z undo · Tab the timer" + (root.waiting.length > 0 ? " · w waiting" : "")
+              : "↑↓ ←→ move · Enter its line · Space or " + root.cmd + "+L done · g grade · x cancel · " + root.cmd + "+Z undo · Tab the timer" + (root.waiting.length > 0 ? " · w waiting" : "")
           color: root.faint
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption

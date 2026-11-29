@@ -205,14 +205,40 @@ def save_at_session_end(app, root):
     return listener, save
 
 
+def quit_on_term(app):
+    """On a Mac, SIGTERM is how Longhand is told to stop when it is not
+    asked through AppKit: `launchctl bootout` of its LaunchAgent, `kill`,
+    a script. Python's own answer is to end at once, past the page's save
+    timer; here it quits as Cmd+Q does, and aboutToQuit saves what is typed
+    (save_at_session_end). Python hears a signal only while it runs, and
+    under Qt's loop it runs only when Qt calls it: a timer calls it four
+    times a second. Returned, to be held."""
+    import signal
+    from PySide6.QtCore import QTimer
+
+    def asked(*_):
+        QTimer.singleShot(0, app.quit)
+
+    signal.signal(signal.SIGTERM, asked)
+    signal.signal(signal.SIGHUP, asked)
+    beat = QTimer()
+    beat.setInterval(250)
+    beat.timeout.connect(lambda: None)
+    beat.start()
+    return beat
+
+
 def main() -> int:
-    ap = argparse.ArgumentParser(prog="longhand", description="Longhand's page on Windows")
+    ap = argparse.ArgumentParser(prog="longhand", description=(
+        "Longhand's page on macOS" if MACOS else "Longhand's page on Windows"))
     ap.add_argument("command", nargs="?", choices=("summon", "toggle", "timer", "deadlines", "quit", "install", "uninstall"),
-                    help="what to ask of Longhand; timer, deadlines: the popup by the clock; "
-                         "install: the Start menu entry, Longhand started with the session, the commands on PATH")
+                    help=("what to ask of Longhand; timer, deadlines: the popup under the menu bar; "
+                          "install: Longhand.app, Longhand started at login, the commands on PATH") if MACOS else
+                         ("what to ask of Longhand; timer, deadlines: the popup by the clock; "
+                          "install: the Start menu entry, Longhand started with the session, the commands on PATH"))
     ap.add_argument("payload", nargs="?", default="", help='for summon and toggle: {"shape":"alongside"}, {"goto":"…"}')
     ap.add_argument("--overlay", action="store_true", help="the page over everything, instead of as a window")
-    ap.add_argument("--tray", action="store_true", help="start in the tray, nothing opened")
+    ap.add_argument("--tray", action="store_true", help="start in the menu bar, nothing opened" if MACOS else "start in the tray, nothing opened")
     ap.add_argument("--no-autostart", action="store_true", help="with install: not started with the session")
     ap.add_argument("--no-path", action="store_true",
                     help="with install: the commands not put on PATH (in ~/.local/bin), and taken off it")
@@ -336,6 +362,7 @@ def main() -> int:
         return 1
     roots = engine.rootObjects()               # held: let go of, PySide deletes the page with them
     ending = save_at_session_end(app, roots[0]) if resident else None  # noqa: F841  (held: the window Windows asks)
+    stopping = quit_on_term(app) if resident and MACOS else None  # noqa: F841  (held: the timer that lets Python hear it)
 
     def come_forward() -> None:
         """The page's window to the front, out of the taskbar as it was put

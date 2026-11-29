@@ -86,6 +86,12 @@ Item {
     var other = which === "timer" ? deadlinePanel : pomoPanel
     if (other.opened) other.close()
     var w = host.popupWindow(asked)
+    // On a Mac the card opens under its own icon in the menu bar, as a
+    // menu bar item's own card does (KeyboardPanel.place).
+    if (w && host.onMac) {
+      var g = (which === "timer" ? timerTray : deadlineTray).geometry
+      w.anchorRect = g && g.width > 0 ? Qt.rect(g.x, g.y, g.width, g.height) : null
+    }
     if (!asked.opened && w && Date.now() - w.lostAt < 400) return
     asked.toggle()
   }
@@ -161,6 +167,24 @@ Item {
 
   // ------------------------------------------------------------ the tray
 
+  // A Mac's menu bar (2026-11-29). A status item with a menu opens it on
+  // any click (Qt's QCocoaSystemTrayIcon: the menu takes the mouse down),
+  // so the timer's and the deadlines' clicks opened their menus over the
+  // cards they were for. There the menus are not handed to the items: a
+  // click is the item's own, as on Omarchy's bar and Windows' tray, and the
+  // right button (or Control-click) opens its menu at the pointer. The
+  // pictures are template images, drawn by macOS in the menu bar's own
+  // ink, so they read on a light or dark bar over any wallpaper.
+  readonly property bool onMac: Qt.platform.os === "osx"
+  function trayMenu(reason, menu) {
+    if (!host.onMac) return false
+    if (reason === Platform.SystemTrayIcon.Context || (reason === Platform.SystemTrayIcon.Trigger && Host.controlHeld())) {
+      menu.open()
+      return true
+    }
+    return false
+  }
+
   property int keysRead: 0
   function key(action) {
     host.keysRead
@@ -175,7 +199,7 @@ Item {
     host.keysRead
     var why = hostBridge.keyProblems().split("\n").filter(function (s) { return s !== "" })
     return why.length === 0 ? ""
-      : why[0] + (why.length > 1 ? " (and " + (why.length - 1) + " more)" : "") + " — Ctrl+/ in the page moves it"
+      : why[0] + (why.length > 1 ? " (and " + (why.length - 1) + " more)" : "") + (host.onMac ? " — Cmd+/" : " — Ctrl+/") + " in the page moves it"
   }
 
   readonly property string timerLine:pomo.phase === "idle" ? ""
@@ -230,37 +254,41 @@ Item {
     id: tray
     visible: hostResident
     icon.source: host.themedIcon !== "" ? host.themedIcon : Qt.resolvedUrl("../launcher/longhand.svg")
+    icon.mask: host.onMac
     // Windows cuts a tip at 127 characters: the agent's line first, it is
     // the one that asks for something.
     tooltip: ["Longhand", host.agentLine, host.timerLine, host.deadlineLine].filter(function (s) { return s !== "" }).join(" · ").slice(0, 127)
     // A click is the page as a window: the place to write. The middle
     // button is the timer's popup, as it is the timer's on the bar.
     onActivated: function (reason) {
+      if (host.trayMenu(reason, sealMenu)) return
       if (reason === Platform.SystemTrayIcon.Trigger || reason === Platform.SystemTrayIcon.DoubleClick) host.pinned()
       else if (reason === Platform.SystemTrayIcon.MiddleClick) host.popup("timer")
     }
 
-    menu: Platform.Menu {
-      Platform.MenuItem { text: "Today's note" + host.key("alongside"); onTriggered: host.pinned() }
-      // Each where it is: a reply in the note, what the agent asks on the
-      // dashboard (one line for both opened the note, which said "in the
-      // dashboard").
-      Platform.MenuItem { text: host.repliesLine; visible: host.repliesLine !== ""; onTriggered: host.pinned() }
-      Platform.MenuItem { text: host.asksLine; visible: host.asksLine !== ""; onTriggered: host.dashboard() }
-      Platform.MenuItem { text: "Quick overlay" + host.key("page"); onTriggered: host.toggle("{}") }
-      Platform.MenuItem { text: host.keyTrouble; visible: host.keyTrouble !== ""; onTriggered: host.pinned() }
-      Platform.MenuSeparator {}
-      Platform.MenuItem { text: host.timerAction + host.key("pomoToggle"); onTriggered: pomo.toggle() }
-      Platform.MenuItem { text: "Skip to the next" + host.key("pomoSkip"); visible: pomo.phase !== "idle"; onTriggered: pomo.skip() }
-      Platform.MenuItem { text: "Reset the timer"; visible: pomo.phase !== "idle"; onTriggered: pomo.reset() }
-      // The bar's two popups: the timer's (a length typed, the day's count)
-      // and the deadlines' (ticked, graded, opened in the note).
-      Platform.MenuItem { text: "Timer…" + host.key("pomoPopup"); onTriggered: host.popup("timer") }
-      Platform.MenuSeparator {}
-      Platform.MenuItem { text: (deadlines.nextItem ? deadlines.tooltipText : "Deadlines") + "…" + host.key("deadlines"); onTriggered: host.popup("deadlines") }
-      Platform.MenuSeparator {}
-      Platform.MenuItem { text: "Quit Longhand"; onTriggered: host.leave() }
-    }
+    menu: host.onMac ? null : sealMenu
+  }
+  Platform.Menu {
+    id: sealMenu
+    Platform.MenuItem { text: "Today's note" + host.key("alongside"); onTriggered: host.pinned() }
+    // Each where it is: a reply in the note, what the agent asks on the
+    // dashboard (one line for both opened the note, which said "in the
+    // dashboard").
+    Platform.MenuItem { text: host.repliesLine; visible: host.repliesLine !== ""; onTriggered: host.pinned() }
+    Platform.MenuItem { text: host.asksLine; visible: host.asksLine !== ""; onTriggered: host.dashboard() }
+    Platform.MenuItem { text: "Quick overlay" + host.key("page"); onTriggered: host.toggle("{}") }
+    Platform.MenuItem { text: host.keyTrouble; visible: host.keyTrouble !== ""; onTriggered: host.pinned() }
+    Platform.MenuSeparator {}
+    Platform.MenuItem { text: host.timerAction + host.key("pomoToggle"); onTriggered: pomo.toggle() }
+    Platform.MenuItem { text: "Skip to the next" + host.key("pomoSkip"); visible: pomo.phase !== "idle"; onTriggered: pomo.skip() }
+    Platform.MenuItem { text: "Reset the timer"; visible: pomo.phase !== "idle"; onTriggered: pomo.reset() }
+    // The bar's two popups: the timer's (a length typed, the day's count)
+    // and the deadlines' (ticked, graded, opened in the note).
+    Platform.MenuItem { text: "Timer…" + host.key("pomoPopup"); onTriggered: host.popup("timer") }
+    Platform.MenuSeparator {}
+    Platform.MenuItem { text: (deadlines.nextItem ? deadlines.tooltipText : "Deadlines") + "…" + host.key("deadlines"); onTriggered: host.popup("deadlines") }
+    Platform.MenuSeparator {}
+    Platform.MenuItem { text: "Quit Longhand"; onTriggered: host.leave() }
   }
 
   // The bar's other two widgets, each an icon of its own beside the seal,
@@ -284,6 +312,7 @@ Item {
     id: timerTray
     visible: hostResident
     icon.source: host.glyph("timer", host.timerGlyph, host.timerRole) || Qt.resolvedUrl("../launcher/longhand.svg")
+    icon.mask: host.onMac
     tooltip: ("Longhand timer · " + (host.timerLine || "not started")).slice(0, 127)
     // A click opens or closes its popup. A double click is that click and
     // then a keep-open: Windows sends the click before it, and the second
@@ -291,16 +320,19 @@ Item {
     // phase, as on Omarchy's bar; pausing is the menu's first line, where
     // the bar has it on the right button (Windows keeps that for the menu).
     onActivated: function (reason) {
+      if (host.trayMenu(reason, timerMenu)) return
       if (reason === Platform.SystemTrayIcon.Trigger) host.popup("timer")
       else if (reason === Platform.SystemTrayIcon.DoubleClick) host.keepOpen("timer")
       else if (reason === Platform.SystemTrayIcon.MiddleClick && pomo.phase !== "idle") pomo.skip()
     }
-    menu: Platform.Menu {
-      Platform.MenuItem { text: host.timerAction + host.key("pomoToggle"); onTriggered: pomo.toggle() }
-      Platform.MenuItem { text: "Skip to the next" + host.key("pomoSkip"); visible: pomo.phase !== "idle"; onTriggered: pomo.skip() }
-      Platform.MenuItem { text: "Reset the timer"; visible: pomo.phase !== "idle"; onTriggered: pomo.reset() }
-      Platform.MenuItem { text: "Timer…" + host.key("pomoPopup"); onTriggered: host.popup("timer") }
-    }
+    menu: host.onMac ? null : timerMenu
+  }
+  Platform.Menu {
+    id: timerMenu
+    Platform.MenuItem { text: host.timerAction + host.key("pomoToggle"); onTriggered: pomo.toggle() }
+    Platform.MenuItem { text: "Skip to the next" + host.key("pomoSkip"); visible: pomo.phase !== "idle"; onTriggered: pomo.skip() }
+    Platform.MenuItem { text: "Reset the timer"; visible: pomo.phase !== "idle"; onTriggered: pomo.reset() }
+    Platform.MenuItem { text: "Timer…" + host.key("pomoPopup"); onTriggered: host.popup("timer") }
   }
 
   // The deadlines: how far off the next one is (4d, 9h, 25m), "!" in the
@@ -314,14 +346,18 @@ Item {
     id: deadlineTray
     visible: hostResident
     icon.source: host.glyph("deadlines", host.deadlineGlyph, host.deadlineRole) || Qt.resolvedUrl("../launcher/longhand.svg")
+    icon.mask: host.onMac
     tooltip: ("Longhand deadlines · " + deadlines.tooltipText).slice(0, 127)
     onActivated: function (reason) {
+      if (host.trayMenu(reason, deadlineMenu)) return
       // A click only: a double click sends a click first (see the timer's).
       if (reason === Platform.SystemTrayIcon.Trigger) host.popup("deadlines")
       else if (reason === Platform.SystemTrayIcon.DoubleClick) host.keepOpen("deadlines")
     }
-    menu: Platform.Menu {
-      Platform.MenuItem { text: (deadlines.nextItem ? deadlines.tooltipText : "Deadlines") + "…" + host.key("deadlines"); onTriggered: host.popup("deadlines") }
-    }
+    menu: host.onMac ? null : deadlineMenu
+  }
+  Platform.Menu {
+    id: deadlineMenu
+    Platform.MenuItem { text: (deadlines.nextItem ? deadlines.tooltipText : "Deadlines") + "…" + host.key("deadlines"); onTriggered: host.popup("deadlines") }
   }
 }

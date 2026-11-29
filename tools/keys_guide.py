@@ -85,7 +85,11 @@ def code(k):
     return f"`` {k} ``" if "`" in k else f"`{k}`"
 
 
-def render(d, mine=False):
+def render(d, mine=False, platform=None):
+    # The prose in the system's words, as the tables are (Shortcuts.js show):
+    # Cmd on a Mac, where Qt calls it Ctrl.
+    cmd = "Cmd" if platform == "osx" else "Ctrl"
+    system = {"osx": "macOS", "windows": "Windows"}.get(platform, "Hyprland")
     lines = [
         "# Keys",
         "",
@@ -95,7 +99,7 @@ def render(d, mine=False):
         ("Every key the page answers to, with **your** keys from `keys.json` (moved ones marked •)."
          if mine else
          "Every key the page answers to, as it starts. Any of them can be moved in the page: "
-         "`Ctrl+/` (or **keys** at the foot of the sidebar) opens the same list, Enter on a row and the new key "
+         f"`{cmd}+/` (or **keys** at the foot of the sidebar) opens the same list, Enter on a row and the new key "
          "moves it. The keys you move are kept in `~/.config/longhand/keys.json`; "
          "`python3 tools/keys_guide.py --mine` prints this guide with them."),
         "",
@@ -104,8 +108,8 @@ def render(d, mine=False):
         "",
         "The keys that work **everywhere** (in a box you are typing in too) are the ones about the page "
         "itself and where you are in it: the zoom, these lists, the three panes and the page's shape. "
-        "The panes are the digits, left to right: `Ctrl+1` the sidebar, `Ctrl+2` the middle, "
-        "`Ctrl+3` the agent's pane; `Ctrl+\\` and `Ctrl+|` open and close the side ones. "
+        f"The panes are the digits, left to right: `{cmd}+1` the sidebar, `{cmd}+2` the middle, "
+        f"`{cmd}+3` the agent's pane; `{cmd}+\\` and `{cmd}+|` open and close the side ones. "
         "How focus moves between them is in "
         "[navigation.md](navigation.md).",
     ]
@@ -125,7 +129,7 @@ def render(d, mine=False):
         for h in hypr:
             mark = " •" if mine and h["changed"] else ""
             keys = " · ".join(code(k) for k in h["keys"]) or "no key"
-            lines.append(f"| {h['does']}{mark} | {keys} | everywhere (Hyprland) |")
+            lines.append(f"| {h['does']}{mark} | {keys} | everywhere ({system}) |")
     return "\n".join(lines) + "\n"
 
 
@@ -134,7 +138,9 @@ def main(argv):
         cfg = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config")
         path = cfg / "longhand" / "keys.json"
         mine = json.loads(path.read_text()) if path.exists() else {}
-        sys.stdout.write(render(read(mine), mine=True))
+        # Yours on this machine: in its keys and its words.
+        here = "osx" if sys.platform == "darwin" else "windows" if os.name == "nt" else None
+        sys.stdout.write(render(read(mine, platform=here), mine=True, platform=here))
         return 0
     text = render(read())
     if "--check" in argv:

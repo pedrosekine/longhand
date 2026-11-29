@@ -183,9 +183,37 @@ def diagnose() -> tuple[list[tuple[str, str, str]], bool]:
             rows.append(("warn", f"optional:{opt}", f"{found} is xpdf's, not poppler's: put poppler's first on PATH"))
         else:
             rows.append(("ok", f"optional:{opt}", found))
+    rows += _tex_rows()
 
     ok = not any(st == "fail" for st, _, _ in rows)
     return rows, ok
+
+
+# What a PDF export asks of LaTeX beyond xelatex itself: its own look
+# (agent/export.py, look_tex) and what pandoc's template loads whatever the
+# note holds. TeX Live and MacTeX have them all; BasicTeX, the small one a
+# Mac installs with `brew install --cask basictex`, lacks some, and nothing
+# fetches them on the way (MiKTeX does, on Windows: not checked there).
+TEX_PACKAGES = ("sectsty", "etoolbox", "xcolor", "fontspec", "unicode-math", "geometry", "setspace", "hyperref")
+
+
+def _tex_rows() -> list[tuple[str, str, str]]:
+    if WINDOWS or not _bin_found("xelatex"):
+        return []
+    kpsewhich = _bin_found("kpsewhich")
+    if not kpsewhich:
+        return []
+    try:
+        r = subprocess.run([kpsewhich, *(f"{p}.sty" for p in TEX_PACKAGES)], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    have = {pathlib.Path(line.strip()).stem for line in r.stdout.splitlines() if line.strip()}
+    missing = [p for p in TEX_PACKAGES if p not in have]
+    if not missing:
+        return [("ok", "PDF export (LaTeX)", "the packages it uses are installed")]
+    how = (f"`sudo tlmgr update --self && sudo tlmgr install {' '.join(missing)}`" if MACOS
+           else f"`tlmgr install {' '.join(missing)}` (or your distribution's texlive packages)")
+    return [("warn", "PDF export (LaTeX)", f"missing {', '.join(missing)} — {how}")]
 
 
 def _route_ready(program: str, cfg: dict) -> list[tuple[str, str, str]]:
@@ -345,10 +373,30 @@ def _macos_rows() -> list[tuple[str, str, str]]:
         rows.append(("warn", "Applications", f"no app bundle at {bundle} — run `longhand install`"))
     if started:
         rows.append(("ok", "at login", started))
+        loaded = _launch_agent_loaded(sc.AGENT_LABEL)
+        if loaded is False:
+            rows.append(("warn", "at login (loaded)", f"{sc.launch_agent_path()} is there but launchd has not loaded it "
+                                                     "— run `longhand install` again, or log out and in"))
     else:
         rows.append(("warn", "at login", "not started at login, so global keys work only once Longhand is opened "
                                          "— run `longhand install`"))
+    path = os.environ.get("PATH", "").split(os.pathsep)
+    local_bin = str(pathlib.Path.home() / ".local" / "bin")
+    if local_bin not in path and not any(shutil.which(name) for name in sc.COMMANDS):
+        rows.append(("warn", "PATH", f"{local_bin} is not on PATH: add `export PATH=\"$HOME/.local/bin:$PATH\"` to ~/.zshrc"))
     return rows
+
+
+def _launch_agent_loaded(label: str) -> bool | None:
+    """Whether launchd has the LaunchAgent loaded for this person; None when
+    it cannot be asked (not a Mac, a test's own folder)."""
+    if not MACOS or os.environ.get("LONGHAND_LAUNCH_AGENTS"):
+        return None
+    try:
+        r = subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/{label}"], capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.returncode == 0
 
 
 def main() -> int:

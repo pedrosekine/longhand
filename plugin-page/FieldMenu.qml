@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "Shortcuts.js" as Sc
 
 // The page's menu on a box typed in (2026-11-25, the second mouse pass): a
 // right click gives cut, copy, paste and select all, drawn as the note's
@@ -43,10 +44,10 @@ MouseArea {
     var ro = !!f.readOnly
     fm.page.used("edit-menu", "box")
     fm.page.editMenuAt(f, p.x, p.y, [
-      { text: "Cut", key: "Ctrl+X", enabled: has && !ro, run: function () { f.cut() } },
-      { text: "Copy", key: "Ctrl+C", enabled: has, run: function () { f.copy() } },
-      { text: "Paste", key: "Ctrl+V", enabled: !ro && f.canPaste, run: function () { if (fm.pasteFn) fm.pasteFn(); else f.paste() } },
-      { text: "Select all", key: "Ctrl+A", enabled: f.length > 0, run: function () { f.selectAll() } }
+      { text: "Cut", key: Sc.show("Ctrl+X"), enabled: has && !ro, run: function () { f.cut() } },
+      { text: "Copy", key: Sc.show("Ctrl+C"), enabled: has, run: function () { f.copy() } },
+      { text: "Paste", key: Sc.show("Ctrl+V"), enabled: !ro && f.canPaste, run: function () { if (fm.pasteFn) fm.pasteFn(); else f.paste() } },
+      { text: "Select all", key: Sc.show("Ctrl+A"), enabled: f.length > 0, run: function () { f.selectAll() } }
     ])
   }
 }
