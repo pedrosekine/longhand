@@ -669,6 +669,88 @@ BorderSurface {
 
         Item { width: 1; height: page.sp(22) }
 
+        // The theme (2026-11-29; themes/README.md): off Omarchy a row, its
+        // list one key away (ThemeSheet.qml); on Omarchy only the word that
+        // the page is Omarchy's theme, which is changed there.
+        Text {
+          textFormat: Text.PlainText
+          text: "Theme"
+          color: pal.headings.length > 0 ? pal.headings[0] : page.accent
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.body)
+        }
+
+        Text {
+          width: parent.width
+          textFormat: Text.PlainText
+          wrapMode: Text.WordWrap
+          text: page.themesHere
+            ? "The colours of the page, its popups and Longhand's icons. Each theme follows "
+              + (page.onMac ? "macOS's" : page.onWindows ? "Windows'" : "your desktop's") + " light and dark, unless it says it is dark only."
+            : "The page follows Omarchy's theme: change it there, and the page changes with it."
+          color: page.faint
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.bodySmall)
+        }
+
+        SettingRow {
+          visible: page.themesHere
+          page: settingsSheet.page
+          kind: "theme"
+          onChosen: settingsSheet.focusActive()
+          onFocused: function (it) { settingsSheet.ensureVisible(it) }
+          Text {
+            textFormat: Text.PlainText
+            text: page.themeNameOf(page.themeKept)
+            color: page.foreground
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.bodySmall)
+          }
+          Text {
+            textFormat: Text.PlainText
+            text: page.sayModes(page.themeList[page.themeAt(page.themeKept)])
+            color: page.dim
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.bodySmall)
+          }
+          Text {
+            textFormat: Text.PlainText
+            text: "change"
+            color: themeArea.containsMouse && page.handOn ? page.accent : page.faint
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.bodySmall)
+            MouseArea {
+              id: themeArea
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: { page.settingsFocus = page.settingsAt("theme"); page.openTheme() }
+              Tip { host: page; shown: parent.containsMouse; text: page.tip("The themes, each shown as you reach it", "settingsChange") }
+            }
+          }
+        }
+
+        // An Omarchy colors.toml on this machine wins over the pick, as it
+        // did over the system's colours: said, so the list is not a mystery.
+        Text {
+          visible: page.themeFile !== ""
+          width: parent.width
+          textFormat: Text.PlainText
+          wrapMode: Text.WordWrap
+          text: visible ? "Drawn in the colors.toml at " + page.themeFile + ", which wins over the theme picked here." : ""
+          color: page.dim
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.bodySmall)
+        }
+
+        Item { width: 1; height: page.sp(22) }
+
         Text {
           textFormat: Text.PlainText
           text: "Sound"

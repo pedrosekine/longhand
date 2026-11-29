@@ -18,7 +18,7 @@ when you ask.
 
 | Part | What it does |
 |------|--------------|
-| **The page** (`plugin-page/`) | Today's note as a full-screen overlay or a window, drawn in the Omarchy theme or the system's colours: headings, checkboxes, emphasis, private callouts. Month calendar and your projects in a sidebar. |
+| **The page** (`plugin-page/`) | Today's note as a full-screen overlay or a window, drawn in the Omarchy theme, or off Omarchy in a theme picked in Settings ([`themes/`](themes/README.md)): headings, checkboxes, emphasis, private callouts. Month calendar and your projects in a sidebar. |
 | **The agent** (`agent/longhand-agent`) | `Ctrl+Enter` sends the block you are in; the reply and the conversation appear beside it. Tool-less, sandboxed opencode, with a cost ledger. |
 | **Deadlines in the notes** | Write `- [ ] essay draft #course due fri 17:00` and the line becomes a deadline, still readable in Obsidian. |
 | **The dashboard** (`Ctrl+T`) | Every open task and deadline across all your notes: by day (the day you work on it, else its deadline), by kind, or by course. |
@@ -209,7 +209,11 @@ Omarchy theme: the four heading levels are four kinds of thing — H1 the
 theme's own chroma, H2 that colour halfway to the text, H3 the prose, H4 the
 quiet grey — with highlights, selection and checkboxes from the theme's
 palette, greys only where they stay readable, and body text at the contrast
-the theme chose.
+the theme chose. Off Omarchy (macOS, Windows, other Linux desktops) the
+theme is picked in Settings → Theme, each one shown on the page as the list
+reaches it: Longhand's own (the default), the system's colours, or one of
+seven well-known palettes, each following the system's light and dark
+([themes/README.md](themes/README.md)).
 `Ctrl+B` and `Ctrl+I` wrap the selection — or the word the cursor is in,
 without its punctuation — in
 `**` and `*`, `` Ctrl+` `` in backticks, `Ctrl+Shift+S` in `~~`; the same keys

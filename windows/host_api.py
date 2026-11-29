@@ -9,6 +9,7 @@ from PySide6.QtQml import QmlElement, QmlSingleton
 
 import dwm
 import qs_io
+import themes
 from pyshim.longhand_replace import BRIEF, replace
 
 REPO = Path(__file__).resolve().parent.parent
@@ -263,6 +264,46 @@ class Host(QObject):
 
     reduceMotion = Property(bool, _reduce_motion, notify=displayChanged)
     increaseContrast = Property(bool, _increase_contrast, notify=displayChanged)
+
+    # The theme (Settings → Theme, 2026-11-29; themes.py): what the shell's
+    # Color draws with, and the list Settings offers. Asked, not watched:
+    # the page says each change (Color.useTheme), a preview included.
+    @Slot(result="QVariant")
+    def themeList(self):
+        return [{k: e[k] for k in ("id", "name", "light", "dark", "own")} for e in themes.catalogue()]
+
+    @Slot(result=str)
+    def themeChosen(self):
+        return themes.chosen()
+
+    @Slot(str, bool, result="QVariant")
+    def themeKeys(self, tid, dark):
+        """`tid`'s colours in that appearance, for the shell's Color: {} for
+        the system's (the shell keeps its own then), and Omarchy's
+        colors.toml's where there is one, which wins."""
+        real = themes.omarchy_file()
+        if real is not None:
+            return themes.keys(real.read_text(encoding="utf-8", errors="replace"))
+        return {} if tid == "system" else themes.colours(tid, dark)
+
+    @Slot(str, bool, result="QVariant")
+    def themeSample(self, tid, dark):
+        """`tid`'s paper, ink and colours as it is drawn in that appearance,
+        the system's included: for the samples in Settings' list."""
+        return themes.colours(tid, dark)
+
+    @Slot(str, bool)
+    def showTheme(self, tid, dark):
+        """The theme shown from now, and in which mode: what the FileView
+        says for Omarchy's colors.toml (qs_io), before the shell's colours
+        change and the page reads it again."""
+        themes.CURRENT["id"] = tid or None
+        themes.CURRENT["dark"] = bool(dark)
+
+    @Slot(result=str)
+    def themeFile(self):
+        real = themes.omarchy_file()
+        return str(real) if real is not None else ""
 
     @Slot(str, str, str, bool, bool, str, result=bool)
     def statusShow(self, which, title, symbol, faded, urgent, tip):

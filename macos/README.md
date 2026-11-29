@@ -300,8 +300,11 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
   it watches are looked at again by one timer a second, not one each
   (`qs_io._POLL`). Put away, a PDF in the middle is let go of (its document
   and pictures unloaded, its place kept).
-- **Colours & PDF export**: Follows macOS light/dark appearance and Accent
-  colour live (`macos/palette.py`); PDF export (`Cmd+Shift+E`) discovers
+- **Colours & PDF export**: The theme picked in Settings → Theme
+  ([`themes/README.md`](../themes/README.md); Longhand's own until one
+  is), in macOS's light or dark appearance, followed live; "System" is
+  macOS's own colours and Accent colour (`macos/palette.py`). The title
+  bar, the menu bar's popups and its seal follow it; PDF export (`Cmd+Shift+E`) discovers
   installed fonts via CoreText without needing `fc-list`.
 
 ## Optional tools (Homebrew)

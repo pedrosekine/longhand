@@ -1,0 +1,21 @@
+# Longhand's own theme, dark (2026-11-29): the launcher's icon as it is,
+# the cream seal's colour as ink on the charcoal tile's (#f2efe8 on
+# #26262b, launcher/longhand.svg). The rubric warms to a lighter sienna,
+# red to a rose, each kept apart from the other (light.toml says why).
+# Held to the page's contrast by tests/test_themes.py; the ink to 7:1.
+name = "Longhand"
+background = "#26262b"        # the tile's charcoal
+foreground = "#f2efe8"        # the seal's cream: 13:1
+accent = "#e09868"            # rubric, on dark paper
+selection = "#4a3f3a"
+muted = "#5f5b57"
+dark_foreground = "#9d978d"
+light_foreground = "#c9c3b8"
+dark_background = "#1f1f23"
+red = "#f47a86"
+yellow = "#e8c25c"
+orange = "#e69344"
+green = "#9ccb8a"
+cyan = "#86c5cb"
+blue = "#93b4ea"
+magenta = "#d79ccb"

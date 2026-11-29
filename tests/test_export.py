@@ -220,7 +220,7 @@ def units() -> None:
             got = export.theme_colors()
             check({"background", "foreground", "accent", "muted", "blue"} <= set(got)
                   and all(len(v) == 6 and not v.startswith("#") for v in got.values()),
-                  "no colors.toml on Windows: the theme's colours are Windows' own")
+                  "no colors.toml on Windows: the colours of the theme picked in Settings (Longhand's, or Windows's own under System)")
             check(r"\pagecolor{lhbg}" in export.look_tex("omarchy", got),
                   "…and the omarchy look is drawn in them, not a white page")
         with tempfile.TemporaryDirectory() as t:
@@ -245,7 +245,7 @@ def units() -> None:
             got = export.theme_colors()
             check({"background", "foreground", "accent", "muted", "blue"} <= set(got)
                   and all(len(v) == 6 and not v.startswith("#") for v in got.values()),
-                  "no colors.toml on macOS: the theme's colours are macOS's own")
+                  "no colors.toml on macOS: the colours of the theme picked in Settings (Longhand's, or macOS's own under System)")
             check(r"\pagecolor{lhbg}" in export.look_tex("omarchy", got),
                   "…and the omarchy look is drawn in them, not a white page")
 
@@ -406,6 +406,9 @@ def end_to_end() -> None:
 
 
 def main() -> int:
+    # The theme picked is read from the config's folder (windows/themes.py):
+    # a folder of the test's own, never the person's.
+    os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp(prefix="export-test-config-")
     units()
     end_to_end()
     print("PASS" if failures == 0 else f"{failures} FAILED")

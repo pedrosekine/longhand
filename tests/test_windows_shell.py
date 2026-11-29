@@ -503,12 +503,19 @@ def loop_until(app, cond, seconds):
 def palette_file(tmp):
     import palette
     import qs_io
+    import themes
     f = qs_io.FileView()
     f._set_path((tmp / "home" / ".local" / "state" / "omarchy" / "current" / "theme" / "colors.toml").as_posix())
+    # No theme picked (2026-11-29, themes.py): Longhand's own, in Windows' mode.
+    themes.CURRENT.update(id=None, dark=None)
+    got = themes.keys(f._read()[0])
+    check(got.get("background") in ("#f2efe8", "#26262b"), f"where no theme is and none is picked, Longhand's is said ({got.get('background')})")
+    themes.CURRENT["id"] = "system"
     text, _err = f._read()
+    themes.CURRENT["id"] = None
     keys = dict(re.findall(r'^(\w+) = "(#[0-9a-f]{6})"$', text or "", re.M))
     check(set(keys) >= {"red", "yellow", "orange", "green", "cyan", "blue", "magenta"} and len(set(keys.values())) == len(keys),
-          f"where no theme is, its colors.toml is Windows' palette, a colour for each role ({sorted(keys)})")
+          f"under System, its colors.toml is Windows' palette, a colour for each role ({sorted(keys)})")
     check("accent" not in keys and "background" not in keys, "…the accent and the ground left to the shell's palette, which follows Windows live")
     check('green = "#0f7b0f"' in palette.colors_toml(False) and 'green = "#6ccb5f"' in palette.colors_toml(True),
           "light and dark have each their own")

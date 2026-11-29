@@ -6,8 +6,10 @@ next heading as high — and each block starts in or out: Longhand's agent
 link, checkboxes and private blocks out, everything else in. What is kept
 loses the layer's marks (tags, task dates, block ids, wikilink brackets)
 and keeps its words. Two looks: minimal (a white page, black headings)
-and omarchy (the current theme's colours, read when it is made: on
-Windows, which has no theme file, Windows' own light or dark and accent).
+and omarchy (the current theme's colours, read when it is made: where
+there is no Omarchy theme file, on macOS, Windows and other Linux desktops,
+the theme picked in Settings, light or dark as the system is; its "System"
+is the system's own colours and accent, as it was before themes).
 pandoc and xelatex make the PDF, only when asked; nothing stays resident.
 """
 from __future__ import annotations
@@ -325,42 +327,25 @@ def theme_colors(path: Path = COLORS) -> dict:
     try:
         raw = tomllib.loads(path.read_text())
     except (OSError, ValueError):
-        if path == COLORS:
-            if os.name == "nt":
-                return windows_colors()
-            if sys.platform == "darwin":
-                return macos_colors()
-        return {}
+        return picked_colors() if path == COLORS else {}
     return {k: v.lstrip("#") for k, v in raw.items() if isinstance(v, str) and re.fullmatch(r"#?[0-9A-Fa-f]{6}", v)}
 
 
-def macos_colors() -> dict:
-    """macOS's light or dark and accent under a theme's names (macos/palette.py)."""
+def picked_colors() -> dict:
+    """The theme Settings picked, as the page is drawn in it off Omarchy
+    (windows/themes.py, 2026-11-29): its light or its dark as the system is
+    now. Until then macOS's and Windows' own colours stood here, and a
+    Linux desktop had none (a white page)."""
     import importlib.util
     spec = importlib.util.spec_from_file_location(
-        "longhand_macos_palette", Path(__file__).resolve().parent.parent / "macos" / "palette.py")
+        "longhand_themes", Path(__file__).resolve().parent.parent / "windows" / "themes.py")
     try:
-        palette = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(palette)
-        got = palette.theme()
-    except (OSError, ImportError, AttributeError):
+        themes = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(themes)
+        got = themes.colours(themes.chosen(), themes.os_dark())
+    except (OSError, ImportError, AttributeError, ValueError):
         return {}
-    return {k: v.lstrip("#") for k, v in got.items()}
-
-
-def windows_colors() -> dict:
-    """Windows' light or dark and accent under a theme's names, as the page
-    draws with them there (windows/palette.py says them for both)."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location(
-        "longhand_palette", Path(__file__).resolve().parent.parent / "windows" / "palette.py")
-    try:
-        palette = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(palette)
-        got = palette.theme()
-    except (OSError, ImportError, AttributeError):
-        return {}
-    return {k: v.lstrip("#") for k, v in got.items()}
+    return {k: v.lstrip("#") for k, v in got.items() if isinstance(v, str) and re.fullmatch(r"#?[0-9A-Fa-f]{6}", v)}
 
 
 def look_tex(look: str, colors: dict) -> str:

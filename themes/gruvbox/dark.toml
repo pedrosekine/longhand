@@ -1,0 +1,27 @@
+# Gruvbox dark, medium, in Omarchy's colors.toml words (the keys the page reads).
+# From https://github.com/morhetz/gruvbox (MIT, themes/NOTICES.md);
+# the upstream name beside each colour.
+#
+# Changed for the page, which tests/test_themes.py holds every theme to:
+#   red #fb4934 -> #fb5743:
+#     lightened along the line the page itself takes (ThemeColors.toward) to 4.60:1 on the
+#     paper and the sunk paper; it read at 4.29:1
+#   orange #fe8019 -> #e26d02:
+#     the current match is this at 55% under the text; the text read at 3.95:1 over it, now
+#     4.71:1 (same hue)
+name = "Gruvbox"
+background = "#282828"   # dark0
+foreground = "#ebdbb2"   # light1
+accent = "#fe8019"   # bright orange
+selection = "#504945"   # dark2
+muted = "#928374"   # gray
+dark_foreground = "#a89984"   # light4
+light_foreground = "#d5c4a1"   # light2
+dark_background = "#1d2021"   # dark0 hard
+red = "#fb5743"   # bright red
+yellow = "#fabd2f"   # bright yellow
+orange = "#e26d02"   # bright orange
+green = "#b8bb26"   # bright green
+cyan = "#8ec07c"   # bright aqua
+blue = "#83a598"   # bright blue
+magenta = "#d3869b"   # bright purple

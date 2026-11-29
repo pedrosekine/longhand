@@ -1,0 +1,39 @@
+# Catppuccin Latte, in Omarchy's colors.toml words (the keys the page reads).
+# From https://github.com/catppuccin/palette (MIT, themes/NOTICES.md);
+# the upstream name beside each colour.
+#
+# Changed for the page, which tests/test_themes.py holds every theme to:
+#   accent #8839ef -> #8538ea:
+#     darkened along the line the page itself takes (ThemeColors.toward) to 4.60:1 on the
+#     paper and the sunk paper; it read at 4.45:1
+#   red #d20f39 -> #ce0f38:
+#     darkened along the line the page itself takes (ThemeColors.toward) to 4.60:1 on the
+#     paper and the sunk paper; it read at 4.46:1
+#   orange #fe640b -> #fe894f:
+#     the current match is this at 55% under the text; the text read at 3.99:1 over it, now
+#     4.67:1 (same hue)
+#   green #40a02b -> #2f7620:
+#     darkened along the line the page itself takes (ThemeColors.toward) to 4.63:1 on the
+#     paper and the sunk paper; it read at 2.75:1
+#   blue #1e66f5 -> #1c5ee2:
+#     darkened along the line the page itself takes (ThemeColors.toward) to 4.61:1 on the
+#     paper and the sunk paper; it read at 4.04:1
+#   magenta #ea76cb -> #994d85:
+#     darkened along the line the page itself takes (ThemeColors.toward) to 4.60:1 on the
+#     paper and the sunk paper; it read at 2.17:1
+name = "Catppuccin"
+background = "#eff1f5"   # base
+foreground = "#4c4f69"   # text
+accent = "#8538ea"   # mauve
+selection = "#ccd0da"   # surface0
+muted = "#9ca0b0"   # overlay0
+dark_foreground = "#6c6f85"   # subtext0
+light_foreground = "#5c5f77"   # subtext1
+dark_background = "#e6e9ef"   # mantle
+red = "#ce0f38"   # red
+yellow = "#df8e1d"   # yellow
+orange = "#fe894f"   # peach
+green = "#2f7620"   # green
+cyan = "#179299"   # teal
+blue = "#1c5ee2"   # blue
+magenta = "#994d85"   # pink
