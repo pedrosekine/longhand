@@ -1024,6 +1024,14 @@ ShellRoot {
     function settingsLines(): string { return JSON.stringify(page.settingsLines().map(function (l) { return l.text })) }
     function settingsNote(): string { return page.settingsNote }
     function settingsView(): string { return page.settingsView }
+    // The theme, off Omarchy (2026-11-29): its list, each one shown as it is reached.
+    function themesHere(): bool { return page.themesHere }
+    function themeKey(key: int, mods: int): bool { return page.themeKey({ key: key, text: "", modifiers: mods }) }
+    function themeState(): string {
+      return JSON.stringify({ view: page.settingsView, shown: page.themeShown, kept: page.themeKept, focus: page.themeFocus,
+                              drawn: page.themesHere ? String(Commons.Color.theme) : "", saved: page.readSettings().theme || "" })
+    }
+    function themeKeep(id: string): string { page.openTheme(); page.keepTheme(page.themeAt(id)); return page.themeKept }
     function notebookKey(key: int, mods: int): bool { return page.notebookKey({ key: key, text: "", modifiers: mods }) }
     function notebookRows(): string { return JSON.stringify(page.notebookList) }
     function notebookFocus(i: int): void { page.notebookFocus = i }

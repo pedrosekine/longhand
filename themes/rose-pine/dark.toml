@@ -1,0 +1,26 @@
+# Rosé Pine Main, in Omarchy's colors.toml words (the keys the page reads).
+# From https://github.com/rose-pine/palette (MIT, themes/NOTICES.md);
+# the upstream name beside each colour.
+#
+# Changed for the page, which tests/test_themes.py holds every theme to:
+#   orange #ebbcba -> #c6918f:
+#     the current match is this at 55% under the text; the text read at 3.33:1 over it, now
+#     4.64:1 (same hue)
+#   green #31748f -> #518aa0:
+#     lightened along the line the page itself takes (ThemeColors.toward) to 4.62:1 on the
+#     paper and the sunk paper; it read at 3.38:1
+name = "Rosé Pine"
+background = "#191724"   # base
+foreground = "#e0def4"   # text
+accent = "#c4a7e7"   # iris
+selection = "#403d52"   # highlight med
+muted = "#6e6a86"   # muted
+dark_foreground = "#908caa"   # subtle
+light_foreground = "#908caa"   # subtle
+red = "#eb6f92"   # love
+yellow = "#f6c177"   # gold
+orange = "#c6918f"   # rose
+green = "#518aa0"   # pine
+cyan = "#ebbcba"   # rose
+blue = "#9ccfd8"   # foam
+magenta = "#c4a7e7"   # iris

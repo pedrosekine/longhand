@@ -1,0 +1,40 @@
+# Everforest light, medium, in Omarchy's colors.toml words (the keys the page reads).
+# From https://github.com/sainnhe/everforest (MIT, themes/NOTICES.md);
+# the upstream name beside each colour.
+#
+# Changed for the page, which tests/test_themes.py holds every theme to:
+#   foreground #5c6a72 -> #454f55:
+#     darkened in its own hue to 7:1 on the sunk paper (it read at 5.18:1 on the paper, 4.66:1
+#     on the sunk one): with the ink so near 4.5:1 the page's faint and secondary greys had
+#     no room under it and came out the ink, H3 and H4 one colour
+#   accent #8da101 -> #626f01:
+#     darkened along the line the page itself takes (ThemeColors.toward) to 4.61:1 on the
+#     paper and the sunk paper; it read at 2.42:1
+#   red #f85552 -> #b83f3d:
+#     darkened along the line the page itself takes (ThemeColors.toward) to 4.59:1 on the
+#     paper and the sunk paper; it read at 2.73:1
+#   green #8da101 -> #626f01:
+#     darkened along the line the page itself takes (ThemeColors.toward) to 4.61:1 on the
+#     paper and the sunk paper; it read at 2.42:1
+#   blue #3a94c5 -> #2c6f94:
+#     darkened along the line the page itself takes (ThemeColors.toward) to 4.60:1 on the
+#     paper and the sunk paper; it read at 2.81:1
+#   magenta #df69ba -> #9f4b84:
+#     darkened along the line the page itself takes (ThemeColors.toward) to 4.59:1 on the
+#     paper and the sunk paper; it read at 2.55:1
+name = "Everforest"
+background = "#fdf6e3"   # bg0
+foreground = "#454f55"   # fg, darkened
+accent = "#626f01"   # green
+selection = "#eaedc8"   # bg_visual
+muted = "#a6b0a0"   # grey0
+dark_foreground = "#829181"   # grey2
+light_foreground = "#939f91"   # grey1
+dark_background = "#efebd4"   # bg_dim
+red = "#b83f3d"   # red
+yellow = "#dfa000"   # yellow
+orange = "#f57d26"   # orange
+green = "#626f01"   # green
+cyan = "#35a77c"   # aqua
+blue = "#2c6f94"   # blue
+magenta = "#9f4b84"   # purple

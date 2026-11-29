@@ -141,7 +141,10 @@ Item {
   readonly property string linuxDesktop: !onWindows && !onMac ? (Quickshell.env("LONGHAND_DESKTOP") || "") : ""
   readonly property bool onLinuxDesktop: linuxDesktop !== ""
   onLinuxDesktopChanged: Sc.useDesktop(root.linuxDesktop)
-  readonly property string themeName: onWindows ? "Windows colours" : onMac ? "macOS colours"
+  // The colours the export's other look takes: the theme shown, off
+  // Omarchy (2026-11-29), or the system's under "System".
+  readonly property string themeName: root.themesHere && root.themeShown !== "system" ? root.themeNameOf(root.themeShown) + " theme"
+    : onWindows ? "Windows colours" : onMac ? "macOS colours"
     : onLinuxDesktop ? "desktop's colours" : "Omarchy theme"
   property var shell: null
   property var manifest: null
@@ -4246,6 +4249,7 @@ Item {
       else if (sv === "autonomy") autonomySheet.autonomyKeysRef.forceActiveFocus()
       else if (sv === "search") searchSheet.searchKeysRef.forceActiveFocus()
       else if (sv === "checkin") checkinSheet.checkinKeysRef.forceActiveFocus()
+      else if (sv === "theme") themeSheet.themeKeysRef.forceActiveFocus()
       else settingsSheet.focusActive()
     } else if (v === "dash") (root.dashWhenFor ? dash.dashWhenFieldRef : dash.dashKeysRef).forceActiveFocus()
     else if (root.searchOpen) searchField.forceActiveFocus()
@@ -4587,7 +4591,8 @@ Item {
     if (v === "dash") return dash
     if (v === "keys") return keysSheet
     if (v === "settings") return root.settingsView === "model" ? modelSheet : root.settingsView === "notes" ? notesSheet : root.settingsView === "notebook" ? notebookSheet : root.settingsView === "autonomy" ? autonomySheet
-      : root.settingsView === "search" ? searchSheet : root.settingsView === "checkin" ? checkinSheet : settingsSheet
+      : root.settingsView === "search" ? searchSheet : root.settingsView === "checkin" ? checkinSheet
+      : root.settingsView === "theme" ? themeSheet : settingsSheet
     return sheet
   }
 
@@ -4650,6 +4655,85 @@ Item {
     root.saveSettings(cur)
     root.used("pointer", cur.pointer)
   }
+
+  // The theme, off Omarchy (Settings → Theme, 2026-11-29; themes/README.md).
+  // On a Mac, Windows or another Linux desktop the host's palette
+  // (shim/qs/Commons/Color.qml) draws the theme it is told: the one kept
+  // (`theme` in settings.json; config.json's, by hand; else Longhand's
+  // own), or, while Settings' list is walked, the one the list is on, so
+  // each is seen on the page itself before it is kept. Enter or a click
+  // keeps it; Esc, or leaving the list any other way, goes back to the one
+  // kept. Omarchy's shell has no `useTheme`: there the page is Omarchy's
+  // theme, and Settings only says so.
+  readonly property bool themesHere: typeof Commons.Color.useTheme === "function"
+  readonly property var themeList: root.themesHere ? Commons.Color.themes : []
+  // Omarchy's colors.toml, where one is on this machine: it wins (Settings says so).
+  readonly property string themeFile: root.themesHere ? String(Commons.Color.themeFile || "") : ""
+  function themeAt(id) {
+    for (var i = 0; i < root.themeList.length; i++) if (root.themeList[i].id === id) return i
+    return -1
+  }
+  readonly property string themeKept: {
+    var t = root.settingsData.theme || (svc.config && svc.config.theme) || ""
+    return root.themeAt(t) >= 0 ? t : "longhand"
+  }
+  property string themeTrying: ""      // the theme the list is on, shown and not kept
+  readonly property string themeShown: root.themeTrying !== "" ? root.themeTrying : root.themeKept
+  onThemeShownChanged: if (root.themesHere) Commons.Color.useTheme(root.themeShown)
+  property int themeFocus: 0
+  function themeNameOf(id) { var i = root.themeAt(id); return i >= 0 ? root.themeList[i].name : "Longhand" }
+  // What a theme does with the system's light and dark, in the system's word for it.
+  function sayModes(t) {
+    if (!t) return ""
+    var sys = root.onMac ? "macOS" : root.onWindows ? "Windows" : "your desktop"
+    if (t.id === "system") return sys + "'s own colours and accent, light or dark as it is"
+    var how = t.light && t.dark ? "light and dark, as " + sys + " is" : t.dark ? "dark only" : "light only"
+    return t.own ? how + " · yours" : how
+  }
+  function openTheme() {
+    if (root.themesHere) Commons.Color.reloadThemes()
+    root.settingsView = "theme"
+    root.themeTrying = ""
+    root.themeFocus = Math.max(0, root.themeAt(root.themeKept))
+    root.used("theme")
+    Qt.callLater(themeSheet.themeKeysRef.forceActiveFocus)
+  }
+  function tryTheme(i) {
+    if (i < 0 || i >= root.themeList.length) return
+    root.themeFocus = i
+    var id = root.themeList[i].id
+    root.themeTrying = id === root.themeKept ? "" : id
+  }
+  function keepTheme(i) {
+    if (i !== undefined) root.tryTheme(i)
+    var id = root.themeShown
+    root.themeTrying = ""
+    if (id !== root.themeKept || root.readSettings().theme !== id) {
+      var cur = root.readSettings()
+      cur.theme = id
+      root.saveSettings(cur)
+      root.used("theme", id)
+    }
+    root.closeTheme()
+  }
+  function closeTheme() {
+    root.themeTrying = ""
+    root.closeNotebook()               // to Settings' list
+  }
+  function themeKey(event) {
+    if (root.anywhereKey(event)) return true
+    var seq = Sc.fromEvent(event)
+    if (seq === "Esc") { root.closeTheme(); return true }
+    var to = root.listStep(seq, root.themeFocus, 0, Math.max(0, root.themeList.length - 1), null, 4)
+    if (to !== -2) { root.tryTheme(to); return true }
+    if (Sc.hit(event, "keysHere")) { root.toggleKeys(); return true }
+    if (seq === "Enter" || seq === "Space") { root.keepTheme(); return true }
+    return false
+  }
+  // Settings closed, or another of its views opened, with a theme only
+  // tried: the one kept again.
+  onSettingsViewChanged: if (root.settingsView !== "theme") root.themeTrying = ""
+  onSettingsOpenChanged: if (!root.settingsOpen) root.themeTrying = ""
 
   // The agent's pane, all of it: the room it was in and the day's.
   function closeRight() {
@@ -5548,7 +5632,7 @@ Item {
   // ↑↓ passed over, which the page's own hint sent the student to).
   readonly property bool hasReview: !!root.agentChecks && (root.agentChecks.latest_review || "") !== ""
   readonly property var settingsKinds: ["field", "notes", "model", "notebook", "autonomy", "search", "checkin"]
-    .concat(root.hasReview ? ["review"] : [], ["sound", "pointer", "version", "updateCheck"])
+    .concat(root.hasReview ? ["review"] : [], root.themesHere ? ["theme"] : [], ["sound", "pointer", "version", "updateCheck"])
   readonly property int calendarCount: root.settingsState && root.settingsState.configured ? root.settingsState.calendars.length : 0
   property int settingsAsking: -1      // the calendar Del asked about, until Enter or Esc
   property int settingsRenaming: -1    // the calendar the field renames, while it does
@@ -5576,6 +5660,7 @@ Item {
     else if (kind === "search") root.openSearchFolders()
     else if (kind === "checkin") root.openCheckin(false)
     else if (kind === "review") root.openReview()
+    else if (kind === "theme") root.openTheme()
     else if (kind === "sound") root.toggleTickSound()
     else if (kind === "pointer") root.cyclePointer()
     else if (kind === "version") root.showWhatsNew(updater.newer ? "release" : "installed")
@@ -12076,6 +12161,10 @@ Item {
 
     // What the agent may search: Settings' fourth view. (SearchSheet.qml)
     SearchSheet { id: searchSheet; page: root }
+
+    // The themes, off Omarchy: Settings' list of them, each shown as it
+    // is reached. (ThemeSheet.qml)
+    ThemeSheet { id: themeSheet; page: root }
 
     // The keys sheet (Ctrl+/, or "keys" at the sidebar's foot): every key the page
     // answers to, under where it works, each one movable. A list, so it

@@ -1,0 +1,24 @@
+# Catppuccin Mocha, in Omarchy's colors.toml words (the keys the page reads).
+# From https://github.com/catppuccin/palette (MIT, themes/NOTICES.md);
+# the upstream name beside each colour.
+#
+# Changed for the page, which tests/test_themes.py holds every theme to:
+#   orange #fab387 -> #c87c4a:
+#     the current match is this at 55% under the text; the text read at 3.03:1 over it, now
+#     4.66:1 (same hue)
+name = "Catppuccin"
+background = "#1e1e2e"   # base
+foreground = "#cdd6f4"   # text
+accent = "#cba6f7"   # mauve
+selection = "#45475a"   # surface0
+muted = "#6c7086"   # overlay0
+dark_foreground = "#7f849c"   # overlay1: under 4.5:1, so the page makes its faint grey from the ink (subtext0 and overlay2 sat on the secondary grey)
+light_foreground = "#bac2de"   # subtext1
+dark_background = "#181825"   # mantle
+red = "#f38ba8"   # red
+yellow = "#f9e2af"   # yellow
+orange = "#c87c4a"   # peach
+green = "#a6e3a1"   # green
+cyan = "#94e2d5"   # teal
+blue = "#89b4fa"   # blue
+magenta = "#f5c2e7"   # pink
