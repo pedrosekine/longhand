@@ -833,7 +833,10 @@ def first_run() -> None:
         check({k: v for k, v in cfg.items() if k not in ("model", "daily")} == {k: v for k, v in before.items() if k not in ("model", "daily", "variant")}
               and cfg["daily"] == dict(before["daily"], template="agents/longhand/templates/daily"),
               f"…nothing else changed but the daily template, there now ({cfg})")
-        check((p.notes / "agents" / "longhand" / "templates" / "daily.md").is_file(),
+        # `setup model` writes the config, then runs `install`: the config
+        # read back can come before the template (Windows CI, beside the
+        # other files, 2026-11-29).
+        check(p.wait(lambda: (p.notes / "agents" / "longhand" / "templates" / "daily.md").is_file(), 30),
               "…and from no model, the agent's folders and the template made")
         check(p.wait(lambda: ms()["view"] == "main" and "opencode (prov/m-1)" in ms()["said"], 10),
               f"…back in Settings, saying which model answers ({ms()['view']}, {ms()['said']})")
