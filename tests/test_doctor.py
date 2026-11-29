@@ -79,6 +79,10 @@ def main() -> int:
     r1 = subprocess.run([sys.executable, str(DOCTOR)], env=base_env, capture_output=True, text=True)
     check("FAIL config.json" not in r1.stdout and "not set up yet" in r1.stdout,
           f"no config yet is a fresh install, not a failure ({r1.stdout.splitlines()[:1]})")
+    # …and no model route asked for: the first run asks which model (a fresh
+    # install warned about opencode's agents, the route of an empty model).
+    check("model route" not in r1.stdout and "opencode agents" not in r1.stdout,
+          f"…no model route looked at with no config ({[l for l in r1.stdout.splitlines() if 'opencode' in l]})")
 
     # 2. Config pointing at non-existent vault → fails on vault.
     cfg_path = cfg_dir / "longhand" / "config.json"
@@ -219,9 +223,20 @@ def main() -> int:
     shell = cfg_dir / "omarchy" / "shell.json"
     shell.parent.mkdir(parents=True)
     shell.write_text(json.dumps({"plugins": [{"id": "longhand.page"}],
-                                 "bar": {"layout": {"right": [{"id": "longhand.deadline"}, {"id": "longhand.pomo"}]}}}))
+                                 "bar": {"layout": {"right": [{"id": "longhand.page"}, {"id": "longhand.deadline"},
+                                                              {"id": "longhand.pomo"}]}}}))
     r4 = subprocess.run([sys.executable, str(DOCTOR)], env=base_env, capture_output=True, text=True)
-    check("ok   shell.json" in r4.stdout, f"bar widgets count as enabled ({[l for l in r4.stdout.splitlines() if 'shell.json' in l]})")
+    check("ok   shell.json" in r4.stdout and "WARN bar" not in r4.stdout,
+          f"bar widgets count as enabled ({[l for l in r4.stdout.splitlines() if 'shell.json' in l]})")
+    # In plugins[] only (what tools/install wrote until 2026-11-29): on, but
+    # the shell draws a widget only from bar.layout, so it is never seen.
+    shell.write_text(json.dumps({"plugins": [{"id": "longhand.page"}, {"id": "longhand.pomo"}],
+                                 "bar": {"layout": {"right": [{"id": "longhand.deadline"}]}}}))
+    r4b = subprocess.run([sys.executable, str(DOCTOR)], env=base_env, capture_output=True, text=True)
+    bar = [l for l in r4b.stdout.splitlines() if l.startswith("WARN bar")]
+    check(bool(bar) and "longhand.page" in bar[0] and "longhand.pomo" in bar[0] and "longhand.deadline" not in bar[0]
+          and "tools/install" in bar[0] and "ok   shell.json" not in r4b.stdout,
+          f"switched on but not in the bar: named, with the fix ({bar})")
     shell.write_text(json.dumps({"plugins": [{"id": "longhand.page"}], "bar": {"layout": {"right": [{"id": "longhand.pomo"}]}}}))
     r5 = subprocess.run([sys.executable, str(DOCTOR)], env=base_env, capture_output=True, text=True)
     check("WARN shell.json" in r5.stdout and "longhand.deadline" in r5.stdout and "longhand.pomo" not in

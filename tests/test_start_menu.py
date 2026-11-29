@@ -10,6 +10,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -146,6 +147,37 @@ def main() -> int:
               "uninstall takes the shortcut, the icon and the start away")
         check(not bin_dir.exists() and user_path()[0] == before, "…and the commands, and their folder off PATH")
         check(host("uninstall").returncode == 0, "…and a second time has nothing to do")
+        check("left as they are" in r.stdout and str(ROOT) in r.stdout, f"…and it says what it leaves ({r.stdout[-300:]!r})")
+
+        # A copy that is running (`longhand uninstall` typed in a terminal is
+        # ~/.local/bin's longhand.exe, running) cannot be deleted: moved
+        # aside and deleted once it ends (2026-11-29), and the folder off
+        # PATH all the same. A copy of cmd.exe stands in for it, waiting on
+        # a ping: a program that runs from any folder.
+        host("install")
+        temp = tmp / "temp"
+        temp.mkdir()
+        running = bin_dir / "pomo.exe"
+        running.write_bytes((pathlib.Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "cmd.exe").read_bytes())
+        held = subprocess.Popen([str(running), "/d", "/c", "ping -n 30 127.0.0.1 >nul"], stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+        try:
+            time.sleep(0.5)
+            check(held.poll() is None, "(the stand-in copy is running)")
+            r = subprocess.run([sys.executable, str(HOST), "uninstall"], capture_output=True, text=True, timeout=180,
+                               env=dict(env, TEMP=str(temp), TMP=str(temp)))
+            aside = list(temp.glob("longhand-removed-*-pomo.exe"))
+            check(r.returncode == 0 and not running.exists() and len(aside) == 1 and "deleted once it ends" in r.stdout,
+                  f"a running copy: moved out of the folder, to be deleted ({r.stdout[-300:]!r})")
+            check(not bin_dir.exists() and user_path()[0] == before, "…the folder gone and off PATH all the same")
+        finally:
+            held.kill()
+            held.wait()
+        for _ in range(200):
+            if not list(temp.glob("longhand-removed-*")):
+                break
+            time.sleep(0.1)
+        check(not list(temp.glob("longhand-removed-*")), "…and deleted once it ended")
 
         # A folder that holds something else (uv puts its tools in
         # ~/.local/bin too) stays, and on PATH.

@@ -158,7 +158,10 @@ def diagnose() -> tuple[list[tuple[str, str, str]], bool]:
         # The first run's "not now" (agent/firstrun.py): the page works, the
         # agent stays off until a model is chosen.
         rows.append(("ok", "model", "none chosen yet: the agent is off"))
-    for key in ("model", "fallbackModel", "planModel"):
+    # No config yet, no route: the first run asks which model (a fresh
+    # install warned about opencode, the route of an empty model, until
+    # 2026-11-29).
+    for key in (("model", "fallbackModel", "planModel") if cfg is not None else ()):
         model = str((cfg or {}).get(key) or "")
         if key != "model" and not model or model == "none":
             continue
@@ -331,18 +334,40 @@ def _omarchy_rows() -> list[tuple[str, str, str]]:
             # A plugin is switched on in plugins[], or by its widget standing
             # in the bar (bar.layout's left, center and right): the timer and
             # the deadlines are bar widgets, and are listed only there.
-            ids = {p.get("id") for p in (sh.get("plugins") or []) if isinstance(p, dict)}
+            listed = {p.get("id") for p in (sh.get("plugins") or []) if isinstance(p, dict)}
+            in_bar: set = set()
             layout = (sh.get("bar") or {}).get("layout") or {}
             for side in (layout.values() if isinstance(layout, dict) else []):
-                ids |= {w.get("id") for w in (side if isinstance(side, list) else []) if isinstance(w, dict)}
-            unlisted = [pid for pid in PLUGINS if pid not in ids]
-            if not unlisted:
+                in_bar |= {w.get("id") for w in (side if isinstance(side, list) else []) if isinstance(w, dict)}
+            unlisted = [pid for pid in PLUGINS if pid not in listed | in_bar]
+            # On in plugins[] but not in the bar: the shell draws a widget
+            # only from bar.layout, so it is never seen (what tools/install
+            # wrote until 2026-11-29).
+            unseen = [pid for pid in PLUGINS if pid in listed and pid not in in_bar and _bar_widget(plugins_dir, pid)]
+            if not unlisted and not unseen:
                 rows.append(("ok", "shell.json", "all 3 plugins enabled"))
-            else:
-                rows.append(("warn", "shell.json", f"not in plugins[] nor in the bar's layout: {', '.join(unlisted)}"))
+            if unlisted:
+                rows.append(("warn", "shell.json", f"not in plugins[] nor in the bar's layout: {', '.join(unlisted)}"
+                                                   " — run tools/install"))
+            if unseen:
+                rows.append(("warn", "bar", f"switched on but not in the bar: {', '.join(unseen)} — run tools/install"
+                                            f" (it puts them there), or `omarchy plugin enable {unseen[0]}`"
+                                            + (" and the others" if len(unseen) > 1 else "")))
         except (OSError, ValueError):
             rows.append(("warn", "shell.json", f"could not parse {shell_json}"))
     return rows
+
+
+def _bar_widget(plugins_dir: pathlib.Path, pid: str) -> bool:
+    """Whether a plugin draws a widget in the bar, by its manifest (the
+    installed one, else the repo's); all three of Longhand's do."""
+    folder = {"longhand.page": "plugin-page", "longhand.pomo": "plugin", "longhand.deadline": "plugin-deadline"}[pid]
+    for manifest in (plugins_dir / pid / "manifest.json", ROOT / folder / "manifest.json"):
+        try:
+            return "bar-widget" in (json.loads(manifest.read_text()).get("kinds") or [])
+        except (OSError, ValueError, AttributeError):
+            continue
+    return True
 
 
 def _windows_rows() -> list[tuple[str, str, str]]:

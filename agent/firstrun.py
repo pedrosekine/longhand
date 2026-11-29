@@ -473,6 +473,15 @@ def terminal_command(argv: list[str], marker: Path, platform: str | None = None,
     raise FileNotFoundError("no terminal found to sign in from: run `" + shlex.join(argv) + "` in one")
 
 
+def write_files(files: dict[Path, str]) -> None:
+    """The files a terminal needs, written. A .ps1 with a byte-order mark:
+    Windows PowerShell 5.1 reads a script without one in the ANSI code page,
+    so a path such as C:\\Users\\José came out wrong and the sign-in did not
+    start (2026-11-29). PowerShell 7 reads either."""
+    for path, body in files.items():
+        path.write_text(body, encoding="utf-8-sig" if path.suffix.lower() == ".ps1" else "utf-8")
+
+
 def in_terminal(argv: list[str], platform: str | None = None, env: dict | None = None,
                 timeout: float = 1800, poll: float = 0.5) -> int:
     """`argv` run in a terminal the person sees, waited for: its exit code,
@@ -481,8 +490,7 @@ def in_terminal(argv: list[str], platform: str | None = None, env: dict | None =
     marker = folder / "done"
     try:
         launch, files = terminal_command(argv, marker, platform, env)
-        for path, body in files.items():
-            path.write_text(body, encoding="utf-8")
+        write_files(files)
         subprocess.Popen(launch, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          env=None if env is None else dict(env))
         end = time.monotonic() + timeout
