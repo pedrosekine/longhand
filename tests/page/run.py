@@ -554,6 +554,11 @@ esac
         # Folders for Tab to complete in the typed path.
         for name in ("Alpha", "Alphabet", "Beta"):
             (self.tmp / "Folders" / name).mkdir(parents=True)
+        # On Omarchy nothing opens the page from anywhere yet, so the sheet
+        # asks about Hyprland's keys after the config; one line of the six
+        # is the person's own, to be commented out, not lost.
+        if os.name != "nt" and sys.platform != "darwin":
+            (self.hypr / "bindings.lua").write_text("\n".join(BINDINGS.splitlines()[:2]) + "\n")
 
     def call(self, fn, *args):
         if self.qt and MAC_KEYS and (fn.endswith("Key") or fn.startswith("key")):
@@ -797,6 +802,14 @@ def first_run() -> None:
         p.call("setupKey", enter)                       # leave Obsidian as it is
         s = st()
         check(s["step"] == "agent" and s["titles"][-1] == "Not now", f"…then the model, with not now last ({s['titles']})")
+        # A program not installed is named with the line that installs it
+        # here (2026-11-29); opencode, found, is not. Claude Code and Codex
+        # may be on the machine that runs this, so only their lines are held.
+        lines = {"Claude Code": "irm https://claude.ai/install.ps1 | iex" if os.name == "nt" else "curl -fsSL https://claude.ai/install.sh | bash",
+                 "Codex": "npm install -g @openai/codex"}
+        check(not any(m.startswith("opencode") for m in s["missing"])
+              and all(m.split("   ")[1] == lines.get(m.split("   ")[0]) for m in s["missing"]),
+              f"…a model program not installed: the line that installs it ({s['missing']})")
         p.call("setupKey", up)                          # from the first, up is the last: not now
         p.call("setupKey", enter)
         check(p.wait(lambda: p.cfg_file.is_file(), 15), "…Enter writes the config")
@@ -804,9 +817,44 @@ def first_run() -> None:
         check(cfg.get("vault") == p.notes.resolve().as_posix() and cfg.get("daily", {}).get("dir") == "Daily"
               and cfg.get("model") == "none" and not (p.notes / ".obsidian" / "daily-notes.json").exists(),
               f"…the vault, Daily/, no model, Obsidian's settings untouched ({cfg})")
+        omarchy = os.name != "nt" and sys.platform != "darwin"
+        if omarchy:
+            # Then, on Omarchy, the keys that open it from anywhere
+            # (2026-11-29, the first five minutes): kept by Enter, through
+            # hyprkeys.py adopt, as the keys sheet's last row keeps them.
+            check(p.wait(lambda: st()["step"] == "keys", 15) and st()["visible"],
+                  f"…then, nothing opening the page from anywhere yet, Hyprland's keys asked about ({st()['step']})")
+            s = st()
+            check(s["titles"] == ["Keep these keys", "Not now"] and "Alt+Super+=" in s["details"][0] and "Alt+Super+\\" in s["details"][0]
+                  and "Ctrl+/" in s["details"][1], f"…the page's key and the window's, or later from the keys sheet ({s['details']})")
+            check("commented out, not deleted" in s["explain"], f"…the person's own line for one of them said to be kept ({s['explain']!r})")
+            p.call("setupKey", enter)
+            ours, binds = p.hypr / "longhand.lua", p.hypr / "bindings.lua"
+            check(p.wait(lambda: ours.is_file() and 'o.bind("SUPER + ALT + equal", "Page (today\'s note)"' in ours.read_text(), 15)
+                  and 'o.bind("SUPER + ALT + backslash", "Page alongside"' in ours.read_text(),
+                  "…Enter: the page's keys written into longhand.lua")
+            b = binds.read_text()
+            check("hypr.longhand" in b and '-- o.bind("SUPER + ALT + P"' in b and "Todoist" in b
+                  and "reload config-only" in (p.hypr / "calls").read_text(),
+                  f"…bindings.lua loads it, the person's own line commented out, the rest kept, Hyprland reloaded ({b!r})")
         check(p.wait(lambda: json.loads(p.call("state"))["ready"] and not st()["visible"], 15),
               "…and today's note is open, ready to write")
         check(not (p.notes / "agents").exists(), "…with no model, nothing of the agent's in the vault")
+        # The empty first note says what to do, faintly, until the first
+        # key: with no model, nothing of asking the agent.
+        wl = lambda: json.loads(p.call("welcome"))  # noqa: E731
+        page_json = p.state / "longhand" / "page.json"
+        check(p.wait(lambda: wl()["shown"], 10) and wl()["lines"][0].startswith("Write anything")
+              and not any("agent" in line for line in wl()["lines"]), f"…the empty note's welcome, no agent in it ({wl()})")
+        if omarchy:
+            check(p.wait(lambda: any("Alt+Super+= opens Longhand from anywhere" in line for line in wl()["lines"]), 10),
+                  f"…naming the key just kept ({wl()['lines']})")
+        if os.name == "nt":
+            check(any("under its ^ arrow" in line for line in wl()["lines"]), f"…and where Windows' tray hides the icons ({wl()['lines']})")
+        check(p.wait(lambda: '"welcome":true' in page_json.read_text(), 5), "…kept in page.json, for a restart before anything is typed")
+        p.call("type", "x")
+        check(p.wait(lambda: not wl()["shown"] and not wl()["armed"] and '"welcome"' not in page_json.read_text(), 5),
+              f"…gone with the first key, and for good ({wl()})")
 
         ms = lambda: json.loads(p.call("modelState"))  # noqa: E731
         p.call("settings")

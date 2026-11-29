@@ -155,6 +155,41 @@ watches its plugin folder and `shell.json`), so the page opens without a
 restart; a Windows launcher running when `longhand install` copies it is
 already said, and skipped.
 
+## Built: the first five minutes (2026-11-29)
+
+After the two questions, the newcomer knows what to do next:
+
+- **No model program installed** used to say "install one" and not how.
+  Under the model's question, each program not found has the one line that
+  installs it on this system, for a terminal: Claude Code's own installer
+  (`curl … install.sh | bash`, `irm … install.ps1 | iex` on Windows), Codex
+  by npm everywhere, opencode's installer (npm's `opencode-ai` on Windows).
+  Then R looks again.
+- **Codex signed in already** still reads "not signed in for Longhand yet":
+  the row now says why (Longhand keeps its own Codex sign-in, apart from
+  yours).
+- **The keys that open Longhand from anywhere**, on Omarchy, were bound only
+  by the keys sheet's last row, which nobody found. When nothing opens the
+  page yet (`hyprkeys.py state`) and there is a `bindings.lua`, the sheet
+  asks one more question after the config is written: "Open Longhand from
+  anywhere?" Enter keeps the keys (`hyprkeys.py adopt`, as the keys sheet
+  does: `longhand.lua`, one line in `bindings.lua`, a copy kept first); Not
+  now or Esc leaves them for the keys sheet. Not asked on macOS and
+  Windows, which register theirs with the install.
+- **The first note says what to do**, faintly, where the empty note is:
+  write anything, it is saved as you type; with a model, Ctrl+Enter on a
+  line asks the agent, and it can say how anything in Longhand works; the
+  keys that open the page from anywhere, as the system has them (or where
+  to give them); on Windows, that the tray may hide Longhand's icons under
+  its ^. Only after the first run, only on today's empty note, and gone for
+  good with the first thing typed (`welcome` in `page.json`, never in the
+  vault or the note's text). The status line keeps its one passing word
+  about holding Ctrl: a rotation of hints there would be a tour, and the
+  note's words wait to be read and go with the hand (docs/hints.md).
+- Tests: the live page's `first_run` keeps the keys through the fake
+  `hyprctl` and reads `longhand.lua` and `bindings.lua` back, then checks
+  the welcome is there, kept in `page.json`, and gone with the first key.
+
 ## Next
 
 1. **One line to paste**: `install.sh` and `install.ps1` that fetch uv (which
@@ -179,5 +214,5 @@ already said, and skipped.
    overlay. In Windows PowerShell 5.1, without PowerShell 7, the dialog is
    the older tree of folders.
 6. Omarchy: the theme-aware launcher icon (`tools/theme_icon.py
-   --install-hook`) and the page's Hyprland keys offered at install, as the
-   global keys come with the install on macOS and Windows.
+   --install-hook`) offered at install. (The page's Hyprland keys are
+   offered by the first run since 2026-11-29, above.)

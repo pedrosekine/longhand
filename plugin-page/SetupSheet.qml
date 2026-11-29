@@ -24,6 +24,11 @@ import "Shortcuts.js" as Sc
 // on. While a sign-in runs, Esc stops it. On a first run only the window's
 // own keys reach the page (Page.qml, setupKey): a pane opened over a page
 // with no notes yet had nothing to show (2026-11-29, the onboarding pass).
+//
+// On Omarchy one more question after the config is written, when nothing
+// opens the page from anywhere yet: Longhand's Hyprland keys, kept as the
+// keys sheet's last row keeps them (hyprkeys.py adopt). macOS and Windows
+// register theirs with the install (2026-11-29, the first five minutes).
 FocusScope {
   id: setup
   required property Item page
@@ -32,7 +37,11 @@ FocusScope {
 
   property string mode: "first"         // "first": no config yet; "model": the model alone, from Settings
   readonly property bool modelOnly: mode === "model"
-  property bool shown: svc.needsSetup
+  // The keys' question comes after the config is written: the sheet stays
+  // for it even if the config is read meanwhile. A flag of its own, not
+  // the step, which showing the sheet resets.
+  property bool keysAsked: false
+  property bool shown: svc.needsSetup || keysAsked
   visible: shown
   focus: visible
   // The system's folder picker: on a Mac and on Windows (`setup pick`).
@@ -40,7 +49,7 @@ FocusScope {
 
   property var found: null              // `setup detect`
   property bool detecting: false
-  // notes → (path) → (daily) → agent → writing; `error` shows what failed.
+  // notes → (path) → (daily) → agent → writing → (keys); `error` shows what failed.
   property string step: "notes"
   property int pick: 0
   // The notes' answer: {path, create, daily} (daily null: worked out from
@@ -57,6 +66,9 @@ FocusScope {
   property bool been: false             // Longhand has written in the folder chosen before
   property var checked: null            // `setup check` of the path typed
   property bool checking: false
+  property bool binding: false          // the keys' question answered: hyprkeys.py adopt runs
+  // Hyprland's keys are Longhand's to offer only on Omarchy.
+  readonly property bool hyprHere: !page.onMac && !page.onWindows
   // A word the step says first: a sign-in stopped or failed, a path that
   // will not do. Gone when the pick or the step moves.
   property string hold: ""
@@ -70,6 +82,7 @@ FocusScope {
     setup.step = setup.modelOnly ? "agent" : "notes"; setup.pick = 0; setup.notes = null; setup.vault = null
     setup.obsidianToo = false; setup.model = "none"; setup.error = ""; setup.matches = []
     setup.errorFrom = ""; setup.been = false; setup.checked = null; setup.checking = false; setup.hold = ""
+    setup.binding = false
   }
   function focusKeys() { (setup.step === "path" ? pathField : keys).forceActiveFocus() }
 
@@ -87,6 +100,44 @@ FocusScope {
     setup.detecting = true
     detectProc.command = [svc.runner, "setup", "detect"]
     detectProc.running = true
+    // Whether anything opens the page from anywhere yet, for the keys'
+    // question after the config (hyprkeys.py state, read as the keys sheet
+    // reads it).
+    if (!setup.modelOnly && setup.hyprHere) page.hypr(["state"])
+  }
+
+  // Hyprland's keys for the page, as hyprkeys.py says them: one of the six
+  // by its id, and whether the keys' question is worth asking. Not when
+  // the page has a key already (the person's own line, or the keys sheet
+  // keeps them), nor with no bindings.lua to load them from.
+  function hyprAction(id) {
+    var st = page.hyprKeys
+    var a = st && st.actions ? st.actions.filter(function (x) { return x.id === id })[0] : null
+    return a || null
+  }
+  function ownKey(id) {
+    var a = setup.hyprAction(id)
+    return a && a.own && a.own[0] ? Sc.show(a.own[0]) : ""
+  }
+  function asksKeys() {
+    var st = page.hyprKeys, a = setup.hyprAction("page")
+    return setup.hyprHere && !setup.modelOnly && !!st && !st.owned && st.bindings !== "" && !!a && (a.keys || []).length === 0
+  }
+
+  // What is missing of the three model programs, and the one line that
+  // installs each on this system, run in a terminal (2026-11-29: "install
+  // one" said no how). The native installers where they have one, npm's
+  // where not; Codex's is npm's everywhere.
+  readonly property var missing: {
+    var f = setup.found
+    if (!f || setup.step !== "agent") return []
+    var have = f.models.map(function (m) { return m.route })
+    var all = [
+      { route: "claude", label: "Claude Code", line: page.onWindows ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash" },
+      { route: "codex", label: "Codex", line: "npm install -g @openai/codex" },
+      { route: "opencode", label: "opencode", line: page.onWindows ? "npm install -g opencode-ai" : "curl -fsSL https://opencode.ai/install | bash" }
+    ]
+    return all.filter(function (p) { return have.indexOf(p.route) < 0 })
   }
 
   // What each step offers: {key, title, detail}.
@@ -119,13 +170,19 @@ FocusScope {
                    detail: m.route === now ? "answering now" + (setup.current !== "" ? " (" + setup.current + ")" : "")
                      : m.signedIn === false
                      ? (m.signIn === "terminal" ? "not signed in yet: Enter opens a terminal for `" + m.signInCommand + "`, where you pick your provider"
-                        : (m.route === "codex" ? "not signed in for Longhand yet" : "not signed in yet") + ": Enter opens the sign-in in your browser")
+                        : (m.route === "codex" ? "not signed in for Longhand yet (Longhand keeps its own Codex sign-in, apart from yours)" : "not signed in yet")
+                          + ": Enter opens the sign-in in your browser")
                      : "ready" })
       }
       out.push(setup.modelOnly
         ? { key: "none", current: now === "none", title: "No model",
             detail: now === "none" ? "the agent is off now; the page works without it" : "the page works without it; the agent is off until you choose one again" }
         : { key: "none", title: "Not now", detail: "the page works without it; the agent stays off until you choose one" })
+    } else if (setup.step === "keys") {
+      var alongside = setup.ownKey("alongside")
+      out.push({ key: "keep", title: "Keep these keys",
+                 detail: setup.ownKey("page") + " today's note" + (alongside !== "" ? " · " + alongside + " as a window" : "") })
+      out.push({ key: "later", title: "Not now", detail: "the keys sheet's last row (" + Sc.label("keys") + ") does it later" })
     }
     return out
   }
@@ -135,6 +192,7 @@ FocusScope {
     : setup.step === "missing" ? "No folder there yet"
     : setup.step === "daily" ? "Obsidian's daily notes"
     : setup.step === "agent" ? "Which model answers in the margin?"
+    : setup.step === "keys" ? "Open Longhand from anywhere?"
     : setup.step === "writing" ? (setup.modelOnly ? "Changing the model…" : "Setting up…")
     : setup.step === "error" ? "That did not work" : ""
 
@@ -167,8 +225,16 @@ FocusScope {
         ? "Longhand has written in this folder before (on another computer, perhaps): its notes and the agent's are kept as they are. " : ""
       return before + (setup.found && setup.found.models.length === 0
         ? "Longhand's agent answers through Claude Code, Codex or opencode, on your own plan, and none of them is installed. "
-          + "The page works without one; install one and R looks again."
+          + "The page works without one; each installs with the line below, in a terminal, and R looks again."
         : "The agent answers in the margin when you ask, through a program you already use, on your own plan. Nothing else is sent anywhere.")
+    }
+    if (setup.step === "keys") {
+      if (setup.binding) return "Writing the keys, and reloading Hyprland…"
+      var st = page.hyprKeys
+      return setup.ownKey("page") + " opens today's note over whatever you are doing, " + setup.ownKey("alongside")
+        + " as a window beside it; the timer's and the deadlines' keys come too. Longhand writes them to "
+        + "~/.config/hypr/longhand.lua and adds one line to bindings.lua to load it, backed up first"
+        + (st && st.lines > 0 ? "; your own lines for them are commented out, not deleted." : ".")
     }
     if (setup.step === "error") return setup.error
     return ""
@@ -181,7 +247,9 @@ FocusScope {
       else if (setup.step === "agent") page.closeModel()
       return
     }
-    if (setup.checking) return
+    if (setup.checking || setup.binding) return
+    // The config is written by now: Esc on the keys' question is "not now".
+    if (setup.step === "keys") { setup.keysLater(); return }
     // One step back each time, the typed path kept: an error and the daily
     // question went back to the start (2026-11-29).
     var to = ""
@@ -234,8 +302,40 @@ FocusScope {
     } else if (setup.step === "path" && o.key === "pick") {
       setup.pickFolder()
       return
+    } else if (setup.step === "keys") {
+      if (o.key === "keep") setup.keepKeys()
+      else setup.keysLater()
+      return
     }
     setup.pick = 0
+  }
+
+  // The config written: the page opens on today's note (Page.qml,
+  // afterSetup). The config is read again by hand, as a file that was not
+  // there is not watched.
+  function finish() {
+    setup.step = "writing"
+    setup.keysAsked = false
+    setup.done()
+    svc.reloadConfig()
+  }
+
+  // The keys' question: kept, through the page's own call (Page.qml, hypr),
+  // which answers in keysAdopted; or left for the keys sheet's last row.
+  function keepKeys() {
+    setup.hold = ""
+    setup.binding = true
+    page.hypr(["adopt"])
+    page.used("setup-keys", "kept")
+  }
+  function keysLater() {
+    page.used("setup-keys", "later")
+    setup.finish()
+  }
+  function keysAdopted(st) {
+    setup.binding = false
+    if (st && !st.error && st.owned) { setup.finish(); return }
+    setup.hold = (st && st.error ? st.error : "Hyprland's keys could not be reached") + ". Enter tries again; Not now leaves them."
   }
 
   // The model taken: the whole config written on a first run, the model
@@ -356,7 +456,7 @@ FocusScope {
 
   function key(event) {
     if (setup.signing !== "" && event.key === Qt.Key_Escape) { setup.stopSignIn(); return true }
-    if (setup.step === "writing" || setup.signing !== "" || setup.checking) return event.key === Qt.Key_Escape
+    if (setup.step === "writing" || setup.signing !== "" || setup.checking || setup.binding) return event.key === Qt.Key_Escape
     var n = setup.options.length
     if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab) { if (n) setup.pick = (setup.pick + 1) % n; return true }
     if (event.key === Qt.Key_Up || event.key === Qt.Key_Backtab) { if (n) setup.pick = (setup.pick + n - 1) % n; return true }
@@ -494,7 +594,13 @@ FocusScope {
     id: writeProc
     stderr: StdioCollector { id: writeErr }
     onExited: function (code) {
-      if (code === 0) { setup.done(); svc.reloadConfig(); return }
+      if (code === 0) {
+        // On Omarchy with nothing yet to open the page from anywhere, one
+        // more question first; the config is read once it is answered.
+        if (setup.asksKeys()) { setup.keysAsked = true; setup.step = "keys"; setup.pick = 0; keys.forceActiveFocus(); return }
+        setup.finish()
+        return
+      }
       var said = writeErr.text.trim().split("\n").filter(function (l) { return l.indexOf("longhand-agent:") === 0 })
       setup.fail((said.length ? said[said.length - 1].replace(/^longhand-agent:\s*/, "") : "the config could not be written")
         + ". Enter tries again, Esc goes back.", "agent")
@@ -642,7 +748,7 @@ FocusScope {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            enabled: setup.signing === "" && setup.step !== "writing" && !setup.checking
+            enabled: setup.signing === "" && setup.step !== "writing" && !setup.checking && !setup.binding
             onClicked: { setup.pick = row.index; keys.forceActiveFocus(); setup.take(row.index) }
           }
           Column {
@@ -675,6 +781,40 @@ FocusScope {
         }
       }
 
+      // The model programs not installed, each with the line that installs
+      // it here: as quiet as the rows' own details, the line in the code
+      // face, so it reads as what to type.
+      Column {
+        visible: setup.missing.length > 0 && setup.signing === ""
+        width: parent.width
+        spacing: page.sp(4)
+        topPadding: page.sp(6)
+        Text {
+          width: parent.width
+          textFormat: Text.PlainText
+          wrapMode: Text.WordWrap
+          text: (setup.found && setup.found.models.length === 0 ? "Each installs" : "The others install")
+            + " with one line in a terminal; then R looks again:"
+          color: page.faint
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.caption)
+        }
+        Repeater {
+          model: setup.missing
+          Text {
+            required property var modelData
+            width: parent.width
+            textFormat: Text.PlainText
+            wrapMode: Text.WrapAnywhere
+            text: modelData.label + "   " + modelData.line
+            color: page.faint
+            font.family: page.codeFamily
+            font.pixelSize: page.fs(Style.font.caption)
+          }
+        }
+      }
+
       Item { width: 1; height: page.sp(10) }
 
       Text {
@@ -684,7 +824,8 @@ FocusScope {
         text: setup.checking ? "" : setup.step === "path" ? "Tab completes it · Enter takes it · " + (setup.canPick ? Sc.label("setupPick") + " " + (page.onMac ? "Finder" : "Explorer") + " · " : "") + "Esc back"
           : setup.step === "error" ? "Enter tries again · Esc back"
           : setup.signing !== "" ? "Esc stops waiting"
-          : setup.step === "writing" ? ""
+          : setup.step === "writing" || setup.binding ? ""
+          : setup.step === "keys" ? "↑↓ choose · Enter takes it · Esc not now"
           : "↑↓ choose · Enter takes it" + (setup.step === "notes" || setup.step === "agent" ? " · R looks again" : "")
             + (setup.step === "notes" ? (page.overlayOpen ? " · Esc closes" : "") : " · Esc back")
         color: page.faint
