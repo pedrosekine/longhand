@@ -529,7 +529,10 @@ Item {
         Platform.MenuItem { text: "Minimize"; shortcut: "Ctrl+M"; enabled: page.windowOpen && !page.overlayOpen; onTriggered: page.minimizeWindow() }
         Platform.MenuItem { text: "Zoom"; enabled: page.windowOpen && !page.overlayOpen; onTriggered: page.zoomWindow() }
         Platform.MenuSeparator {}
+        // NoRole: Qt takes a line starting "Exit" for the app's Quit (its
+        // text heuristic) and moved it into the app menu in full screen.
         Platform.MenuItem { text: page.windowFullScreen ? "Exit Full Screen" : "Enter Full Screen"; shortcut: host.keyOf("pin")
+                            role: Platform.MenuItem.NoRole
                             enabled: page.windowOpen && !page.overlayOpen; onTriggered: host.pageKey("pin") }
       }
       Platform.Menu {

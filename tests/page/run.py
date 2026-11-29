@@ -5228,7 +5228,12 @@ def checks() -> int:
             d = pd()
             seen.append((round(d["x"], 1), round(d["centredX"], 1), d["at"]["page"], d["at"]["frac"]))
         check(p.wait(lambda: pd()["at"]["page"] == 1 and pd()["at"]["frac"] < 0.02), f"End: the last page's top ({pd()['at']})")
-        check(any(pg == 0 and fr > 0.05 for _, _, pg, fr in seen), f"…glided to, not jumped ({seen[:8]})")
+        # …and with the shell's Reduce Motion on (Hyprland's animations off,
+        # as on this test's own desktop) it is a jump, as every glide is then.
+        if p.call("reduceMotion") == "true":
+            check(not any(pg == 0 and fr > 0.05 for _, _, pg, fr in seen[1:]), f"…jumped, motion reduced ({seen[:8]})")
+        else:
+            check(any(pg == 0 and fr > 0.05 for _, _, pg, fr in seen), f"…glided to, not jumped ({seen[:8]})")
         check(all(abs(x - c) < 2 for x, c, _, _ in seen), f"…the page centred all the way ({seen[:8]})")
         p.call("pdfKey", KEY_HOME, 0)
         p.wait(lambda: pd()["at"]["page"] == 0 and pd()["at"]["frac"] < 0.02)
