@@ -15,13 +15,17 @@ qs_io.py, qs_wayland.py).
     longhand deadlines            the deadlines' popup, as `omarchy-shell longhand.deadline toggle`
     longhand quit
     longhand install [--no-autostart] [--no-path]   in the Start menu, started with the session, and
-                                  the commands on PATH in ~/.local/bin (shortcuts.py)
+                                  the commands on PATH in ~/.local/bin (shortcuts.py; on Linux
+                                  without Omarchy, the app menu: linux_desktop.py)
     longhand uninstall [--yes]    all of that taken away; says what it leaves (the notes, the config, the code)
     longhand update               git pull, the install again, Longhand started again (tools/upkeep.py)
 
 One Longhand runs at a time: a second `longhand` tells the first what was
 asked and ends. From anywhere, Win+Alt+\\ is the window and Win+Alt+= the
-overlay (hotkeys.py).
+overlay (hotkeys.py). On a Linux desktop without Omarchy (GNOME, KDE, Sway:
+linux_desktop.py) the same host runs with no keys of its own: the
+desktop's settings bind them to `longhand toggle` and `longhand summon
+alongside`.
 
     longhand --sandbox DIR        a throwaway vault, config and state in DIR
     python windows/longhand_host.py --sandbox DIR --check OUT.json [--shot OUT.png]
@@ -40,6 +44,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 MACOS = sys.platform == "darwin"
+# Linux without Omarchy's shell (GNOME, KDE, Sway…): this host, with its
+# Linux parts in linux_desktop.py (2026-11-29).
+LINUX = sys.platform.startswith("linux")
 MACOS_DIR = REPO / "macos"
 sys.path.insert(0, str(HERE))
 if MACOS:
@@ -93,6 +100,9 @@ def instance_name() -> str:
     """One Longhand for each config: a sandbox does not answer for the real one."""
     if MACOS:
         return mac_module("notify").instance_name()
+    if LINUX:
+        import linux_desktop
+        return linux_desktop.instance_name()       # a socket in XDG_RUNTIME_DIR, by its full path
     config = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
     return "longhand-" + hashlib.md5(os.path.normcase(os.path.abspath(config)).encode()).hexdigest()[:12]
 
@@ -132,6 +142,13 @@ def say(bridge, title: str, body: str, sound: str = "") -> None:
             return
         threading.Thread(target=otherwise, daemon=True).start()
         return
+    if LINUX:
+        # The desktop's notification service, by notify-send, under
+        # Longhand's name: the tray's message is drawn only where there is
+        # a tray (not stock GNOME). The tray's, without notify-send.
+        import linux_desktop
+        if linux_desktop.notify(title, body):
+            return
     bridge.notifyRequested.emit(title, body)
 
 
@@ -153,7 +170,8 @@ def tell_running(message: dict) -> bool:
 
 def tell_running_mac(message: dict) -> bool:
     """tell_running, without Qt: the running Longhand's Unix socket
-    (macos/notify.instance_name, which its QLocalServer listens on)."""
+    (macos/notify.instance_name, which its QLocalServer listens on; on
+    Linux linux_desktop.instance_name)."""
     import socket
     path = instance_name()
     if not os.path.exists(path):
@@ -367,7 +385,7 @@ def page_showing(app) -> bool:
 def quit_on_term(app):
     """On a Mac, SIGTERM is how Longhand is told to stop when it is not
     asked through AppKit: `launchctl bootout` of its LaunchAgent, `kill`,
-    a script. Python's own answer is to end at once, past the page's save
+    a script (on Linux, the session's end too). Python's own answer is to end at once, past the page's save
     timer; here it quits as Cmd+Q does, and aboutToQuit saves what is typed
     (save_at_session_end). Python hears a signal only while it runs, and
     under Qt's loop it runs only when Qt calls it: the signal's number is
@@ -401,7 +419,7 @@ def quit_on_term(app):
 
 def main() -> int:
     ap = argparse.ArgumentParser(prog="longhand", description=(
-        "Longhand's page on macOS" if MACOS else "Longhand's page on Windows"))
+        "Longhand's page on macOS" if MACOS else "Longhand's page on Linux" if LINUX else "Longhand's page on Windows"))
     ap.add_argument("command", nargs="?", choices=("summon", "toggle", "timer", "deadlines", "quit", "install", "uninstall",
                                                     "update"),
                     help=("what to ask of Longhand; timer, deadlines: the popup under the menu bar; "
@@ -431,6 +449,11 @@ def main() -> int:
         import upkeep
         return upkeep.update()
     if args.command in ("install", "uninstall"):
+        if LINUX:
+            import linux_desktop
+            if args.command == "install":
+                return linux_desktop.install(not args.no_autostart, with_path=not args.no_path)
+            return linux_desktop.uninstall()
         if MACOS:
             sc = mac_module("shortcuts")
             return sc.install(not args.no_autostart, with_path=not args.no_path) if args.command == "install" else sc.uninstall()
@@ -474,11 +497,20 @@ def main() -> int:
     # Longhand in the Dock for a moment. Then, with none running, `longhand`
     # from a terminal becomes Longhand.app (longhand_launch.through_app).
     resident = not args.check
-    if MACOS and resident:
+    if LINUX:
+        # What the page and the agent start finds Longhand's Python and its
+        # commands first (the venv's bin), as the launchers give them on
+        # Windows and macOS: an app menu's PATH has neither.
+        import longhand_launch
+        longhand_launch.surroundings()
+    if (MACOS or LINUX) and resident:
+        # On Linux too, before Qt: a key bound to `longhand toggle` starts
+        # this each time, and a QApplication connects to the display first.
         if asked is not None and tell_running_mac(asked):
             return 0
         if asked == {"do": "quit"}:
             return 0                            # none was running
+    if MACOS and resident:
         sys.path.insert(0, str(MACOS_DIR))
         import longhand_launch
         longhand_launch.through_app()           # returns only when it does not
@@ -488,6 +520,12 @@ def main() -> int:
 
     from PySide6.QtCore import QTimer, QUrl
     from PySide6.QtGui import QGuiApplication, QIcon
+    if LINUX:
+        # The tray and its menus (Qt.labs.platform) are Qt Widgets' on
+        # Linux (a StatusNotifierItem over D-Bus): Qt has no native one
+        # there, and under a QGuiApplication the tray said "requires Qt
+        # Widgets" and was not there. Only here: Widgets cost memory.
+        from PySide6.QtWidgets import QApplication as QGuiApplication  # noqa: N814
     from PySide6.QtNetwork import QLocalServer
     from PySide6.QtQml import QQmlAbstractUrlInterceptor, QQmlApplicationEngine
     from PySide6.QtQuick import QQuickWindow
@@ -510,6 +548,10 @@ def main() -> int:
         cocoa.name_app("Longhand")             # the app menu says "Quit Longhand", not the Python's name
     app = QGuiApplication(sys.argv[:1])
     app.setApplicationName("Longhand")
+    if LINUX:
+        # The window's app id on Wayland: the app menu's entry, its icon
+        # and its name in the dock (linux_desktop.DESKTOP_ID).
+        app.setDesktopFileName("longhand-qt")
     app.setQuitOnLastWindowClosed(False)       # the page put away is not Longhand gone
 
     if resident and asked is not None and tell_running(asked):
@@ -521,7 +563,9 @@ def main() -> int:
     import qs_io  # noqa: F401                  (registers Quickshell.Io)
     import qs_wayland  # noqa: F401             (registers Quickshell.Wayland)
     import file_urls
-    if os.name == "nt" or MACOS:
+    if os.name == "nt" or MACOS or LINUX:
+        # On Linux too: GNOME, KDE and Sway are not Hyprland, and a Hyprland
+        # without Omarchy reads none of Omarchy's Lua.
         import compositor
         qs_io.INSIDE["hyprctl"] = compositor.hyprctl     # what the page asks Hyprland, answered here
     file_handler = file_urls.install()          # held: the page's file:// links, by drive  # noqa: F841
@@ -562,7 +606,7 @@ def main() -> int:
         return 1
     roots = engine.rootObjects()               # held: let go of, PySide deletes the page with them
     ending = save_at_session_end(app, roots[0]) if resident else None  # noqa: F841  (held: the window Windows asks)
-    stopping = quit_on_term(app) if resident and MACOS else None  # noqa: F841  (held: the socket that lets Python hear it)
+    stopping = quit_on_term(app) if resident and (MACOS or LINUX) else None  # noqa: F841  (held: the socket that lets Python hear it)
 
     def come_forward() -> None:
         """The page's window to the front, out of the taskbar as it was put

@@ -413,20 +413,21 @@ def main() -> int:
     check(layout == {"right": [{"id": "longhand.page"}], "centerEnd": [{"id": "longhand.pomo"}, {"id": "longhand.deadline"}]},
           f"…and into a bar with none of its sections yet ({layout})")
 
-    # Linux without Omarchy's shell: said, and nothing installed.
+    # Linux without Omarchy's shell: the page in the PySide6 host, as on
+    # macOS and Windows (`linux`, 2026-11-29; until then it said Omarchy
+    # was needed and stopped). What `linux` does: tests/test_linux_desktop.py.
     import contextlib
     import io
-    real_which = install.shutil.which
+    real_which, real_linux = install.shutil.which, install.linux
     install.shutil.which = lambda name, *a, **kw: None if name == "omarchy-shell" else real_which(name, *a, **kw)
+    install.linux = lambda args: ("linux", args)
     os.environ.pop("LONGHAND_SKIP_SHELL_CHECK", None)
-    err = io.StringIO()
+    os.environ.pop("LONGHAND_QT_HOST", None)
     try:
-        with contextlib.redirect_stderr(err):
-            code = install.omarchy(None)
+        went = install.omarchy("the args")
     finally:
-        install.shutil.which = real_which
-    check(code == 1 and "Omarchy" in err.getvalue() and "nothing installed" in err.getvalue(),
-          f"no omarchy-shell: it says Omarchy is needed, and stops ({err.getvalue()[:120]!r})")
+        install.shutil.which, install.linux = real_which, real_linux
+    check(went == ("linux", "the args"), f"no omarchy-shell: the install for other Linux desktops, with its arguments ({went})")
 
     # Omarchy's launcher entry, re-run: the themed one (tools/theme_icon.py
     # writes a file) written again in the theme's colours, not linked over.

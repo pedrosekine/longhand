@@ -35,9 +35,10 @@ canonical assets, and historical studies.
 
 ## Install
 
-One command on each system, from a copy of the repo. On Linux, Longhand
-runs in [Omarchy](https://omarchy.org)'s shell; on macOS and Windows, in a
-window and a menu bar (or tray) icon of its own.
+One command on each system, from a copy of the repo. On
+[Omarchy](https://omarchy.org), Longhand runs in Omarchy's shell; on macOS,
+Windows and other Linux desktops, in a window and a menu bar (or tray) icon
+of its own.
 
 **Omarchy**
 
@@ -72,6 +73,22 @@ window and a menu bar (or tray) icon of its own.
    py -3.13 tools\install
    ```
 
+**Other Linux desktops** (GNOME, KDE, Sway…)
+
+1. Have git and uv: `curl -LsSf https://astral.sh/uv/install.sh | sh`
+   (uv brings the Python Longhand runs on; a `python3.11` or newer with its
+   venv module will do too).
+2. In a terminal:
+   ```bash
+   git clone https://github.com/pedrosekine/longhand
+   cd longhand
+   tools/install
+   ```
+3. Bind its two keys in your desktop's keyboard settings (the install
+   prints how; on GNOME it offers to): `longhand toggle` at Super+Alt+=,
+   `longhand summon alongside` at Super+Alt+\. Wayland gives no program
+   keys from anywhere, so Longhand does not pretend to have them.
+
 Then the page opens and asks two things: where your notes are (an Obsidian
 vault it found, a new folder at `~/Longhand`, or another folder) and which
 model answers in the margin (a program it found, or not now). It writes
@@ -98,7 +115,8 @@ The details:
   `~/.local/bin`, the app launcher's entry (its icon in your theme's
   colours), copies the plugins and puts their widgets in the bar; on macOS
   it makes Longhand.app in `~/Applications`, on Windows a Start menu entry,
-  both started with the session. Then the doctor (`tools/doctor`: config,
+  on another Linux desktop an app menu entry, each started with the
+  session. Then the doctor (`tools/doctor`: config,
   vault, commands, model programs; optional tools listed as features you can
   add) and the page. Run again, it changes nothing that is right already.
 - `--vault PATH` writes the config without asking (the first model found
@@ -106,8 +124,9 @@ The details:
   Windows `--tools` installs the optional tools the doctor names
   (Homebrew, winget). A config that is there is never written over.
 - More for each system: [macos/README.md](macos/README.md),
-  [windows/README.md](windows/README.md). On Linux without Omarchy the
-  install says so and stops: a window of its own there is not built yet.
+  [windows/README.md](windows/README.md), [linux/README.md](linux/README.md)
+  (other Linux desktops: the tray, which stock GNOME shows only with an
+  extension; the overlay, full screen there; the keys).
 
 **Updating and removing**, the same on every system. `longhand update`
 pulls the code (`git pull --ff-only`; it refuses, saying why, a checkout
@@ -398,7 +417,10 @@ those systems' processes, files and paths, not in Quickshell. On a Mac the
 QML tests also take the Mac's own keys (`tst_shortcuts.qml`,
 `tst_editor.qml`: Cmd is Qt's Ctrl there, Opt a word), and
 `test_macos_shell.py` drives AppKit itself (the app menu's name, the Dock's
-click) in a cocoa app of its own, with no window.
+click) in a cocoa app of its own, with no window. On Ubuntu a job of its
+own runs the same host as other Linux desktops have it
+(`linux/README.md`): its own check on a throwaway vault,
+`test_linux_desktop.py`, and the page's smoke pass (`--host qt --smoke`).
 
 **Every test runs beside the others**, so a new one keeps to itself:
 

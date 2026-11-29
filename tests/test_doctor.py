@@ -43,6 +43,9 @@ def main() -> int:
         ("longhand", "windows/longhand_host.py"),
         ("agy", ""),
         ("opencode", ""),
+        # Omarchy's shell, so Linux's rows are Omarchy's (without it they
+        # are the host's: tests/test_linux_desktop.py).
+        *((("omarchy-shell", ""),) if not (WINDOWS or MACOS) else ()),
     ):
         if WINDOWS:
             # pip's .exe launchers stand where Linux has links: a .cmd is
@@ -74,6 +77,7 @@ def main() -> int:
         LONGHAND_BIN=str(bin_dir),
     )
     base_env.pop("LONGHAND_CONFIG", None)
+    base_env.pop("LONGHAND_QT_HOST", None)
 
     # 1. No config.json yet → not a fault: the page's first run asks for it.
     r1 = subprocess.run([sys.executable, str(DOCTOR)], env=base_env, capture_output=True, text=True)

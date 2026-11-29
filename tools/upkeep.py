@@ -62,6 +62,22 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 WINDOWS = os.name == "nt"
 MACOS = sys.platform == "darwin"
 
+
+def linux_host() -> bool:
+    """Linux run by the PySide6 host, as macOS and Windows are, not by
+    Omarchy's shell: chosen as tools/install chooses it (qt_host_wanted),
+    so an update quits and starts the host again there too (2026-11-29)."""
+    if WINDOWS or MACOS:
+        return False
+    if os.environ.get("LONGHAND_QT_HOST") == "1":
+        return True
+    return not shutil.which("omarchy-shell") and os.environ.get("LONGHAND_SKIP_SHELL_CHECK") != "1"
+
+
+def hosted() -> bool:
+    """A Longhand of its own to quit and start again: the host's."""
+    return WINDOWS or MACOS or linux_host()
+
 # What tools/install links into ~/.local/bin on Omarchy, by name.
 COMMANDS = ("pomo", "longhand-agent", "longhand-check", "longhand-read", "longhand-doctor", "longhand")
 PLUGINS = ("longhand.page", "longhand.pomo", "longhand.deadline")
@@ -120,11 +136,14 @@ def head() -> str:
 
 def shortcuts():
     """macos/shortcuts.py or windows/shortcuts.py, by its path (the two
-    share a name; longhand_host.mac_module)."""
+    share a name; longhand_host.mac_module); on Linux's host,
+    windows/linux_desktop.py, which has the same autostart, bin_dir and
+    quit_running."""
     folder = ROOT / ("macos" if MACOS else "windows")
     if WINDOWS and str(folder) not in sys.path:
         sys.path.insert(0, str(folder))          # its pyshim
-    spec = importlib.util.spec_from_file_location("longhand_upkeep_shortcuts", folder / "shortcuts.py")
+    name = "linux_desktop.py" if linux_host() else "shortcuts.py"
+    spec = importlib.util.spec_from_file_location("longhand_upkeep_shortcuts", folder / name)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -134,7 +153,7 @@ def kept_choices() -> list[str]:
     """The install's flags that keep what the person chose at install, on
     macOS and Windows: not started with the session, the commands not on
     PATH."""
-    if not (WINDOWS or MACOS):
+    if not hosted():
         return []
     try:
         sc = shortcuts()
@@ -161,7 +180,7 @@ def quit_running() -> bool:
     ran. On Windows in a process of its own: the question goes through Qt,
     whose files pip may have to replace once this one holds them."""
     try:
-        if MACOS:
+        if MACOS or linux_host():
             return shortcuts().quit_running()
         if WINDOWS:
             code = (f"import sys; sys.path.insert(0, {str(ROOT / 'windows')!r}); import shortcuts; "
@@ -185,7 +204,7 @@ def start_again(say) -> None:
         else:
             subprocess.Popen([str(exe), "--tray"], start_new_session=True, stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        say("Longhand started again" + (" (by the clock)" if WINDOWS else " (in the menu bar)"))
+        say("Longhand started again" + (" (by the clock)" if WINDOWS else " (in the menu bar)" if MACOS else " (in the tray)"))
     except OSError as e:
         say(f"Longhand did not start again ({e}): open it as you always do")
 
@@ -214,7 +233,7 @@ def update(out=None) -> int:
             f"(when the branch and {upstream} have each moved on, merge or rebase by hand, then `longhand update`)")
         return 1
     new = head()
-    running = (WINDOWS or MACOS) and quit_running()
+    running = hosted() and quit_running()
     if running:
         say("quit the Longhand running: it starts again once updated")
     print_to = _passed_through(out or sys.stdout)
@@ -222,7 +241,7 @@ def update(out=None) -> int:
                           stdin=subprocess.DEVNULL, stdout=print_to, stderr=print_to).returncode
     if running:
         start_again(say)
-    elif not (WINDOWS or MACOS):
+    elif not hosted():
         say("the page reloads by itself: Omarchy's shell picks up the plugins changed in its folder (nothing restarted)")
     if old == new:
         say(f"\nLonghand was up to date ({new}); the install ran again all the same")

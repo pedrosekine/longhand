@@ -1280,8 +1280,12 @@ Small, when passing by:
     working (same day): `longhand update` and `longhand uninstall` in the
     same words on all three systems (Omarchy's uninstall gives the page's
     Hyprland keys back), and a fresh install, update and uninstall run in
-    CI on each. *Next:* a one-line install for each system, with releases
-    from tags; then signed downloads.
+    CI on each. Then other Linux desktops (same day): GNOME, KDE and Sway
+    get the page in the PySide6 host, installed by `tools/install` with an
+    app menu entry, the session's start and a tray, the overlay full
+    screen, and the keys bound in the desktop's own settings
+    (`linux/README.md`). *Next:* a one-line install for each system, with
+    releases from tags; then signed downloads.
 
 - ~~**Tag suggestions while typing**~~ *done 2026-10-18*: `#` and a letter
   offer the tags that exist — the projects', then those written in the

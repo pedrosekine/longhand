@@ -5,13 +5,22 @@ import LonghandHost
 // with the keyboard, Windows gets a frameless window that stays on top and
 // covers a screen — the one the pointer is on, as Hyprland opens a layer on
 // the focused monitor.
+//
+// On a Linux desktop without Omarchy (GNOME, KDE, Sway) a program cannot
+// put a window above the others, nor say where it goes: Wayland leaves
+// both to the compositor, and GNOME ignores "stay on top" on X11 too. What
+// every one of them does is full screen: the overlay is the page full
+// screen on the screen the pointer was last seen on, in front and with the
+// keys until it is put away (2026-11-29). Offscreen (the tests) it is as
+// on Windows.
 Window {
   id: panel
 
   readonly property PanelAnchors anchors: PanelAnchors {}
   property int exclusionMode: 0
+  readonly property bool fullScreenHere: Qt.platform.os === "linux" && Qt.platform.pluginName !== "offscreen"
 
-  flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+  flags: fullScreenHere ? Qt.FramelessWindowHint : (Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
   transientParent: null   // see FloatingWindow
 
   function screenNamed(name) {
@@ -40,6 +49,13 @@ Window {
     // Longhand window is showing (macOS; Host.yieldFocus).
     if (!visible) { Qt.callLater(Host.yieldFocus); return }
     var s = panel.screenNamed(Host.screenHere())
+    if (panel.fullScreenHere) {
+      if (s) panel.screen = s
+      panel.visibility = Window.FullScreen
+      raise()
+      requestActivate()
+      return
+    }
     panel.cover(s)
     Host.configureOverlay(panel)
     // Moved onto a screen scaled otherwise than the one it opened on,

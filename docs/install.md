@@ -311,6 +311,73 @@ After the two questions, the newcomer knows what to do next:
   with nothing new, an uninstall that leaves `shell.json` and
   `bindings.lua` as they were before, and a second one with nothing to do.
 
+## Built: Longhand on other Linux desktops (2026-11-29)
+
+Linux without Omarchy's shell (GNOME, KDE, Sway, Xfce) used to be told
+Omarchy was needed. An audit found the PySide6 host macOS and Windows run
+already loaded, typed and saved on plain Linux; what it lacked was a tray,
+an install, and an honest answer for the keys. Now `tools/install` there
+installs the host (`linux/README.md`):
+
+- **The install** (`tools/install`'s `linux`, in place of #89's refusal):
+  the repo's `.venv` with uv's own Python (`--python-preference
+  only-managed`), else a `python3.11` or newer, else what to get; `pip
+  install -e windows` (the same package as Windows: its only other
+  dependency, tzdata, does no harm); the config as elsewhere; `longhand
+  install`; the doctor; the page; and how to open it again.
+  `LONGHAND_QT_HOST=1` takes this path on Omarchy too, for a test.
+- **`longhand install` / `uninstall`** (`windows/linux_desktop.py`, with
+  `install()`/`uninstall()` as `shortcuts.py` has them): an app menu entry
+  of its own name (`launcher/longhand-qt.desktop`, so Omarchy's is never
+  written over), an autostart entry starting `longhand --tray`
+  (`--no-autostart`), the icon, the six commands linked into
+  `~/.local/bin` (`--no-path`); each entry names the venv's `longhand` by
+  its full path. Uninstall quits the Longhand running, takes only what
+  install made (an entry carrying `X-Longhand-Host`, a link into this
+  venv, its GNOME shortcuts), and says what stays: the notes, the config,
+  the state, `.venv`, the code.
+- **The tray**: a QApplication on Linux, so Qt.labs.platform's tray and
+  menus are Qt Widgets' StatusNotifierItems ("requires Qt Widgets" before).
+  Stock GNOME shows none without the AppIndicator extension: there the
+  window, the app menu and the keys are the way in, and the install says so.
+- **The overlay is the page full screen**: no program can put a window
+  above the others or place it on Wayland, and GNOME ignores "stay on top"
+  on X11 too; every desktop honours full screen
+  (`shim/Quickshell/PanelWindow.qml`). The window stays the default shape.
+- **No keys from anywhere, on purpose**: Wayland has no portable way to
+  hear a key in another program, so none is faked. The install prints how
+  to bind `longhand toggle` (Super+Alt+=) and `longhand summon alongside`
+  (Super+Alt+\) on GNOME, KDE, Sway and Hyprland; on GNOME, from a
+  terminal, it asks (y/N, no by default) and writes the two custom
+  shortcuts with gsettings under paths of its own. The keys sheet is told
+  there are none of Longhand's to move (`linux_desktop.py keys`), so
+  hyprkeys.py never writes Omarchy's `bindings.lua` there.
+- **One Longhand**: a socket in `$XDG_RUNTIME_DIR`, asked before Qt is
+  loaded, so `longhand toggle` from a key answers in about 60 ms; SIGTERM
+  at the session's end quits as the tray's Quit does (what is typed saved).
+- **Notifications** by `notify-send` under Longhand's name, sounds by
+  `pw-play` or `paplay` (as on Omarchy); the window's app id is
+  `longhand-qt`, the entry's name; the launchers run the scripts under the
+  venv's Python with none of Windows' stand-ins (pyshim's `fcntl.py` would
+  hide Linux's), and `pomo` is the bash one.
+- **The doctor**: `_linux_desktop_rows` (the host, the commands, the app
+  menu, the session's start; on Sway and Hyprland the `exec` line their
+  config needs), chosen when there is no omarchy-shell.
+- Tests: `tests/test_linux_desktop.py` (the entries, the links, a second
+  install, uninstall leaving what is not its own, the running Longhand
+  quit over its socket, GNOME's shortcuts through a played gsettings, each
+  desktop's how-to, the keys sheet, notify-send, the doctor's rows, how
+  the venv is made, the install's steps); `test_firstrun` (no
+  omarchy-shell: this install). CI's "Linux desktop (page)" job, on
+  Ubuntu with PySide6 from pip: the host's own `--check`, that test, and
+  the page's smoke pass over the host, offscreen.
+
+Not yet: a look on a real GNOME, KDE and Sway session (the tray, the full
+screen overlay, the dock matching the window to its entry, where the
+popups open); the keys sheet's words for keys from anywhere still say
+Hyprland (`Shortcuts.js`, systemName); X11 needs `libxcb-cursor0`, which
+PySide6 does not bring.
+
 ## Next
 
 1. **One line to paste**: `install.sh` and `install.ps1` that fetch uv (which
@@ -332,5 +399,3 @@ After the two questions, the newcomer knows what to do next:
    wait for a click). Worth one look on each: that it comes up above the
    overlay. In Windows PowerShell 5.1, without PowerShell 7, the dialog is
    the older tree of folders.
-5. Linux without Omarchy: the page in the PySide6 host, as on macOS and
-   Windows, instead of the install stopping.

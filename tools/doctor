@@ -4,7 +4,8 @@
 Read-only: inspects config.json, vault folders and daily template, CLI helpers
 on PATH, the agent's model programs (model, fallbackModel, planModel), what
 starts the page (Omarchy's shell plugins; on Windows the Start menu entry,
-the session's start, and whether a new terminal finds the commands by name),
+the session's start, and whether a new terminal finds the commands by name;
+on another Linux desktop the app menu's entry and the session's start),
 and optional PDF/search/OCR tools, reporting a crisp
 checklist with actionable fixes.
 """
@@ -180,7 +181,8 @@ def diagnose() -> tuple[list[tuple[str, str, str]], bool]:
             rows.append(("warn", label, f"{named} not found (needed for {key} {model or 'opencode'})"))
 
     # 5. What starts the page
-    rows += _windows_rows() if WINDOWS else _macos_rows() if MACOS else _omarchy_rows()
+    rows += (_windows_rows() if WINDOWS else _macos_rows() if MACOS
+             else _linux_desktop_rows() if _qt_host_linux() else _omarchy_rows())
 
     # 6. Optional helpers
     for opt, why in (
@@ -355,6 +357,52 @@ def _omarchy_rows() -> list[tuple[str, str, str]]:
                                             + (" and the others" if len(unseen) > 1 else "")))
         except (OSError, ValueError):
             rows.append(("warn", "shell.json", f"could not parse {shell_json}"))
+    return rows
+
+
+def _qt_host_linux() -> bool:
+    """Linux without Omarchy's shell, where the page runs in the PySide6
+    host (tools/install's `linux`); LONGHAND_QT_HOST=1 there on Omarchy too."""
+    return os.environ.get("LONGHAND_QT_HOST") == "1" or not shutil.which("omarchy-shell")
+
+
+def _linux_desktop_rows() -> list[tuple[str, str, str]]:
+    """What stands in for the shell's plugins on a Linux desktop without
+    Omarchy: the page's host (`longhand`), its app menu entry and the
+    session's start, written by `longhand install` (windows/linux_desktop.py)."""
+    rows: list[tuple[str, str, str]] = []
+    host = _bin_found("longhand")
+    if host:
+        rows.append(("ok", "page (longhand)", host))
+    else:
+        rows.append(("fail", "page (longhand)", "longhand not on PATH or in ~/.local/bin — run tools/install"))
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("longhand_linux_desktop", ROOT / "windows" / "linux_desktop.py")
+        ld = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ld)
+        entry, started = ld.entry_path(), ld.autostart()
+        unreached = [name for name in ld.COMMANDS if not ld.reachable(name)]
+        where = ld.desktop()
+    except Exception as e:  # noqa: BLE001 — a check, not a crash
+        return rows + [("warn", "app menu", f"could not look: {e}")]
+    if not unreached:
+        rows.append(("ok", "commands by name", f"reachable ({ld.bin_dir()})"))
+    else:
+        rows.append(("warn", "commands by name", f"not found: {', '.join(unreached)} — run `longhand install`"))
+    if ld.ours(entry):
+        rows.append(("ok", "app menu", str(entry)))
+    else:
+        rows.append(("warn", "app menu", f"no entry at {entry} — run `longhand install`"))
+    if where in ("sway", "hyprland"):
+        # Neither reads ~/.config/autostart.
+        rows.append(("ok", "with the session", f"{where} starts what its config says: `exec {host or 'longhand'} --tray` "
+                                               "there (linux/README.md)"))
+    elif started:
+        rows.append(("ok", "with the session", started))
+    else:
+        rows.append(("warn", "with the session", "not started at login, so the tray is there only once Longhand is "
+                                                 "opened — run `longhand install`"))
     return rows
 
 

@@ -29,6 +29,7 @@ Original A2 is an approved historical ancestor, not a second active logo.
 | [Canonical mark](../../launcher/longhand-mark.svg) | Transparent, single-colour vector; authoritative silhouette for new placements and colour variants |
 | [Launcher icon](../../launcher/longhand.svg) | Same silhouette, cream on a charcoal tile; current desktop asset |
 | [Desktop entry](../../launcher/longhand.desktop) | Launcher integration; resolves the `longhand` icon name |
+| [Desktop entry, other Linux desktops](../../launcher/longhand-qt.desktop) | The same, for the PySide6 host off Omarchy (2026-11-29); the same `longhand` icon name, linked into hicolor by `longhand install` (windows/linux_desktop.py) |
 | [Historical comparison](explorations/round-three/comparison.png) | Explains the finishing decision; contains alternatives and is not an export source |
 
 Both canonical SVG roots identify themselves with `data-longhand-logo="a2-open-cuts"`

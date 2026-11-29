@@ -168,7 +168,7 @@ def eval_lua(lua: str) -> tuple[int, str, str]:
         if w is not None and w.title() == m.group(1):
             QCursor.setPos(w.screen(), w.mapToGlobal(QPoint(int(m.group(2)), int(m.group(3)))))
         return 0, "ok", ""
-    system = "macOS" if sys.platform == "darwin" else "Windows"
+    system = "macOS" if sys.platform == "darwin" else "Windows" if sys.platform == "win32" else "Linux"
     return 1, "", f"hyprctl: not Hyprland (Longhand on {system} answers only the page's own calls)\n"
 
 
