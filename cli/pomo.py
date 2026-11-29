@@ -243,7 +243,10 @@ def macos_helper(name: str, *args: str) -> None:
                      close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def notify(message: str) -> None:
+def notify(message: str, bell: bool = False) -> None:
+    """Say `message`; with `bell`, the bell too (play_sound). On a Mac the
+    two go together to the running Longhand, which rings the bell as the
+    notification's sound, quiet in a Focus (macos/notify.py --sound)."""
     if os.name == "nt":
         # Windows has no notify-send: the running Longhand says it from the
         # tray, else Windows itself (windows/notify.py). Quiet in a test.
@@ -252,11 +255,14 @@ def notify(message: str) -> None:
                 windows_helper("notify", "Pomodoro", message)
             except OSError:
                 pass
+        if bell:
+            play_sound()
         return
     if MACOS:
         if not os.environ.get("LONGHAND_SILENT") and os.path.isfile(os.path.join(MACOS_DIR, "notify.py")):
+            sound = ["--sound", SOUND_FILE] if bell and os.path.isfile(SOUND_FILE) else []
             try:
-                macos_helper("notify", "Pomodoro", message)
+                macos_helper("notify", *sound, "Pomodoro", message)
             except OSError:
                 pass
         return
@@ -265,6 +271,8 @@ def notify(message: str) -> None:
             subprocess.run(["notify-send", "Pomodoro", message], stderr=subprocess.DEVNULL)
         except OSError:
             pass
+    if bell:
+        play_sound()
 
 
 def play_sound() -> None:
@@ -531,8 +539,7 @@ def cmd_stats(scope: str) -> None:
 def cmd_bell() -> None:
     ensure_state()
     message = {"focus": "Focus done — break time", "break": "Break over — back to focus"}.get(get("phase", "idle"), "Pomodoro")
-    notify(message)
-    play_sound()
+    notify(message, bell=True)
     report("bell: " + message)
 
 
@@ -572,8 +579,7 @@ def cmd_expired() -> None:
     if T.total <= 0:
         T.total = T.focus_len if phase == "focus" else T.break_len
     report("%s completed · %s%s" % (phase, fmt(T.total), for_text()))
-    notify(message)
-    play_sound()
+    notify(message, bell=True)
     if get("auto", "false") == "true":
         cmd_start([following])
     else:

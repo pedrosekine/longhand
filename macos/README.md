@@ -117,9 +117,33 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
   fullscreen/tiling.
 - **Quick overlay**: Floats above fullscreen apps and joins all Spaces
   (`CanJoinAllSpaces | FullScreenAuxiliary`).
-- **Sounds & Focus**: Plays at 0.6 volume via macOS's built-in `afplay`,
-  staying quiet when Focus / Do Not Disturb is active (read from
-  `~/Library/DoNotDisturb/DB/Assertions.json`).
+- **Longhand.app is Longhand**: the app's executable is its own copy of
+  the venv's Python (`longhand install` copies it in and signs the bundle
+  ad hoc as `org.longhand.app`), so the Dock, Activity Monitor, Cmd+Tab and
+  System Settings all see Longhand with its icon, not Python. It reads the
+  venv's packages and the repo's code where they are: a `git pull` is still
+  the update. The LaunchAgent starts the app itself, and `longhand` in a
+  Terminal hands over to it (`longhand_launch.through_app`), so there is one
+  Longhand however it is started. A Python that cannot be copied so (a
+  framework build) gets the old app: a script starting the venv's Python.
+- **Notifications**: `pomo` hands them to the running Longhand over its
+  Unix domain socket (`/tmp/longhand-<uid>-<hash>.sock`, the same one a
+  second `longhand` uses), which posts them through macOS's notification
+  centre (`macos/usernotify.py`): Longhand's name and icon, and a click
+  opens today's note. macOS asks once whether Longhand may notify; until it
+  may (System Settings → Notifications → Longhand), and with no Longhand
+  running, they are said by `osascript`, which macOS shows as Script
+  Editor's.
+- **Sounds & Focus**: The timer's bell is the notification's own sound, so
+  macOS keeps it quiet in a Focus as it keeps the notification (allow
+  Longhand in a Focus to hear it there). Nothing else tells an app a Focus
+  is on: Apple's Focus status API needs an entitlement only a paid
+  developer account can sign, and the file macOS keeps it in is closed to
+  apps without Full Disk Access. Without notifications allowed, the bell
+  plays by `afplay` at 0.6 volume, quiet in a Focus turned on by hand when
+  that file can be read (one kept on a schedule is not counted: its hours
+  are not in the file). A ticked box's tick always plays: it answers your
+  own click, as other Mac apps' sounds do in a Focus.
 - **Quitting**: `Cmd+Q`, the menu's Quit, logging out, and SIGTERM
   (`launchctl bootout`, `kill`) all save what is typed first.
 - **PATH**: `longhand install` asks your login shell for its PATH once and
@@ -127,17 +151,9 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
   `opencode` installed through nvm, fnm, volta, mise, bun or npm's prefix is
   found when Longhand starts from the Dock or at login. Install again after
   moving one.
-- **Notifications**: `pomo` hands them to the running Longhand over its
-  Unix domain socket (`/tmp/longhand-<uid>-<hash>.sock`, the same one a
-  second `longhand` uses), which posts them with `osascript`, as `pomo` does
-  with no Longhand running. Qt's tray message is not used on macOS: it goes
-  through `NSUserNotificationCenter`, which gives the venv's Python (no app
-  bundle of its own) no centre, so nothing would show.
-- **The app's name**: the app menu, the Dock and Activity Monitor say
-  "Longhand" (`cocoa.name_app`), not the Python it runs as. `Cmd+Q` quits
-  Longhand (what is typed is saved first); `Cmd+W` puts the page away and
-  leaves it in the menu bar; a click on the Dock's icon with nothing showing
-  opens today's note.
+- **The app's menu**: `Cmd+Q` quits Longhand (what is typed is saved first);
+  `Cmd+W` puts the page away and leaves it in the menu bar; a click on the
+  Dock's icon with nothing showing opens today's note.
 - **Colours & PDF export**: Follows macOS light/dark appearance and Accent
   colour live (`macos/palette.py`); PDF export (`Cmd+Shift+E`) discovers
   installed fonts via CoreText without needing `fc-list`.

@@ -5,7 +5,12 @@ this hands the message over its Unix domain socket so the running Longhand
 shows it; without it, `osascript` posts a native macOS notification safely via
 argv (no string interpolation into AppleScript).
 
-    notify.py TITLE BODY
+With `--sound FILE` (the timer's bell) the sound goes with it: Longhand.app
+rings it as the notification's own sound, which macOS keeps quiet in a Focus
+(macos/usernotify.py); with no Longhand to take it, it is rung here
+(play_sound.py).
+
+    notify.py [--sound FILE] TITLE BODY
 """
 from __future__ import annotations
 
@@ -39,7 +44,7 @@ def instance_name() -> str:
     return f"/tmp/longhand-{uid}-{digest}.sock"
 
 
-def to_longhand(title: str, body: str) -> bool:
+def to_longhand(title: str, body: str, sound: str = "") -> bool:
     """Deliver to the running Longhand host over its Unix domain socket."""
     path = instance_name()
     if not os.path.exists(path):
@@ -48,7 +53,10 @@ def to_longhand(title: str, body: str) -> bool:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             s.settimeout(1.0)
             s.connect(path)
-            s.sendall((json.dumps({"do": "notify", "title": title, "body": body}) + "\n").encode("utf-8"))
+            said = {"do": "notify", "title": title, "body": body}
+            if sound:
+                said["sound"] = sound
+            s.sendall((json.dumps(said) + "\n").encode("utf-8"))
         return True
     except OSError:
         return False
@@ -68,15 +76,33 @@ def osascript_notify(title: str, body: str) -> bool:
         return False
 
 
-def notify(title: str, body: str) -> bool:
-    return to_longhand(title, body) or osascript_notify(title, body)
+def ring(sound: str) -> None:
+    """The bell, by play_sound.py (afplay, quiet in a Focus it can read)."""
+    player = Path(__file__).resolve().parent / "play_sound.py"
+    try:
+        subprocess.run([sys.executable, str(player), "--volume", "0.6", sound], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def notify(title: str, body: str, sound: str = "") -> bool:
+    if to_longhand(title, body, sound):
+        return True
+    said = osascript_notify(title, body)
+    if sound:
+        ring(sound)
+    return said
 
 
 def main(argv: list[str]) -> int:
+    sound = ""
+    if len(argv) >= 2 and argv[0] == "--sound":
+        sound, argv = argv[1], argv[2:]
     if len(argv) < 2:
         print(__doc__, file=sys.stderr)
         return 2
-    return 0 if notify(argv[0], argv[1]) else 1
+    return 0 if notify(argv[0], argv[1], sound) else 1
 
 
 if __name__ == "__main__":

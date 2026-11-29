@@ -7,7 +7,12 @@ plugins. On macOS `longhand install` sets up the user-level equivalents
 - `~/Applications/Longhand.app`: a native macOS app bundle (Spotlight,
   Launchpad, Dock, Cmd+Tab) whose icon is generated from `launcher/longhand.svg`
   (the canonical A2 seal on its tile, docs/brand/README.md) as a multi-size
-  `.icns`.
+  `.icns`. Its executable is its own copy of the venv's Python (2026-11-29,
+  `own_python`), so the process *is* Longhand.app: its name and icon in the
+  Dock and Activity Monitor, a notification centre of its own
+  (usernotify.py), the person's answer to whether it may notify kept under
+  its name. It reads the venv's packages and the
+  repo's code where they are: a pull is still the update.
 - `~/Library/LaunchAgents/org.longhand.agent.plist`: starts `longhand --tray`
   at login so global hotkeys and the menu bar are ready (`--no-autostart`
   skips or removes it).
@@ -177,15 +182,165 @@ def icns_sizes(icns: Path) -> list[int]:
     return sizes
 
 
+# Longhand.app's executable, when it is its own Python (`own_python`).
+#
+# macOS gives an app what is its own (a notification centre, the answers
+# the person gave it, its name in the Dock) only when the process *is* the
+# executable its Info.plist names: usernoted refused Longhand while a
+# script there started a Python beside it ("This process is not the
+# executable of a bundle", 2026-11-29 on the Air). So the executable is a
+# copy of Python itself. Opened from the Dock it is given no arguments, and
+# a Python with none reads its program from its input: the environment
+# Info.plist gives it (LSEnvironment) points PYTHONPATH at Resources, where
+# sitecustomize.py, which Python imports as it starts, makes boot.py that
+# input. Arguments come as LONGHAND_ARGS (a Python takes "--tray" as one of
+# its own options): from the LaunchAgent and from `longhand` in a terminal
+# (longhand_launch.through_app).
+SITECUSTOMIZE = """import os
+if os.environ.pop("LONGHAND_APP", "") == "1":
+    _boot = os.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "boot.py"), os.O_RDONLY)
+    os.dup2(_boot, 0)
+    os.close(_boot)
+"""
+
+# What it runs: the venv's packages, the venv's Python for what Longhand
+# starts (its children need the venv, not the app), then Longhand.
+BOOT = """import json, os, site, sys
+_null = os.open(os.devnull, os.O_RDONLY)
+os.dup2(_null, 0)                      # boot.py was the input: not the children's
+os.close(_null)
+for _k in ("PYTHONHOME", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE"):
+    os.environ.pop(_k, None)           # how this Python found itself: not for the venv's
+sys.dont_write_bytecode = False
+_args = json.loads(os.environ.pop("LONGHAND_ARGS", "") or "[]")
+for folder in {sites!r}:
+    site.addsitedir(folder)
+sys.executable = {venv_python!r}
+sys.path.insert(0, {macos!r})
+os.environ["LONGHAND_IN_APP"] = "1"
+sys.argv = ["longhand", *_args]
+import longhand_launch
+sys.exit(longhand_launch.host())
+"""
+
+
+def base_python() -> Path:
+    """The interpreter the venv was made from, as a file (not a link)."""
+    return Path(os.path.realpath(getattr(sys, "_base_executable", "") or sys.executable))
+
+
+def python_home() -> str:
+    """Where the base interpreter's standard library is (its prefix)."""
+    return getattr(sys, "base_prefix", sys.prefix)
+
+
+def venv_sites() -> list[str]:
+    import site
+    return [p for p in site.getsitepackages() if os.path.isdir(p)]
+
+
+def app_environment(contents: Path) -> dict[str, str]:
+    """What Longhand.app's Python starts with, however it is started."""
+    return {
+        "LONGHAND_APP": "1",
+        "PYTHONHOME": python_home(),
+        "PYTHONPATH": str(contents / "Resources"),
+        "PYTHONNOUSERSITE": "1",
+        # sitecustomize.py's .pyc would be written into the signed bundle and
+        # break its seal: none while starting, boot.py turns it back on.
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONUTF8": "1",
+        "PATH": _default_path_env(),
+    }
+
+
+def own_python(contents: Path) -> bool:
+    """Contents/MacOS/Longhand: a copy of the base interpreter, with
+    sitecustomize.py and boot.py in Resources. Tried before it is used:
+    True when, started as the app starts it, it finds Qt. A Python that
+    cannot be copied so (a framework build, whose `python3` hands over to
+    another program) leaves the app as it was before 2026-11-29: a script
+    that starts the venv's Python."""
+    src = base_python()
+    exe = contents / "MacOS" / APP_NAME
+    tmp = exe.with_name(APP_NAME + ".tmp")
+    res = contents / "Resources"
+    try:
+        shutil.copy2(src, tmp)
+        os.replace(tmp, exe)
+        sites = venv_sites()
+        (res / "sitecustomize.py").write_text(SITECUSTOMIZE, encoding="utf-8")
+        # The timer's bell, where a notification finds its sound by name
+        # (usernotify.post).
+        bell = REPO / "sounds" / "done.wav"
+        if bell.is_file():
+            shutil.copy2(bell, res / bell.name)
+        (res / "boot.py").write_text(BOOT.format(sites=sites, venv_python=sys.executable, macos=str(HERE)),
+                                     encoding="utf-8")
+        for stale in (contents / "pyvenv.cfg", contents / "MacOS" / "longhand-python"):   # an earlier try's
+            stale.unlink(missing_ok=True)
+        env = {**os.environ, **app_environment(contents)}
+        env.pop("LONGHAND_APP")
+        probe = "import site\nfor f in %r: site.addsitedir(f)\nimport PySide6.QtCore" % (sites,)
+        r = subprocess.run([str(exe), "-c", probe], capture_output=True, text=True, timeout=60, env=env)
+        if r.returncode == 0:
+            return True
+    except (OSError, subprocess.SubprocessError):
+        pass
+    for leftover in (exe, tmp, res / "boot.py", res / "sitecustomize.py"):
+        leftover.unlink(missing_ok=True)
+    return False
+
+
+def sign(bundle: Path) -> bool:
+    """An ad-hoc signature over the bundle, named as the bundle: the name
+    macOS knows the process by (usernotificationsd refused one signed under
+    the Python's own name), and what keeps the person's answers to Longhand
+    with it. The same Python copied again signs the same."""
+    codesign = shutil.which("codesign") or "/usr/bin/codesign"
+    if sys.platform != "darwin" or not os.path.isfile(codesign):
+        return False
+    r = subprocess.run([codesign, "--force", "--sign", "-", "--identifier", BUNDLE_ID, str(bundle)],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        print(f"longhand: could not sign {bundle.name}: {r.stderr.strip()}", file=sys.stderr)
+        return False
+    return True
+
+
+def register(bundle: Path) -> None:
+    """LaunchServices reads Info.plist (and its environment) again: a new
+    install is what the Dock and usernoted find."""
+    lsregister = ("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework"
+                  "/Support/lsregister")
+    if sys.platform == "darwin" and os.path.isfile(lsregister) and not os.environ.get("LONGHAND_APPS_DIR"):
+        subprocess.run([lsregister, "-f", str(bundle)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def app_executable() -> Path:
+    return app_path() / "Contents" / "MacOS" / APP_NAME
+
+
+def app_runs_own_python() -> bool:
+    """Whether Longhand.app is its own Python (not a script starting the venv's)."""
+    try:
+        with open(app_executable(), "rb") as f:
+            return f.read(2) != b"#!"
+    except OSError:
+        return False
+
+
 def write_app_bundle() -> Path:
     """Create or update `~/Applications/Longhand.app`."""
     bundle = app_path()
-    macos_dir = bundle / "Contents" / "MacOS"
-    res_dir = bundle / "Contents" / "Resources"
+    contents = bundle / "Contents"
+    macos_dir = contents / "MacOS"
+    res_dir = contents / "Resources"
     macos_dir.mkdir(parents=True, exist_ok=True)
     res_dir.mkdir(parents=True, exist_ok=True)
 
     write_icns(REPO / "launcher" / "longhand.svg", res_dir / "longhand.icns")
+    own = own_python(contents)
 
     info = {
         "CFBundleName": APP_NAME,
@@ -198,24 +353,34 @@ def write_app_bundle() -> Path:
         "CFBundleIconFile": "longhand.icns",
         "NSHighResolutionCapable": True,
         "LSMinimumSystemVersion": "13.0",
+        # The venv this app was made from: `longhand` from that venv goes
+        # through the app (longhand_launch.through_app).
+        "LonghandVenv": sys.prefix,
     }
-    plist_path = bundle / "Contents" / "Info.plist"
+    if own:
+        info["LSEnvironment"] = app_environment(contents)
+    plist_path = contents / "Info.plist"
     tmp_plist = plist_path.with_name("Info.plist.tmp")
     tmp_plist.write_bytes(plistlib.dumps(info))
     os.replace(tmp_plist, plist_path)
 
-    exec_cmd = " ".join(shlex.quote(a) for a in launcher_argv())
-    wrapper = (
-        "#!/bin/sh\n"
-        f'export PATH={shlex.quote(_default_path_env())}":$PATH"\n'
-        'export PYTHONUTF8=1\n'
-        f'exec {exec_cmd} "$@"\n'
-    )
-    exe = macos_dir / APP_NAME
-    tmp_exe = exe.with_name(APP_NAME + ".tmp")
-    tmp_exe.write_text(wrapper, encoding="utf-8")
-    tmp_exe.chmod(0o755)
-    os.replace(tmp_exe, exe)
+    if not own:
+        exec_cmd = " ".join(shlex.quote(a) for a in launcher_argv())
+        wrapper = (
+            "#!/bin/sh\n"
+            f'export PATH={shlex.quote(_default_path_env())}":$PATH"\n'
+            'export PYTHONUTF8=1\n'
+            f'exec {exec_cmd} "$@"\n'
+        )
+        exe = macos_dir / APP_NAME
+        tmp_exe = exe.with_name(APP_NAME + ".tmp")
+        tmp_exe.write_text(wrapper, encoding="utf-8")
+        tmp_exe.chmod(0o755)
+        os.replace(tmp_exe, exe)
+    else:
+        shutil.rmtree(res_dir / "__pycache__", ignore_errors=True)
+        sign(bundle)
+    register(bundle)
     return bundle
 
 
@@ -233,15 +398,20 @@ def set_autostart(on: bool) -> None:
         plist.unlink(missing_ok=True)
         return
     plist.parent.mkdir(parents=True, exist_ok=True)
+    if app_runs_own_python():
+        # The app itself: Longhand at login is Longhand.app, as when it is
+        # opened from the Dock; `--tray` as LONGHAND_ARGS (see SITECUSTOMIZE).
+        argv = [str(app_executable())]
+        env = {**app_environment(app_path() / "Contents"), "LONGHAND_ARGS": '["--tray"]'}
+    else:
+        argv = [*launcher_argv(), "--tray"]
+        env = {"PATH": _default_path_env(), "PYTHONUTF8": "1"}
     data = {
         "Label": AGENT_LABEL,
-        "ProgramArguments": [*launcher_argv(), "--tray"],
+        "ProgramArguments": argv,
         "RunAtLoad": True,
         "KeepAlive": False,
-        "EnvironmentVariables": {
-            "PATH": _default_path_env(),
-            "PYTHONUTF8": "1",
-        },
+        "EnvironmentVariables": env,
     }
     tmp = plist.with_name(plist.name + ".tmp")
     tmp.write_bytes(plistlib.dumps(data))
@@ -260,8 +430,12 @@ def autostart() -> str:
         return ""
     try:
         data = plistlib.loads(plist.read_bytes())
-        argv = data.get("ProgramArguments") or []
-        return " ".join(str(x) for x in argv)
+        argv = [str(x) for x in data.get("ProgramArguments") or []]
+        given = (data.get("EnvironmentVariables") or {}).get("LONGHAND_ARGS")
+        if given:
+            import json
+            argv += [str(a) for a in json.loads(given)]
+        return " ".join(argv)
     except (OSError, ValueError):
         return ""
 
@@ -328,7 +502,8 @@ def install(with_autostart: bool = True, out=None, with_path: bool = True) -> in
         remove_commands(say)
         say(f"commands → not linked (--no-path): they are in {Path(sys.executable).parent}")
     bundle = write_app_bundle()
-    say(f"Applications → {bundle}")
+    say(f"Applications → {bundle}" + ("" if app_runs_own_python()
+        else " (starts the venv's Python: notifications come from Script Editor, the Dock says Python)"))
     set_autostart(with_autostart)
     say(f"at login → {launch_agent_path()}" if with_autostart else "at login → not started (--no-autostart)")
     return 0
