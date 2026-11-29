@@ -765,10 +765,8 @@ def first_run() -> None:
         p.call("setupKey", up)                          # from the first, up is the last: another folder
         p.call("setupKey", enter)
         check(st()["step"] == "path", f"…another folder: its path asked for ({st()['step']})")
-        if os.name == "nt" or sys.platform == "darwin":
-            pick = json.loads(p.call("setupPicker"))
-            check(pick["can"] and pick["loads"] and st()["titles"] == ["Choose it in " + ("Explorer…" if os.name == "nt" else "Finder…")],
-                  f"…and the system's folder picker beside it, its file read ({pick}, {st()['titles']})")
+        want = ["Choose it in " + ("Explorer…" if os.name == "nt" else "Finder…")] if os.name == "nt" or sys.platform == "darwin" else []
+        check(st()["titles"] == want, f"…the system's folder picker beside it where there is one ({st()['titles']})")
         folders = (p.tmp / "Folders").as_posix()
         path = lambda: json.loads(p.call("setupPath"))  # noqa: E731
         p.call("setupType", folders + "/Al")

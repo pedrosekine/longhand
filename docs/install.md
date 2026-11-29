@@ -96,9 +96,12 @@ agent off until one is chosen.
   (`setup complete`: as far as the folders agree, their names listed when
   several are left; `~` kept; case ignored on a Mac and Windows). There,
   Finder's or Explorer's own picker is beside it too (Ctrl+B, or the row
-  under the field): Qt Quick's `FolderDialog`, which is the system's on the
-  Qt host, loaded only when first asked for (`FolderPick.qml`); never on
-  Omarchy, which keeps the typed path.
+  under the field), run by the runner as a program of its own (`setup
+  pick`): a Mac's `choose folder` (osascript), Windows' folder dialog
+  through PowerShell (PowerShell 7's, Explorer's own, when it is there),
+  owned by a form kept on top so it is not behind the overlay. Never on
+  Omarchy, which keeps the typed path. Qt Quick's `FolderDialog` was tried
+  first: loading its module stopped the page on both hosts in CI.
 
 ## Next
 
@@ -117,6 +120,8 @@ agent off until one is chosen.
    sheet then writes `"model": ""`: the agent definition's own model
    (`opencode-go/…`), which may not be the provider signed in to. The sheet
    could offer that provider's models (`opencode models`, about 1.5 s).
-5. The native folder picker over the overlay is untested by hand on a Mac
-   and Windows: CI checks only that it loads (a modal dialog would wait for
-   a click). Worth one look on each: that it comes up above the overlay.
+5. The folder picker is untested by hand on a Mac and Windows: CI checks
+   the command and what is done with its answer, not the dialog (it would
+   wait for a click). Worth one look on each: that it comes up above the
+   overlay. In Windows PowerShell 5.1, without PowerShell 7, the dialog is
+   the older tree of folders.

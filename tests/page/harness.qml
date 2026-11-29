@@ -53,7 +53,6 @@ ShellRoot {
     // The path's field: typed into, and a key in it (Tab completes).
     function setupPath(): string { return JSON.stringify({ text: page.setupItem.pathText, matches: page.setupItem.matches }) }
     function setupType(t: string): void { page.setupItem.pathText = t }
-    function setupPicker(): string { return JSON.stringify({ can: page.setupItem.canPick, loads: page.setupItem.canPick && page.setupItem.pickerLoads() }) }
     function setupPathKey(k: int): string { return String(page.setupItem.pathKey({ key: k, text: "", modifiers: 0 })) }
     // The model question again, from Settings (ModelSheet.qml).
     function modelState(): string {

@@ -247,6 +247,24 @@ def main() -> int:
     except FileNotFoundError as e:
         check("signin" in str(e), f"no terminal at all: said, with the command to run ({e})")
 
+    # --- the system's folder picker
+    check(firstrun.pick_command("linux") == [], "Linux: no picker, the path is typed")
+    mac = firstrun.pick_command("macos")
+    check(mac[0] == "osascript" and "choose folder" in mac[-1], f"a Mac: choose folder ({mac})")
+    win = firstrun.pick_command("windows", {"PATH": str(tmp / "empty")})
+    check(win[0] == "powershell.exe" and "-STA" in win and "FolderBrowserDialog" in win[-1] and "TopMost = $true" in win[-1],
+          f"Windows: its folder dialog, owned by a form on top ({win[:3]})")
+
+    class Ran:
+        def __init__(self, code, out):
+            self.returncode, self.stdout = code, out.encode("utf-8")
+    said = lambda code, out, plat: firstrun.pick_folder(plat, {}, run=lambda *a, **k: Ran(code, out))  # noqa: E731
+    check(said(0, "/Users/me/Notes/\n", "macos") == "/Users/me/Notes", "a Mac's answer: the path, no slash at its end")
+    check(said(1, "", "macos") == "", "…closed: nothing")
+    check(said(0, "C:\\Users\\me\\Notes", "windows") == "C:/Users/me/Notes", "Windows' answer: with / between its parts")
+    check(said(0, "D:\\", "windows") == "D:/", "…a drive's top kept as it is")
+    check(said(0, "", "windows") == "", "…cancelled: nothing")
+
     # --- the runner, with no config, then with "none"
     xdg = tmp / "x"
     run_env = dict(os.environ, XDG_CONFIG_HOME=str(xdg / "config"), XDG_STATE_HOME=str(xdg / "state"), HOME=str(home),

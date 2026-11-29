@@ -17,6 +17,7 @@ in a vault is changed unless the person said so (`obsidian`).
            folder, Claude Code's in the browser, opencode's in a terminal
            (it asks which provider, so it cannot run unseen).
   complete the folders a typed path could go on to (Tab in the path).
+  pick     the system's own folder picker, on a Mac and on Windows.
 """
 from __future__ import annotations
 
@@ -450,3 +451,51 @@ def complete(typed: str, env: dict | None = None, platform: str | None = None, l
     common = names[0][:len(common)]
     text = shown[:len(shown) - len(base)] + common + ("/" if len(names) == 1 else "")
     return {"text": text, "matches": names[:limit]}
+
+
+# ----------------------------------------------------------------- a folder, picked
+
+PICK_PROMPT = "Where are your notes?"
+
+
+def pick_command(platform: str | None = None, env: dict | None = None) -> list[str]:
+    """The system's own folder picker, run as a program of its own: a Mac's
+    `choose folder`, Windows' folder dialog through PowerShell (PowerShell 7
+    when it is there, whose dialog is Explorer's; owned by a form kept on
+    top, so it is not behind Longhand's overlay). [] where there is none:
+    on Linux the path is typed. A program rather than Qt Quick's
+    FolderDialog, whose module stopped the page on both systems' hosts
+    (2026-11-29, CI)."""
+    env = dict(os.environ if env is None else env)
+    platform = platform or _platform()
+    if platform == "macos":
+        return ["osascript", "-e", f'POSIX path of (choose folder with prompt "{PICK_PROMPT}")']
+    if platform == "windows":
+        exe = shutil.which("pwsh", path=env.get("PATH")) or "powershell.exe"
+        script = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+                  "Add-Type -AssemblyName System.Windows.Forms; "
+                  "$o = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }; "
+                  f"$d = New-Object System.Windows.Forms.FolderBrowserDialog -Property @{{ Description = {_ps(PICK_PROMPT)} }}; "
+                  "if ($d.ShowDialog($o) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.SelectedPath) }; "
+                  "$o.Dispose()")
+        return [exe, "-NoProfile", "-STA", "-Command", script]
+    return []
+
+
+def pick_folder(platform: str | None = None, env: dict | None = None, run=subprocess.run) -> str:
+    """The folder picked, as a path with / between its parts; "" when
+    the picker was closed, or there is none."""
+    platform = platform or _platform()
+    cmd = pick_command(platform, env)
+    if not cmd:
+        return ""
+    try:
+        r = run(cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=3600)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if r.returncode != 0:
+        return ""                                   # closed: a Mac says "User canceled" and fails
+    path = r.stdout.decode("utf-8", "replace").strip()
+    if platform == "windows":
+        path = path.replace("\\", "/")
+    return path.rstrip("/") if len(path) > 1 and not re.match(r"^[A-Za-z]:/$", path) else path

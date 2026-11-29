@@ -3,7 +3,6 @@ import Quickshell
 import Quickshell.Io
 import qs.Commons
 import qs.Ui
-import "Links.js" as Links
 import "Shortcuts.js" as Sc
 
 // The first run (docs/install.md). With no config yet the page asks two
@@ -31,7 +30,7 @@ FocusScope {
   property bool shown: svc.needsSetup
   visible: shown
   focus: visible
-  // The system's folder picker: on a Mac and on Windows (FolderPick.qml).
+  // The system's folder picker: on a Mac and on Windows (`setup pick`).
   readonly property bool canPick: page.onMac || page.onWindows
 
   property var found: null              // `setup detect`
@@ -232,13 +231,12 @@ FocusScope {
     completeProc.command = [svc.runner, "setup", "complete", "--path", pathField.text]
     completeProc.running = true
   }
-  // Whether the picker's module is there and its file reads (tests/page:
-  // a native dialog opened in a test would wait for a click).
-  function pickerLoads() { return Qt.createComponent("FolderPick.qml").status === Component.Ready }
+  // Finder's or Explorer's own picker, as a program of the runner's (Qt
+  // Quick's FolderDialog stopped the page on both hosts).
   function pickFolder() {
-    if (!setup.canPick) return
-    if (!picker.item) { picker.active = true; return }      // opens once it has loaded
-    picker.item.open()
+    if (!setup.canPick || pickProc.running) return
+    pickProc.command = [svc.runner, "setup", "pick"]
+    pickProc.running = true
   }
 
   function takePath() {
@@ -352,17 +350,16 @@ FocusScope {
     }
   }
 
-  // The system's folder picker, loaded the first time it is asked for.
-  Loader {
-    id: picker
-    active: false
-    source: "FolderPick.qml"
-    onLoaded: {
-      item.accepted.connect(function () {
-        pathField.text = Links.fromFileUrl(item.selectedFolder.toString())
+  Process {
+    id: pickProc
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var r = null
+        try { r = JSON.parse(text) } catch (e) { return }
+        if (!r.path || setup.step !== "path") return          // closed, or the sheet moved on
+        pathField.text = r.path
         setup.takePath()
-      })
-      item.open()
+      }
     }
   }
 

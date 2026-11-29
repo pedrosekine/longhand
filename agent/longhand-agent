@@ -7076,6 +7076,9 @@ def cmd_setup(args) -> int:
     if args.what == "complete":
         print(json.dumps(firstrun.complete(args.path)))
         return 0
+    if args.what == "pick":
+        print(json.dumps({"path": firstrun.pick_folder()}))
+        return 0
     if args.what == "login":
         route = args.route or "codex"
         m = next((m for m in firstrun.find_models() if m["route"] == route), None)
@@ -7273,7 +7276,7 @@ def main(argv: list[str]) -> int:
     p.add_argument("--tag", required=True)
     p.add_argument("--name", default="", help="its name; the tag when left out")
     p = sub.add_parser("setup", help="the first run: detect, write the config, sign in; the model changed later")
-    p.add_argument("what", choices=("detect", "write", "login", "model", "complete"))
+    p.add_argument("what", choices=("detect", "write", "login", "model", "complete", "pick"))
     p.add_argument("--vault", default="")
     p.add_argument("--create", action="store_true", help="make the notes folder")
     p.add_argument("--daily-dir", default="")
