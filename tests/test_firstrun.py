@@ -50,6 +50,16 @@ def vault(root: pathlib.Path, name: str, daily: dict | None = None) -> pathlib.P
     return v
 
 
+def _with_platform(install, which: str) -> str:
+    """tools/install's last lines, as it says them on `which`."""
+    saved = install.WINDOWS, install.MACOS
+    install.WINDOWS, install.MACOS = which == "win", which == "mac"
+    try:
+        return install.how_to_open_again()
+    finally:
+        install.WINDOWS, install.MACOS = saved
+
+
 def main() -> int:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="longhand-firstrun-"))
     home = tmp / "home"
@@ -236,6 +246,16 @@ def main() -> int:
     check(cmd[:3] == ["cmd.exe", "/c", "start"] and "powershell.exe" in cmd and cmd[-1].endswith("sign-in.ps1")
           and "& 'C:/x/opencode.cmd' 'auth' 'login'" in body and "Set-Content -LiteralPath" in body,
           f"Windows: PowerShell in a window of its own ({cmd})")
+    # Windows PowerShell 5.1 reads a .ps1 without a byte-order mark in the
+    # ANSI code page: a home such as C:\Users\José broke the sign-in.
+    cmd, files = firstrun.terminal_command(["C:/Users/José/npm/opencode.cmd", "auth", "login"], marker, "windows")
+    firstrun.write_files(files)
+    ps1 = marker.parent / "sign-in.ps1"
+    check(ps1.read_bytes().startswith(b"\xef\xbb\xbf") and "José" in ps1.read_text(encoding="utf-8-sig"),
+          "…its script written with a byte-order mark, the accented path whole")
+    cmd, files = firstrun.terminal_command(["/x/opencode", "auth", "login"], marker, "macos")
+    firstrun.write_files(files)
+    check(not (marker.parent / "sign-in.sh").read_bytes().startswith(b"\xef\xbb\xbf"), "…and a Mac's sh script without one")
     tbin = tmp / "tbin"
     tbin.mkdir()
     if not WINDOWS:
@@ -362,16 +382,92 @@ def main() -> int:
     shell = tmp / "xdg" / "omarchy"
     shell.mkdir(parents=True)
     sj = shell / "shell.json"
-    sj.write_text(json.dumps({"bar": {"layout": {"right": [{"id": "longhand.pomo"}]}}, "plugins": [{"id": "other"}]}))
+    # The shell draws a widget only from bar.layout (Omarchy's
+    # PluginRegistry.qml): each goes in its manifest's section, after the
+    # section's anchor ("center" is beside the clock: centerEnd). Until
+    # 2026-11-29 they went into plugins[], and were never seen.
+    before = {"bar": {"layout": {"left": [{"id": "omarchy.workspaces"}],
+                                 "centerEnd": [{"id": "omarchy.weather"}, {"id": "omarchy.elsewhen"}],
+                                 "right": [{"id": "omarchy.tray", "pinned": ["x"]}, {"id": "omarchy.audio"},
+                                           {"id": "longhand.pomo"}]}},
+              "plugins": [{"id": "other"}, {"id": "longhand.page"}], "theme": "kept"}
+    sj.write_text(json.dumps(before))
     install.register_plugins(tmp / "xdg")
     sh = json.loads(sj.read_text())
-    ids = [p["id"] for p in sh["plugins"]]
+    layout = sh["bar"]["layout"]
     baks = list(shell.glob("shell.json.bak-longhand-*"))
-    check(ids == ["other", "longhand.page", "longhand.deadline"] and sh["bar"]["layout"]["right"] == [{"id": "longhand.pomo"}],
-          f"the page and the deadlines switched on; the timer already in the bar, left there ({ids})")
-    check(len(baks) == 1 and "longhand.page" not in baks[0].read_text(), "…shell.json as it was kept first")
+    check(layout["right"] == [{"id": "omarchy.tray", "pinned": ["x"]}, {"id": "longhand.page"}, {"id": "omarchy.audio"},
+                              {"id": "longhand.pomo"}],
+          f"the page's widget in the bar, after the tray; the timer already there, left where it was ({layout['right']})")
+    check(layout["centerEnd"] == [{"id": "omarchy.weather"}, {"id": "longhand.deadline"}, {"id": "omarchy.elsewhen"}],
+          f"the deadlines beside the clock (\"center\" is centerEnd), after the weather ({layout['centerEnd']})")
+    check(sh["plugins"] == before["plugins"] and sh["theme"] == "kept" and layout["left"] == before["bar"]["layout"]["left"],
+          f"…plugins[] and the rest as they were, nothing put twice ({sh['plugins']})")
+    check(len(baks) == 1 and json.loads(baks[0].read_text()) == before, "…shell.json as it was kept first")
     install.register_plugins(tmp / "xdg")
     check(len(list(shell.glob("shell.json.bak-longhand-*"))) == 1 and json.loads(sj.read_text()) == sh, "…and a second run changes nothing")
+    # A bar with no sections yet (a fresh shell.json): each at its section's end.
+    sj.write_text(json.dumps({"plugins": []}))
+    install.register_plugins(tmp / "xdg")
+    layout = json.loads(sj.read_text())["bar"]["layout"]
+    check(layout == {"right": [{"id": "longhand.page"}], "centerEnd": [{"id": "longhand.pomo"}, {"id": "longhand.deadline"}]},
+          f"…and into a bar with none of its sections yet ({layout})")
+
+    # Linux without Omarchy's shell: said, and nothing installed.
+    import contextlib
+    import io
+    real_which = install.shutil.which
+    install.shutil.which = lambda name, *a, **kw: None if name == "omarchy-shell" else real_which(name, *a, **kw)
+    os.environ.pop("LONGHAND_SKIP_SHELL_CHECK", None)
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err):
+            code = install.omarchy(None)
+    finally:
+        install.shutil.which = real_which
+    check(code == 1 and "Omarchy" in err.getvalue() and "nothing installed" in err.getvalue(),
+          f"no omarchy-shell: it says Omarchy is needed, and stops ({err.getvalue()[:120]!r})")
+
+    # Omarchy's launcher entry, re-run: the themed one (tools/theme_icon.py
+    # writes a file) written again in the theme's colours, not linked over.
+    # Not on Windows, which makes symlinks for an administrator only.
+    if not WINDOWS:
+        sys.path.insert(0, str(ROOT / "tools"))
+        import theme_icon
+        state = tmp / "themestate"
+        colors = state / "omarchy" / "current" / "theme" / "colors.toml"
+        colors.parent.mkdir(parents=True)
+        colors.write_text('background = "#101010"\nforeground = "#eeeeee"\naccent = "#ff8800"\n')
+        saved = theme_icon.COLORS, theme_icon.OUT, theme_icon.install_hook
+        hooked = []
+        theme_icon.COLORS, theme_icon.OUT = colors, state / "longhand" / "icon"
+        theme_icon.install_hook = lambda: hooked.append(1) or 0
+        entry = tmp / "apps" / "longhand.desktop"
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                install.launcher_entry(entry)
+                first = entry.read_text()
+                install.launcher_entry(entry)
+                theme_icon.COLORS = tmp / "no-theme" / "colors.toml"
+                install.launcher_entry(entry)
+        finally:
+            theme_icon.COLORS, theme_icon.OUT, theme_icon.install_hook = saved
+        icons = list((state / "longhand" / "icon").glob("longhand-*.svg"))
+        check(not entry.is_symlink() and len(icons) == 1 and f"Icon={icons[0]}" in entry.read_text() and entry.read_text() == first,
+              f"the launcher's entry in the theme's colours, kept so on a second run and with no theme to read ({out.getvalue()[-200:]!r})")
+        check(len(hooked) == (2 if install.shutil.which("omarchy") else 0), f"…the theme-set hook installed where omarchy is ({hooked})")
+        plain = tmp / "apps2" / "longhand.desktop"
+        theme_icon.COLORS = tmp / "no-theme" / "colors.toml"
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                install.launcher_entry(plain)
+        finally:
+            theme_icon.COLORS = saved[0]
+        check(plain.is_symlink() and plain.resolve() == (ROOT / "launcher" / "longhand.desktop").resolve(),
+              "…and with no theme, a link to the repo's")
+    check("Spotlight" in _with_platform(install, "mac") and "Start menu" in _with_platform(install, "win")
+          and "app launcher" in _with_platform(install, "omarchy"), "every install ends saying how to open Longhand again")
     said = "ok   vault  x\n\nfeatures you can add (…):\n  + pandoc                 not installed: PDF export\n  + xelatex                not installed: PDF export\n"
     check(install.missing_tools(said) == ["pandoc", "xelatex"], f"the doctor's features read back ({install.missing_tools(said)})")
 

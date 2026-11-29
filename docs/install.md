@@ -155,6 +155,73 @@ watches its plugin folder and `shell.json`), so the page opens without a
 restart; a Windows launcher running when `longhand install` copies it is
 already said, and skipped.
 
+## Built: installs that work everywhere (2026-11-29)
+
+From a third pass over each system, the install read as a newcomer runs
+it. What was broken, and what changed:
+
+- **Omarchy: the bar widgets never reached the bar.** `tools/install` put
+  the three plugins in `shell.json`'s `plugins[]`, but the shell draws a
+  widget only from `bar.layout` (Omarchy's `PluginRegistry.qml`). They now
+  go where `omarchy plugin enable` puts them, without the shell running:
+  the manifest's section ("center" is beside the clock, `centerEnd`), after
+  the section's anchor (the tray, the weather). A record already in
+  `plugins[]` is left, nothing is put twice, the file is copied first. The
+  doctor names a widget on but not in the bar, with the fix.
+- **README's line failed on a Mac and Windows** (`tools/install --restart`;
+  `--restart` is Omarchy's, and Windows needs `py`). README's Install is
+  now numbered steps for each system, from what to have first to the one
+  command; `--restart` is taken and does nothing off Omarchy.
+  `macos/README.md` and `windows/README.md` lead with the plain command,
+  and Windows' no longer says to edit `config.json` by hand.
+- **Windows took any Python**: pip then failed on a Python older than
+  3.11, and the next run took the broken `.venv` as it was. Too old, or the
+  Microsoft Store's (whose Start menu entry Windows keeps out of sight), is
+  refused, saying `winget install Python.Python.3.13` and `py -3.13
+  tools\install`; a `.venv` made by one is made again.
+- **Windows: a home with an accent broke opencode's sign-in.** Windows
+  PowerShell 5.1 reads a script without a byte-order mark in the ANSI code
+  page: `sign-in.ps1` is written with one.
+- **Windows: `longhand uninstall` could not remove itself**, the
+  `longhand.exe` in `~/.local/bin` it runs from, so the folder stayed on
+  PATH. The running copy is moved out of the folder and deleted once it
+  ends; uninstall quits the running Longhand first, as on macOS, and says
+  what it leaves (the notes, the config, the state folder, `.venv`, the
+  repo).
+- **Windows: a Start-menu launch that failed said nothing** (no console).
+  The host writes what it says to `~/.local/state/longhand/host.log` when
+  it has no console, and a page that does not load shows a message box
+  naming it.
+- **macOS: uv took Homebrew's Python** when there was one, a framework
+  build Longhand.app cannot make its own. `--python-preference
+  only-managed`, as CI has it; a framework-build `.venv` is made again with
+  uv's, saying so; uv is found where its installer puts it (`~/.local/bin`,
+  `~/.cargo/bin`) before the Terminal's PATH has it.
+- **A fresh install's doctor warned** about opencode, the route of a model
+  not chosen yet: with no config, no model route is looked at.
+- **Linux without Omarchy said it had installed everything**, with nothing
+  to open. It now says Omarchy is needed and stops; the desktop entry has
+  `TryExec=omarchy-shell`.
+- **A second install undid the themed launcher icon** (it linked the entry
+  over the file `tools/theme_icon.py` writes). With an Omarchy theme the
+  install writes the entry in the theme's colours itself and installs the
+  theme-set hook (`omarchy hook install`, which copies one file, the same
+  each time); without one, a themed entry is left as it is.
+- **Quiet minutes**: a line before Qt's download ("fetching Qt (PySide6,
+  about 200 MB): a few minutes the first time"), pip kept quiet; output
+  line-buffered, so a piped install reads in order.
+- **Every install ends saying how to open Longhand again**: Omarchy's app
+  launcher and the page's seal in the bar, and Super+Alt+= and
+  Super+Alt+\ once bound (the first run offers them; later, Ctrl+/ → "Let
+  the page keep these keys"); a Mac's `~/Applications`,
+  the menu bar, Ctrl+Opt+= and Ctrl+Opt+\; Windows' Start menu, the tray
+  (and where Windows hides it), Win+Alt+= and Win+Alt+\.
+- Tests: `tests/test_firstrun.py` (the bar's layout, the BOM, no Omarchy,
+  the themed entry, the last lines), `tests/test_doctor.py` (no route
+  without a config, a widget not in the bar), `tests/test_start_menu.py`
+  on Windows (a running copy uninstalled, what is left said). The
+  macOS and Windows install paths themselves run only in CI.
+
 ## Built: the first five minutes (2026-11-29)
 
 After the two questions, the newcomer knows what to do next:
@@ -213,6 +280,5 @@ After the two questions, the newcomer knows what to do next:
    wait for a click). Worth one look on each: that it comes up above the
    overlay. In Windows PowerShell 5.1, without PowerShell 7, the dialog is
    the older tree of folders.
-6. Omarchy: the theme-aware launcher icon (`tools/theme_icon.py
-   --install-hook`) offered at install. (The page's Hyprland keys are
-   offered by the first run since 2026-11-29, above.)
+6. Linux without Omarchy: the page in the PySide6 host, as on macOS and
+   Windows, instead of the install stopping.

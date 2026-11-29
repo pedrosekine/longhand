@@ -7,18 +7,26 @@ Idempotent setup, on Omarchy:
   2. With --vault, writes ~/.config/longhand/config.json if absent (its daily
      notes as Obsidian has them, the first model found signed in). Without
      it, nothing: the page asks the first time it opens (SetupSheet.qml).
-  3. Installs desktop entry & icon for the app launcher.
-  4. Runs tools/install-plugins (passing --restart if requested), and
-     switches the three plugins on in ~/.config/omarchy/shell.json (a copy
-     of it kept first).
+  3. Installs desktop entry & icon for the app launcher; with an Omarchy
+     theme, the icon in its colours and a theme-set hook that keeps it so
+     (tools/theme_icon.py).
+  4. Runs tools/install-plugins (passing --restart if requested), and puts
+     the three plugins' widgets in the bar of ~/.config/omarchy/shell.json
+     as the shell itself does (a copy of the file kept first).
   5. Runs `longhand-agent install` if config.json points at an existing vault.
   6. Runs tools/doctor to verify the installation.
-  7. Opens the page, when run from a terminal (`--no-open` leaves it).
+  7. Opens the page, when run from a terminal (`--no-open` leaves it), and
+     says how to open it again.
+Elsewhere on Linux (no omarchy-shell) it says Omarchy is needed and stops:
+the page runs in Omarchy's shell there (LONGHAND_SKIP_SHELL_CHECK=1 goes on
+regardless, for a test).
 
-On Windows (`python tools\\install`), the same steps as Windows has them:
-  1. A Python of Longhand's own (the repo's .venv, made if absent; or the
-     virtual environment this runs in), and `pip install -e windows` into
-     it: PySide6, and the commands as .exe files beside its python.exe.
+On Windows (`py -3.13 tools\\install`), the same steps as Windows has them:
+  1. A Python of Longhand's own (the repo's .venv, made if absent, made
+     again when its Python is older than 3.11; or the virtual environment
+     this runs in), and `pip install -e windows` into it: PySide6, and the
+     commands as .exe files beside its python.exe. A Python older than
+     3.11, or the Microsoft Store's, is refused, saying which to get.
   2. The config, as above.
   3. `longhand install`: the commands by name in a new terminal (copies
      of the launchers in ~/.local/bin, as on Omarchy, and that folder on
@@ -33,8 +41,15 @@ On Windows (`python tools\\install`), the same steps as Windows has them:
      process takes the registry's PATH again before it starts one of them
      (MiKTeX's initexmf).
 
+On macOS (`tools/install`): the same, the .venv made by uv with a Python of
+uv's own (`--python-preference only-managed`: Homebrew's is a framework
+build, which Longhand.app cannot make its own), and made again with uv when
+the one there is a framework build; then `longhand install` (Longhand.app in
+~/Applications, started at login, the commands in ~/.local/bin).
+
 `--vault PATH` writes the vault into a config this makes (never into one
-that is there).
+that is there). `--restart` is Omarchy's; elsewhere it is taken and does
+nothing, so an old copied line still works.
 """
 from __future__ import annotations
 
@@ -179,10 +194,34 @@ def missing_tools(doctor_out: str) -> list[str]:
     return [line.split()[1] for line in doctor_out.splitlines() if line.startswith("  + ")]
 
 
+# Longhand's plugins: the repo folder of each, by the shell's id (as
+# tools/install-plugins has them).
+PLUGINS = {"longhand.page": "plugin-page", "longhand.pomo": "plugin", "longhand.deadline": "plugin-deadline"}
+# The shell's own (Omarchy's Commons/Util.qml barSections, and
+# services/PluginRegistry.qml barTarget's anchors): a widget put in a
+# section goes after its anchor, else at the section's end.
+BAR_SECTIONS = ("left", "centerBegin", "center", "centerEnd", "right", "tray")
+BAR_ANCHORS = {"left": "omarchy.workspaces", "centerEnd": "omarchy.weather", "right": "omarchy.tray"}
+
+
+def bar_section(manifest: dict) -> str:
+    """Where the shell puts a widget switched on (PluginRegistry.qml,
+    defaultBarWidgetSection): the manifest's section, except that "center"
+    means beside the clock, which is centerEnd, as is a widget naming none."""
+    section = str((manifest.get("barWidget") or {}).get("defaultSection") or "")
+    return section if section in BAR_SECTIONS and section != "center" else "centerEnd"
+
+
 def register_plugins(xdg_cfg: pathlib.Path) -> None:
-    """Longhand's three plugins switched on in Omarchy's shell.json: each one
-    neither in plugins[] nor standing in the bar goes into plugins[], with
-    the file as it was kept beside it first."""
+    """Longhand's three plugins switched on in Omarchy's shell.json as the
+    shell does it itself (`omarchy plugin enable`, PluginRegistry.setEnabled),
+    which needs the shell running; this works without. A bar widget not in
+    the bar goes into `bar.layout`, in its manifest's section; any other
+    plugin found nowhere goes into plugins[]. The shell draws a widget only
+    from bar.layout: until 2026-11-29 this put all three in plugins[], so
+    they were on and never seen. A record left in plugins[] is left (the
+    shell keeps one for a widget that is also an overlay, as the page is);
+    nothing is put twice. The file as it was is kept beside it first."""
     shell_json = xdg_cfg / "omarchy" / "shell.json"
     try:
         sh = json.loads(shell_json.read_text())
@@ -192,24 +231,53 @@ def register_plugins(xdg_cfg: pathlib.Path) -> None:
     except (OSError, ValueError) as e:
         print(f"{shell_json} could not be read ({e}): the plugins are not switched on")
         return
-    plugins = sh.get("plugins")
-    if not isinstance(plugins, list):
-        plugins = []
-    ids = {p.get("id") for p in plugins if isinstance(p, dict)}
-    layout = (sh.get("bar") or {}).get("layout") or {}
-    for side in (layout.values() if isinstance(layout, dict) else []):
-        ids |= {w.get("id") for w in (side if isinstance(side, list) else []) if isinstance(w, dict)}
-    add = [pid for pid in ("longhand.page", "longhand.pomo", "longhand.deadline") if pid not in ids]
-    if not add:
+    if not isinstance(sh, dict):
+        print(f"{shell_json} is not what the shell writes: the plugins are not switched on")
+        return
+    plugins = sh.get("plugins") if isinstance(sh.get("plugins"), list) else []
+    listed = {p.get("id") for p in plugins if isinstance(p, dict)}
+    bar = sh.get("bar") if isinstance(sh.get("bar"), dict) else {}
+    layout = bar.get("layout") if isinstance(bar.get("layout"), dict) else {}
+
+    def entry_id(w):
+        return str(w.get("id") if isinstance(w, dict) else w)
+
+    in_bar = {entry_id(w) for side in layout.values() if isinstance(side, list) for w in side}
+    to_bar: dict[str, list[str]] = {}
+    to_list: list[str] = []
+    for pid, folder in PLUGINS.items():
+        try:
+            manifest = json.loads((ROOT / folder / "manifest.json").read_text())
+        except (OSError, ValueError):
+            manifest = {}
+        if "bar-widget" in (manifest.get("kinds") or []):
+            if pid not in in_bar:
+                to_bar.setdefault(bar_section(manifest), []).append(pid)
+        elif pid not in listed and pid not in in_bar:
+            to_list.append(pid)
+    if not to_bar and not to_list:
         return
     import datetime
     backup = shell_json.with_name(f"shell.json.bak-longhand-{datetime.datetime.now():%Y%m%d-%H%M%S}")
     shutil.copy2(shell_json, backup)
-    sh["plugins"] = plugins + [{"id": pid} for pid in add]
+    said = []
+    for section, ids in to_bar.items():
+        side = layout.get(section) if isinstance(layout.get(section), list) else []
+        anchor = BAR_ANCHORS.get(section)
+        at = next((i + 1 for i, w in enumerate(side) if anchor and entry_id(w) == anchor), len(side))
+        side[at:at] = [{"id": pid} for pid in ids]          # in order, one after another
+        layout[section] = side
+        said.append(f"{', '.join(ids)} in the bar ({section})")
+    if to_list:
+        plugins = plugins + [{"id": pid} for pid in to_list]
+        said.append(f"{', '.join(to_list)} in plugins[]")
+    bar["layout"] = layout
+    sh["bar"] = bar
+    sh["plugins"] = plugins
     tmp = shell_json.with_name("shell.json.tmp")
     tmp.write_text(json.dumps(sh, indent=2, ensure_ascii=False) + "\n")
     os.replace(tmp, shell_json)
-    print(f"switched on in {shell_json}: {', '.join(add)} (the file as it was: {backup.name})")
+    print(f"switched on in {shell_json}: {'; '.join(said)} (the file as it was: {backup.name})")
 
 
 def open_page(cmd: list[str], tries: int = 10) -> None:
@@ -246,7 +314,66 @@ def agent_install(cfg_path: pathlib.Path, python: str, env: dict | None = None) 
         pass
 
 
+def launcher_entry(dst: pathlib.Path) -> None:
+    """The app launcher's entry. With an Omarchy theme, the one
+    tools/theme_icon.py writes (a file, the icon in the theme's colours),
+    and its theme-set hook so a new theme recolours it; without, a link to
+    the repo's. Until 2026-11-29 a second install linked over the themed
+    file, and the launcher showed the plain icon until the next theme
+    change. A themed file with no theme to read now is left as it is."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import theme_icon
+    src = ROOT / "launcher" / "longhand.desktop"
+    if not theme_icon.COLORS.is_file():
+        themed = dst.is_file() and not dst.is_symlink() and str(theme_icon.OUT) in dst.read_text(errors="replace")
+        if not themed:
+            link(src, dst)
+        return
+    if not (dst.exists() or dst.is_symlink()):
+        link(src, dst)                         # theme_icon rewrites an entry that is there
+    try:
+        icon = theme_icon.write(theme_icon.theme(theme_icon.COLORS), out=theme_icon.OUT, desktop=dst)
+    except (OSError, AssertionError) as e:
+        print(f"the launcher's icon not in the theme's colours ({e}): the plain one")
+        link(src, dst)
+        return
+    print(f"wrote {dst}: its icon in the theme's colours ({icon})")
+    if shutil.which("omarchy"):
+        try:
+            done = theme_icon.install_hook() == 0
+        except OSError:
+            done = False
+        print("…and again on each theme change (an Omarchy theme-set hook)" if done
+              else "the theme-set hook was not installed: `python3 tools/theme_icon.py --install-hook` installs it")
+
+
+def how_to_open_again() -> str:
+    """The last lines of an install: how to open Longhand from now on."""
+    if WINDOWS:
+        return ("Longhand from now on: the Start menu (\"Longhand\"), or its icons by the clock; Windows may keep\n"
+                "them under the taskbar's ^ arrow (to pin them: Settings → Personalization → Taskbar → Other system\n"
+                "tray icons). From anywhere: Win+Alt+= the page over everything, Win+Alt+\\ as a window.")
+    if MACOS:
+        return ("Longhand from now on: Longhand in ~/Applications (Spotlight finds it), and in the menu bar.\n"
+                "From anywhere: Ctrl+Opt+= the page over everything, Ctrl+Opt+\\ as a window.")
+    return ("Longhand from now on: the app launcher (Super+Alt+Space, \"Longhand\"), or the page's seal in the bar.\n"
+            "From anywhere: Super+Alt+= the page, Super+Alt+\\ as a window, once bound: the first run offers them,\n"
+            "and later Ctrl+/ in the page, its last row \"Let the page keep these keys\".")
+
+
+def shell_missing() -> bool:
+    """Linux without Omarchy's shell, which is what runs the page there."""
+    return not shutil.which("omarchy-shell") and os.environ.get("LONGHAND_SKIP_SHELL_CHECK") != "1"
+
+
 def omarchy(args) -> int:
+    # Every Linux came here, and an install on another desktop said it
+    # had done everything, with nothing to open (2026-11-29).
+    if shell_missing():
+        print("Longhand on Linux runs in Omarchy's shell (omarchy-shell), which is not here: nothing installed.\n"
+              "On another desktop it is not ready yet (a window of its own, as on macOS and Windows, is coming).\n"
+              "See https://github.com/pedrosekine/longhand#install", file=sys.stderr)
+        return 1
     home = pathlib.Path.home()
     xdg_cfg = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
     xdg_data = pathlib.Path(os.environ.get("XDG_DATA_HOME") or home / ".local" / "share")
@@ -267,15 +394,16 @@ def omarchy(args) -> int:
     scaffold_config(cfg_path, args.vault)
 
     # 3. App launcher entry & icon
-    link(ROOT / "launcher" / "longhand.desktop", xdg_data / "applications" / "longhand.desktop")
     link(ROOT / "launcher" / "longhand.svg", xdg_data / "icons" / "hicolor" / "scalable" / "apps" / "longhand.svg")
+    launcher_entry(xdg_data / "applications" / "longhand.desktop")
 
-    # 4. Omarchy shell plugins
+    # 4. Omarchy shell plugins: copied first, so the shell knows each
+    # manifest by the time shell.json names it.
     cmd = [sys.executable, str(ROOT / "tools" / "install-plugins")]
     if args.restart:
         cmd.append("--restart")
-    register_plugins(xdg_cfg)
     subprocess.run(cmd, check=True)
+    register_plugins(xdg_cfg)
 
     # 5. Scaffold vault & agent prompts if vault already exists
     agent_install(cfg_path, sys.executable)
@@ -284,14 +412,57 @@ def omarchy(args) -> int:
     print("\n--- longhand doctor ---")
     r = subprocess.run([sys.executable, str(ROOT / "tools" / "doctor")])
 
-    # 7. The page
+    # 7. The page, and how to open it again
     if want_open(args):
         open_page(["omarchy-shell", "shell", "summon", "longhand.page", '{"shape":"alongside"}'])
+    print("\n" + how_to_open_again())
     return r.returncode
 
 
 def in_venv() -> bool:
     return sys.prefix != getattr(sys, "base_prefix", sys.prefix)
+
+
+# What a Windows Python needs to be Longhand's (windows/pyproject.toml's
+# requires-python), and where to get one.
+GET_WINDOWS_PYTHON = ("Longhand needs Python 3.11 or newer, python.org's or winget's:\n"
+                      "  winget install Python.Python.3.13\n"
+                      "then, in a new terminal:  py -3.13 tools\\install")
+
+
+def store_python(*paths: str) -> bool:
+    """The Microsoft Store's Python: Windows keeps what it writes under
+    AppData apart, so the Start menu entry `longhand install` writes would
+    be in a folder of the Store's, never seen."""
+    return any("windowsapps" in str(p).lower() for p in paths)
+
+
+def python_problem(version: tuple, *paths: str) -> str:
+    """Why a Python cannot be Longhand's on Windows; "" when it can."""
+    if store_python(*paths):
+        return "it is the Microsoft Store's Python, which keeps the Start menu entry where Windows never shows it"
+    if tuple(version) < (3, 11):
+        return f"it is Python {version[0]}.{version[1]}" if version[0] else "its Python does not start"
+    return ""
+
+
+def venv_python(python: pathlib.Path) -> tuple[tuple[int, int], str]:
+    """The version, and the base install, of the Python a .venv runs."""
+    try:
+        r = subprocess.run([str(python), "-c", "import sys; print(sys.version_info[0], sys.version_info[1], sys.base_prefix)"],
+                           capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        major, minor, base = r.stdout.strip().split(" ", 2)
+        return (int(major), int(minor)), base
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return (0, 0), ""
+
+
+def qt_note() -> None:
+    """A line before pip's quiet minutes: PySide6 is large, and a first
+    install said nothing while it came (2026-11-29)."""
+    import importlib.util
+    if importlib.util.find_spec("PySide6") is None:
+        print("fetching Qt (PySide6, about 200 MB): a few minutes the first time")
 
 
 def windows(args) -> int:
@@ -300,17 +471,36 @@ def windows(args) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
+    # A Python too old, or the Store's, used to make the .venv anyway, and
+    # pip then failed on windows/pyproject.toml's requires-python; the next
+    # run took that .venv as it was (2026-11-29). Refused, saying which.
+    problem = python_problem(sys.version_info[:2], sys.executable, getattr(sys, "base_prefix", sys.prefix))
+    if problem:
+        print(f"This Python cannot be Longhand's: {problem} ({sys.executable}).\n{GET_WINDOWS_PYTHON}", file=sys.stderr)
+        return 1
     # 1. A Python of Longhand's own: this one when it is a virtual
-    # environment, else the repo's .venv (made when absent), and the
-    # install run again from there.
+    # environment, else the repo's .venv (made when absent, made again when
+    # its Python is one Longhand cannot use), and the install run again
+    # from there.
     if not in_venv():
         venv = ROOT / ".venv"
         python = venv / "Scripts" / "python.exe"
+        if python.is_file():
+            old = python_problem(*venv_python(python))
+            if old:
+                print(f"{venv} cannot be Longhand's ({old}): making it again with {sys.executable}")
+                try:
+                    shutil.rmtree(venv)
+                except OSError as e:
+                    print(f"{venv} could not be removed ({e.strerror or e}): quit Longhand (its icon by the clock → "
+                          "Quit), then run this again", file=sys.stderr)
+                    return 1
         if not python.is_file():
             print(f"making {venv}")
             subprocess.run([sys.executable, "-m", "venv", str(venv)], check=True)
         return subprocess.call([str(python), str(pathlib.Path(__file__).resolve()), *sys.argv[1:]])
     print(f"pip install -e windows → {pathlib.Path(sys.executable).parent}")
+    qt_note()
     r = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "-e", str(ROOT / "windows")])
     if r.returncode != 0:
         print("pip install failed: Longhand's commands are not there")
@@ -359,6 +549,7 @@ def windows(args) -> int:
             subprocess.Popen([str(scripts / "longhand.exe")], creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
         except OSError:
             print("open Longhand from the Start menu")
+    print("\n" + how_to_open_again())
     return r.returncode
 
 
@@ -392,14 +583,30 @@ def _find_macos_python() -> str:
 def _mac_tool(name: str) -> str:
     """`name` on PATH, else where Homebrew puts it: /opt/homebrew on Apple
     silicon, /usr/local on an Intel Mac (a PATH without it is a Terminal
-    whose shell has not run Homebrew's shellenv yet)."""
+    whose shell has not run Homebrew's shellenv yet); else where uv's own
+    installer puts uv, ~/.local/bin (~/.cargo/bin before uv 0.5), which a
+    Terminal opened before it ran does not have on PATH yet."""
     found = shutil.which(name)
     if found:
         return found
-    for folder in ("/opt/homebrew/bin", "/usr/local/bin"):
+    home = str(pathlib.Path.home())
+    for folder in ("/opt/homebrew/bin", "/usr/local/bin", os.path.join(home, ".local", "bin"),
+                   os.path.join(home, ".cargo", "bin")):
         if os.path.isfile(os.path.join(folder, name)):
             return os.path.join(folder, name)
     return ""
+
+
+def _framework_venv(python: pathlib.Path) -> bool:
+    """Whether a .venv's Python is a framework build (Homebrew's
+    python@3.x, python.org's): one Longhand.app cannot make its own
+    (macos/shortcuts.py, framework_build)."""
+    try:
+        r = subprocess.run([str(python), "-c", "import sysconfig; print(bool(sysconfig.get_config_var('PYTHONFRAMEWORK')))"],
+                           capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.stdout.strip() == "True"
 
 
 def install_brew_tools(packages: list[str], need_xelatex: bool) -> None:
@@ -422,11 +629,28 @@ def macos(args) -> int:
     if not in_venv() or sys.version_info < (3, 11):
         venv = ROOT / ".venv"
         python = venv / "bin" / "python"
+        uv = _mac_tool("uv")
+        if python.is_file() and uv and _framework_venv(python):
+            # Made from Homebrew's Python (uv took it when it was there, or
+            # uv was not there yet): made again with uv's own, so the app is
+            # Longhand's in the Dock and in notifications (2026-11-29).
+            print(f"{venv} is a framework build's Python (Homebrew's or python.org's): making it again with uv's own")
+            try:                               # the Longhand running from it first: what is typed is saved
+                import importlib.util
+                spec = importlib.util.spec_from_file_location("longhand_macos_shortcuts", ROOT / "macos" / "shortcuts.py")
+                mac = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mac)
+                mac.quit_running()
+            except Exception:  # noqa: BLE001 — a Longhand left running is no reason to stop
+                pass
+            shutil.rmtree(venv)
         if not python.is_file():
-            uv = _mac_tool("uv")
             if uv:
-                print(f"making {venv} with uv (Python 3.13)")
-                subprocess.run([uv, "venv", "--python", "3.13", str(venv)], check=True)
+                # only-managed: a Python of uv's own even when Homebrew's
+                # python@3.13 is there, which uv took first (as CI makes it,
+                # .github/workflows/tests.yml).
+                print(f"making {venv} with uv (Python 3.13, uv's own)")
+                subprocess.run([uv, "venv", "--python", "3.13", "--python-preference", "only-managed", str(venv)], check=True)
             else:
                 py = _find_macos_python()
                 if not py:
@@ -444,6 +668,8 @@ def macos(args) -> int:
     uv = _mac_tool("uv")
     has_pip = subprocess.run([sys.executable, "-m", "pip", "--version"],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    if has_pip or uv:
+        qt_note()
     if has_pip:
         print(f"pip install -e macos → {scripts}")
         r = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "-e", str(ROOT / "macos")])
@@ -493,10 +719,16 @@ def macos(args) -> int:
             print("  brew install --cask basictex   # for xelatex (PDF export); longhand-doctor then names the LaTeX packages to add")
     if want_open(args):
         subprocess.run(["open", str(shortcuts.app_path())], check=False)
+    print("\n" + how_to_open_again())
     return r.returncode
 
 
 def main() -> int:
+    # Line by line even into a pipe, so what this prints and what the
+    # programs it starts print come out in the order they happened (a piped
+    # install read scrambled, 2026-11-29).
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--vault", default="", help="the vault folder, written into a config this makes")
     ap.add_argument("--no-open", action="store_true", help="not open the page at the end")
@@ -506,6 +738,8 @@ def main() -> int:
                         help="the commands not linked into ~/.local/bin")
         ap.add_argument("--tools", action="store_true",
                         help="install optional tools the doctor finds missing" + (" (Homebrew)" if MACOS else " (winget)"))
+        # Omarchy's, in README's line until 2026-11-29: taken, and nothing done.
+        ap.add_argument("--restart", action="store_true", help=argparse.SUPPRESS)
     else:
         ap.add_argument("--restart", action="store_true", help="restart omarchy-shell after installing plugins")
     args = ap.parse_args()

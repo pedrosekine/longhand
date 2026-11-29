@@ -1271,7 +1271,12 @@ Small, when passing by:
     at first (and offered to be made); a sign-in stopped stops its program
     and one that fails says why; R looks again; the sheet scrolls; "no
     model" is no longer said as "private"; macOS asks about notifications
-    after the first run. *Next:* a one-line
+    after the first run. Then installs that work everywhere (same day): the
+    bar widgets put in the bar, not only in `plugins[]`; README's steps for
+    each system; Windows' Python checked, its sign-in script with a BOM,
+    its uninstall removing itself, a failed launch said; uv's own Python on
+    a Mac; Linux without Omarchy told so; the themed icon kept; and every
+    install ending with how to open Longhand again. *Next:* a one-line
     install for each system, with releases from tags and `longhand update`;
     a fresh install in CI; then signed downloads.
 
