@@ -455,6 +455,45 @@ only what the system ships.
 Not yet: `install.ps1` has run only in CI, and neither line by a person
 on a fresh machine; the first release is cut after this lands (below).
 
+## Built: opencode's model, chosen (2026-11-29)
+
+After `opencode auth login` the provider is there, but `opencode.json`
+often names no model, and the sheet wrote `"model": ""`: the agent
+definition's own model (`opencode-go/…`), which may not be the provider
+signed in to, so the agent's first answer could fail or go elsewhere.
+
+- **What opencode can run** (`firstrun.opencode_models`, `setup models
+  --route opencode`): `opencode models --standalone` (about 1.5 s; one
+  `provider/model` a line, every provider opencode knows, the model's own
+  name sometimes with a slash in it), kept to the providers in opencode's
+  `auth.json` (all of them when none listed is one: a key in the
+  environment signs in too), grouped by provider in opencode's order. The
+  provider just signed in goes first (`--first`), and within a provider
+  the model Longhand's agent definition names, when it is one of them;
+  nothing else is reordered, and no model is named in Longhand's code. It
+  prints `{"models": [...], "providers": [...]}`; no models when opencode
+  is not there, fails, or takes more than 20 s. It never raises.
+- **The row says so**: `setup detect` marks opencode signed in with no
+  model of its own (`needsModel`), and its row reads "signed in; Enter
+  picks which model".
+- **The step**: taking that row, on a first run, from Settings → the model,
+  or on coming back from opencode's sign-in, asks "Which of opencode's
+  models?". "Looking…" while it runs; the list scrolls, typing narrows it
+  (every word typed, in any order, case ignored), ↑↓, PgUp/PgDn,
+  Home/End, Enter takes the model picked (`setup write --model
+  provider/model`, or `setup model` from Settings), Esc goes back to the
+  model question with opencode's row picked. With nothing listed it says
+  so in one line and offers "Use opencode's own default" (`""`, as
+  before). From Settings the model answering now is picked, and Enter on
+  it changes nothing; Settings then says "Answering through opencode
+  (provider/model)".
+- Tests: `tests/test_firstrun.py` (a fake `opencode` printing two
+  providers' models, colour and a warning among them, with one provider
+  signed in; failing, too slow, not there; the subcommand), and the live
+  page (`first_run`): the stub opencode first on the page's PATH, signed
+  in to one provider in its own `XDG_DATA_HOME`, with no model of its own;
+  the list, the filter, Home/End, Esc, then the model picked in the config.
+
 ## Making a release
 
 The one line and `longhand update` take the newest GitHub release, so a
@@ -522,8 +561,3 @@ does it, on the desktop GitHub's macOS and Windows machines have:
    Longhand's code fetched as a release, so an app change never rebuilds the
    signed installer. Hosted on GitHub Releases. Needs an Apple developer
    account (signing and notarization) and a Windows signing certificate.
-2. **opencode with no model of its own.** After `opencode auth login` the
-   provider is there but `opencode.json` often names no model, and the
-   sheet then writes `"model": ""`: the agent definition's own model
-   (`opencode-go/…`), which may not be the provider signed in to. The sheet
-   could offer that provider's models (`opencode models`, about 1.5 s).

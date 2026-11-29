@@ -42,6 +42,23 @@ def program(folder: pathlib.Path, name: str) -> None:
         (folder / name).chmod(0o755)
 
 
+def fake_opencode(folder: pathlib.Path, said: str, code: int = 0) -> None:
+    """An opencode whose `models` prints `said` and ends with `code`, and
+    keeps the arguments it was given (a .cmd on Windows, running Python)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "said.txt").write_text(said, encoding="utf-8")
+    script = folder / "opencode.py"
+    script.write_text("import pathlib, sys\nhere = pathlib.Path(__file__).parent\n"
+                      "(here / 'args.txt').write_text(' '.join(sys.argv[1:]))\n"
+                      "sys.stdout.write((here / 'said.txt').read_text(encoding='utf-8'))\n"
+                      f"sys.exit({code})\n", encoding="utf-8")
+    if WINDOWS:
+        (folder / "opencode.cmd").write_text(f'@"{sys.executable}" "{script}" %*\r\n')
+    else:
+        (folder / "opencode").write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
+        (folder / "opencode").chmod(0o755)
+
+
 def vault(root: pathlib.Path, name: str, daily: dict | None = None) -> pathlib.Path:
     v = root / name
     (v / ".obsidian").mkdir(parents=True)
@@ -130,6 +147,48 @@ def main() -> int:
     check(ms["claude"]["signedIn"] is True, "Claude Code signed in: its credentials are there")
     check(ms["codex"]["signedIn"] is True and ms["codex"]["model"] == "codex/gpt-test", f"Codex signed in, on the person's own model ({ms['codex']})")
     check(ms["opencode"]["model"] == "prov/m-1" and ms["opencode"]["signedIn"], f"opencode on its own default model ({ms['opencode']})")
+    check(ms["opencode"]["needsModel"] is False, "…so no model has to be chosen for it")
+
+    # --- opencode signed in with no model of its own: which of its models
+    # (2026-11-29). `opencode models` prints one id a line, every provider
+    # it knows; the sheet lists those of the providers signed in.
+    ocbin, ocdata = tmp / "ocbin", tmp / "ocdata"
+    (ocdata / "opencode").mkdir(parents=True)
+    (ocdata / "opencode" / "auth.json").write_text(json.dumps({"prov": {"type": "api", "key": "k"}, "third": {"type": "oauth"}}))
+    oc_env = {"HOME": str(home), "PATH": str(ocbin), "XDG_CONFIG_HOME": str(tmp / "occfg"), "XDG_DATA_HOME": str(ocdata),
+              "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""), "USERPROFILE": str(home)}
+    listed = ("\x1b[1mother/x-1\x1b[0m\nprov/m-1\nWarning: a model list from the cache\nprov/m-2\nother/x-2\n"
+              "third/route/inner-1\nprov/m-1\n\n")
+    fake_opencode(ocbin, listed)
+    oc = next(m for m in firstrun.find_models(oc_env, "linux", state) if m["route"] == "opencode")
+    check(oc["signedIn"] and oc["needsModel"] and oc["model"] == "" and oc["providers"] == ["prov", "third"],
+          f"signed in, opencode.json naming no model: a model to choose, the providers signed in said ({oc})")
+    check(firstrun.parse_models(listed) == ["other/x-1", "prov/m-1", "prov/m-2", "other/x-2", "third/route/inner-1"],
+          "`opencode models` read: its ids in its order, a slash in a model's own name kept, colour, warnings and repeats left out")
+    got = firstrun.opencode_models(oc_env, "linux")
+    check(got == {"models": ["prov/m-1", "prov/m-2", "third/route/inner-1"], "providers": ["prov", "third"]},
+          f"…only the providers signed in, grouped in opencode's order ({got})")
+    check((ocbin / "args.txt").read_text().split() == ["models", "--standalone"],
+          f"…asked with --standalone, as the runner asks opencode ({(ocbin / 'args.txt').read_text()!r})")
+    got = firstrun.opencode_models(oc_env, "linux", first=["third"])
+    check(got["models"] == ["third/route/inner-1", "prov/m-1", "prov/m-2"], f"…the provider just signed in first ({got['models']})")
+    ids = ["a/1", "opencode-go/z", firstrun.agent_model(), "a/2"]
+    check(firstrun.agent_model().startswith("opencode-go/")
+          and firstrun.order_models(ids, ["opencode-go", "a"], [], firstrun.agent_model())
+          == ["a/1", "a/2", firstrun.agent_model(), "opencode-go/z"],
+          "…Longhand's agent's own model first within its provider, opencode's order otherwise")
+    check(firstrun.order_models(["a/1", "b/1"], ["zz"]) == ["a/1", "b/1"],
+          "…every model when no provider signed in is listed (a key in the environment signs in too)")
+    fake_opencode(ocbin, "prov/m-1\n", code=1)
+    check(firstrun.opencode_models(oc_env, "linux")["models"] == [], "…opencode failing: no models, nothing raised")
+
+    def too_slow(*a, **k):
+        raise subprocess.TimeoutExpired(a[0], k.get("timeout"))
+    check(firstrun.opencode_models(oc_env, "linux", run=too_slow) == {"models": [], "providers": ["prov", "third"]},
+          "…too slow: no models, nothing raised")
+    check(firstrun.opencode_models(dict(oc_env, PATH=str(tmp / "empty")), "linux")["models"] == [],
+          "…no opencode: no models")
+    fake_opencode(ocbin, listed)
 
     # --- the config
     cfg_path = tmp / "c1" / "longhand" / "config.json"
@@ -345,6 +404,15 @@ def main() -> int:
     r = subprocess.run([sys.executable, str(AGENT), "setup", "login", "--route", "claude"], env=dict(run_env, PATH=str(tmp / "empty")),
                        capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
     check(r.returncode == 2 and "Claude Code is not installed" in r.stderr, f"a sign-in with the program not there: said ({r.stderr.strip()})")
+    oc_run = dict(run_env, PATH=str(ocbin) + os.pathsep + os.environ.get("PATH", ""), XDG_DATA_HOME=str(ocdata))
+    r = subprocess.run([sys.executable, str(AGENT), "setup", "models", "--route", "opencode", "--first", "third"], env=oc_run,
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    got = json.loads(r.stdout) if r.returncode == 0 else {}
+    check(got == {"models": ["third/route/inner-1", "prov/m-1", "prov/m-2"], "providers": ["prov", "third"]},
+          f"`setup models --route opencode`: opencode's models for the providers signed in, as JSON ({r.stdout[-300:]} {r.stderr[-200:]})")
+    r = subprocess.run([sys.executable, str(AGENT), "setup", "models", "--route", "codex"], env=oc_run,
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    check(r.returncode == 2 and "opencode's models only" in r.stderr, f"…another route's: refused ({r.stderr.strip()})")
 
     # --- a folder typed by its path, looked at first (setup check)
     c = firstrun.check_folder(str(tmp / "Typed" / "Notes"))

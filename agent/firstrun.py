@@ -13,6 +13,8 @@ in a vault is changed unless the person said so (`obsidian`).
            never over one that is there; a new notes folder made when asked.
   model    only `model` and `variant` changed in a config that is there
            (Settings → The agent), a copy of it kept first.
+  models   the models opencode can run for the providers signed in
+           (`opencode models`), for an opencode whose own config names none.
   login    a model program's sign-in: Codex's into Longhand's own Codex
            folder, Claude Code's in the browser, opencode's in a terminal
            (it asks which provider, so it cannot run unseen).
@@ -246,6 +248,97 @@ def _opencode_model(env: dict) -> str:
     return ""
 
 
+def _opencode_auth(env: dict) -> dict | None:
+    """opencode's sign-ins (auth.json, by provider); None when it is not
+    there or cannot be read."""
+    path = Path(env.get("XDG_DATA_HOME") or _home(env) / ".local" / "share") / "opencode" / "auth.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+# A model as `opencode models` lists it, one a line: provider/model, the
+# model's own name sometimes with a slash in it too (openrouter/x/y).
+MODEL_ID = re.compile(r"^[A-Za-z0-9][\w.@:+-]*/\S+$")
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def agent_model(name: str = "longhand") -> str:
+    """The model Longhand's own agent definition names (`model:` in its
+    frontmatter): what an opencode with no model of its own runs."""
+    try:
+        text = (ROOT / "agent" / "opencode" / f"{name}.md").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    m = re.search(r"^model:\s*(\S+)\s*$", text.split("\n---", 1)[0], re.M)
+    return m.group(1) if m else ""
+
+
+def parse_models(text: str) -> list[str]:
+    """The ids in what `opencode models` printed, in its order; anything
+    else it says (a warning, a heading) left out."""
+    out: list[str] = []
+    for line in text.splitlines():
+        line = ANSI.sub("", line).strip()
+        if MODEL_ID.match(line) and line not in out:
+            out.append(line)
+    return out
+
+
+def order_models(ids: list[str], signed: list[str], first: list[str] = (), default: str = "") -> list[str]:
+    """The models of the providers signed in (all of them when none listed
+    is one: a key in the environment or in opencode.json signs in too),
+    grouped by provider in opencode's order, the providers in `first` (just
+    signed in) before the rest. Within a provider opencode's order, with
+    Longhand's agent's own model first when it is one of them."""
+    keep = [i for i in ids if i.split("/", 1)[0] in signed] or list(ids)
+    providers: list[str] = []
+    for i in keep:
+        if i.split("/", 1)[0] not in providers:
+            providers.append(i.split("/", 1)[0])
+    providers.sort(key=lambda p: first.index(p) if p in first else len(first))
+    out: list[str] = []
+    for p in providers:
+        group = [i for i in keep if i.split("/", 1)[0] == p]
+        if default in group:
+            group.remove(default)
+            group.insert(0, default)
+        out += group
+    return out
+
+
+def opencode_models(env: dict | None = None, platform: str | None = None, first: list[str] = (),
+                    timeout: float = 20, run=subprocess.run) -> dict:
+    """What opencode can run, for the sheet's "which of opencode's
+    models?": `opencode models` (about 1.5 s; one id a line, every provider
+    it knows), ordered by `order_models`. `providers`: the ones signed in,
+    as auth.json lists them. No models when opencode is not there, fails or
+    takes too long; it never raises. After `opencode auth login` its config
+    often names no model, and "" runs the agent definition's own, maybe on
+    a provider the person has no key for (2026-11-29)."""
+    env = dict(os.environ if env is None else env)
+    platform = platform or _platform()
+    signed = list(_opencode_auth(env) or {})
+    out = {"models": [], "providers": signed}
+    path = _which("opencode", env, platform)
+    if not path:
+        return out
+    # `--standalone`, as the runner's: without it opencode 2 asks its
+    # background service, starting one, and fails when another program
+    # holds its port (longhand-agent, session_cost).
+    try:
+        r = run([path, "models", "--standalone"], capture_output=True, stdin=subprocess.DEVNULL, timeout=timeout, env=env)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return out
+    if r.returncode != 0:
+        return out
+    said = r.stdout.decode("utf-8", "replace") if isinstance(r.stdout, bytes) else str(r.stdout or "")
+    out["models"] = order_models(parse_models(said), signed, list(first), agent_model())
+    return out
+
+
 def find_models(env: dict | None = None, platform: str | None = None, state: Path | None = None) -> list[dict]:
     """Each model program Longhand can run, when installed: its route, the
     model the config would name, and whether it is signed in (None: cannot
@@ -275,14 +368,15 @@ def find_models(env: dict | None = None, platform: str | None = None, state: Pat
                     "signIn": "login"})
     opencode = _which("opencode", env, platform)
     if opencode:
-        data = Path(env.get("XDG_DATA_HOME") or home / ".local" / "share") / "opencode" / "auth.json"
-        try:
-            signed = bool(json.loads(data.read_text(encoding="utf-8")))
-        except (OSError, ValueError):
-            signed = False
+        auth = _opencode_auth(env)
+        signed = bool(auth)
         model = _opencode_model(env)
+        # Signed in, but its own config names no model (2026-11-29): the
+        # page asks which of opencode's models (`setup models`), since ""
+        # runs the agent definition's own, maybe a provider with no key.
         out.append({"route": "opencode", "label": "opencode", "plan": "your own model key", "path": opencode,
-                    "model": model, "signedIn": signed or bool(model),
+                    "model": model, "signedIn": signed or bool(model), "needsModel": signed and not model,
+                    "providers": list(auth) if auth else [],
                     "signIn": "terminal", "signInCommand": "opencode auth login"})
     return out
 

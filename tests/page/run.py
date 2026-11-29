@@ -149,6 +149,11 @@ if os.path.exists(os.path.join(os.environ.get("STUB_DIR", ""), "linger")):
 PLAN_STUB = """#!/usr/bin/env python3
 import json, os, re, sys
 d = os.environ["STUB_DIR"]
+# `opencode models`: what models.txt says (the first run's opencode models).
+if sys.argv[1:2] == ["models"]:
+    f = os.path.join(d, "models.txt")
+    sys.stdout.write(open(f, encoding="utf-8").read() if os.path.exists(f) else "")
+    sys.exit(0)
 payload = sys.stdin.read()
 reply = {"proposals": [], "questions": [], "knowledge": []}
 if os.path.exists(os.path.join(d, "plan-on")) and payload.startswith("# Plan") \\
@@ -543,14 +548,21 @@ esac
         if os.name != "nt" and sys.platform != "darwin":
             (self.home / ".local" / "bin").mkdir(parents=True, exist_ok=True)
             (self.home / ".local" / "bin" / "longhand-agent").symlink_to(ROOT / "agent" / "longhand-agent")
-        # opencode, ready on a model of its own: the one model sure to be
-        # found on every system, chosen later from Settings. (Windows finds
-        # a program by its extension; the stub has none.)
+        # opencode, the one model program sure to be found on every system
+        # (the stub, first on the PATH, whatever is installed here), chosen
+        # later from Settings. Signed in to one provider, with no model of
+        # its own: as after `opencode auth login`, the sheet asks which of
+        # its models (2026-11-29); `opencode models` lists two providers'.
+        # (Windows finds a program by its extension; the stub has none.)
         if os.name == "nt":
-            (self.tmp / "bin" / "opencode.cmd").write_text("@echo off\n")
+            (self.tmp / "bin" / "opencode.cmd").write_text(f'@"{sys.executable}" "{self.tmp / "bin" / "opencode"}" %*\r\n')
         oc = pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "opencode"
         oc.mkdir(parents=True, exist_ok=True)
-        (oc / "opencode.json").write_text(json.dumps({"model": "prov/m-1"}, indent=2))
+        (oc / "opencode.json").write_text(json.dumps({"$schema": "https://opencode.ai/config.json"}, indent=2))
+        self.env["XDG_DATA_HOME"] = (self.tmp / "data").as_posix()     # never the real one's auth.json
+        (self.tmp / "data" / "opencode").mkdir(parents=True)
+        (self.tmp / "data" / "opencode" / "auth.json").write_text(json.dumps({"prov": {"type": "api", "key": "k"}}))
+        (self.stub / "models.txt").write_text("other/x-1\nprov/m-1\nprov/m-2\nother/x-2\n")
         # Folders for Tab to complete in the typed path.
         for name in ("Alpha", "Alphabet", "Beta"):
             (self.tmp / "Folders" / name).mkdir(parents=True)
@@ -810,6 +822,8 @@ def first_run() -> None:
         check(not any(m.startswith("opencode") for m in s["missing"])
               and all(m.split("   ")[1] == lines.get(m.split("   ")[0]) for m in s["missing"]),
               f"…a model program not installed: the line that installs it ({s['missing']})")
+        oc = next((d for t, d in zip(s["titles"], s["details"]) if t.startswith("opencode")), "")
+        check(oc == "signed in; Enter picks which model", f"…opencode signed in, naming no model of its own: one to pick ({oc!r})")
         p.call("setupKey", up)                          # from the first, up is the last: not now
         p.call("setupKey", enter)
         check(p.wait(lambda: p.cfg_file.is_file(), 15), "…Enter writes the config")
@@ -876,9 +890,33 @@ def first_run() -> None:
                 break
             p.call("modelKey", down)
         before = cfg
+        # opencode names no model of its own (2026-11-29): Enter asks which
+        # of its models, those of the provider signed in, in its order.
         p.call("modelKey", enter)
+        check(ms()["step"] == "models", f"…Enter on opencode: which of its models ({ms()['step']})")
+        check(p.wait(lambda: not ms()["looking"], 20) and ms()["titles"] == ["prov/m-1", "prov/m-2"],
+              f"…the provider signed in's models, not the other's ({ms()})")
+        check("(prov)" in ms()["explain"] and ms()["pick"] == 0, f"…the provider said, the first picked ({ms()['explain']!r})")
+        p.call("modelType", "M-2")
+        check(ms()["titles"] == ["prov/m-2"] and ms()["pick"] == 0, f"…typing narrows the list, whatever the case ({ms()['titles']})")
+        p.call("modelType", "nothing like it")
+        check(ms()["titles"] == [] and "No model's name" in ms()["explain"], f"…and says when nothing is left ({ms()['explain']!r})")
+        p.call("modelType", "")
+        p.call("modelFilterKey", 0x01000011)            # End
+        check(ms()["pick"] == 1, f"…End: the last ({ms()['pick']})")
+        p.call("modelFilterKey", 0x01000010)            # Home
+        check(ms()["pick"] == 0, f"…Home: the first ({ms()['pick']})")
+        p.call("modelFilterKey", esc)
+        s = ms()
+        check(s["step"] == "agent" and s["titles"][s["pick"]].startswith("opencode") and json.loads(p.cfg_file.read_text()).get("model") == "none",
+              f"…Esc: back to the model question, opencode's row picked, nothing written ({s['step']}, {s['pick']})")
+        p.call("modelKey", enter)
+        check(p.wait(lambda: ms()["step"] == "models" and ms()["titles"] == ["prov/m-1", "prov/m-2"], 20),
+              f"…Enter again: its models again ({ms()['titles']})")
+        p.call("modelFilterKey", down)
+        p.call("modelFilterKey", enter)
         read = lambda: json.loads(p.cfg_file.read_text()) if p.cfg_file.is_file() else {}  # noqa: E731
-        check(p.wait(lambda: read().get("model") == "prov/m-1", 15), f"…Enter: opencode's model in the config ({read()})")
+        check(p.wait(lambda: read().get("model") == "prov/m-2", 15), f"…Enter: the model picked in the config ({read()})")
         cfg = read()
         bak = p.cfg_file.with_name("config.json.bak")
         check(bak.is_file() and json.loads(bak.read_text()) == before, "…config.json as it was kept first")
@@ -890,8 +928,22 @@ def first_run() -> None:
         # other files, 2026-11-29).
         check(p.wait(lambda: (p.notes / "agents" / "longhand" / "templates" / "daily.md").is_file(), 30),
               "…and from no model, the agent's folders and the template made")
-        check(p.wait(lambda: ms()["view"] == "main" and "opencode (prov/m-1)" in ms()["said"], 10),
+        check(p.wait(lambda: ms()["view"] == "main" and "opencode (prov/m-2)" in ms()["said"], 10),
               f"…back in Settings, saying which model answers ({ms()['view']}, {ms()['said']})")
+        # Again from Settings: opencode answering now, its model picked in
+        # the list; Enter on it changes nothing.
+        p.call("settingsPick", "model")
+        p.call("settingsKey", enter, 0)
+        check(p.wait(lambda: ms()["visible"] and ms()["step"] == "agent" and ms()["current"][ms()["pick"]]
+                     and ms()["titles"][ms()["pick"]].startswith("opencode"), 15), f"…the model question again, opencode picked ({ms()})")
+        s = ms()
+        check("(prov/m-2)" in s["details"][s["pick"]], f"…opencode answering now, its model said ({s['details']})")
+        p.call("modelKey", enter)
+        check(p.wait(lambda: ms()["step"] == "models" and not ms()["looking"], 20) and ms()["titles"][ms()["pick"]] == "prov/m-2"
+              and ms()["details"][ms()["pick"]] == "answering now", f"…its models, the one answering now picked ({ms()})")
+        p.call("modelFilterKey", enter)
+        check(p.wait(lambda: ms()["view"] == "main", 10) and read().get("model") == "prov/m-2",
+              f"…Enter on it: back in Settings, nothing changed ({ms()['view']}, {read().get('model')})")
     finally:
         p.close()
 
