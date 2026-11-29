@@ -604,23 +604,55 @@ each system, the hook not installed again), `tests/test_linux_desktop.py`
 Not yet: the macOS and Windows transcripts were read in CI's logs only;
 the block's wording there is untested by a person.
 
-## Making a release
+## Built: the first day with a model (2026-11-29)
 
-The one line and `longhand update` take the newest GitHub release, so a
-release is what reaches people:
+An audit of a newcomer's first day, in a sandbox with fake models, found
+the agent's first hours read as broken or as someone else's setup.
 
-1. Bump `version` in `windows/pyproject.toml` and `macos/pyproject.toml`
-   (the same `X.Y.Z`), commit, and merge to `main`.
-2. Tag `main` and publish the release, its notes from the merged PRs:
-   ```bash
-   git tag vX.Y.Z origin/main && git push origin vX.Y.Z
-   gh release create vX.Y.Z --generate-notes
-   ```
-3. That is all: GitHub serves the tag's source (`archive/refs/tags/vX.Y.Z.tar.gz`,
-   `.zip`), `releases/latest` names it, and every one-line install takes it
-   on its next run or `longhand update`. A tag without a published release
-   is not taken (`releases/latest` counts only published ones, not drafts
-   or pre-releases).
+- **A failed ask says why, and stays.** The header said "the agent could
+  not run — Invalid API key · Please run /login" for six seconds, and
+  nothing was left beside the note. Now the reason is in plain words
+  (`sayPlanError`: a sign-in refused, a key expired, out of credit, a
+  rate limit, the network, a model not found, a program not installed)
+  and, when it is the person's to fix, ends with "· Settings (Ctrl+,) →
+  the model" — also for Codex, whose own message names a terminal command
+  Settings already runs. The runner records "could not answer" in the
+  block's conversation, as a chat's failure always was, also when the
+  route cannot start at all (Codex not signed in raised before anything
+  was recorded); the block's gutter mark is drawn in the urgent colour,
+  and Ctrl+Enter opens the conversation with the failure in it, the
+  model's own words small under the plain ones. The raw line stays in the
+  transcript, the run's record and the page's log.
+- **An ask is never met with silence.** The prompt keeps `""` as a valid
+  answer (its eval cases rely on it), so the runner says `quiet: nothing
+  to add` on stderr when a block's ask comes back empty, and the page says
+  "the agent has nothing to add to this".
+- **No review and no check-in on day one.** `review --if-due` wrote a
+  week of zeros on the second opening; it now waits until the agent's
+  first answer (a run, a chat or the day's conversation that reached a
+  model) is seven days back. The weekly check-in waits until the page's
+  first recorded use (the first line of `usage.tsv`) is a week back, or a
+  week was answered already.
+- **The author's defaults stay the author's.** The first config took
+  `config.example.json` whole: four languages (so the payload told the
+  model the person also uses German, Portuguese and Spanish) and
+  `~/Downloads` as the inbox, scanned unasked. `make_config` now writes
+  the system's language (LANGUAGE, LC_ALL, LC_MESSAGES, LANG; else
+  Windows' UI language or a Mac's AppleLocale), with English beside it,
+  or English alone, and an empty `inbox`.
+- **Left as is**: `longhand-agent install` writes the agent files into
+  `~/.config/opencode/agent/` whatever the model. Every route reads its
+  instructions from there (`agent_def`), and that installed copy is what
+  the eval gate holds back until a changed prompt passes, so Claude Code
+  and Codex need it too. The prompts still call the person "the student",
+  which may not fit; out of scope here.
+- Tests: `tests/test_agent.py` (a failed ask and a route that cannot
+  start leave the turn; the quiet line), `tests/test_loop.py` (no review
+  in the first week, nor from a failed run), `tests/test_checkin.py`,
+  `tests/test_firstrun.py` (languages from the locale, no inbox),
+  `tests/tst_queue.qml`, and the live page: a failed ask's plain words and
+  its turn, the plain words for each route's failures, and "nothing to
+  add".
 
 ## Built: the folder picker, looked at (2026-11-29)
 
@@ -663,6 +695,24 @@ does it, on the desktop GitHub's macOS and Windows machines have:
   and `picker-windows` (`picker-powershell.png`, `picker-pwsh.png`), on
   every run of the `page` jobs, whatever it found: the Actions run's page,
   Artifacts.
+
+## Making a release
+
+The one line and `longhand update` take the newest GitHub release, so a
+release is what reaches people:
+
+1. Bump `version` in `windows/pyproject.toml` and `macos/pyproject.toml`
+   (the same `X.Y.Z`), commit, and merge to `main`.
+2. Tag `main` and publish the release, its notes from the merged PRs:
+   ```bash
+   git tag vX.Y.Z origin/main && git push origin vX.Y.Z
+   gh release create vX.Y.Z --generate-notes
+   ```
+3. That is all: GitHub serves the tag's source (`archive/refs/tags/vX.Y.Z.tar.gz`,
+   `.zip`), `releases/latest` names it, and every one-line install takes it
+   on its next run or `longhand update`. A tag without a published release
+   is not taken (`releases/latest` counts only published ones, not drafts
+   or pre-releases).
 
 ## Next
 

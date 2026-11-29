@@ -99,6 +99,19 @@ Column {
       visible: turn.lit
     }
   }
+  // A failure's own words, small under the plain ones (2026-11-29): what
+  // the model or its program said, for when the plain words are not enough.
+  Text {
+    visible: !!turn.t.error && !/^(the model said|answer held back|Claude Code refused)/.test(page.sayPlanError(turn.t.error))
+    width: parent.width
+    wrapMode: Text.Wrap
+    textFormat: Text.PlainText
+    text: visible ? "it said: " + String(turn.t.error).replace(/\s+/g, " ").slice(0, 200) : ""
+    color: page.faint
+    font.family: page.fontFamily
+    font.styleName: page.fontStyle
+    font.pixelSize: page.fs(Style.font.caption)
+  }
   // An answer to several replies (2026-11-18, design A2): what it says
   // first, then each part under a small bubble of the reply it answers —
   // the student's own words and the pill's number. Under the pointer, a

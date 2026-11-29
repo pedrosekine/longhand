@@ -4908,7 +4908,10 @@ Item {
       if (d.room === root.roomHash) back = root.giveBackSent("day", d) || back
       else elsewhere = true
     }
-    root.showHint("the agent could not run" + (first === "" ? "" : " — " + first)
+    // In plain words, with where to fix it (sayPlanError); the raw line is
+    // in the log, and a block's ask keeps it in its conversation (the
+    // runner records "could not answer" there, as a chat's failure does).
+    root.showHint((first === "" ? "the agent could not run" : "the agent could not answer: " + root.sayPlanError(first))
       + (back ? " · what you wrote is back in the box" : elsewhere ? " · what you wrote waits in its chat's box" : ""))
   }
 
@@ -4992,7 +4995,8 @@ Item {
       if (!r) continue
       out.push({ hash: b.hash, line: b.start, y: r.y, h: r.h, sending: flying,
                  reply: !!rec && rec.state === "reply",
-                 unread: !!rec && rec.state === "reply" && !rec.read })
+                 unread: !!rec && rec.state === "reply" && !rec.read,
+                 failed: Queue.failed(rec) })
     }
     root.paint = out
     // Private blocks one after another, only blank lines between, are one
@@ -7908,14 +7912,27 @@ Item {
     if (force) root.used("plan", "asked")
   }
 
-  // Why a plan or chat run failed, in words that say what to do.
+  // Why a run failed — a block's ask, its chat, a plan — in words that say
+  // what to do, and where, when it is the person's to fix (2026-11-29: a
+  // first ask showed "Invalid API key · Please run /login" for six
+  // seconds, and Codex's named a terminal command Settings does for you).
+  // The model's own words stay in the run's log and the turn's record.
   function sayPlanError(err) {
-    var e = String(err)
-    if (/api_key_expired|has expired/.test(e)) return "its model key has expired — renew it or sign in again"
-    if (/401|authentication|unauthori|not logged in|sign in/i.test(e)) return "its model login was refused — sign in again"
-    if (/rate.?limit|quota|usage limit|429|overloaded/i.test(e)) return "the model hit its limit — try again in a moment"
-    if (/timed out/i.test(e)) return "the model timed out before answering"
-    if (/ENOTFOUND|network|connect|ECONNREFUSED|offline/i.test(e)) return "the model could not be reached"
+    var e = String(err).replace(/^\s*(longhand-agent:\s*)?(error:\s*)?/, "")
+    var fix = " · Settings (" + root.keyName("settings") + ") → the model"
+    if (/^(Codex|Claude Code|Antigravity|opencode) not found/.test(e))
+      return e.replace(/ not found[\s\S]*$/, "") + " is not installed here — install it, or choose another model" + fix
+    if (/api_key_expired|has expired/.test(e)) return "its model key has expired — renew it or sign in again" + fix
+    if (/invalid.{0,12}api.?key|incorrect api key|\/login\b|not (signed|logged) in|sign in|log ?in again|401|authenticat|unauthori|credentials/i.test(e))
+      return "its model sign-in was refused — sign in again" + fix
+    if (/insufficient.?quota|quota|credit|billing|payment required|402/i.test(e))
+      return "the model's account is out of credit or quota — top it up, or choose another model" + fix
+    if (/rate.?limit|usage limit|429|overloaded|too many requests/i.test(e)) return "the model hit its limit — try again in a moment"
+    if (/model.{0,60}(not found|does not exist|not available|not supported|unknown)|unknown model|no such model|not_found_error|invalid model/i.test(e))
+      return "the model named for it was not found — choose another" + fix
+    if (/timed out|timeout|ETIMEDOUT/i.test(e)) return "the model timed out before answering — try again"
+    if (/ENOTFOUND|EAI_AGAIN|network|connect|ECONNREFUSED|ECONNRESET|offline|getaddrinfo/i.test(e))
+      return "the model could not be reached — is the machine online?"
     if (/dropped|offered tools|called a tool|auto-memory|AGENTS\.md|attached/i.test(e)) return "answer held back by privacy check: " + e.slice(0, 140)
     if (/^Claude Code refused the run: /.test(e)) return "Claude Code refused it: " + e.replace(/^Claude Code refused the run: (Error: )?/, "").slice(0, 140)
     return "the model said: " + e.slice(0, 140)
@@ -10740,8 +10757,11 @@ Item {
       else if (code !== 0) Qt.callLater(function () { root.runnerFailed(ran) })
       else Qt.callLater(function () {
         var fb = Queue.fallback(runner.said)
+        // An ask the agent had nothing for is said to be so: an ask is
+        // never met with silence (2026-11-29).
+        var quiet = Queue.quiet(runner.said) ? "the agent has nothing to add to this" : ""
         runner.said = ""
-        if (fb !== "") root.showHint(fb)
+        if (fb !== "" || quiet !== "") root.showHint(quiet !== "" && fb !== "" ? quiet + " (" + fb + ")" : quiet || fb)
       })
       agent.reload()
       root.launchQueued()
@@ -11545,7 +11565,7 @@ Item {
           var back = false
           if (p && root.talkOpen && p.thread === root.talkThread) back = root.giveBackSent("talk", p)
           else if (p) root.keepMarginDraft("talk:" + p.thread, p)
-          root.showHint("the agent could not answer" + (first === "" ? "" : " — " + first)
+          root.showHint("the agent could not answer" + (first === "" ? "" : ": " + root.sayPlanError(first))
             + (back ? " · what you wrote is back in the box" : p ? " · what you wrote waits in its chat's box" : ""))
           root.refreshProposals()
         })
@@ -12929,7 +12949,8 @@ Item {
 
           // Gutter marks: a block in flight, a light travelling down it
           // for as long as the agent has it; a block with a reply, accent
-          // until it has been read and dim after. Nothing else is marked —
+          // until it has been read and dim after; one whose ask failed, in
+          // the urgent colour, its chat saying why (2026-11-29). Nothing else is marked —
           // a block that could be sent is every block, and saying so was
           // noise (2026-10-15).
           Repeater {
@@ -12939,7 +12960,7 @@ Item {
               // Under the hand, an answered block's bar widens in the
               // accent: it opens the chat (barArea below; the second pass).
               readonly property bool lit: root.barHover === modelData.hash && root.handOn
-              visible: modelData.reply || modelData.sending
+              visible: modelData.reply || modelData.sending || modelData.failed
               x: root.sp(2)
               y: modelData.y
               width: root.sp(lit ? 5 : 3)
@@ -12950,7 +12971,8 @@ Item {
                 anchors.fill: parent
                 radius: Style.cornerRadius
                 color: parent.modelData.sending ? root.dim
-                  : parent.modelData.unread || parent.lit ? root.accent : root.dim
+                  : parent.lit ? root.accent : parent.modelData.failed ? root.urgent
+                  : parent.modelData.unread ? root.accent : root.dim
                 opacity: parent.modelData.sending ? 0.3 : 1
                 Behavior on color { ColorAnimation { duration: 240 } }
                 Behavior on opacity { NumberAnimation { duration: 240 } }
@@ -12991,7 +13013,7 @@ Item {
             MouseArea {
               id: barArea
               required property var modelData
-              visible: modelData.reply
+              visible: modelData.reply || modelData.failed
               x: 0
               y: modelData.y
               width: root.sp(10)

@@ -311,12 +311,18 @@ Turning it off puts the day back. For part of a note rather than a whole day,
 a `> [!private]` callout hides that block.
 
 Nothing ever interrupts your writing to offer the agent. You reach for it:
-`Ctrl+Enter`, or **chat** in the header, opens this block's chat — sending the
-block first when it carries a sign for the agent (a checkbox, an `@` line, a
-line ending in `?`, a ticked box); a run of list items counts as one submission.
+`Ctrl+Enter`, or **chat** in the header. A block that carries a sign for the
+agent (a checkbox, an `@` line, a line ending in `?`, a ticked box) is sent,
+and you stay in the note: the answer arrives as the block's gutter mark, and
+`Ctrl+Enter` again opens it; any other block opens its chat with the box ready.
+A run of list items counts as one submission.
 The word reads dim when that block carries a sign or already has an answer, and
 faint otherwise. A block that already has an answer is never asked twice:
-`Ctrl+Enter` opens its conversation with the cursor in the box. (A block keeps its conversation whatever you change in
+`Ctrl+Enter` opens its conversation with the cursor in the box. An ask is never
+met with silence: when the agent has nothing to add, the header says so, and a
+run that fails says why in plain words, with where to fix it (a sign-in:
+Settings → the model), and leaves "could not answer" in the block's
+conversation, its mark in the gutter in the urgent colour. (A block keeps its conversation whatever you change in
 it — a tick, a date, its words: the page follows it through every edit, in
 `threads.json` beside the deadline store, never as a mark in the note, and
 the agent is told how it reads now. A new question is a new block. What
@@ -326,7 +332,7 @@ under it until the answer arrives, counting the seconds once it has been a
 few. From the moment you ask until the answer is back, the block's
 gutter mark carries a light travelling down it and the header's **agent**
 brightens — a mark that moves means still thinking, a mark that rests means
-answered. A pass that fails says so in a line under the cursor; it never
+answered. A pass that fails says so in the header's status line; it never
 looks like an agent with nothing to say. `Ctrl+Up/Down`
 go to a block's start or end and, pressed again, on through the blocks
 before or after, the way Word walks paragraphs (`Ctrl+Shift+Up/Down` select
@@ -341,8 +347,8 @@ whole, and a private line stays in its block (cut and paste moves it out);
 accepts one and runs it through `pomo`), then the chat — and `Esc` comes back
 with the cursor where it was. Drop
 course material into `agents/longhand/curriculum/` and run
-`longhand-agent curriculum` once for PDFs. Set `inbox` (e.g. `~/Downloads`) and the PDFs there that belong to a course — its code, title or tag in the file name or on the first two pages, or downloaded during or just after one of its classes — are proposed in the dashboard for filing into `<vault>/projects/<tag>/docs/`; nothing else in the folder is ever listed. Or ask the day's conversation to file one ("put today's two papers into hfpi"): asking is the consent, so it is filed at once into the project you name and its dashboard row goes; a PDF the inbox did not match is found only by the name you give it. A course's documents are in its project in the sidebar, and the agent sees their titles on a run about the course. The **day's conversation** — `Ctrl+3` (or `Ctrl+|`) from anywhere, `Ctrl+Shift+Enter` from a block, or the seal at the header's centre — is the agent to talk to about the day rather than one line: one conversation a day in the right pane, seeing today's note and today's other conversations, and able to search your files — the folders you switch on in Settings → what the agent may search, never private notes, `_Secrets` or documents of identity, money, health or contracts — citing what it found as links; the date at the left opens the sidebar. Ask the agent how to do something in Longhand ("how do I reschedule a deadline?") and it answers from its manual
-(`agent/manual.md`), naming your own keys. List your `languages` in the config; the agent answers in the one the
+`longhand-agent curriculum` once for PDFs. Set `inbox` (e.g. `~/Downloads`; the first run leaves it empty, so no folder is read until you choose one) and the PDFs there that belong to a course — its code, title or tag in the file name or on the first two pages, or downloaded during or just after one of its classes — are proposed in the dashboard for filing into `<vault>/projects/<tag>/docs/`; nothing else in the folder is ever listed. Or ask the day's conversation to file one ("put today's two papers into hfpi"): asking is the consent, so it is filed at once into the project you name and its dashboard row goes; a PDF the inbox did not match is found only by the name you give it. A course's documents are in its project in the sidebar, and the agent sees their titles on a run about the course. The **day's conversation** — `Ctrl+3` (or `Ctrl+|`) from anywhere, `Ctrl+Shift+Enter` from a block, or the seal at the header's centre — is the agent to talk to about the day rather than one line: one conversation a day in the right pane, seeing today's note and today's other conversations, and able to search your files — the folders you switch on in Settings → what the agent may search, never private notes, `_Secrets` or documents of identity, money, health or contracts — citing what it found as links; the date at the left opens the sidebar. Ask the agent how to do something in Longhand ("how do I reschedule a deadline?") and it answers from its manual
+(`agent/manual.md`), naming your own keys. List your `languages` in the config (the first run writes the system's language, and English); the agent answers in the one the
 block is written in. Add your calendars in **Settings → Calendar** (`Ctrl+,`, or **settings** at the foot of the
 sidebar): paste an `.ics` or `webcal://` address and each calendar is fetched at once and says whether it works. Classes are
 matched to your projects by course code, so the sidebar's next session follows them; and for each calendar you choose
