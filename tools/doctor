@@ -367,8 +367,11 @@ def _macos_rows() -> list[tuple[str, str, str]]:
         rows.append(("ok", "commands by name", f"reachable ({pathlib.Path(reached).parent})"))
     else:
         rows.append(("warn", "commands by name", f"not found: {', '.join(unreached)} — run `longhand install`"))
-    if bundle.is_dir() and (bundle / "Contents" / "Info.plist").is_file():
-        rows.append(("ok", "Applications", str(bundle)))
+    if bundle.is_dir() and (bundle / "Contents" / "Info.plist").is_file() and sc.app_runs_own_python():
+        rows.append(("ok", "Applications", f"{bundle} (its own Python: Longhand in the Dock, its own notifications)"))
+    elif bundle.is_dir() and (bundle / "Contents" / "Info.plist").is_file():
+        rows.append(("warn", "Applications", f"{bundle} starts the venv's Python: the Dock says Python and notifications "
+                                             "come from Script Editor — run `longhand install` again"))
     else:
         rows.append(("warn", "Applications", f"no app bundle at {bundle} — run `longhand install`"))
     if started:

@@ -78,7 +78,37 @@ def doctor() -> int:
     return run("tools/doctor")
 
 
+def through_app() -> None:
+    """`longhand` from a terminal goes through Longhand.app when the app was
+    made from this venv and is its own Python (macos/shortcuts.py): one
+    Longhand, whose notifications are the app's (2026-11-29). The app's
+    Python is started as macOS starts it (Info.plist's LSEnvironment), the
+    arguments in LONGHAND_ARGS. Not for install and uninstall, which rewrite
+    the app, nor for a `--check` run. Returns only when it does not."""
+    if os.environ.get("LONGHAND_IN_APP") or os.environ.get("LONGHAND_NO_APP"):
+        return
+    if any(a in ("install", "uninstall", "--check") for a in sys.argv[1:]):
+        return
+    import json
+    import plistlib
+    apps = Path(os.environ.get("LONGHAND_APPS_DIR") or Path.home() / "Applications")
+    contents = apps / "Longhand.app" / "Contents"
+    exe = contents / "MacOS" / "Longhand"
+    try:
+        info = plistlib.loads((contents / "Info.plist").read_bytes())
+    except (OSError, ValueError):
+        return
+    env = info.get("LSEnvironment")
+    made_from = info.get("LonghandVenv")
+    if not env or not made_from or not os.access(exe, os.X_OK):
+        return
+    if os.path.realpath(made_from) != os.path.realpath(sys.prefix):
+        return
+    os.execve(str(exe), [str(exe)], {**os.environ, **env, "LONGHAND_ARGS": json.dumps(sys.argv[1:])})
+
+
 def host() -> int:
+    through_app()
     surroundings()
     sys.path.insert(0, str(HERE))
     sys.path.insert(0, str(REPO / "windows"))

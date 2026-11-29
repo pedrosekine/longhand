@@ -96,17 +96,33 @@ def instance_name() -> str:
     return "longhand-" + hashlib.md5(os.path.normcase(os.path.abspath(config)).encode()).hexdigest()[:12]
 
 
-def say(bridge, title: str, body: str) -> None:
+def say(bridge, title: str, body: str, sound: str = "") -> None:
     """A notification from the running Longhand. Windows' comes from the
     tray (Main.qml). On macOS the tray's goes nowhere: Qt posts it through
-    NSUserNotificationCenter, which gives a program with no bundle of its
-    own (the venv's Python) no centre, and drops it without a word
-    (2026-11-28). There it is said as `pomo` says it with no Longhand
-    running, by osascript, off the main thread: it takes a moment."""
+    NSUserNotificationCenter, which is gone. Longhand.app, with a bundle of
+    its own, posts through the notification centre (macos/usernotify.py):
+    Longhand's name and icon, a click opens today's note. Run otherwise
+    (the venv's Python, no bundle: 2026-11-28), it is said as `pomo` says it
+    with no Longhand running, by osascript, off the main thread: it takes a
+    moment.
+
+    `sound` (macOS): the bell `pomo` would have rung itself, rung as the
+    notification's own sound, so macOS keeps it quiet in a Focus as it keeps
+    the notification (2026-11-29: nothing else tells an app a Focus is on
+    without Apple's own entitlement, macos/usernotify.py). Not allowed to
+    notify, Longhand says it by osascript and rings it by afplay."""
     if MACOS:
         import threading
         notify = mac_module("notify")
-        threading.Thread(target=notify.osascript_notify, args=(title, body), daemon=True).start()
+
+        def otherwise() -> None:
+            notify.osascript_notify(title, body)
+            if sound:
+                notify.ring(sound)
+        un = mac_module("usernotify")
+        if un.available() and un.post(title, body, sound=sound, otherwise=otherwise):
+            return
+        threading.Thread(target=otherwise, daemon=True).start()
         return
     bridge.notifyRequested.emit(title, body)
 
@@ -203,6 +219,30 @@ def save_at_session_end(app, root):
     listener.setTitle("")
     listener.create()
     return listener, save
+
+
+def ask_mac(opened):
+    """Longhand.app's question to macOS, asked of the person once
+    (2026-11-29): may it send notifications (macos/usernotify.py), a click on
+    one doing `opened` (today's note). Only with a bundle of its own: run as
+    the venv's Python there is nobody to ask for. A click comes on a thread
+    of macOS's: it is handed to Qt's. Returned, to be held."""
+    from PySide6.QtCore import QObject, Signal, Slot
+
+    class Opener(QObject):
+        clicked = Signal()
+
+        @Slot()
+        def open(self):
+            opened()
+
+    opener = Opener()
+    opener.clicked.connect(opener.open)
+    un = mac_module("usernotify")
+    if un.available():
+        un.on_open(opener.clicked.emit)
+        un.authorize()
+    return opener
 
 
 def quit_on_term(app):
@@ -390,7 +430,8 @@ def main() -> int:
         elif do == "notify":
             # `pomo` said something (a session ran out), as notify-send
             # says it on Omarchy: the tray says it here.
-            say(bridge, str(message.get("title") or "Longhand"), str(message.get("body") or ""))
+            say(bridge, str(message.get("title") or "Longhand"), str(message.get("body") or ""),
+                str(message.get("sound") or ""))
         elif do == "quit":
             bridge.quitRequested.emit()
 
@@ -495,6 +536,11 @@ def main() -> int:
                     QTimer.singleShot(200, come_forward)
             if not cocoa.on_reopen(reopened):
                 print("longhand: the Dock's click is not heard (no cocoa platform)", file=sys.stderr)
+
+            def to_today() -> None:
+                bridge.summonRequested.emit('{"shape":"alongside"}')
+                QTimer.singleShot(200, come_forward)
+            asked_mac = ask_mac(to_today)  # noqa: F841  (held: what a notification's click reaches)
 
     if args.check and args.popups:
         import popup_check

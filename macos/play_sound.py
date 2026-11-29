@@ -5,7 +5,10 @@ Omarchy, and never while Focus / Do Not Disturb is active on macOS.
 
 Uses macOS's built-in `/usr/bin/afplay -v <volume>`. Checks Focus / Do Not
 Disturb in `~/Library/DoNotDisturb/DB/Assertions.json` (fail-open if macOS
-denies read access to that folder).
+denies read access to that folder, as it does to an app without Full Disk
+Access). The timer's bell, from Longhand.app, is not played here: it rings
+as its notification's sound, which macOS keeps quiet in a Focus itself
+(macos/usernotify.py).
 """
 from __future__ import annotations
 
@@ -45,8 +48,16 @@ def silenced() -> bool:
     if not isinstance(raw, dict):
         return False
     for entry in raw.get("data") or []:
-        if isinstance(entry, dict) and entry.get("storeAssertionRecords"):
-            return True
+        if not isinstance(entry, dict):
+            continue
+        for record in entry.get("storeAssertionRecords") or []:
+            # One kept on a schedule (night hours, synced from a phone) stays
+            # in the file all day, on or not (2026-11-29: one from October
+            # 19th silenced every sound at nine in the morning). Its hours are
+            # not in the file: only a Focus turned on by hand counts.
+            lifetime = ((record or {}).get("assertionDetails") or {}).get("assertionDetailsLifetime") or {}
+            if lifetime.get("assertionDetailsLifetimeType") != "schedule":
+                return True
     return False
 
 

@@ -281,3 +281,69 @@ def name_app(name: str) -> bool:
         return bool(mutable)
     except Exception:  # noqa: BLE001
         return False
+
+
+# ------------------------------------------------------------ blocks
+# AppKit's and UserNotifications' answers come back through blocks
+# (`^(BOOL granted, NSError *error)`). A block is a small struct with a
+# function in it; a global one is never copied or freed, so one made here
+# lives as long as Longhand does (held in _blocks_held).
+class _BlockDescriptor(ctypes.Structure):
+    _fields_ = [("reserved", ctypes.c_ulong), ("size", ctypes.c_ulong)]
+
+
+class _Block(ctypes.Structure):
+    _fields_ = [("isa", ctypes.c_void_p), ("flags", ctypes.c_int), ("reserved", ctypes.c_int),
+                ("invoke", ctypes.c_void_p), ("descriptor", ctypes.POINTER(_BlockDescriptor))]
+
+
+_BLOCK_IS_GLOBAL = 1 << 28
+_blocks_held: list = []
+
+
+def block(fn, *argtypes) -> int:
+    """A block that calls `fn(*args)` (its own pointer left out), for an
+    Objective-C method that takes one. The pointer, to pass as c_void_p."""
+    libsys = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+    isa = ctypes.addressof(ctypes.c_void_p.in_dll(libsys, "_NSConcreteGlobalBlock"))
+
+    def invoke(_self, *args):
+        try:
+            fn(*args)
+        except Exception as e:  # noqa: BLE001 — an answer from macOS must not take Longhand down
+            print(f"longhand: {e!r}", file=sys.stderr)
+    cb = ctypes.CFUNCTYPE(None, ctypes.c_void_p, *argtypes)(invoke)
+    desc = _BlockDescriptor(0, ctypes.sizeof(_Block))
+    blk = _Block(isa, _BLOCK_IS_GLOBAL, 0, ctypes.cast(cb, ctypes.c_void_p), ctypes.pointer(desc))
+    _blocks_held.extend((cb, desc, blk))
+    return ctypes.addressof(blk)
+
+
+def call_block(pointer: int, *args, argtypes=()) -> None:
+    """Call a block macOS handed over (a completion handler) with `args`."""
+    if not pointer:
+        return
+    blk = _Block.from_address(pointer)
+    ctypes.CFUNCTYPE(None, ctypes.c_void_p, *argtypes)(blk.invoke)(pointer, *args)
+
+
+def bundle_id() -> str:
+    """The bundle identifier this process runs as ("" with none: the venv's
+    Python started from a terminal)."""
+    if sys.platform != "darwin" or _load() is None:
+        return ""
+    try:
+        ctypes.CDLL("/System/Library/Frameworks/Foundation.framework/Foundation")
+        bundle = _msg(ctypes.c_void_p)(_cls(b"NSBundle"), _sel(b"mainBundle"))
+        ident = _msg(ctypes.c_void_p)(bundle, _sel(b"bundleIdentifier")) if bundle else None
+        return text(ident)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def text(nsstring) -> str:
+    """An NSString's words ("" for nil)."""
+    if not nsstring:
+        return ""
+    raw = _msg(ctypes.c_char_p)(nsstring, _sel(b"UTF8String"))
+    return raw.decode("utf-8", "replace") if raw else ""
