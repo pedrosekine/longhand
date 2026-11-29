@@ -378,23 +378,113 @@ popups open); the keys sheet's words for keys from anywhere still say
 Hyprland (`Shortcuts.js`, systemName); X11 needs `libxcb-cursor0`, which
 PySide6 does not bring.
 
+## Built: the one-line install (2026-11-29)
+
+What a great install needs, item 1's first half: one line to paste, needing
+only what the system ships.
+
+- **`install.sh`** (macOS and Linux, POSIX sh: dash, and macOS's sh):
+  `curl -fsSL https://raw.githubusercontent.com/pedrosekine/longhand/main/install.sh | sh`.
+  It asks GitHub for the newest release (`releases/latest`; `LONGHAND_VERSION`
+  names one, `LONGHAND_TARBALL` takes a `.tar.gz` instead, for tests and
+  CI), fetches that tag's source into a temporary folder beside the copy,
+  takes its one top folder, writes `RELEASE` in it (the tag, where it came
+  from), and puts it in place: `~/.local/share/longhand/app`
+  (`LONGHAND_HOME` moves it; nothing else of Longhand's is kept under
+  `~/.local/share/longhand`, so the copy, `app.old` and the swap's
+  temporary folder are on one filesystem and each move is a rename). Then
+  that copy's `tools/install`. With no release yet it says so, and points
+  at the clone.
+- **Python**: on macOS, and on Linux without Omarchy's shell (chosen as
+  `tools/install` chooses, `qt_host_wanted`), uv's own Python 3.13 (`uv
+  python install`, then `uv python find --system`, `only-managed`; macOS's
+  `/usr/bin/python3` stub is never asked), and uv itself from astral's
+  installer when it is not on PATH nor in `~/.local/bin`. On Omarchy,
+  Omarchy's `python3`. An update runs the copy's own `.venv` Python:
+  nothing fetched.
+- **The page opens at the end**: under `curl | sh` the script's input is
+  the pipe, so `tools/install` would have thought no person was there; it
+  is given `/dev/tty` when stdout is a terminal (GNOME's y/N for the keys
+  reads it too), else `--no-open`. Arguments go through to it
+  (`sh -s -- --vault ~/Notes`).
+- **Run again, it is the update.** The newest release there already: said,
+  and the install run again (idempotent), as `longhand update` does. Else
+  the Longhand running from the copy is quit, the copy's `.venv` moved into
+  the new one (the same path after the swap, so the venv's own paths, the
+  editable install and the launchers stay right, and Qt is not fetched
+  again), the copy there renamed `app.old` (the one before it removed), the
+  new one renamed `app`. A failure before then leaves the copy as it was,
+  its `.venv` put back. A git checkout there is refused (`longhand update`
+  is its way); so is a folder of something else.
+- **`install.ps1`** (Windows PowerShell 5.1 and PowerShell 7):
+  `irm https://raw.githubusercontent.com/pedrosekine/longhand/main/install.ps1 | iex`.
+  The same steps, into `%LOCALAPPDATA%\Longhand\app`, from the tag's `.zip`
+  (Expand-Archive), TLS 1.2 asked for. uv from astral's installer in a
+  PowerShell of its own (its `exit` would end the person's), then uv's
+  Python 3.13, which `tools/install`'s checks take (not the Store's, not
+  under `WindowsApps`). Before any move the Longhand running is asked to
+  quit (`shortcuts.quit_running`, as `upkeep` does) and every program
+  running from the copy waited for: Windows will not rename a folder one is
+  in. All in one script block, so under `iex` an error is said and the
+  person's PowerShell stays; run with `-File` it exits 1. ASCII only, for
+  5.1's reading of a file without a byte-order mark.
+- **`longhand update` on a release copy** (`tools/upkeep.py`): a `RELEASE`
+  file and no `.git` is a release copy. On macOS and Linux it runs the
+  copy's `install.sh` (`LONGHAND_HOME` the copy, `--no-open` and the
+  person's earlier choices), the Longhand running quit first and started
+  again after, as for a clone; then the releases, old → new. On Windows the
+  Python it runs on is inside the folder to be swapped, so it quits the
+  Longhand running, copies `install.ps1` to a temporary folder and starts
+  it in a PowerShell window of its own, and returns; that window waits for
+  it to end, updates, starts Longhand again and says old → new.
+  `longhand uninstall` says it leaves "the copy of Longhand in …" (and the
+  one before it) rather than the code.
+- Tests: `tests/test_one_line.py` (Linux, under sh and dash when there):
+  two tarballs of the tree in place of releases and a stand-in `curl` for
+  GitHub's API; a fresh install, two swaps (`.venv` kept, one `app.old`),
+  `longhand update` on the copy, the newest there already, no release yet,
+  a download that fails, a tarball that does not unpack or is not
+  Longhand's (the copy as it was each time), a git checkout and a foreign
+  folder refused; then `upkeep.update` on a release copy with the installer
+  and Windows' window played. CI runs the one line itself on Arch, Ubuntu
+  (the PySide6 host, `sh` being dash), macOS (uv from astral, into a
+  home of its own) and Windows (`powershell` and `pwsh`), from `git
+  archive HEAD`, twice.
+
+Not yet: `install.ps1` has run only in CI, and neither line by a person
+on a fresh machine; the first release is cut after this lands (below).
+
+## Making a release
+
+The one line and `longhand update` take the newest GitHub release, so a
+release is what reaches people:
+
+1. Bump `version` in `windows/pyproject.toml` and `macos/pyproject.toml`
+   (the same `X.Y.Z`), commit, and merge to `main`.
+2. Tag `main` and publish the release, its notes from the merged PRs:
+   ```bash
+   git tag vX.Y.Z origin/main && git push origin vX.Y.Z
+   gh release create vX.Y.Z --generate-notes
+   ```
+3. That is all: GitHub serves the tag's source (`archive/refs/tags/vX.Y.Z.tar.gz`,
+   `.zip`), `releases/latest` names it, and every one-line install takes it
+   on its next run or `longhand update`. A tag without a published release
+   is not taken (`releases/latest` counts only published ones, not drafts
+   or pre-releases).
+
 ## Next
 
-1. **One line to paste**: `install.sh` and `install.ps1` that fetch uv (which
-   brings Python), download a tagged release, run `tools/install`, and open
-   the page. Releases from tags rather than `main`, and `longhand update`
-   then moving to the newest tag instead of pulling a branch.
-2. **Downloads** for people who never open a terminal: a signed `.dmg` and
+1. **Downloads** for people who never open a terminal: a signed `.dmg` and
    `.exe` that ship only the runtime (Python, Qt, a launcher), with
    Longhand's code fetched as a release, so an app change never rebuilds the
    signed installer. Hosted on GitHub Releases. Needs an Apple developer
    account (signing and notarization) and a Windows signing certificate.
-3. **opencode with no model of its own.** After `opencode auth login` the
+2. **opencode with no model of its own.** After `opencode auth login` the
    provider is there but `opencode.json` often names no model, and the
    sheet then writes `"model": ""`: the agent definition's own model
    (`opencode-go/…`), which may not be the provider signed in to. The sheet
    could offer that provider's models (`opencode models`, about 1.5 s).
-4. The folder picker is untested by hand on a Mac and Windows: CI checks
+3. The folder picker is untested by hand on a Mac and Windows: CI checks
    the command and what is done with its answer, not the dialog (it would
    wait for a click). Worth one look on each: that it comes up above the
    overlay. In Windows PowerShell 5.1, without PowerShell 7, the dialog is

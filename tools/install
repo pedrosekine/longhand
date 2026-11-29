@@ -59,7 +59,9 @@ the one there is a framework build; then `longhand install` (Longhand.app in
 ~/Applications, started at login, the commands in ~/.local/bin).
 
 Run again, it changes nothing that is right already: `longhand update`
-(tools/upkeep.py) is a `git pull` and this again.
+(tools/upkeep.py) is a `git pull` and this again, or in a copy the one-line
+install made (install.sh, install.ps1, 2026-11-29) the newest release put
+in this copy's place and this again.
 
 `--vault PATH` writes the vault into a config this makes (never into one
 that is there). `--restart` is Omarchy's; elsewhere it is taken and does

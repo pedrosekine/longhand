@@ -9,9 +9,20 @@ none of it is used.
 
 ## Install and run
 
-Needs git, and Python 3.11 or newer: uv brings one of its own, for you
-alone, which is the surest way (a distribution's `python3` can be older,
-or lack its venv module):
+In a terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/pedrosekine/longhand/main/install.sh | sh
+```
+
+That is all (2026-11-29): it gets uv when it is not there (which brings a
+Python 3.13 of its own, for you alone: a distribution's `python3` can be
+older, or lack its venv module), fetches the newest release of Longhand
+into `~/.local/share/longhand/app`, and runs its `tools/install` (below).
+The same line again, or `longhand update`, moves to the newest release.
+
+From a clone instead (to work on Longhand): git, and Python 3.11 or newer,
+uv's the surest:
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh       # uv (or your package manager's)

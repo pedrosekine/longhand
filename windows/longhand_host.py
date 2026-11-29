@@ -18,7 +18,8 @@ qs_io.py, qs_wayland.py).
                                   the commands on PATH in ~/.local/bin (shortcuts.py; on Linux
                                   without Omarchy, the app menu: linux_desktop.py)
     longhand uninstall [--yes]    all of that taken away; says what it leaves (the notes, the config, the code)
-    longhand update               git pull, the install again, Longhand started again (tools/upkeep.py)
+    longhand update               the newest release (a git pull in a clone), the install again, Longhand
+                                  started again (tools/upkeep.py)
 
 One Longhand runs at a time: a second `longhand` tells the first what was
 asked and ends. From anywhere, Win+Alt+\\ is the window and Win+Alt+= the
@@ -442,8 +443,9 @@ def main() -> int:
     args = ap.parse_args()
 
     if args.command == "update":
-        # The same on every system (2026-11-29): a git pull, the install
-        # again, the Longhand running quit and started again.
+        # The same on every system (2026-11-29): a git pull (or the newest
+        # release, in a copy the one-line install made), the install again,
+        # the Longhand running quit and started again.
         to_console()
         sys.path.insert(0, str(REPO / "tools"))
         import upkeep

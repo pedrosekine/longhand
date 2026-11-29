@@ -1,0 +1,365 @@
+"""install.sh, the one-line install, and `longhand update` on the copy it
+makes (2026-11-29; docs/install.md → "the one-line install").
+
+On Linux, end to end in a home of the test's own, with Omarchy's shell
+played as tests/test_install.py plays it (LONGHAND_SKIP_SHELL_CHECK, a
+shell.json, Hyprland by tests/fake_hyprctl.py, `omarchy` by a stand-in):
+two tarballs of the tree as it is now (what is not committed yet too, each
+with a file of its own to tell them apart) take the place of GitHub's
+releases (LONGHAND_TARBALL), and GitHub's API is a stand-in `curl` on PATH.
+Nothing is fetched from the network, nothing outside the test's folder is
+read or written, and no shell is restarted.
+
+  - a fresh install: the copy in ~/.local/share/longhand/app with its
+    RELEASE, tools/install run from it (the commands linked into it);
+  - a second release swapped in: the copy's .venv moved into it, the one
+    before kept as app.old, exactly one; again, and still one;
+  - `longhand update` on the copy, which runs its install.sh;
+  - the newest release there already: said, and the install run again;
+  - no release yet, a tarball that does not unpack, one that is not
+    Longhand's: said, and the copy there as it was, its .venv too;
+  - a git checkout, or a folder of something else, refused.
+Each under sh, and under dash when it is here (Ubuntu's sh, a stricter one).
+
+Then tools/upkeep.update on a release copy, in this process, with the
+installer played: what it runs, with what, and what it says; Windows' way
+(install.ps1 copied out and started in a window of its own) with the
+window played. install.ps1 itself runs only in CI
+(.github/workflows/tests.yml).
+
+Run: python3 tests/run_all.py one_line
+"""
+import io
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+failures = 0
+
+
+def check(cond, what):
+    global failures
+    print(("ok   " if cond else "FAIL ") + what)
+    if not cond:
+        failures += 1
+
+
+FAKE_OMARCHY = """#!/bin/sh
+echo "$@" >> "$HOME/omarchy-calls"
+exit 0
+"""
+
+# GitHub's API, played: the newest release is $FAKE_LATEST (none: 404).
+# Anything else fetched fails, as with no network.
+FAKE_CURL = """#!/bin/sh
+out=""; write=""; url=""
+while [ $# -gt 0 ]; do
+  case $1 in
+    -o) out=$2; shift ;;
+    -w) write=$2; shift ;;
+    -H) shift ;;
+    -*) ;;
+    *) url=$1 ;;
+  esac
+  shift
+done
+echo "$url" >> "$FAKE_CURL_LOG"
+case $url in
+  https://api.github.com/*)
+    if [ -n "${FAKE_LATEST:-}" ]; then
+      printf '{\\n  "url": "https://api.github.com/x",\\n  "tag_name": "%s",\\n  "name": "a release"\\n}\\n' "$FAKE_LATEST" > "$out"
+      code=200
+    else
+      printf '{"message": "Not Found"}' > "$out"
+      code=404
+    fi
+    [ -z "$write" ] || printf '%s' "$code"
+    exit 0 ;;
+esac
+echo "curl: (6) Could not resolve host" >&2
+exit 6
+"""
+
+
+def tree() -> list[str]:
+    listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                            capture_output=True, text=True, check=True).stdout.split("\0")
+    return [rel for rel in listed if rel and (ROOT / rel).is_file()]
+
+
+def tarball(path: pathlib.Path, top: str, marker: str, files: list[str]) -> None:
+    """A release as GitHub serves one: one folder at the top, the tree in it."""
+    with tarfile.open(path, "w:gz") as tar:
+        for rel in files:
+            tar.add(ROOT / rel, arcname=f"{top}/{rel}", recursive=False)
+        data = marker.encode()
+        info = tarfile.TarInfo(f"{top}/{marker}")
+        info.size = len(data)
+        tar.addfile(info, io.BytesIO(data))
+
+
+def one_shell(shell: str, tmp: pathlib.Path, a: pathlib.Path, b: pathlib.Path) -> None:
+    sys.path.insert(0, str(ROOT / "tests"))
+    import fakes
+
+    home = tmp / "home"
+    cfg = home / ".config"
+    data = home / ".local" / "share"
+    env = dict(os.environ, **fakes.machine(tmp, cfg))
+    env.update(HOME=str(home), XDG_CONFIG_HOME=str(cfg), XDG_DATA_HOME=str(data),
+               XDG_STATE_HOME=str(home / ".local" / "state"), LONGHAND_SKIP_SHELL_CHECK="1",
+               FAKE_CURL_LOG=str(tmp / "curl-calls"), LANG="C.UTF-8")
+    for name in ("LONGHAND_CONFIG", "LONGHAND_HOME", "LONGHAND_VERSION", "LONGHAND_TARBALL", "LONGHAND_QT_HOST",
+                 "XDG_BIN_HOME"):
+        env.pop(name, None)
+    for name, text in (("omarchy", FAKE_OMARCHY), ("curl", FAKE_CURL)):
+        (tmp / "fakebin" / name).write_text(text)
+        (tmp / "fakebin" / name).chmod(0o755)
+    (cfg / "omarchy").mkdir(parents=True)
+    (cfg / "omarchy" / "shell.json").write_text(json.dumps({"plugins": [], "bar": {"layout": {}}}))
+    bindir = home / ".local" / "bin"
+    app = data / "longhand" / "app"
+    old = data / "longhand" / "app.old"
+
+    def run(*cmd, **extra):
+        e = dict(env)
+        for k, v in extra.items():
+            if v is None:
+                e.pop(k, None)
+            else:
+                e[k] = str(v)
+        return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, env=e,
+                              stdin=subprocess.DEVNULL, timeout=300, cwd=tmp)
+
+    def install(**extra):
+        return run(shell, ROOT / "install.sh", **extra)
+
+    def release() -> str:
+        try:
+            return (app / "RELEASE").read_text()
+        except OSError:
+            return ""
+
+    def said(r) -> str:
+        return (r.stdout + r.stderr).strip()[-400:]
+
+    def beside() -> list[str]:
+        return sorted(p.name for p in (data / "longhand").iterdir())
+
+    # 1. A fresh install, from a release (the tarball in its place).
+    r = install(LONGHAND_TARBALL=a, LONGHAND_VERSION="v9.9.9")
+    check(r.returncode == 0, f"[{shell}] a fresh install ends well (exit {r.returncode}; {said(r)!r})")
+    check(f"installing Longhand v9.9.9 into {app}" in r.stdout and "--- longhand doctor ---" in r.stdout,
+          f"[{shell}] …it says what it installs where, then tools/install's own output")
+    check((app / "MARKER-A").is_file() and (app / "tools" / "install").is_file(),
+          f"[{shell}] the release is in ~/.local/share/longhand/app")
+    check(release() == f"tag=v9.9.9\nsource={a}\n", f"[{shell}] …with its RELEASE: the tag and where it came from ({release()!r})")
+    links = [bindir / n for n in ("pomo", "longhand-agent", "longhand-check", "longhand-read", "longhand-doctor", "longhand")]
+    check(all(p.is_symlink() and os.path.realpath(p).startswith(str(app) + os.sep) for p in links),
+          f"[{shell}] tools/install ran from the copy: the commands linked into it")
+    check(beside() == ["app"], f"[{shell}] nothing else beside it: no temporary folder left ({beside()})")
+
+    # 2. Another release: swapped in, the copy's Python moved into it.
+    (app / ".venv" / "bin").mkdir(parents=True)
+    (app / ".venv" / "kept").write_text("Qt, fetched once\n")
+    r = install(LONGHAND_TARBALL=b)
+    check(r.returncode == 0, f"[{shell}] a second release installs (exit {r.returncode}; {said(r)!r})")
+    check((app / "MARKER-B").is_file() and not (app / "MARKER-A").exists(), f"[{shell}] …it is the copy in app now")
+    check(release().startswith("tag=longhand-9.9.10\n"), f"[{shell}] …named by its folder when no tag is given ({release()!r})")
+    check((app / ".venv" / "kept").is_file() and not (old / ".venv").exists(),
+          f"[{shell}] …the copy's .venv moved into it, not left in the old one")
+    check((old / "MARKER-A").is_file() and beside() == ["app", "app.old"],
+          f"[{shell}] …the copy before kept as app.old, and nothing else ({beside()})")
+    check("in place of v9.9.9" in r.stdout, f"[{shell}] …and it says which release it replaced")
+    check(all(os.path.realpath(p).startswith(str(app) + os.sep) for p in links),
+          f"[{shell}] …the commands point into the new copy")
+
+    r = install(LONGHAND_TARBALL=a, LONGHAND_VERSION="v9.9.9")
+    check(r.returncode == 0 and (app / "MARKER-A").is_file() and (old / "MARKER-B").is_file()
+          and beside() == ["app", "app.old"] and (app / ".venv" / "kept").is_file(),
+          f"[{shell}] a third: one app.old still, the one before it gone, .venv kept ({beside()}; {said(r)!r})")
+
+    # 3. `longhand update` on the copy: its own install.sh, here.
+    r = run(bindir / "longhand", "update", LONGHAND_TARBALL=b, LONGHAND_VERSION="v9.9.11")
+    check(r.returncode == 0 and "Longhand updated: v9.9.9 → v9.9.11" in r.stdout and (app / "MARKER-B").is_file(),
+          f"[{shell}] `longhand update` on a release copy moves to the release, and says old → new ({said(r)!r})")
+    check("reloads by itself" in r.stdout and (app / ".venv" / "kept").is_file(),
+          f"[{shell}] …the page reloads by itself on Omarchy, and the .venv is kept")
+
+    # 4. The newest release there already: said, and the install again.
+    (tmp / "curl-calls").unlink(missing_ok=True)
+    r = install(FAKE_LATEST="v9.9.11")
+    calls = (tmp / "curl-calls").read_text().split() if (tmp / "curl-calls").exists() else []
+    check(r.returncode == 0 and "v9.9.11 is in" in r.stdout and "already" in r.stdout
+          and "--- longhand doctor ---" in r.stdout,
+          f"[{shell}] the newest release there already: said, and the install ran again ({said(r)!r})")
+    check(calls == ["https://api.github.com/repos/pedrosekine/longhand/releases/latest"] and (old / "MARKER-A").is_file(),
+          f"[{shell}] …GitHub asked which is newest, nothing downloaded, nothing swapped ({calls})")
+
+    # 5. What fails leaves the copy as it was.
+    def as_it_was(what):
+        check((app / "MARKER-B").is_file() and (app / ".venv" / "kept").is_file() and release().startswith("tag=v9.9.11")
+              and (old / "MARKER-A").is_file() and beside() == ["app", "app.old"],
+              f"[{shell}] …{what}: the copy there as it was, .venv and app.old too ({beside()})")
+
+    r = install(FAKE_LATEST="")
+    check(r.returncode != 0 and "no release yet" in r.stderr and "from-a-copy-of-the-repo" in r.stderr,
+          f"[{shell}] no release yet: said plainly, pointing at the clone ({said(r)!r})")
+    as_it_was("no release")
+    r = install(FAKE_LATEST="v9.9.12")
+    check(r.returncode != 0 and "could not fetch" in r.stderr and "archive/refs/tags/v9.9.12.tar.gz" in r.stderr,
+          f"[{shell}] a release that cannot be fetched: said ({said(r)!r})")
+    as_it_was("not fetched")
+    broken = tmp / "broken.tar.gz"
+    broken.write_bytes(b"not a tarball at all")
+    r = install(LONGHAND_TARBALL=broken)
+    check(r.returncode != 0 and "did not unpack" in r.stderr, f"[{shell}] a tarball that does not unpack: said ({said(r)!r})")
+    as_it_was("not unpacked")
+    other = tmp / "other.tar.gz"
+    with tarfile.open(other, "w:gz") as tar:
+        info = tarfile.TarInfo("something-else/README")
+        tar.addfile(info, io.BytesIO(b""))
+    r = install(LONGHAND_TARBALL=other)
+    check(r.returncode != 0 and "not a release of Longhand" in r.stderr, f"[{shell}] a tarball of something else: said ({said(r)!r})")
+    as_it_was("not Longhand's")
+
+    # 6. Refused: a git checkout (`longhand update` is its way), a folder of something else.
+    checkout = tmp / "checkout"
+    (checkout / ".git").mkdir(parents=True)
+    (checkout / "mine").write_text("x")
+    r = install(LONGHAND_HOME=checkout, LONGHAND_TARBALL=a)
+    check(r.returncode != 0 and "git checkout" in r.stderr and "longhand update" in r.stderr
+          and sorted(p.name for p in checkout.iterdir()) == [".git", "mine"],
+          f"[{shell}] a git checkout: refused, saying `longhand update`, nothing touched ({said(r)!r})")
+    elsewhere = tmp / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "notes.md").write_text("mine\n")
+    r = install(LONGHAND_HOME=elsewhere, LONGHAND_TARBALL=a)
+    check(r.returncode != 0 and "not a copy of Longhand" in r.stderr and [p.name for p in elsewhere.iterdir()] == ["notes.md"],
+          f"[{shell}] a folder of something else: refused, nothing touched ({said(r)!r})")
+    empty = tmp / "spare" / "app"
+    empty.mkdir(parents=True)
+    r = install(LONGHAND_HOME=empty, LONGHAND_TARBALL=a)
+    check(r.returncode == 0 and (empty / "RELEASE").is_file() and sorted(p.name for p in empty.parent.iterdir()) == ["app"],
+          f"[{shell}] an empty folder is taken, and no empty app.old made of it ({said(r)!r})")
+
+
+def upkeep_release() -> None:
+    """tools/upkeep.update on a release copy, the installer played."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import upkeep
+
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="one-line-upkeep-"))
+    copy = tmp / "app"
+    copy.mkdir()
+    (copy / "RELEASE").write_text("tag=v1.0.0\nsource=https://example.invalid/v1.0.0.tar.gz\n")
+    # install.sh, played: what it was run with, and the next release in place.
+    (copy / "install.sh").write_text('printf "%s\\n" "$LONGHAND_HOME" "$LONGHAND_UPDATE" "$@" > "$LONGHAND_HOME.ran"\n'
+                                     'printf "tag=%s\\n" "${NEXT_TAG:-v1.0.0}" > "$LONGHAND_HOME/RELEASE"\n'
+                                     'exit "${INSTALL_EXIT:-0}"\n')
+    (copy / "install.ps1").write_text("# played\n")
+    saved = {k: getattr(upkeep, k) for k in ("ROOT", "hosted", "quit_running", "kept_choices", "WINDOWS", "start_window")}
+    saved_env = {k: os.environ.get(k) for k in ("NEXT_TAG", "INSTALL_EXIT")}
+    try:
+        upkeep.ROOT = copy
+        upkeep.hosted = lambda: False
+        upkeep.kept_choices = lambda: []
+        check(upkeep.release_copy() and upkeep.release_tag() == "v1.0.0", "a RELEASE file and no .git: a release copy")
+
+        def update():
+            out = io.StringIO()
+            code = upkeep.update(out=out)
+            ran = (tmp / "app.ran").read_text().splitlines() if (tmp / "app.ran").exists() else []
+            (tmp / "app.ran").unlink(missing_ok=True)
+            return code, out.getvalue(), ran
+
+        os.environ["NEXT_TAG"] = "v1.1.0"
+        code, said, ran = update()
+        check(code == 0 and ran == [str(copy), "1", "--no-open"],
+              f"update runs the copy's install.sh, LONGHAND_HOME the copy, nothing asked, the page left closed ({ran})")
+        check("Longhand updated: v1.0.0 → v1.1.0" in said and "reloads by itself" in said,
+              f"…and says the releases, old → new ({said.strip()!r})")
+        code, said, ran = update()
+        check(code == 0 and ran and "was up to date (v1.1.0)" in said, f"the same release again: up to date ({said.strip()!r})")
+        os.environ["INSTALL_EXIT"] = "3"
+        code, said, ran = update()
+        check(code == 3 and "as it was (v1.1.0)" in said and "did not end well" in said,
+              f"an install that fails: its code, and the copy said to be as it was ({said.strip()!r})")
+        os.environ.pop("INSTALL_EXIT")
+
+        # Windows: the running Longhand quit, install.ps1 copied out of the
+        # copy and started in a window of its own; nothing waited for.
+        started = []
+        upkeep.WINDOWS = True
+        upkeep.hosted = lambda: True
+        upkeep.quit_running = lambda: True
+        upkeep.kept_choices = lambda: ["--no-autostart"]
+        upkeep.start_window = lambda argv, env, cwd: started.append((argv, env, cwd))
+        code, said, ran = update()
+        argv, env, cwd = started[0] if started else ([], {}, None)
+        script = pathlib.Path(argv[argv.index("-File") + 1]) if "-File" in argv else pathlib.Path()
+        check(code == 0 and not ran and len(started) == 1, "Windows: install.ps1 started, not install.sh, and not waited for")
+        check(script.name == "install.ps1" and script.is_file() and copy not in script.parents,
+              f"…a copy of it outside the folder it swaps ({script})")
+        check(cwd == script.parent, f"…started in that copy's folder, not in the one it moves ({cwd})")
+        check(argv[1:5] == ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"] and argv[-2:] == ["--no-open", "--no-autostart"],
+              f"…by PowerShell, the person's choices kept ({argv})")
+        check(env.get("LONGHAND_HOME") == str(copy) and env.get("LONGHAND_START_AFTER") == "1",
+              "…LONGHAND_HOME the copy, and Longhand started again after (it was running)")
+        check("PowerShell window" in said, f"…and it says the update goes on there ({said.strip()!r})")
+        if script.is_file():
+            shutil.rmtree(script.parent, ignore_errors=True)
+        upkeep.WINDOWS = False
+
+        # What uninstall says it leaves: the copy, and the one before.
+        (tmp / "app.old").mkdir()
+        lines = upkeep.left_behind()
+        check(f"  the copy of Longhand in {copy} (and the one before it, {tmp / 'app.old'})" in lines,
+              f"uninstall leaves the copy of Longhand, said so ({lines[-1:]})")
+        (copy / ".git").mkdir()
+        check(not upkeep.release_copy() and f"  the code: {copy}" in upkeep.left_behind(),
+              "with a .git it is a checkout: updated by git pull, said as the code")
+    finally:
+        for k, v in saved.items():
+            setattr(upkeep, k, v)
+        for k, v in saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def main() -> int:
+    if not sys.platform.startswith("linux"):
+        print("skip: install.sh runs end to end on Linux here; macOS's and Windows' one-line installs run in CI "
+              "(.github/workflows/tests.yml)")
+        return 0
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="one-line-test-"))
+    try:
+        files = tree()
+        a, b = tmp / "a.tar.gz", tmp / "b.tar.gz"
+        tarball(a, "longhand-9.9.9", "MARKER-A", files)
+        tarball(b, "longhand-9.9.10", "MARKER-B", files)
+        shells = ["sh"] + (["dash"] if shutil.which("dash") else [])
+        if len(shells) == 1:
+            print("(no dash here: install.sh under sh only)")
+        for shell in shells:
+            folder = tmp / shell
+            folder.mkdir()
+            one_shell(shell, folder, a, b)
+        upkeep_release()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    print(f"\n{failures} failure(s)")
+    return failures
+
+
+if __name__ == "__main__":
+    sys.exit(main())
