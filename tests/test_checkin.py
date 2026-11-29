@@ -45,6 +45,15 @@ def main() -> int:
 
         st = checkin.status(folder, mon, [])
         check(st["due"] and st["week"] == "2026-W47" and st["weeks"] == [], "a week never answered is due")
+        # Not in the first week of use (2026-11-29: asked on day one).
+        check(not checkin.status(folder, mon, [], None)["due"], "…but not before the page was ever used")
+        check(not checkin.status(folder, mon, [], mon - dt.timedelta(days=6))["due"], "…nor in its first week of use")
+        check(checkin.status(folder, mon, [], mon - dt.timedelta(days=7))["due"], "…and due a week after its first use")
+        usage = tmp / "usage.tsv"
+        check(checkin.first_use(usage) is None, "no usage log: never used")
+        usage.write_text("garbage\n%d\topen\t\n%d\tclose\t60\n" % (
+            dt.datetime(2026, 11, 2, 12).timestamp(), dt.datetime(2026, 11, 20, 12).timestamp()))
+        check(checkin.first_use(usage) == dt.date(2026, 11, 2), f"first use: the log's first line ({checkin.first_use(usage)})")
         checkin.save(folder, "air", mon, "2026-11-16T09:00:00", None, True)
         check(not checkin.status(folder, mon + dt.timedelta(days=4), [])["due"], "skipped on one machine: not due on any, all week")
         check(checkin.status(folder, mon + dt.timedelta(days=7), [])["due"], "…due again the next Monday")
@@ -84,7 +93,12 @@ def main() -> int:
         run = lambda *a: subprocess.run([sys.executable, str(ROOT / "agent" / "longhand-agent"), "checkin", *a],  # noqa: E731
                                         capture_output=True, text=True, env=env)
         r = run()
-        check(r.returncode == 0 and json.loads(r.stdout)["due"], f"the command: this week is due ({r.stderr.strip()})")
+        check(r.returncode == 0 and not json.loads(r.stdout)["due"], f"the command: not due on the first day ({r.stdout.strip()[:80]})")
+        (tmp / "state" / "longhand").mkdir(parents=True)
+        (tmp / "state" / "longhand" / "usage.tsv").write_text(
+            "%d\topen\t\n" % (dt.datetime.now() - dt.timedelta(days=8)).timestamp())
+        r = run()
+        check(r.returncode == 0 and json.loads(r.stdout)["due"], f"the command: this week is due after a week of use ({r.stderr.strip()})")
         r = run("--answers", "4,4,9,4,4,4,4,4")
         logs = vault / "agents" / "longhand" / "checkins"
         check(r.returncode != 0 and not logs.exists(), "…a step out of 1..7 is refused, nothing written")

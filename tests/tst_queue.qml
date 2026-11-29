@@ -88,4 +88,20 @@ TestCase {
     compare(Queue.fallback("warning: antigravity/gemini-4 failed (429 rate limit); answered on claude-code/opus, and antigravity/gemini-4 is passed over until 14:30"),
             "answered on claude-code/opus (antigravity/gemini-4 failed, skipped until 14:30)")
   }
+  // 2026-11-29, the first day with a model: an ask is never met with
+  // silence, and a block whose ask failed is marked as such.
+  function test_an_ask_with_nothing_to_add() {
+    verify(Queue.quiet("status: thinking\nquiet: nothing to add"))
+    verify(!Queue.quiet("warning: m1 failed (quota); answered on m2"))
+    verify(!Queue.quiet(""))
+  }
+
+  function test_a_block_whose_ask_failed() {
+    verify(Queue.failed({ state: "seen", reply: "", chat: [{ role: "agent", text: "", error: "Invalid API key" }] }))
+    verify(Queue.failed({ state: "seen", chat: [{ role: "agent", error: "x" }, { role: "student", text: "again?" }, { role: "agent", error: "y" }] }))
+    verify(!Queue.failed({ state: "reply", reply: "", chat: [{ role: "student", text: "a" }, { role: "agent", error: "y" }] }))
+    verify(!Queue.failed({ state: "seen", chat: [{ role: "agent", error: "x" }, { role: "student", text: "a" }, { role: "agent", text: "b" }] }))
+    verify(!Queue.failed({ state: "seen" }))
+    verify(!Queue.failed(null))
+  }
 }

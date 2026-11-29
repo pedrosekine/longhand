@@ -142,6 +142,37 @@ if os.path.exists(os.path.join(os.environ.get("STUB_DIR", ""), "linger")):
     time.sleep(2.5)
 """
 
+# What the runner does for a block's ask (`run --trigger …`): nothing, as
+# before, unless a test asks otherwise. With `run-fail` in the stub's
+# folder, the ask fails as `longhand-agent run` does: "could not answer"
+# recorded on each block of the submission, the model's words on stderr
+# (the file's, or Claude Code's for a key gone). With `run-quiet`, the
+# agent had nothing to add, and the runner says so.
+RUN_STUB = """import datetime, json, os, pathlib, sys
+
+at = datetime.datetime.now().isoformat(timespec="seconds")
+daily, args = pathlib.Path(sys.argv[1]), sys.argv[2:]
+stub = os.environ.get("STUB_DIR", "")
+hashes = [h for h in (args[args.index("--hash") + 1] if "--hash" in args else "").split(",") if h]
+stem = args[args.index("--date") + 1]
+trigger = args[args.index("--trigger") + 1]
+fail = os.path.join(stub, "run-fail")
+if os.path.exists(fail) and hashes:
+    said = open(fail, encoding="utf-8").read().strip() or "Claude Code refused the run: Invalid API key \\u00b7 Please run /login"
+    path = daily / (stem + ".json")
+    state = json.loads(path.read_text()) if path.exists() else {"date": stem, "blocks": {}, "runs": []}
+    for h in hashes:
+        rec = state["blocks"].setdefault(h, {})
+        rec.update({"state": "seen", "trigger": trigger, "reply": "", "proposals": [], "read": False, "at": at})
+        rec.setdefault("chat", []).append({"role": "agent", "text": "", "error": said, "at": at, "trigger": trigger})
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state))
+    print("error: " + said, file=sys.stderr)
+    sys.exit(1)
+if os.path.exists(os.path.join(stub, "run-quiet")) and hashes:
+    print("quiet: nothing to add", file=sys.stderr)
+"""
+
 # The planner's model, for the page's own tests: it answers only once a
 # test has turned it on (plan-on in its folder), so the dashboard's other
 # tests see no proposals. It proposes the first box it is offered for
@@ -309,7 +340,7 @@ if cmd in LOCAL:
     sys.exit(run([sys.executable, agent, *argv]))
 if cmd == "run":
     time.sleep(2)
-    sys.exit(0)
+    sys.exit(run([sys.executable, os.path.join(os.path.dirname(chatstub), "runstub.py"), daily, *argv]))
 if cmd == "chat":
     time.sleep(2)
     sys.exit(run([sys.executable, chatstub, daily, *argv]))
@@ -357,7 +388,11 @@ class Page:
         # The page opens by date (2026-11-03); the checks below were written
         # for the order by what each row asks, and 12f walks to the others.
         (self.state / "longhand" / "page.json").write_text('{"dashOrder": "ask"}\n')
-        self.store = self.state / "longhand" / "deadlines.tsv"
+        # A page in use for a while: the weekly check-in is asked only once
+        # the page's first use is a week back (2026-11-29).
+        (self.state / "longhand" / "usage.tsv").write_text(
+            f"{int((dt.datetime.now() - dt.timedelta(days=10)).timestamp())}\topen\t\n")
+        self.store =self.state / "longhand" / "deadlines.tsv"
         cfg = self.tmp / "config"
         (cfg / "longhand").mkdir(parents=True)
         if not self.qt:
@@ -371,6 +406,8 @@ class Page:
         bindir.mkdir()
         chatstub = self.tmp / "chatstub.py"
         chatstub.write_text(CHAT_STUB)
+        runstub = self.tmp / "runstub.py"
+        runstub.write_text(RUN_STUB)
 
         if self.qt:
             # Cross-platform stubs: no symlinks, no bash required. On Windows
@@ -415,7 +452,7 @@ if [ "$1" = projects ]; then
 fi
 case "$1" in
   accept|projects|project|project-page|sections|next|dated|tasks|box|timetable|plan|proposals|proposal|talk|thread|rate|notebook|autonomy|day|search|horizon|note|export|checkin|conversation|find) exec "{ROOT}/agent/longhand-agent" "$@" ;;
-  run) sleep 2; exit 0 ;;
+  run) sleep 2; exec python3 "{runstub}" "{self.vault}/agents/longhand/daily" "$@" ;;
   chat) sleep 2; exec python3 "{chatstub}" "{self.vault}/agents/longhand/daily" "$@" ;;
 esac
 """)
@@ -1982,6 +2019,52 @@ def checks() -> int:
         p.call("askNow")
         check(p.wait(lambda: "sending" in p.call("marks"), 4), f"asking marks the block ({p.call('marks')})")
         check(p.wait(lambda: "sending" not in p.call("marks"), 8), "…and the mark goes when it is back")
+
+        # 11g'. a first ask that fails (2026-11-29, the first day with a
+        # model): the reason in plain words with where to fix it, not the
+        # model's raw line for six seconds; and it stays, in the block's
+        # conversation, its mark in the gutter.
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "what should I focus on today?\n")
+        p.open_fresh()
+        p.call("cursor", p.offset_of_line(p.line_of("what should")) + 2)
+        p.wait(lambda: p.call("sign") != "")
+        (p.stub / "run-fail").write_text("")
+        p.call("askNow")
+        check(p.wait(lambda: "could not answer" in p.call("hint"), 10)
+              and "sign-in was refused" in p.call("hint") and "Settings (" in p.call("hint")
+              and "Invalid API key" not in p.call("hint"),
+              f"a failed ask says why in plain words, and where to fix it ({p.call('hint')!r})")
+        check(p.wait(lambda: "failed" in p.call("marks"), 4), f"…its block keeps a mark in the gutter ({p.call('marks')})")
+        (p.stub / "run-fail").unlink()
+        p.call("askNow")
+        check(p.wait(lambda: json.loads(p.call("panel"))["margin"] is True, 4)
+              and any(t.startswith("agent: could not answer: its model sign-in was refused") for t in json.loads(p.call("chat"))),
+              f"…and Ctrl+Enter there opens its conversation, the failure in it ({p.call('chat')})")
+        p.call("marginOpen", "false")
+        p.wait(lambda: json.loads(p.call("panel"))["margin"] is False)
+        # The model's words, as each route says them, in plain ones.
+        for raw, want in (("Claude Code refused the run: Invalid API key · Please run /login", "sign-in was refused"),
+                          ("longhand-agent: Codex is not signed in for Longhand: run `CODEX_HOME=/x codex login` once", "sign-in was refused"),
+                          ("Codex: unexpected status 401 Unauthorized", "sign-in was refused"),
+                          ("Codex: You exceeded your current quota, please check your plan and billing details", "out of credit"),
+                          ("429 Too Many Requests: rate limit", "hit its limit"),
+                          ("getaddrinfo ENOTFOUND api.anthropic.com", "could not be reached"),
+                          ("Codex timed out after 600s", "timed out"),
+                          ("model: claude-nope not_found_error", "was not found"),
+                          ("Codex not found (codex)", "Codex is not installed"),
+                          ("something else entirely", "the model said: something else")):
+            got = p.call("sayError", raw)
+            fixable = want in ("sign-in was refused", "out of credit", "was not found", "Codex is not installed")
+            check(want in got and (("Settings (" in got) == fixable), f"plain words for {raw[:40]!r}: {got!r}")
+        # An ask the agent has nothing for is never met with silence.
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "is it raining?\n")
+        p.open_fresh()
+        p.call("cursor", p.offset_of_line(p.line_of("is it raining")) + 2)
+        p.wait(lambda: p.call("sign") != "")
+        (p.stub / "run-quiet").write_text("")
+        p.call("askNow")
+        check(p.wait(lambda: "nothing to add" in p.call("hint"), 10), f"an ask with no answer says so ({p.call('hint')!r})")
+        (p.stub / "run-quiet").unlink()
 
         # 11h. the conversation. A block the agent has answered is not asked
         # again: Ctrl+Enter opens the chat on it, cursor in the box. The

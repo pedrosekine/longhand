@@ -11,7 +11,9 @@ interesting, inventive, leading edge). A step is kept as 1..7 and scored as
 
 Asked at most once an ISO week, never as a pop-up: the dashboard says it
 is due, and a key or a click opens it; skipping counts as the week's
-answer. Each machine appends its answers to a log of its own in the vault
+answer. Not in the first week (2026-11-29: it asked "this week" on day
+one): only once the page was first used seven days back or more, or a
+week was answered already, on either machine. Each machine appends its answers to a log of its own in the vault
 (`<agentDir>/checkins/<host>.jsonl`), as the proposals do, so the two
 machines agree on whether the week is answered and nothing is written to
 one file from two places. The trend sits beside the agent's share of its
@@ -81,9 +83,11 @@ def _week_of_iso(at: str) -> str:
         return ""
 
 
-def status(folder: Path, today: dt.date, ledger_items: list[dict]) -> dict:
+def status(folder: Path, today: dt.date, ledger_items: list[dict], first_use: dt.date | None = dt.date.min) -> dict:
     """Whether this week is due, and every week answered, with the agent's
-    acted-on share beside it (also for weeks skipped)."""
+    acted-on share beside it (also for weeks skipped). `first_use`: the
+    day the page was first used (None: never); a week is due only a week
+    after it, unless one was answered before."""
     week = week_of(today)
     es = entries(folder)
     by_week: dict[str, dict] = {}
@@ -96,8 +100,23 @@ def status(folder: Path, today: dt.date, ledger_items: list[dict]) -> dict:
         if not row["skipped"] and valid(e.get("answers")):
             row.update(scores(e["answers"]), answers=e["answers"])
         weeks.append(row)
-    return {"week": week, "due": week not in by_week, "items": [list(p) for p in ITEMS],
+    a_week = bool(es) or (first_use is not None and (today - first_use).days >= 7)
+    return {"week": week, "due": week not in by_week and a_week, "items": [list(p) for p in ITEMS],
             "weeks": weeks, "acted_now": acted_share(ledger_items, week)}
+
+
+def first_use(usage: Path) -> dt.date | None:
+    """The day of the page's first recorded use: the first line of its
+    usage log (seconds, tab, event), which only ever grows at its end."""
+    try:
+        with open(usage, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                head = line.split("\t", 1)[0]
+                if head.isdigit():
+                    return dt.date.fromtimestamp(int(head))
+    except (OSError, ValueError, OverflowError):
+        pass
+    return None
 
 
 def save(folder: Path, host: str, today: dt.date, at: str, answers: list[int] | None, skipped: bool) -> dict:

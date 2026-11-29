@@ -183,11 +183,14 @@ gets no brief.
 ## The agent
 
 The agent answers in the margin, beside the note. Nothing interrupts the
-writing to offer it: {key:ask} opens the chat of the block the cursor is
-in, the "chat" in the header does the same. A block with a sign for the
-agent (a checkbox, or a line ending in `?`) is sent first, and the agent
-answers; any other block opens its chat with the box ready, for you to
-start. A block already answered opens on its chat. {key:margin} goes into
+writing to offer it: {key:ask}, or the "chat" in the header, on the block
+the cursor is in. A block with a sign for the agent (a checkbox, or a line
+ending in `?`) is sent, and you stay in the note: the answer comes as the
+block's mark in the gutter, and {key:ask} again opens it ("nothing to add"
+in the header when the agent has nothing). Any other block opens its chat
+with the box ready, for you to start. A block already answered opens on its
+chat. A run that fails says why, and where to fix it (a sign-in: Settings
+{key:settings} → the model); the block's chat keeps "could not answer". {key:margin} goes into
 the margin, where `+` and `-` say whether a reply helped. Asked in a block's
 chat, it can move a deadline, give a box a day to work on, or drop a box or
 a duplicate deadline: each comes as a card under its answer, and nothing
