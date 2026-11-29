@@ -493,6 +493,47 @@ signed in to, so the agent's first answer could fail or go elsewhere.
   in to one provider in its own `XDG_DATA_HOME`, with no model of its own;
   the list, the filter, Home/End, Esc, then the model picked in the config.
 
+## Built: the sheet, looked at (2026-11-29)
+
+A design pass over screenshots of every onboarding screen, read as a
+newcomer would.
+
+- **Room for the selection bar**: the sheet is drawn `inset` (sp 10) wider
+  than its words on each side, as Settings' rows are, so the bar no longer
+  sits flush against them; the path and the model filter's boxes start
+  where the bar does. From Settings → the model the words line up with the
+  crumb, the whole column wide.
+- **Where it is**: the seal, small and faint, over "Welcome to Longhand"
+  (first run only); the subtitle on the first question only, with no count
+  ("Two questions" was up to five); "1 of 3" beside each question, counting
+  only the steps this run shows (Obsidian's daily notes while a vault that
+  asks about them is picked, the keys when nothing opens the page yet).
+- **Paths from `~`** (and `%USERPROFILE%` on Windows); a missing folder's
+  path said once.
+- **Plainer words**: "Where should the daily notes go?", with "Leave
+  Obsidian as it is" first and picked (another program's settings change
+  only when asked); "Who answers when you ask?", saying what that program is
+  sent (today's note without its private parts, open to-dos, calendars,
+  what the agent has noted; when you ask and when the page opens), starting
+  on the first program signed in, never on one that needs a sign-in;
+  opencode's list says "Signed in to … · N models"; the keys' question
+  names the key, the file it writes is in the row's detail, and the rows
+  are "Use these keys" / "Later (Ctrl+/ → last row)".
+- **The programs not installed** are rows of their own under one caption,
+  their names in a column, the line in the code face: Enter or C copies it
+  (the note's clipboard path). "↑↓ choose" only with more than one row.
+- **The first page**: the status line's "hold Ctrl…" (cut off in the
+  window, gone in 6 s) is a line of the welcome now, as is one honest line
+  about what asking sends, or, with no model, that the agent is off and
+  where to turn it on. The welcome starts just past the caret.
+- **Settings → The agent** starts with the model; the eval words and lines
+  show only once there are eval cases or a check has run.
+- The sheet stays shown while `setup write` runs: the config could be read
+  first, and the sheet came back reset for the keys' question.
+- Tests: the live page's `first_run` walks the new defaults and checks the
+  step marks, `~`, the path said once, what is sent, C on an install line,
+  the keys' row, and the welcome's lines.
+
 ## Making a release
 
 The one line and `longhand update` take the newest GitHub release, so a

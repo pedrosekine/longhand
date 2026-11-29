@@ -49,13 +49,13 @@ ShellRoot {
                               svc: { configured: s.svc.configured, needsSetup: s.svc.needsSetup, ready: s.svc.ready, note: s.svc.notePath, err: s.svc.configError + s.svc.error },
                               titles: s.options.map(function (o) { return o.title }),
                               details: s.options.map(function (o) { return o.detail }),
-                              explain: s.explain, hold: s.hold, binding: s.binding,
+                              explain: s.explain, hold: s.hold, binding: s.binding, mark: s.stepMark, question: s.question, copied: s.copied,
                               missing: s.missing.map(function (m) { return m.label + "   " + m.line }) })
     }
     // The first note's welcome: shown or not, and its words.
     function welcome(): string {
       return JSON.stringify({ shown: page.welcomeShown, armed: page.welcome,
-                              lines: [page.welcomeWrite, page.welcomeAsk, page.welcomeKeys].filter(function (t) { return t !== "" }) })
+                              lines: [page.welcomeWrite, page.welcomeAsk, page.welcomePrivate, page.welcomeHold, page.welcomeKeys].filter(function (t) { return t !== "" }) })
     }
     function setupKey(k: int): string { return String(page.setupItem.key({ key: k })) }
     // A key as the sheet's own keys take it on a first run: the window's few first, then the sheet's.

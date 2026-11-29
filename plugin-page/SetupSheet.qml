@@ -6,9 +6,10 @@ import qs.Commons
 import qs.Ui
 import "Shortcuts.js" as Sc
 
-// The first run (docs/install.md). With no config yet the page asks two
-// things in the note's place: where the notes are, and which model answers
-// in the margin. `longhand-agent setup detect` says what is already on the
+// The first run (docs/install.md). With no config yet the page asks, in
+// the note's place, where the notes are and which model answers beside
+// them (and on the way, maybe Obsidian's daily notes; after, maybe the
+// keys). `longhand-agent setup detect` says what is already on the
 // machine (Obsidian's own list of vaults and their daily-note settings, the
 // model programs and their sign-ins); `setup write` writes the config from
 // the answers, and the page opens today's note. Nobody edits JSON.
@@ -18,7 +19,8 @@ import "Shortcuts.js" as Sc
 // sheet goes back to Settings.
 //
 // Keys: ↑↓ choose, Enter takes it, R looks again (a program installed or
-// signed in meanwhile), Esc a step back (and away from the first).
+// signed in meanwhile), Esc a step back (and away from the first); C on
+// a program's install line copies it.
 // In the path: Tab completes it, Ctrl+B opens the system's folder picker
 // (a Mac and Windows), and Enter has `setup check` look at it before going
 // on. While a sign-in runs, Esc stops it. On a first run only the window's
@@ -47,7 +49,11 @@ FocusScope {
   // for it even if the config is read meanwhile. A flag of its own, not
   // the step, which showing the sheet resets.
   property bool keysAsked: false
-  property bool shown: svc.needsSetup || keysAsked
+  property bool shown: svc.needsSetup || keysAsked || writingConfig
+  // While `setup write` runs: the config can be read before it has
+  // exited, and the sheet, hidden for that moment, came back reset (the
+  // vault chosen forgotten) for the keys' question (2026-11-29).
+  property bool writingConfig: false
   visible: shown
   focus: visible
   // The system's folder picker: on a Mac and on Windows (`setup pick`).
@@ -102,6 +108,62 @@ FocusScope {
     return model === "none" ? "none" : model.indexOf("claude-code/") === 0 ? "claude"
       : model.indexOf("codex/") === 0 ? "codex" : model.indexOf("antigravity/") === 0 ? "antigravity" : "opencode"
   }
+  // The home said as ~ in what the sheet shows (2026-11-29, the sheet
+  // looked at): /home/<you>/Longhand read as a stranger's path. Windows'
+  // %USERPROFILE% too, whichever way its slashes lean.
+  // Both of Windows' names for the home are tried (firstrun reads HOME
+  // first, Obsidian's vaults are under %USERPROFILE%).
+  readonly property var homes: [Quickshell.env("HOME") || "", page.onWindows ? Quickshell.env("USERPROFILE") || "" : ""]
+    .filter(function (h) { return h !== "" })
+  function tilde(p) {
+    p = String(p || "")
+    var same = page.onWindows ? function (s) { return s.replace(/\\/g, "/").toLowerCase() } : function (s) { return s }
+    for (var i = 0; i < setup.homes.length; i++) {
+      var h = setup.homes[i].replace(/[\\/]+$/, "")
+      if (h === "" || p === "") continue
+      var hp = same(h), pp = same(p)
+      if (pp === hp) return "~"
+      if (pp.indexOf(hp + "/") === 0) return "~" + (page.onWindows ? p.replace(/\\/g, "/") : p).slice(h.length)
+    }
+    return p
+  }
+
+  // The model question starts on the first program ready to answer (signed
+  // in), never on one whose Enter opens a sign-in; with none, on "Not now".
+  function readyPick() {
+    var o = setup.options
+    for (var i = 0; i < o.length; i++) if (o[i].key === "model" && o[i].m.signedIn !== false) return i
+    for (var j = 0; j < o.length; j++) if (o[j].key === "none") return j
+    return 0
+  }
+  // The row a step starts on: the first, but on a first run's model
+  // question the first ready one.
+  function firstPick() { return setup.step === "agent" && !setup.modelOnly ? setup.readyPick() : 0 }
+
+  // An install line copied (Enter or C on it), through the note's own
+  // clipboard path (Page.qml, copyPath): pasted into a terminal, then R.
+  property string copied: ""
+  function copyLine(o) {
+    page.editorItem.copyText(o.detail)
+    setup.copied = o.detail
+    setup.hold = ""
+  }
+
+  // "1 of 3" beside the question: only the steps this run shows. Obsidian's
+  // daily notes count while a vault that asks about them is picked (or
+  // chosen); the keys while nothing opens the page from anywhere yet.
+  readonly property string stepMark: {
+    if (setup.modelOnly) return ""
+    var at = setup.step === "notes" || setup.step === "path" || setup.step === "missing" ? "notes"
+      : setup.step === "models" ? "agent" : setup.step
+    var picked = setup.step === "notes" ? setup.options[setup.pick] : null
+    var daily = setup.vault ? setup.vault.daily.changed.length > 0
+      : picked && picked.key === "vault" ? picked.vault.daily.changed.length > 0 : false
+    var steps = ["notes"].concat(daily ? ["daily"] : [], ["agent"], setup.keysAsked || setup.asksKeys() ? ["keys"] : [])
+    var n = steps.indexOf(at)
+    return n < 0 ? "" : (n + 1) + " of " + steps.length
+  }
+
   function labelOf(route) { return route === "claude" ? "Claude Code" : route === "codex" ? "Codex" : route === "opencode" ? "opencode" : route }
 
   function detect() {
@@ -156,18 +218,22 @@ FocusScope {
       var vaults = f ? f.vaults : []
       for (var i = 0; i < vaults.length; i++)
         out.push({ key: "vault", vault: vaults[i], title: "Your Obsidian vault “" + vaults[i].name + "”",
-                   detail: vaults[i].path + " · daily notes in " + vaults[i].daily.dir + "/"
+                   detail: setup.tilde(vaults[i].path) + " · daily notes in " + vaults[i].daily.dir + "/"
                      + (vaults[i].longhand ? " · Longhand's notes already there, kept" : "") })
-      out.push({ key: "new", title: "A new notes folder", detail: f ? f.newFolder : "~/Longhand" })
+      out.push({ key: "new", title: "A new notes folder", detail: f ? setup.tilde(f.newFolder) : "~/Longhand" })
       out.push({ key: "path", title: "Another folder", detail: "type its path" })
     } else if (setup.step === "missing") {
-      out.push({ key: "make", title: "Make it", detail: setup.checked ? setup.checked.path : "" })
+      out.push({ key: "make", title: "Make the folder", detail: "" })
       out.push({ key: "other", title: "Another folder", detail: "type its path again" })
     } else if (setup.step === "daily") {
-      out.push({ key: "point", title: "Point Obsidian's daily notes there too",
-                 detail: "Obsidian's old setting is kept beside it, as daily-notes.json.bak" })
+      // Obsidian left as it is comes first: another program's settings
+      // change only when asked (2026-11-29, the sheet looked at).
+      var dd = setup.vault ? setup.vault.daily : null
       out.push({ key: "leave", title: "Leave Obsidian as it is",
-                 detail: "Obsidian's daily-note button keeps making its own notes" })
+                 detail: "Obsidian's daily-note button goes on making its own notes" })
+      out.push({ key: "point", title: "Change Obsidian's setting to match",
+                 detail: "its daily-note button opens the same note" + (dd && dd.changed.indexOf("folder") >= 0 ? ", in " + dd.dir + "/" : "")
+                   + "; the old setting is kept, as daily-notes.json.bak" })
     } else if (setup.step === "path" && setup.canPick) {
       out.push({ key: "pick", title: "Choose it in " + (page.onMac ? "Finder" : "Explorer") + "…", detail: Sc.label("setupPick") })
     } else if (setup.step === "agent") {
@@ -181,14 +247,19 @@ FocusScope {
                      : m.needsModel ? "signed in; Enter picks which model"
                      : m.signedIn === false
                      ? (m.signIn === "terminal" ? "not signed in yet: Enter opens a terminal for `" + m.signInCommand + "`, where you pick your provider"
-                        : (m.route === "codex" ? "not signed in for Longhand yet (Longhand keeps its own Codex sign-in, apart from yours)" : "not signed in yet")
-                          + ": Enter opens the sign-in in your browser")
+                        : m.route === "codex" ? "not signed in yet: Enter signs in (Longhand keeps its own Codex sign-in)"
+                        : "not signed in yet: Enter signs in, in your browser")
                      : "ready" })
       }
       out.push(setup.modelOnly
         ? { key: "none", current: now === "none", title: "No model",
             detail: now === "none" ? "the agent is off now; the page works without it" : "the page works without it; the agent is off until you choose one again" }
-        : { key: "none", title: "Not now", detail: "the page works without it; the agent stays off until you choose one" })
+        : { key: "none", title: "Not now", detail: "the page works without it; Settings turns the agent on later" })
+      // The programs not installed, each with the line that installs it
+      // here: picked as the rows are, Enter or C copies the line.
+      var miss = setup.missing
+      for (var x = 0; x < miss.length; x++)
+        out.push({ key: "install", first: x === 0, route: miss[x].route, title: miss[x].label, detail: miss[x].line })
     } else if (setup.step === "models" && setup.ocModels) {
       // Every word typed is in the id, in any order.
       var ids = setup.ocModels.models
@@ -205,9 +276,13 @@ FocusScope {
       }
     } else if (setup.step === "keys") {
       var alongside = setup.ownKey("alongside")
-      out.push({ key: "keep", title: "Keep these keys",
-                 detail: setup.ownKey("page") + " today's note" + (alongside !== "" ? " · " + alongside + " as a window" : "") })
-      out.push({ key: "later", title: "Not now", detail: "the keys sheet's last row (" + Sc.label("keys") + ") does it later" })
+      var hk = page.hyprKeys
+      out.push({ key: "keep", title: "Use these keys",
+                 detail: setup.ownKey("page") + " today's note" + (alongside !== "" ? ", " + alongside + " as a window" : "")
+                   + ", and the timer's and the deadlines' keys. Written to ~/.config/hypr/longhand.lua, loaded by one line"
+                   + " added to bindings.lua (backed up first)"
+                   + (hk && hk.lines > 0 ? "; your own lines for them are commented out, not deleted" : "") })
+      out.push({ key: "later", title: "Later (" + Sc.label("keys") + " → last row)", detail: "the keys sheet's last row adds them any time" })
     }
     return out
   }
@@ -215,10 +290,10 @@ FocusScope {
   readonly property string question: setup.step === "notes" ? "Where are your notes?"
     : setup.step === "path" ? "Which folder?"
     : setup.step === "missing" ? "No folder there yet"
-    : setup.step === "daily" ? "Obsidian's daily notes"
-    : setup.step === "agent" ? "Which model answers in the margin?"
+    : setup.step === "daily" ? "Where should the daily notes go?"
+    : setup.step === "agent" ? "Who answers when you ask?"
     : setup.step === "models" ? "Which of opencode's models?"
-    : setup.step === "keys" ? "Open Longhand from anywhere?"
+    : setup.step === "keys" ? "Open Longhand from anywhere with " + setup.ownKey("page") + "?"
     : setup.step === "writing" ? (setup.modelOnly ? "Changing the model…" : "Setting up…")
     : setup.step === "error" ? "That did not work" : ""
 
@@ -228,17 +303,16 @@ FocusScope {
         : "Longhand writes a note for each day, as Markdown files in a folder of yours. An Obsidian vault works as it is."
     if (setup.step === "path" && setup.checking) return "Looking at it…"
     if (setup.step === "missing")
-      return "Nothing is at " + (setup.checked ? setup.checked.path : "that path") + ". Longhand can make the folder and keep each day's note in it."
+      return "Nothing is at " + (setup.checked ? setup.tilde(setup.checked.path) : "that path") + " yet. Longhand can make the folder and keep each day's note in it."
     if (setup.step === "path")
-      return "The folder's whole path; Tab completes it" + (setup.canPick ? ", or choose it in " + (page.onMac ? "Finder" : "Explorer") : "")
-        + ". Its daily-note settings are read from Obsidian's, when it is a vault."
+      return "Type the folder's whole path" + (setup.canPick ? ", or choose it in " + (page.onMac ? "Finder" : "Explorer") : "") + "."
     if (setup.step === "daily") {
       var d = setup.vault ? setup.vault.daily : null, o = setup.vault ? setup.vault.obsidian : null, said = []
       if (d && d.changed.indexOf("folder") >= 0)
-        said.push("Obsidian keeps this vault's daily notes at its top. Longhand keeps them in " + d.dir
-          + "/, because nothing but you writes in the daily folder, and the agent keeps its own files in the vault.")
+        said.push("Obsidian puts them loose in the vault; Longhand keeps them in " + d.dir + "/.")
       if (d && d.changed.indexOf("format") >= 0 && o)
-        said.push("Obsidian names them " + o.format + "; Longhand reads names like 2026-11-29 (" + d.format + ").")
+        said.push("Obsidian names each one " + o.format + "; Longhand names it by its date, as "
+          + (d.format === "YYYY-MM-DD" ? Qt.formatDate(new Date(), "yyyy-MM-dd") : d.format) + ".")
       return said.join(" ")
     }
     if (setup.step === "agent") {
@@ -249,26 +323,29 @@ FocusScope {
           + (loginProc.url !== "" ? " No browser opened? Go to " + loginProc.url : "")
       var before = !setup.modelOnly && setup.been
         ? "Longhand has written in this folder before (on another computer, perhaps): its notes and the agent's are kept as they are. " : ""
+      // What goes to the program, said plainly (agent/longhand-agent: the
+      // margin's payload and the open pass): today's note without its
+      // private parts, open to-dos, calendars, the agent's own notes.
       return before + (setup.found && setup.found.models.length === 0
-        ? "Longhand's agent answers through Claude Code, Codex or opencode, on your own plan, and none of them is installed. "
-          + "The page works without one; each installs with the line below, in a terminal, and R looks again."
-        : "The agent answers in the margin when you ask, through a program you already use, on your own plan. Nothing else is sent anywhere.")
+        ? "Longhand's agent answers beside your note through Claude Code, Codex or opencode, on your own plan; none of them is here yet. "
+          + "The page works without one."
+        : "The agent answers beside your note through a program you already use, on your own plan. When you ask, and when the page opens, "
+          + "that program is sent today's note (not its private parts), your open to-dos, your calendars and what the agent has noted about you. "
+          + "Nothing goes anywhere else.")
     }
     if (setup.step === "models") {
       var r = setup.ocModels
       if (!r) return "Looking for the models opencode can run…"
       if (r.models.length === 0) return "opencode lists no models for the providers you are signed in to."
       if (setup.options.length === 0) return "No model's name has “" + setup.filterText.trim() + "” in it."
-      return (r.providers.length ? "Those of the providers you are signed in to (" + r.providers.join(", ") + "), "
-                                 : "All that opencode lists, ") + r.models.length + " in all. Typing narrows the list."
+      var n = r.models.length + (r.models.length === 1 ? " model" : " models")
+      var matched = r.models.some(function (id) { return r.providers.indexOf(id.split("/")[0]) >= 0 })
+      return matched ? "Signed in to " + r.providers.join(", ") + " · " + n
+        : "All of opencode's models (none matched your sign-in) · " + n
     }
     if (setup.step === "keys") {
       if (setup.binding) return "Writing the keys, and reloading Hyprland…"
-      var st = page.hyprKeys
-      return setup.ownKey("page") + " opens today's note over whatever you are doing, " + setup.ownKey("alongside")
-        + " as a window beside it; the timer's and the deadlines' keys come too. Longhand writes them to "
-        + "~/.config/hypr/longhand.lua and adds one line to bindings.lua to load it, backed up first"
-        + (st && st.lines > 0 ? "; your own lines for them are commented out, not deleted." : ".")
+      return ""
     }
     if (setup.step === "error") return setup.error
     return ""
@@ -296,7 +373,7 @@ FocusScope {
     else if (page.overlayOpen) { page.dismiss(); return }
     if (to === "") return
     setup.step = to
-    setup.pick = 0
+    setup.pick = setup.firstPick()
     if (to === "path") Qt.callLater(pathField.forceActiveFocus)
     else keys.forceActiveFocus()
   }
@@ -327,6 +404,7 @@ FocusScope {
       setup.obsidianToo = o.key === "point"
       setup.step = "agent"
     } else if (setup.step === "agent") {
+      if (o.key === "install") { setup.copyLine(o); return }
       // opencode with no model of its own: which of its models, first.
       if (o.key === "model" && o.m.needsModel) { setup.askModels([]); return }
       if (setup.modelOnly && o.current) { setup.done(); return }      // as it is: nothing to change
@@ -348,7 +426,7 @@ FocusScope {
       else setup.keysLater()
       return
     }
-    setup.pick = 0
+    setup.pick = setup.firstPick()
   }
 
   // The config written: the page opens on today's note (Page.qml,
@@ -357,6 +435,7 @@ FocusScope {
   function finish() {
     setup.step = "writing"
     setup.keysAsked = false
+    setup.writingConfig = false
     setup.done()
     svc.reloadConfig()
   }
@@ -497,7 +576,7 @@ FocusScope {
     setup.been = !!c.longhand
     setup.notes = { path: c.path, create: false, daily: c.obsidian ? c.daily : null, typed: true }
     setup.step = setup.vault && setup.vault.daily.changed.length ? "daily" : "agent"
-    setup.pick = 0
+    setup.pick = setup.firstPick()
     keys.forceActiveFocus()
   }
 
@@ -514,6 +593,7 @@ FocusScope {
     if (n.daily) cmd.push("--daily-dir", n.daily.dir, "--format", n.daily.format, "--template", n.daily.template)
     if (setup.obsidianToo) cmd.push("--obsidian")
     setup.step = "writing"
+    setup.writingConfig = true
     writeProc.command = cmd
     writeProc.running = true
   }
@@ -569,6 +649,12 @@ FocusScope {
         && (setup.step === "notes" || setup.step === "agent")) {
       setup.hold = ""
       setup.detect()
+      return true
+    }
+    // C: the picked install line copied, as Enter does.
+    var o = setup.options[setup.pick]
+    if (event.key === Qt.Key_C && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) && o && o.key === "install") {
+      setup.copyLine(o)
       return true
     }
     return false
@@ -708,10 +794,11 @@ FocusScope {
       if (code === 0) {
         // On Omarchy with nothing yet to open the page from anywhere, one
         // more question first; the config is read once it is answered.
-        if (setup.asksKeys()) { setup.keysAsked = true; setup.step = "keys"; setup.pick = 0; keys.forceActiveFocus(); return }
+        if (setup.asksKeys()) { setup.keysAsked = true; setup.writingConfig = false; setup.step = "keys"; setup.pick = 0; keys.forceActiveFocus(); return }
         setup.finish()
         return
       }
+      setup.writingConfig = false
       var said = writeErr.text.trim().split("\n").filter(function (l) { return l.indexOf("longhand-agent:") === 0 })
       setup.fail((said.length ? said[said.length - 1].replace(/^longhand-agent:\s*/, "") : "the config could not be written")
         + ". Enter tries again, Esc goes back.", "agent")
@@ -739,6 +826,21 @@ FocusScope {
       flick.contentY = Math.min(Math.max(0, col.implicitHeight - flick.height), at.y + item.height - flick.height)
   }
 
+  // The selection bar reaches `inset` past the words on each side, as
+  // Settings' rows do (SettingRow.qml), so the sheet is drawn that much
+  // wider than its text (Page.qml, ModelSheet.qml): clipped by the
+  // Flickable, the bar sat flush against the words (2026-11-29, the sheet
+  // looked at). The fields' boxes start where the bar does.
+  readonly property int inset: page.sp(10)
+
+  TextMetrics {
+    id: labelWidth
+    font.family: page.fontFamily
+    font.styleName: page.fontStyle
+    font.pixelSize: page.fs(Style.font.bodySmall)
+    text: "Claude Code"
+  }
+
   Flickable {
     id: flick
     acceptedButtons: Qt.NoButton
@@ -751,10 +853,18 @@ FocusScope {
 
     Column {
       id: col
-      width: Math.min(flick.width, Math.round(page.measure * 1.2))
+      width: Math.max(0, Math.min(flick.width - setup.inset * 2, setup.modelOnly ? flick.width : Math.round(page.measure * 1.2)))
       x: Math.round((flick.width - width) / 2)
       spacing: page.sp(10)
 
+      // The seal: Longhand's own mark, small and quiet, over its name
+      // (docs/brand/README.md: it identifies Longhand itself).
+      LogoMark {
+        visible: !setup.modelOnly
+        width: Math.round(page.fs(Style.font.title) * 1.15)
+        height: width
+        color: page.faint
+      }
       Text {
         visible: !setup.modelOnly
         textFormat: Text.PlainText
@@ -764,12 +874,13 @@ FocusScope {
         font.styleName: page.fontStyle
         font.pixelSize: page.fs(Style.font.title)
       }
+      // On the first question only; how many there are is the step mark's.
       Text {
-        visible: !setup.modelOnly
+        visible: !setup.modelOnly && setup.step === "notes"
         width: parent.width
         textFormat: Text.PlainText
         wrapMode: Text.WordWrap
-        text: "A blank page for each day, yours alone. Two questions, and it is ready."
+        text: "A blank page for each day, yours alone."
         color: page.faint
         font.family: page.fontFamily
         font.styleName: page.fontStyle
@@ -778,13 +889,32 @@ FocusScope {
 
       Item { visible: !setup.modelOnly; width: 1; height: page.sp(14) }
 
-      Text {
-        textFormat: Text.PlainText
-        text: setup.question
-        color: setup.step === "error" ? page.urgent : page.foreground
-        font.family: page.fontFamily
-        font.styleName: page.fontStyle
-        font.pixelSize: page.fs(Style.font.body)
+      Row {
+        width: parent.width
+        spacing: page.sp(12)
+        Text {
+          id: questionText
+          width: Math.min(implicitWidth, col.width - markText.implicitWidth - page.sp(12))
+          textFormat: Text.PlainText
+          wrapMode: Text.WordWrap
+          text: setup.question
+          color: setup.step === "error" ? page.urgent : page.foreground
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.body)
+        }
+        // "1 of 3": where this run is, of the steps it shows.
+        Text {
+          id: markText
+          visible: text !== ""
+          anchors.baseline: questionText.baseline
+          textFormat: Text.PlainText
+          text: setup.stepMark
+          color: page.faint
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.caption)
+        }
       }
       Text {
         visible: text !== ""
@@ -812,7 +942,8 @@ FocusScope {
       TextField {
         id: pathField
         visible: setup.step === "path"
-        width: parent.width
+        x: -setup.inset
+        width: parent.width + setup.inset * 2
         placeholderText: Qt.platform.os === "windows" ? "C:/Users/you/Notes" : "~/Notes"
         font.family: page.fontFamily
         font.styleName: page.fontStyle
@@ -821,13 +952,13 @@ FocusScope {
         onTextEdited: { setup.matches = []; setup.hold = "" }
         Keys.onPressed: function (event) { if (setup.pathKey(event)) event.accepted = true }
       }
-      // Tab with more than one folder to go on to: their names.
+      // Tab with more than one folder to go on to: their names, said as such.
       Text {
         visible: setup.step === "path" && setup.matches.length > 0
         width: parent.width
         textFormat: Text.PlainText
         wrapMode: Text.WordWrap
-        text: setup.matches.join("   ")
+        text: "Folders there: " + setup.matches.join(" · ")
         color: page.faint
         font.family: page.fontFamily
         font.styleName: page.fontStyle
@@ -839,7 +970,8 @@ FocusScope {
         FieldMenu { page: setup.page; field: parent }
         id: filterField
         visible: setup.step === "models" && !!setup.ocModels && setup.ocModels.models.length > 0
-        width: parent.width
+        x: -setup.inset
+        width: parent.width + setup.inset * 2
         placeholderText: "part of a model's name"
         font.family: page.fontFamily
         font.styleName: page.fontStyle
@@ -854,91 +986,109 @@ FocusScope {
 
       Repeater {
         model: setup.options
-        Item {
-          id: row
+        Column {
+          id: entry
           required property var modelData
           required property int index
-          // In the path the keys are the field's: no row is theirs.
-          readonly property bool picked: setup.pick === index && setup.step !== "path"
-          onPickedChanged: if (picked) Qt.callLater(setup.ensureVisible, row)
+          readonly property bool install: modelData.key === "install"
           width: col.width
-          height: rowCol.implicitHeight + page.sp(12)
-          Rectangle {
-            anchors.fill: parent
-            anchors.leftMargin: -page.sp(10)
-            anchors.rightMargin: -page.sp(10)
-            radius: Style.cornerRadius
-            color: row.picked ? Style.selectedFill : rowArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
-          }
-          MouseArea {
-            id: rowArea
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            enabled: setup.signing === "" && setup.step !== "writing" && !setup.checking && !setup.binding
-            onClicked: { setup.pick = row.index; keys.forceActiveFocus(); setup.take(row.index) }
-          }
-          Column {
-            id: rowCol
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: page.sp(2)
-            Text {
-              width: parent.width
-              textFormat: Text.PlainText
-              elide: Text.ElideRight
-              text: row.modelData.title
-              color: page.foreground
-              font.family: page.fontFamily
-              font.styleName: page.fontStyle
-              font.pixelSize: page.fs(Style.font.body)
-            }
-            Text {
-              visible: text !== ""             // opencode's models: a line each
-              width: parent.width
-              textFormat: Text.PlainText
-              wrapMode: Text.WordWrap
-              text: row.modelData.detail
-              color: page.faint
-              font.family: page.fontFamily
-              font.styleName: page.fontStyle
-              font.pixelSize: page.fs(Style.font.caption)
-            }
-          }
-        }
-      }
-
-      // The model programs not installed, each with the line that installs
-      // it here: as quiet as the rows' own details, the line in the code
-      // face, so it reads as what to type.
-      Column {
-        visible: setup.missing.length > 0 && setup.signing === ""
-        width: parent.width
-        spacing: page.sp(4)
-        topPadding: page.sp(6)
-        Text {
-          width: parent.width
-          textFormat: Text.PlainText
-          wrapMode: Text.WordWrap
-          text: (setup.found && setup.found.models.length === 0 ? "Each installs" : "The others install")
-            + " with one line in a terminal; then R looks again:"
-          color: page.faint
-          font.family: page.fontFamily
-          font.styleName: page.fontStyle
-          font.pixelSize: page.fs(Style.font.caption)
-        }
-        Repeater {
-          model: setup.missing
+          // The model programs not installed come after the rows, under
+          // one line that says what they are; each is the line that
+          // installs it here, in the code face, so it reads as what to type.
           Text {
-            required property var modelData
+            visible: entry.install && entry.modelData.first
             width: parent.width
+            topPadding: page.sp(6)
+            bottomPadding: page.sp(6)
             textFormat: Text.PlainText
-            wrapMode: Text.WrapAnywhere
-            text: modelData.label + "   " + modelData.line
+            wrapMode: Text.WordWrap
+            text: (setup.found && setup.found.models.length === 0 ? "Each installs" : "The others install")
+              + " with one line in a terminal; R looks again after:"
             color: page.faint
-            font.family: page.codeFamily
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
             font.pixelSize: page.fs(Style.font.caption)
+          }
+          Item {
+            id: row
+            // In the path the keys are the field's: no row is theirs.
+            readonly property bool picked: setup.pick === entry.index && setup.step !== "path"
+            onPickedChanged: if (picked) Qt.callLater(setup.ensureVisible, row)
+            width: col.width
+            height: (entry.install ? installLine.implicitHeight + page.sp(8) : rowCol.implicitHeight + page.sp(12))
+            Rectangle {
+              anchors.fill: parent
+              anchors.leftMargin: -setup.inset
+              anchors.rightMargin: -setup.inset
+              radius: Style.cornerRadius
+              color: row.picked ? Style.selectedFill : rowArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+            }
+            MouseArea {
+              id: rowArea
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              enabled: setup.signing === "" && setup.step !== "writing" && !setup.checking && !setup.binding
+              onClicked: { setup.pick = entry.index; keys.forceActiveFocus(); setup.take(entry.index) }
+            }
+            Column {
+              id: rowCol
+              visible: !entry.install
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              spacing: page.sp(2)
+              Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                text: entry.modelData.title
+                color: page.foreground
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.body)
+              }
+              Text {
+                visible: text !== ""             // opencode's models: a line each
+                width: parent.width
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                text: entry.modelData.detail
+                color: page.faint
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.caption)
+              }
+            }
+            // An install line: the program's name in a column of its own
+            // width, then the line, then "copied" once it is.
+            Row {
+              id: installLine
+              visible: entry.install
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              Text {
+                id: installLabel
+                width: Math.round(labelWidth.advanceWidth) + page.sp(18)
+                textFormat: Text.PlainText
+                text: entry.modelData.title
+                color: page.dim
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.bodySmall)
+              }
+              Text {
+                width: parent.width - installLabel.width
+                anchors.baseline: installLabel.baseline
+                textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+                text: entry.modelData.detail + (setup.copied !== "" && setup.copied === entry.modelData.detail ? "   copied" : "")
+                color: page.faint
+                font.family: page.codeFamily
+                font.pixelSize: page.fs(Style.font.caption)
+              }
+            }
           }
         }
       }
@@ -946,6 +1096,8 @@ FocusScope {
       Item { width: 1; height: page.sp(10) }
 
       Text {
+        readonly property var picked: setup.options[setup.pick] || null
+        readonly property string choose: setup.options.length > 1 ? "↑↓ choose · " : ""
         width: parent.width
         wrapMode: Text.WordWrap
         textFormat: Text.PlainText
@@ -953,10 +1105,11 @@ FocusScope {
           : setup.step === "error" ? "Enter tries again · Esc back"
           : setup.signing !== "" ? "Esc stops waiting"
           : setup.step === "writing" || setup.binding ? ""
-          : setup.step === "keys" ? "↑↓ choose · Enter takes it · Esc not now"
-          : setup.step === "models" ? (filterField.visible ? "↑↓ choose · type to narrow · Enter takes it · Esc back"
+          : setup.step === "keys" ? choose + "Enter takes it · Esc later"
+          : setup.step === "models" ? (filterField.visible ? choose + "type to narrow · Enter takes it · Esc back"
                                        : setup.ocModels ? "Enter takes it · Esc back" : "Esc back")
-          : "↑↓ choose · Enter takes it" + (setup.step === "notes" || setup.step === "agent" ? " · R looks again" : "")
+          : picked && picked.key === "install" ? choose + "Enter or C copies it · R looks again · Esc back"
+          : choose + "Enter takes it" + (setup.step === "notes" || setup.step === "agent" ? " · R looks again" : "")
             + (setup.step === "notes" ? (page.overlayOpen ? " · Esc closes" : "") : " · Esc back")
         color: page.faint
         font.family: page.fontFamily

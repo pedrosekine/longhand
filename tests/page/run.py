@@ -779,6 +779,12 @@ def first_run() -> None:
         s = st()
         check(s["step"] == "notes" and s["titles"][0] == "Your Obsidian vault “Notes”" and "A new notes folder" in s["titles"],
               f"…Obsidian's vault first, a new folder offered too ({s['titles']})")
+        # The home said as ~ (2026-11-29, the sheet looked at), and where
+        # this run is, of the steps it shows: the vault picked asks about
+        # Obsidian's daily notes, so three or four of them.
+        new = s["details"][s["titles"].index("A new notes folder")]
+        check(new.startswith("~") and not new.startswith(str(p.tmp)), f"…the new folder's path from ~ ({new!r})")
+        check(s["mark"] in ("1 of 3", "1 of 4"), f"…the step said beside the question, of the steps this run shows ({s['mark']!r})")
         # Only the window's keys reach the page meanwhile (2026-11-29):
         # Ctrl+, opened Settings over a page with no notes.
         check(p.call("setupPageKey", 0x2c, 0x04000000) == "false" and p.call("settingsOpen") == "false" and st()["visible"],
@@ -802,18 +808,29 @@ def first_run() -> None:
         # made, and nothing is made unasked (2026-11-29).
         typed = p.tmp / "Typed" / "Notes"
         p.call("setupTypePath", str(typed))
-        check(p.wait(lambda: st()["step"] == "missing", 15) and st()["titles"][0] == "Make it" and not typed.exists(),
+        check(p.wait(lambda: st()["step"] == "missing", 15) and st()["titles"][0] == "Make the folder" and not typed.exists(),
               f"…a path with no folder: offered to be made, nothing made yet ({st()})")
+        s = st()
+        check(typed.as_posix() in s["explain"].replace("\\", "/") and not any(typed.name in d for d in s["details"]),
+              f"…the path said once ({s['explain']!r}, {s['details']})")
         p.call("setupKey", esc)
         check(st()["step"] == "path", f"…Esc: back to the path ({st()['step']})")
         p.call("setupPathKey", esc)
         check(st()["step"] == "notes" and st()["pick"] == 0, f"…Esc: back to where the notes are ({st()})")
         p.call("setupKey", enter)
         check(st()["step"] == "daily", f"…daily notes at the vault's top: asked about Obsidian's setting ({st()})")
-        p.call("setupKey", down)
+        # Obsidian left as it is first, picked: another program's settings
+        # change only when asked (2026-11-29).
+        s = st()
+        check(s["question"] == "Where should the daily notes go?" and s["titles"][0] == "Leave Obsidian as it is" and s["pick"] == 0
+              and "Daily/" in s["explain"], f"…asked where they go, Obsidian left as it is picked ({s})")
         p.call("setupKey", enter)                       # leave Obsidian as it is
         s = st()
-        check(s["step"] == "agent" and s["titles"][-1] == "Not now", f"…then the model, with not now last ({s['titles']})")
+        check(s["step"] == "agent" and "Not now" in s["titles"], f"…then the model, with not now ({s['titles']})")
+        # It starts on a program ready to answer, never on one whose Enter
+        # opens a sign-in (2026-11-29).
+        check(not s["details"][s["pick"]].startswith("not signed in"), f"…picked: one signed in ({s['titles'][s['pick']]}: {s['details'][s['pick']]})")
+        check("today's note (not its private parts)" in s["explain"], f"…what is sent, said ({s['explain']!r})")
         # A program not installed is named with the line that installs it
         # here (2026-11-29); opencode, found, is not. Claude Code and Codex
         # may be on the machine that runs this, so only their lines are held.
@@ -824,7 +841,19 @@ def first_run() -> None:
               f"…a model program not installed: the line that installs it ({s['missing']})")
         oc = next((d for t, d in zip(s["titles"], s["details"]) if t.startswith("opencode")), "")
         check(oc == "signed in; Enter picks which model", f"…opencode signed in, naming no model of its own: one to pick ({oc!r})")
-        p.call("setupKey", up)                          # from the first, up is the last: not now
+        # Each line to install one is picked as a row is; C copies it.
+        if s["missing"]:
+            at = s["titles"].index(s["missing"][0].split("   ")[0], s["titles"].index("Not now"))
+            for _ in range(len(s["titles"])):
+                if st()["pick"] == at:
+                    break
+                p.call("setupKey", down)
+            p.call("setupKey", 0x43)                    # C
+            check(st()["copied"] == s["missing"][0].split("   ")[1], f"…C on an install line copies it ({st()['copied']!r})")
+        for _ in range(len(s["titles"])):
+            if st()["titles"][st()["pick"]] == "Not now":
+                break
+            p.call("setupKey", down)
         p.call("setupKey", enter)
         check(p.wait(lambda: p.cfg_file.is_file(), 15), "…Enter writes the config")
         cfg = json.loads(p.cfg_file.read_text()) if p.cfg_file.is_file() else {}
@@ -839,9 +868,11 @@ def first_run() -> None:
             check(p.wait(lambda: st()["step"] == "keys", 15) and st()["visible"],
                   f"…then, nothing opening the page from anywhere yet, Hyprland's keys asked about ({st()['step']})")
             s = st()
-            check(s["titles"] == ["Keep these keys", "Not now"] and "Alt+Super+=" in s["details"][0] and "Alt+Super+\\" in s["details"][0]
-                  and "Ctrl+/" in s["details"][1], f"…the page's key and the window's, or later from the keys sheet ({s['details']})")
-            check("commented out, not deleted" in s["explain"], f"…the person's own line for one of them said to be kept ({s['explain']!r})")
+            check(s["question"] == "Open Longhand from anywhere with Alt+Super+=?" and s["titles"] == ["Use these keys", "Later (Ctrl+/ → last row)"]
+                  and "Alt+Super+\\" in s["details"][0] and "longhand.lua" in s["details"][0],
+                  f"…the page's key asked about, the window's and the file in its row, or later from the keys sheet ({s})")
+            check("commented out, not deleted" in s["details"][0], f"…the person's own line for one of them said to be kept ({s['details'][0]!r})")
+            check(s["mark"] == "4 of 4", f"…the last of the four steps this run showed ({s['mark']!r})")
             p.call("setupKey", enter)
             ours, binds = p.hypr / "longhand.lua", p.hypr / "bindings.lua"
             check(p.wait(lambda: ours.is_file() and 'o.bind("SUPER + ALT + equal", "Page (today\'s note)"' in ours.read_text(), 15)
@@ -863,7 +894,13 @@ def first_run() -> None:
         wl = lambda: json.loads(p.call("welcome"))  # noqa: E731
         page_json = p.state / "longhand" / "page.json"
         check(p.wait(lambda: wl()["shown"], 10) and wl()["lines"][0].startswith("Write anything")
-              and not any("agent" in line for line in wl()["lines"]), f"…the empty note's welcome, no agent in it ({wl()})")
+              and "The agent is off; Settings → the model turns it on." in wl()["lines"]
+              and not any("asks the agent" in line or "Asking sends" in line for line in wl()["lines"]),
+              f"…the empty note's welcome: the agent off, and where it is turned on ({wl()})")
+        # Hold Ctrl's keys said there, not in the status line, where the
+        # window cut it off (2026-11-29).
+        check(any(line.endswith("lists them all.") and line.startswith("Hold ") for line in wl()["lines"])
+              and "hold" not in p.call("hint").lower(), f"…the held Ctrl's keys in it, not in the status line ({wl()['lines']}, {p.call('hint')!r})")
         if omarchy:
             check(p.wait(lambda: any("Alt+Super+= opens Longhand from anywhere" in line for line in wl()["lines"]), 10),
                   f"…naming the key just kept ({wl()['lines']})")
@@ -896,7 +933,7 @@ def first_run() -> None:
         check(ms()["step"] == "models", f"…Enter on opencode: which of its models ({ms()['step']})")
         check(p.wait(lambda: not ms()["looking"], 20) and ms()["titles"] == ["prov/m-1", "prov/m-2"],
               f"…the provider signed in's models, not the other's ({ms()})")
-        check("(prov)" in ms()["explain"] and ms()["pick"] == 0, f"…the provider said, the first picked ({ms()['explain']!r})")
+        check(ms()["explain"] == "Signed in to prov · 2 models" and ms()["pick"] == 0, f"…the provider said, the first picked ({ms()['explain']!r})")
         p.call("modelType", "M-2")
         check(ms()["titles"] == ["prov/m-2"] and ms()["pick"] == 0, f"…typing narrows the list, whatever the case ({ms()['titles']})")
         p.call("modelType", "nothing like it")
