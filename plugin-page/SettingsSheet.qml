@@ -399,6 +399,40 @@ BorderSurface {
             font.pixelSize: page.fs(Style.font.bodySmall)
           }
         }
+        // Which model answers, or none (2026-11-29): the first run's
+        // question again, so its "not now" is never for good.
+        SettingRow {
+          page: settingsSheet.page
+          kind: "model"
+          onChosen: settingsSheet.focusActive()
+          onFocused: function (it) { settingsSheet.ensureVisible(it) }
+          Text {
+            width: Math.min(implicitWidth, parent.width)
+            wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
+            text: page.sayModel()
+            color: page.dim
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.bodySmall)
+          }
+          Text {
+            textFormat: Text.PlainText
+            text: page.modelChosen ? "change it" : "choose one"
+            color: modelArea.containsMouse && page.handOn ? page.accent : page.faint
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.bodySmall)
+            MouseArea {
+              id: modelArea
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: { page.settingsFocus = page.settingsAt("model"); page.openModel() }
+              Tip { host: page; shown: parent.containsMouse; text: page.tip("Which model answers in the margin, or none", "settingsChange") }
+            }
+          }
+        }
         // What it knows: a count here, the notebook itself one key away.
         SettingRow {
           page: settingsSheet.page

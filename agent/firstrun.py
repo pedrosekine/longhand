@@ -11,7 +11,12 @@ in a vault is changed unless the person said so (`obsidian`).
            without a run; the folder a new vault would go in.
   write    config.json from config.example.json with the answers in it,
            never over one that is there; a new notes folder made when asked.
-  login    Codex's sign-in, into Longhand's own Codex folder.
+  model    only `model` and `variant` changed in a config that is there
+           (Settings → The agent), a copy of it kept first.
+  login    a model program's sign-in: Codex's into Longhand's own Codex
+           folder, Claude Code's in the browser, opencode's in a terminal
+           (it asks which provider, so it cannot run unseen).
+  complete the folders a typed path could go on to (Tab in the path).
 """
 from __future__ import annotations
 
@@ -21,6 +26,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -188,7 +195,7 @@ def find_models(env: dict | None = None, platform: str | None = None, state: Pat
             signed = (Path(env.get("CLAUDE_CONFIG_DIR") or home / ".claude") / ".credentials.json").is_file()
         out.append({"route": "claude", "label": "Claude Code", "plan": "your Claude plan", "path": claude,
                     "model": CLAUDE_MODEL, "signedIn": signed,
-                    "signIn": "run `claude` once in a terminal and sign in"})
+                    "signIn": "login"})
     codex = _which("codex", env)
     if codex:
         model = _toml_model(home / ".codex" / "config.toml") or CODEX_MODEL
@@ -205,7 +212,7 @@ def find_models(env: dict | None = None, platform: str | None = None, state: Pat
         model = _opencode_model(env)
         out.append({"route": "opencode", "label": "opencode", "plan": "your own model key", "path": opencode,
                     "model": model, "signedIn": signed or bool(model),
-                    "signIn": "run `opencode auth login` once in a terminal"})
+                    "signIn": "terminal", "signInCommand": "opencode auth login"})
     return out
 
 
@@ -287,3 +294,159 @@ def login_codex(home: Path, codex: str = "codex") -> int:
     and waits for the sign-in."""
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     return subprocess.call([codex, "login"], env=dict(os.environ, CODEX_HOME=str(home)), stdin=subprocess.DEVNULL)
+
+
+def login_claude(claude: str = "claude") -> int:
+    """`claude auth login`: it opens the browser, and the sign-in comes back
+    to it on localhost, so nothing has to be typed where it runs."""
+    return subprocess.call([claude, "auth", "login"], stdin=subprocess.DEVNULL)
+
+
+# ----------------------------------------------------------------- the model, later
+
+def set_model(cfg_path: Path, model: str, agent_dir: str | None = None) -> dict:
+    """The model chosen in Settings: only `model` and `variant` change in
+    the person's own config.json, a copy of it as it was kept first
+    (config.json.bak), the new one written whole or not at all. From "none"
+    to a model, Longhand's daily template goes in when the config names
+    none: the first run left it out, since its first line points at the
+    agent's replies."""
+    # "" is opencode on the model its agent definition names, as the first
+    # run writes it for an opencode with none of its own.
+    model = (model or "").strip()
+    if "\n" in model:
+        raise ValueError(f"not a model: {model!r}")
+    try:
+        text = cfg_path.read_text(encoding="utf-8")
+    except OSError:
+        raise FileNotFoundError(f"no config at {cfg_path}")
+    cfg = json.loads(text)
+    if not isinstance(cfg, dict):
+        raise ValueError(f"{cfg_path} is not a JSON object")
+    was = str(cfg.get("model") or "")
+    out = {"model": model, "was": was, "changed": model != was, "backup": "", "template": ""}
+    if model == was:
+        return out
+    cfg["model"] = model
+    if model != "none":
+        # The effort, as make_config gives it: a word Claude Code and Codex
+        # both know; an opencode model, or one naming its own, gets none.
+        if not model.startswith(("claude-code/", "codex/")) or "#" in model:
+            cfg.pop("variant", None)
+        elif not cfg.get("variant"):
+            cfg["variant"] = json.loads(EXAMPLE.read_text(encoding="utf-8")).get("variant", "high")
+        daily = cfg.get("daily") if isinstance(cfg.get("daily"), dict) else None
+        if was == "none" and daily is not None and not daily.get("template"):
+            agent = (agent_dir or cfg.get("agentDir") or "agents/longhand").strip("/")
+            daily["template"] = out["template"] = f"{agent}/templates/daily"
+    bak = cfg_path.with_name(cfg_path.name + ".bak")
+    shutil.copy2(cfg_path, bak)
+    out["backup"] = str(bak)
+    tmp = cfg_path.with_name(cfg_path.name + ".tmp")
+    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, cfg_path)
+    return out
+
+
+# ----------------------------------------------------------------- a terminal
+
+def _ps(s: str) -> str:
+    return "'" + s.replace("'", "''") + "'"
+
+
+def terminal_command(argv: list[str], marker: Path, platform: str | None = None,
+                     env: dict | None = None) -> tuple[list[str], dict[Path, str]]:
+    """What opens a terminal the person sees running `argv`, and the files
+    it needs: Omarchy's floating terminal (any other through
+    xdg-terminal-exec), Terminal.app on a Mac, PowerShell on Windows. When
+    `argv` ends, its exit code is written to `marker`, which is how the
+    runner knows: a terminal launched is not a child it can wait for."""
+    import shlex
+    env = dict(os.environ if env is None else env)
+    platform = platform or _platform()
+    folder = marker.parent
+    if platform == "windows":
+        script = folder / "sign-in.ps1"
+        cmd = " ".join(_ps(a) for a in argv)
+        body = (f"& {cmd}\r\nSet-Content -LiteralPath {_ps(str(marker))} -Value $LASTEXITCODE\r\n"
+                "Write-Host ''\r\nRead-Host 'Done. Enter closes this window, and Longhand checks again'\r\n")
+        return (["cmd.exe", "/c", "start", "Longhand sign-in", "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                 "-File", str(script)], {script: body})
+    line = f"{shlex.join(argv)}; echo $? > {shlex.quote(str(marker))}"
+    if platform == "macos":
+        script = folder / "sign-in.sh"
+        body = f"#!/bin/sh\nclear\n{line}\necho\necho 'Done. Longhand checks again; this window can be closed.'\n"
+        return (["osascript", "-e", "on run argv", "-e", 'tell application "Terminal"', "-e", "activate",
+                 "-e", 'do script "/bin/sh " & quoted form of (item 1 of argv)', "-e", "end tell", "-e", "end run",
+                 str(script)], {script: body})
+    omarchy = shutil.which("omarchy-launch-floating-terminal-with-presentation", path=env.get("PATH"))
+    if omarchy:
+        return [omarchy, line], {}
+    xte = shutil.which("xdg-terminal-exec", path=env.get("PATH"))
+    if xte:
+        return [xte, "sh", "-c", line + "; echo; echo 'Done. Enter closes this window.'; read _"], {}
+    raise FileNotFoundError("no terminal found to sign in from: run `" + shlex.join(argv) + "` in one")
+
+
+def in_terminal(argv: list[str], platform: str | None = None, env: dict | None = None,
+                timeout: float = 1800, poll: float = 0.5) -> int:
+    """`argv` run in a terminal the person sees, waited for: its exit code,
+    or 1 when it is not back within `timeout` seconds."""
+    folder = Path(tempfile.mkdtemp(prefix="longhand-sign-in-"))
+    marker = folder / "done"
+    try:
+        launch, files = terminal_command(argv, marker, platform, env)
+        for path, body in files.items():
+            path.write_text(body, encoding="utf-8")
+        subprocess.Popen(launch, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         env=None if env is None else dict(env))
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            try:
+                said = marker.read_text(encoding="utf-8-sig").strip()
+            except OSError:
+                time.sleep(poll)
+                continue
+            if said == "":
+                time.sleep(poll)              # written, not yet closed
+                continue
+            try:
+                return int(said)
+            except ValueError:
+                return 1
+        return 1
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+# ----------------------------------------------------------------- a path, completed
+
+def complete(typed: str, env: dict | None = None, platform: str | None = None, limit: int = 12) -> dict:
+    """The folders a typed path can go on to (Tab in the setup sheet's
+    path): `text` is the typed path taken as far as every match agrees, a
+    separator after it when only one is left; `matches` the names, at most
+    `limit`. `~` stands for the home folder, as typed and as given back."""
+    env = dict(os.environ if env is None else env)
+    platform = platform or _platform()
+    home = _home(env)
+    fold = platform in ("windows", "macos")       # their file systems ignore case
+    shown = typed.replace("\\", "/") if platform == "windows" else typed
+    real = str(home) + shown[1:] if shown == "~" or shown.startswith("~/") else shown
+    if shown == "~":
+        return {"text": "~/", "matches": []}
+    head, _, base = real.rpartition("/")
+    if not (real.startswith("/") or (platform == "windows" and re.match(r"^[A-Za-z]:/", real))):
+        return {"text": typed, "matches": []}          # a path from nowhere in particular: the whole one is asked for
+    folder = Path(head + "/")
+    try:
+        names = sorted(e.name for e in os.scandir(folder) if e.is_dir()
+                       and (e.name.lower().startswith(base.lower()) if fold else e.name.startswith(base))
+                       and (base.startswith(".") or not e.name.startswith(".")))
+    except OSError:
+        names = []
+    if not names:
+        return {"text": typed, "matches": []}
+    common = os.path.commonprefix([n.lower() for n in names] if fold else names)
+    common = names[0][:len(common)]
+    text = shown[:len(shown) - len(base)] + common + ("/" if len(names) == 1 else "")
+    return {"text": text, "matches": names[:limit]}

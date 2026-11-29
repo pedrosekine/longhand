@@ -50,12 +50,13 @@ var places = {
   autonomy: "in what the agent may do",
   folders: "in the folders the agent may search",
   checkin: "in the check-in",
+  setup: "in the first run's questions, and the model's from Settings",
   daytasks: "in the day's tasks (For today, above the note)"
 }
 // Settings is not one of them since it became a list (2026-10-28): its
 // field types only while its own row is picked, and the list's keys wait
 // until then (Page.qml, settingsKey).
-var typing = { note: true, mention: true, cue: true, search: true, chat: true, switcher: true }
+var typing = { note: true, mention: true, cue: true, search: true, chat: true, switcher: true, setup: true }
 
 var groups = [
   { id: "page", title: "The page" },
@@ -74,6 +75,7 @@ var groups = [
   { id: "export", title: "Export as a PDF" },
   { id: "margin", title: "The margin" },
   { id: "settings", title: "Settings" },
+  { id: "setup", title: "The first run" },
   { id: "typing", title: "Typing (the text field's own, not changeable)" },
   { id: "system", title: onWindows ? "Outside the page (anywhere in Windows)" : onMac ? "Outside the page (anywhere on macOS)" : "Outside the page (Hyprland)" }
 ]
@@ -287,6 +289,10 @@ var actions = [
   { id: "settingsChange", group: "settings", places: ["settings"], does: "Change the picked setting, or open it (a calendar: fetch it now)", keys: ["Enter", "Space"] },
   { id: "notebookCorrect", group: "settings", places: ["notebook"], does: "Correct the picked note in your words (Enter too)", keys: ["Ctrl+E", "F2"] },
   { id: "notebookForget", group: "settings", places: ["notebook"], does: "Forget the picked note, or take a correction back (it asks first)", keys: ["Del", "Backspace"] },
+  // The first run's "Another folder" (2026-11-29): the path typed, as a
+  // shell completes one, or picked where the system has a picker of its own.
+  { id: "setupComplete", group: "setup", places: ["setup"], does: "In the folder's path: complete the folder's name (several: they are listed)", keys: ["Tab"] },
+  { id: "setupPick", group: "setup", places: ["setup"], does: "In the folder's path: choose it in " + (onMac ? "Finder" : "Explorer") + (onMac || onWindows ? "" : " (on a Mac and Windows)"), keys: ["Ctrl+B"] },
   // The note's key for talking about a block, on a row (2026-10-20; Alt+→
   // until 2026-10-23, now the panes'): the agent summoned to think the
   // task through.

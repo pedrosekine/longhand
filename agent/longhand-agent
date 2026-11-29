@@ -7068,19 +7068,45 @@ MODEL_COMMANDS = ("run", "chat", "day", "note", "talk", "plan", "review")
 
 def cmd_setup(args) -> int:
     """The first run (agent/firstrun.py): what is on the machine, the
-    config written from the answers, Codex's sign-in. Runs with no config,
-    which is the point."""
+    config written from the answers, a model program's sign-in, the model
+    changed later from Settings. Runs with no config, which is the point."""
     if args.what == "detect":
         print(json.dumps(firstrun.detect()))
         return 0
+    if args.what == "complete":
+        print(json.dumps(firstrun.complete(args.path)))
+        return 0
     if args.what == "login":
-        codex = next((m["path"] for m in firstrun.find_models() if m["route"] == "codex"), "")
-        if not codex:
-            raise Fail("Codex is not installed")
-        return firstrun.login_codex(STATE_HOME / "codex", codex)
+        route = args.route or "codex"
+        m = next((m for m in firstrun.find_models() if m["route"] == route), None)
+        if not m:
+            raise Fail({"codex": "Codex", "claude": "Claude Code", "opencode": "opencode"}.get(route, route) + " is not installed")
+        if route == "codex":
+            return firstrun.login_codex(STATE_HOME / "codex", m["path"])
+        if route == "claude":
+            return firstrun.login_claude(m["path"])
+        try:
+            return firstrun.in_terminal([m["path"], "auth", "login"])
+        except OSError as e:
+            raise Fail(str(e))
+    if args.what == "model":
+        if args.model is None:
+            raise Fail('setup model needs --model (a model as the config names one, or "none")')
+        try:
+            said = firstrun.set_model(CONFIG_PATH, args.model)
+        except (OSError, ValueError) as e:
+            raise Fail(str(e))
+        # From "none": what `setup write` left out with no model, the agent's
+        # folders and definitions, and the daily template set_model named.
+        if said["was"] == "none" and said["model"] != "none":
+            import contextlib
+            with contextlib.redirect_stdout(sys.stderr):
+                cmd_install(load_config(), argparse.Namespace(force=False))
+        print(json.dumps({"config": str(CONFIG_PATH), **said}))
+        return 0
     daily = {"dir": args.daily_dir, "format": args.format, "template": args.template}
     try:
-        cfg = firstrun.write(CONFIG_PATH, args.vault, daily, args.model, create=args.create, obsidian=args.obsidian)
+        cfg = firstrun.write(CONFIG_PATH, args.vault, daily, args.model or "none", create=args.create, obsidian=args.obsidian)
     except (OSError, ValueError) as e:
         raise Fail(str(e))
     # The folders and the agent's definitions, as `install` makes them; what
@@ -7246,15 +7272,17 @@ def main(argv: list[str]) -> int:
     p = sub.add_parser("project")
     p.add_argument("--tag", required=True)
     p.add_argument("--name", default="", help="its name; the tag when left out")
-    p = sub.add_parser("setup", help="the first run: detect, write the config, sign in")
-    p.add_argument("what", choices=("detect", "write", "login"))
+    p = sub.add_parser("setup", help="the first run: detect, write the config, sign in; the model changed later")
+    p.add_argument("what", choices=("detect", "write", "login", "model", "complete"))
     p.add_argument("--vault", default="")
     p.add_argument("--create", action="store_true", help="make the notes folder")
     p.add_argument("--daily-dir", default="")
     p.add_argument("--format", default="")
     p.add_argument("--template", default="")
-    p.add_argument("--model", default="none", help='a model as the config names one; "none": the agent off')
+    p.add_argument("--model", default=None, help='a model as the config names one; "none": the agent off')
     p.add_argument("--obsidian", action="store_true", help="point Obsidian's daily notes there too")
+    p.add_argument("--route", default="", choices=("", "codex", "claude", "opencode"), help="login: whose sign-in (codex when left out)")
+    p.add_argument("--path", default="", help="complete: the path as typed")
     p = sub.add_parser("stats")
     p.add_argument("--days", default="14")
     p.add_argument("--since", default="", help="YYYY-MM-DD; overrides --days")
