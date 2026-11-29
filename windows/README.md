@@ -5,8 +5,11 @@ with one thing in it changed (below). Started 2026-11-23 as a spike to answer on
 question: does `Page.qml` load, draw and take keys under a shim? It does
 (`first-run.png`, the page as a window; `overlay.png`, over everything).
 
-Nothing here is used on Omarchy. Outside `windows/`: `cli/pomo.py` (the bash
-`pomo`'s twin), `agent/winproc.py` (stopping a run), `tests/windows/`, and
+Nothing here is used on Omarchy. The same host runs on Linux desktops
+without Omarchy (GNOME, KDE, Sway), its Linux parts in `linux_desktop.py`:
+[linux/README.md](../linux/README.md) (2026-11-29).
+
+Outside `windows/`: `cli/pomo.py` (the bash `pomo`'s twin), `agent/winproc.py` (stopping a run), `tests/windows/`, and
 the few lines in the agent and the tests that took Linux for granted, each
 the same on Linux. In `plugin-page/`, one: a vault file's `file://` URL is
 built by `Links.fileUrl`, which writes a drive's path as `file:///C:/…`.

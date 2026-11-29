@@ -1276,7 +1276,11 @@ Small, when passing by:
     each system; Windows' Python checked, its sign-in script with a BOM,
     its uninstall removing itself, a failed launch said; uv's own Python on
     a Mac; Linux without Omarchy told so; the themed icon kept; and every
-    install ending with how to open Longhand again. *Next:* a one-line
+    install ending with how to open Longhand again. Then other Linux
+    desktops (same day): GNOME, KDE and Sway get the page in the PySide6
+    host, installed by `tools/install` with an app menu entry, the
+    session's start and a tray, the overlay full screen, and the keys
+    bound in the desktop's own settings (`linux/README.md`). *Next:* a one-line
     install for each system, with releases from tags and `longhand update`;
     a fresh install in CI; then signed downloads.
 

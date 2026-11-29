@@ -45,12 +45,18 @@ LOG = []  # what could not be started, for the spike's report
 
 # Commands the host answers itself, without a process: name -> a function
 # of the arguments giving (exit code, stdout, stderr). On Windows, `hyprctl`
-# (compositor.py), set by the host.
+# (compositor.py), set by the host; on macOS and Linux too.
 INSIDE: dict = {}
-# Whether `hyprkeys.py` calls are redirected to `winkeys.py` on Windows.
-# True for the real Windows host; tests/page/qt_host.py clears it so the
-# Hyprland-focused live page suite can still exercise hyprkeys.py.
+# Whether `hyprkeys.py` calls are redirected to `winkeys.py` on Windows
+# (mackeys.py on macOS; on Linux without Omarchy, linux_desktop.py's `keys`,
+# which has none to list: the desktop keeps them). True for the real host;
+# tests/page/qt_host.py clears it so the Hyprland-focused live page suite
+# can still exercise hyprkeys.py.
 REWRITE_HYPRKEYS: bool = True
+
+
+def _hyprkeys(rest: list[str]) -> bool:
+    return bool(REWRITE_HYPRKEYS and rest and rest[0].replace("\\", "/").endswith("/plugin-page/hyprkeys.py"))
 
 
 def _winproc():
@@ -138,6 +144,10 @@ def resolve(argv: list[str]) -> tuple[str, list[str]]:
                 return sys.executable, [str(path), *rest]
         return head, rest
     if os.name != "nt":
+        # Linux without Omarchy: the keys sheet's six are the desktop's
+        # (2026-11-29). hyprkeys.py would write Omarchy's bindings.lua.
+        if head in ("python3", "python") and _hyprkeys(rest):
+            return sys.executable, [str(Path(__file__).resolve().parent / "linux_desktop.py"), "keys", *rest[1:]]
         return head, rest
     if head in ("python3", "python"):
         if REWRITE_HYPRKEYS and rest and rest[0].replace("\\", "/").endswith("/plugin-page/hyprkeys.py"):
@@ -528,7 +538,7 @@ class Process(QObject):
         if not self._command:
             self.runningChanged.emit()
             return
-        if (os.name == "nt" or MACOS) and self._command[0] in INSIDE:
+        if self._command[0] in INSIDE:          # filled only by the host that answers it
             self._answer(INSIDE[self._command[0]])
             return
         program, args = resolve(self._command)

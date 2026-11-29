@@ -17,9 +17,19 @@ Idempotent setup, on Omarchy:
   6. Runs tools/doctor to verify the installation.
   7. Opens the page, when run from a terminal (`--no-open` leaves it), and
      says how to open it again.
-Elsewhere on Linux (no omarchy-shell) it says Omarchy is needed and stops:
-the page runs in Omarchy's shell there (LONGHAND_SKIP_SHELL_CHECK=1 goes on
-regardless, for a test).
+Elsewhere on Linux (no omarchy-shell: GNOME, KDE, Sway…), the page in the
+host macOS and Windows have (`linux`, 2026-11-29; LONGHAND_QT_HOST=1 takes
+this path on Omarchy too, LONGHAND_SKIP_SHELL_CHECK=1 Omarchy's without the
+shell, for a test):
+  1. The repo's .venv (uv's own Python with uv, else a python3 of 3.11 or
+     newer), and `pip install -e windows` into it: PySide6 and the commands.
+  2. The config, as above.
+  3. `longhand install` (windows/linux_desktop.py): the app menu's entry,
+     the session's start (`--no-autostart` leaves it out), the icon, the
+     commands linked into ~/.local/bin (`--no-path` leaves them out).
+  4. The keys from anywhere are the desktop's: said how to bind them, and
+     on GNOME, asked (y/N, from a terminal) whether to write them.
+  5. `longhand-agent install`, the doctor, the page, and how to open it again.
 
 On Windows (`py -3.13 tools\\install`), the same steps as Windows has them:
   1. A Python of Longhand's own (the repo's .venv, made if absent, made
@@ -368,12 +378,10 @@ def shell_missing() -> bool:
 
 def omarchy(args) -> int:
     # Every Linux came here, and an install on another desktop said it
-    # had done everything, with nothing to open (2026-11-29).
-    if shell_missing():
-        print("Longhand on Linux runs in Omarchy's shell (omarchy-shell), which is not here: nothing installed.\n"
-              "On another desktop it is not ready yet (a window of its own, as on macOS and Windows, is coming).\n"
-              "See https://github.com/pedrosekine/longhand#install", file=sys.stderr)
-        return 1
+    # had done everything, with nothing to open (2026-11-29). Without
+    # Omarchy's shell it is now the page in its own window (`linux`).
+    if qt_host_wanted():
+        return linux(args)
     home = pathlib.Path.home()
     xdg_cfg = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
     xdg_data = pathlib.Path(os.environ.get("XDG_DATA_HOME") or home / ".local" / "share")
@@ -416,6 +424,149 @@ def omarchy(args) -> int:
     if want_open(args):
         open_page(["omarchy-shell", "shell", "summon", "longhand.page", '{"shape":"alongside"}'])
     print("\n" + how_to_open_again())
+    return r.returncode
+
+
+def qt_host_wanted() -> bool:
+    """Linux without Omarchy's shell, where the page runs in the PySide6
+    host as on macOS and Windows (2026-11-29); LONGHAND_QT_HOST=1 asks for
+    it where the shell is there."""
+    return os.environ.get("LONGHAND_QT_HOST") == "1" or shell_missing()
+
+
+def linux_python() -> str:
+    """A python3 of 3.11 or newer on PATH (windows/pyproject.toml's
+    requires-python): the newest named one first, then plain python3."""
+    for name in ("python3.14", "python3.13", "python3.12", "python3.11", "python3"):
+        found = shutil.which(name)
+        if not found:
+            continue
+        try:
+            r = subprocess.run([found, "-c", "import sys; print(sys.version_info >= (3, 11))"],
+                               capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if r.returncode == 0 and r.stdout.strip() == "True":
+            return found
+    return ""
+
+
+def linux_uv() -> str:
+    """uv on PATH, else where its installer puts it (~/.local/bin; before uv
+    0.5, ~/.cargo/bin), which a terminal opened before it ran lacks."""
+    found = shutil.which("uv")
+    if found:
+        return found
+    for folder in (pathlib.Path.home() / ".local" / "bin", pathlib.Path.home() / ".cargo" / "bin"):
+        if (folder / "uv").is_file() and os.access(folder / "uv", os.X_OK):
+            return str(folder / "uv")
+    return ""
+
+
+# Said when there is no Python to make Longhand's from.
+GET_LINUX_PYTHON = ("Longhand needs Python 3.11 or newer. uv brings one of its own, for you alone:\n"
+                    "  curl -LsSf https://astral.sh/uv/install.sh | sh\n"
+                    "then, in a new terminal:  tools/install\n"
+                    "(or your package manager's python3.11 or newer, with its venv module: python3-venv on Debian and Ubuntu)")
+
+
+def linux_venv_argv(venv: pathlib.Path) -> tuple[list[str], str]:
+    """How the .venv is made: (argv, ""), or ([], what to get first). uv's
+    own Python when uv is there (`only-managed`: the system's may be older
+    than 3.11, and a distribution's can lack its venv module), else a
+    python3 of 3.11 or newer with `-m venv`."""
+    uv = linux_uv()
+    if uv:
+        return [uv, "venv", "--seed", "--python", "3.13", "--python-preference", "only-managed", str(venv)], ""
+    py = linux_python()
+    if py:
+        return [py, "-m", "venv", str(venv)], ""
+    return [], GET_LINUX_PYTHON
+
+
+def linux(args) -> int:
+    """The install on a Linux desktop without Omarchy: the page in the
+    host macOS and Windows have (windows/, PySide6), started from the app
+    menu and with the session (windows/linux_desktop.py)."""
+    # 1. A Python of Longhand's own: the repo's .venv (made when absent,
+    # made again when older than 3.11), and the install run again from there.
+    if not in_venv() or sys.version_info < (3, 11):
+        venv = ROOT / ".venv"
+        python = venv / "bin" / "python"
+        if python.is_file() and venv_python(python)[0] < (3, 11):
+            print(f"{venv} is older than Python 3.11: making it again")
+            shutil.rmtree(venv)
+        if not python.is_file():
+            argv, problem = linux_venv_argv(venv)
+            if problem:
+                print(problem, file=sys.stderr)
+                return 1
+            print(f"making {venv} with {pathlib.Path(argv[0]).name}")
+            if subprocess.run(argv).returncode != 0 or not python.is_file():
+                print(f"{venv} was not made.\n{GET_LINUX_PYTHON}", file=sys.stderr)
+                return 1
+        return subprocess.call([str(python), str(pathlib.Path(__file__).resolve()), *sys.argv[1:]])
+
+    scripts = pathlib.Path(sys.executable).parent
+    uv = linux_uv()
+    has_pip = run([sys.executable, "-m", "pip", "--version"],
+                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    if has_pip or uv:
+        qt_note()
+    if has_pip:
+        print(f"pip install -e windows → {scripts}")
+        r = run([sys.executable, "-m", "pip", "install", "--quiet", "-e", str(ROOT / "windows")])
+    elif uv:
+        print(f"uv pip install -e windows → {scripts}")
+        r = run([uv, "pip", "install", "--quiet", "--python", sys.executable, "-e", str(ROOT / "windows")])
+    else:
+        print("neither pip nor uv is in this venv", file=sys.stderr)
+        return 1
+    if r.returncode != 0:
+        print("install of windows/ failed: Longhand's commands are not there", file=sys.stderr)
+        return r.returncode
+    env = dict(os.environ, PATH=str(scripts) + os.pathsep + os.environ.get("PATH", ""))
+
+    # 2. Config scaffold (never overwrites existing config.json)
+    xdg_cfg = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config")
+    cfg_path = xdg_cfg / "longhand" / "config.json"
+    scaffold_config(cfg_path, args.vault)
+
+    # 3. The app menu, the session's start, the commands
+    sys.path.insert(0, str(ROOT / "windows"))
+    import linux_desktop
+    linux_desktop.install(with_autostart=not args.no_autostart, with_path=not args.no_path, scripts=scripts)
+    longhand = scripts / "longhand"
+
+    # 4. The keys from anywhere: GNOME's written when the person says so
+    # (from a terminal; no by default), elsewhere said at the end.
+    where = linux_desktop.desktop()
+    if where == "gnome" and linux_desktop.gsettings() and sys.stdin is not None and sys.stdin.isatty():
+        try:
+            yes = input("\nBind Super+Alt+= (the page over everything) and Super+Alt+\\ (the page as a window)\n"
+                        "in GNOME's keyboard settings now? [y/N] ").strip().lower() in ("y", "yes")
+        except EOFError:
+            yes = False
+        if yes:
+            problem = linux_desktop.gnome_bind(longhand)
+            print(f"not bound: {problem}" if problem else "bound: Settings → Keyboard → Custom Shortcuts has them")
+
+    # 5. Scaffold vault & agent prompts if vault already exists
+    agent_install(cfg_path, sys.executable, env)
+
+    # 6. Health check
+    print("\n--- longhand doctor ---")
+    r = run([sys.executable, str(ROOT / "tools" / "doctor")], env=env)
+
+    # 7. The page, and how to open it again
+    if want_open(args):
+        try:
+            subprocess.Popen([str(longhand)], start_new_session=True, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            print("open Longhand from the app menu")
+    bound = where == "gnome" and len(linux_desktop.gnome_bound()) == len(linux_desktop.KEYS)
+    print("\n" + linux_desktop.how_to_open(longhand, where, bound=bound))
     return r.returncode
 
 
@@ -742,6 +893,9 @@ def main() -> int:
         ap.add_argument("--restart", action="store_true", help=argparse.SUPPRESS)
     else:
         ap.add_argument("--restart", action="store_true", help="restart omarchy-shell after installing plugins")
+        # Linux without Omarchy's shell (`linux`): as on macOS and Windows.
+        ap.add_argument("--no-autostart", action="store_true", help="without Omarchy: not started with the session")
+        ap.add_argument("--no-path", action="store_true", help="without Omarchy: the commands not linked into ~/.local/bin")
     args = ap.parse_args()
     if WINDOWS:
         return windows(args)

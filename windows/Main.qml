@@ -45,8 +45,10 @@ Item {
     readonly property color foreground: Commons.Color.foreground
     readonly property color barForeground: Commons.Color.foreground
     readonly property color urgent: Commons.Color.urgent
-    readonly property string fontFamily: Qt.platform.os === "osx"
-      ? Qt.application.font.family      // the system's own (San Francisco), which no list of families names
+    // The system's own on a Mac (San Francisco, which no list of families
+    // names) and on Linux (the desktop's, 2026-11-29), Segoe on Windows.
+    readonly property string fontFamily: Qt.platform.os !== "windows"
+      ? Qt.application.font.family
       : (faces.indexOf("Segoe UI Variable Text") >= 0 ? "Segoe UI Variable Text" : "Segoe UI")
     readonly property string position: Qt.platform.os === "osx" ? "top" : "bottom"
     readonly property bool vertical: false
