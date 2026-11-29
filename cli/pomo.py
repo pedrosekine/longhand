@@ -1093,8 +1093,10 @@ def replace_store(lines: list) -> None:
 
 
 def clean_field(s: str) -> str:
-    """Tabs and newlines are the record's delimiters: flattened to spaces."""
-    return s.replace("\t", " ").replace("\r", " ").replace("\n", " ")
+    """Tabs and newlines are the record's delimiters: flattened to spaces,
+    and every other control character with them (the bash `pomo` does the
+    same), so a store reads alike on every machine."""
+    return "".join(" " if ord(c) < 32 or ord(c) == 127 else c for c in s)
 
 
 def read_seq() -> int:

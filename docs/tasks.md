@@ -207,6 +207,55 @@ one its grade. Two rules now:
   line is in the open note or before its note has arrived. The page says
   so in a passing word.
 
+## A machine that joins, and one that stays open (2026-11-30)
+
+The Mac, set up afresh on 2026-11-28, showed none of xmg's 57 deadlines
+while every note arrived. Its store did not exist yet, and the check,
+which takes a store that is not there for unknown rather than empty
+(above), stopped at that on every run — so it never read the logs either.
+Three rules now:
+
+- **A machine taking part for the first time joins.** No store and nothing
+  agreed with the logs yet (`deadlines.synced.json`): the check takes the
+  store as empty, brings every machine's deadlines in from the logs, and
+  leaves a store behind. A machine that has synced before and lost its
+  store is still stopped, and told how to join afresh.
+- **A deadline from another machine whose note is not here at all waits
+  for it.** It was never seen on a line here, so a missing line is not
+  this machine's to call gone; the machine that saw the line go cancels
+  it, and that comes through the logs. (A note that is here without the
+  line still counts after the quarter-hour given above.)
+- **The page looks again while it stays open:** when its window comes to
+  the front, and every five minutes while it shows, at most once a
+  half-minute — a window on a Mac or Windows stays open for days, and
+  looked again only when a note was loaded or edited.
+
+An audit of the logs the same day found five more ways for the machines to
+part, each closed and tested (`tests/test_dsync.py`):
+
+- **What came in is kept at once.** The check wrote down what it had
+  agreed with the logs, and when a deadline arrived, only at its end; one
+  failing halfway forgot both, then logged what it had taken in as its own
+  change and undid the other machines' newer ones, or cancelled a deadline
+  whose note was on its way.
+- **A deadline adopted from its line is a seed** in the log, weaker than
+  any change: the line does not know its grade, a hide or when it was done,
+  and the adoption's empty values had won over the maker's.
+- **Renumbering keeps the kept one's later doings.** From the time the
+  other deadline's values could reach its machines, only a field that
+  repeats the other one's value is left out, not every change.
+- **Two births are one deadline by their line, or by their words in one
+  project** — not by words alone: "Assignment 1" of two courses were folded
+  into one.
+- **A machine set up afresh under its old name writes a log of its own**
+  (`<host>-2.jsonl`, kept in `deadlines.host` and `proposals.host`): in its
+  old self's log, a number the two gave to two deadlines was never seen as
+  a clash.
+
+And the store reads alike everywhere: both `pomo`s turn every control
+character in a title into a space (the bash one wrote JSON the check could
+not read), and every log is read and written as UTF-8.
+
 ## Parked
 
 - **A project as one continuous page:** every section of a project in one

@@ -59,6 +59,7 @@ ARRIVING = 15 * 60
 POMO = os.environ.get("LONGHAND_POMO") or "pomo"
 DRY: list[str] = []     # --dry-run: what would be done, and nothing done
 DRY_RUN = False
+JOINING = False         # this machine's first check: no store, nothing agreed with the logs yet
 
 DUE_RE = re.compile(r"📅\s*\d{4}-\d{2}-\d{2}(?:\s+\d{1,2}:\d{2})?")
 ANCHOR_TAIL_RE = re.compile(r"\s\^d(\d+)\s*$")
@@ -134,10 +135,24 @@ def trace(why: str, d: dict, open_stem: str, where: dict | None = None, cfg: dic
 def store() -> list[dict]:
     # A store that is not there is unknown, not empty: every tag in the
     # notes would look stale, and taking them off would lose every link.
+    # Except on a machine taking part for the first time (`JOINING`: no
+    # store and nothing agreed with the logs yet, a new install or a
+    # machine set up afresh): its store is empty, the other machines'
+    # deadlines come into it from the logs before a line is read against
+    # it, and the check leaves a store behind (`made_store`). Until
+    # 2026-11-30 such a machine stopped here on every check and never took
+    # a deadline in (the Mac, set up afresh on 2026-11-28, showed none of
+    # xmg's 57).
     path = STATE_HOME / "deadlines.tsv"
     if not path.is_file():
-        raise Fail(f"no deadline store at {path}; nothing checked")
-    items = json.loads(pomo("list", "--all", "--json"))["deadlines"]
+        if not JOINING:
+            raise Fail(f"no deadline store at {path}, though this machine has synced before; nothing checked "
+                       f"(move {STATE_HOME / 'deadlines.synced.json'} away to take the other machines' store in afresh)")
+        return []
+    try:
+        items = json.loads(pomo("list", "--all", "--json"))["deadlines"]
+    except (ValueError, KeyError, TypeError) as e:
+        raise Fail(f"the deadline store did not read as a list ({e}); nothing checked")
     # pomo takes a missing file for an empty store. One that went away while
     # it was read (2026-11-15: the page test renames it, and a check started
     # a moment before stripped the anchors off every note not open) is
@@ -149,6 +164,23 @@ def store() -> list[dict]:
     if not items and size > 0:
         raise Fail(f"the deadline store read as empty but is not; nothing checked")
     return items
+
+
+def made_store() -> None:
+    """A joining machine's store, there once the check is through, empty if
+    no machine had a deadline: from then on a store that is not there is
+    unknown again. Made after the logs came in, never before, so nothing
+    reads it empty while the other machines' deadlines are on their way."""
+    path = STATE_HOME / "deadlines.tsv"
+    if path.is_file():
+        return
+    if DRY_RUN:
+        DRY.append(f"make an empty deadline store at {path}")
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(FileExistsError):
+        with open(path, "x"):
+            pass
 
 
 def load_ledger() -> dict:
@@ -245,6 +277,13 @@ def notes(cfg: dict) -> list[Path]:
 
 
 ANCHOR_END = re.compile(r"\^d(\d+)(\s*)$")
+LINK_RE = re.compile(r"\[\[([^#\]]+)#\^d\d+\]\]$")
+
+
+def note_here(cfg: dict, link: str) -> bool:
+    """Whether the daily note a deadline's link names is on this machine."""
+    m = LINK_RE.match(link)
+    return bool(m) and (Path(cfg["vault"]) / cfg["daily"]["dir"] / f"{m.group(1)}.md").is_file()
 
 
 def renumber(logs, items: list[dict], lines: dict, texts: dict, led: dict, open_stem: str, now: int,
@@ -299,9 +338,10 @@ def renumber(logs, items: list[dict], lines: dict, texts: dict, led: dict, open_
              "--status", rec.get("status") or "open", "--done-at", str(rec.get("done_at") or 0),
              "--grade", rec.get("grade") or "", "--project", rec.get("project") or "", "--link", rec.get("link") or "")
         first = dsync.kept(events, c)
+        at = time.time()
         logs._append([
-            {"at": now, "host": logs.host, "id": new, "set": dict({f: rec.get(f, "") for f in dsync.FIELDS}, removed=False)},
-            {"at": now, "host": logs.host, "id": i,
+            {"at": at, "host": logs.host, "id": new, "set": dict({f: rec.get(f, "") for f in dsync.FIELDS}, removed=False)},
+            {"at": at, "host": logs.host, "id": i,
              "set": dict(first, moved={"title": move["rec"].get("title", ""), "link": move["rec"].get("link", ""), "to": new})},
         ])
         logs.agreed(new, {f: rec.get(f, "") for f in dsync.FIELDS})
@@ -340,6 +380,8 @@ def check(cfg: dict, open_stem: str = "", now: int | None = None, waiting: set[s
                 continue
             lines[box["anchor"]] = {"file": f, "stem": f.stem, "line": box["line"], "box": box}
 
+    global JOINING
+    JOINING = not (STATE_HOME / "deadlines.synced.json").exists()
     items = store()
     led = load_ledger()
     out: dict = {"cancelled": [], "restored": [], "changed": [], "lines": [], "waiting": [], "stale": [], "hidden": [],
@@ -366,12 +408,22 @@ def check(cfg: dict, open_stem: str = "", now: int | None = None, waiting: set[s
         out["synced"].append(i)
     if out["synced"]:
         items = store()
+    # What came in is agreed now, and when it arrived: kept at once, not at
+    # the end. A step failing further on (the store busy, a note that will
+    # not write) forgot both, so the next check logged what it had taken in
+    # as this machine's own change, newer than the other machines' since,
+    # and undid them everywhere; and a deadline whose note was still on its
+    # way had lost its `arrived` and was cancelled everywhere (2026-11-30).
+    logs.save()
+    if out["synced"] or out["renumbered"]:
+        write_atomic(LEDGER, json.dumps(led, indent=2, ensure_ascii=False) + "\n")
     seen_ids = {d["id"] for d in items}
     # What this store once held and holds no more: removed here on purpose.
     removed = set(led.get("removed") or []) | {int(k) for k, v in led["deadlines"].items()
                                                if v.get("seen") and int(k) not in seen_ids}
     edits: dict[Path, dict[int, str]] = {}
     texts_before = {f: list(ls) for f, ls in texts.items()}
+    adopted: set[int] = set()
 
     def edit(where: dict, raw: str) -> None:
         texts[where["file"]][where["line"]] = raw
@@ -413,6 +465,13 @@ def check(cfg: dict, open_stem: str = "", now: int | None = None, waiting: set[s
                 # Just come from another machine, its note maybe not yet:
                 # the sync of the notes is given time before its line counts
                 # as gone.
+                continue
+            if not seen and rec.get("arrived") and not note_here(cfg, d.get("link") or ""):
+                # From another machine, never seen on a line here, and its
+                # note is not here at all: not arrived (a first sync of the
+                # vault still under way, a folder this machine leaves out),
+                # not gone. The machine that saw its line go cancels it, and
+                # that comes through the logs.
                 continue
             if seen or d.get("link"):
                 # It had a line, and no note holds its tag now.
@@ -570,6 +629,7 @@ def check(cfg: dict, open_stem: str = "", now: int | None = None, waiting: set[s
         track_due(rec, due, now)
         seen_ids.add(i)
         out["adopted"].append({"id": i, "title": box["title"]})
+        adopted.add(i)
 
     for f, changed in edits.items():
         # Read again and change only the lines meant: the note may have been
@@ -591,8 +651,13 @@ def check(cfg: dict, open_stem: str = "", now: int | None = None, waiting: set[s
     if top and top not in removed:
         pomo("reserve", str(top))
 
-    # What this check changed in the store goes into the log too.
-    logs.note_changes(store(), time.time())
+    # What this check changed in the store goes into the log too. A
+    # deadline adopted from its line goes in as a seed, weaker than any
+    # change: the machine that made it may have graded, hidden or ticked it
+    # since, in a log not here yet, and the line knows none of that.
+    logs.note_changes(store(), time.time(), weak=adopted)
+    if JOINING:
+        made_store()
     logs.save()
 
     for key in list(led["deadlines"]):

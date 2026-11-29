@@ -75,7 +75,7 @@ class Log:
         rows = []
         for f in sorted(self.folder.glob("*.jsonl")) if self.folder.is_dir() else []:
             try:
-                lines = f.read_text(errors="replace").splitlines()
+                lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
             except OSError:
                 continue
             for n, line in enumerate(lines):
@@ -110,7 +110,7 @@ class Log:
             cut = self.mine.is_file() and not self.mine.read_bytes().endswith(b"\n") and self.mine.stat().st_size > 0
         except OSError:
             cut = False
-        with open(self.mine, "a") as f:
+        with open(self.mine, "a", encoding="utf-8") as f:
             f.write(("\n" if cut else "") + "".join(json.dumps(t, ensure_ascii=False) + "\n" for t in new))
         return new
 

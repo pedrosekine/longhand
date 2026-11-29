@@ -26,6 +26,8 @@ import datetime as dt
 import json
 from pathlib import Path
 
+import dsync
+
 ITEMS = [("obstructive", "supportive"), ("complicated", "easy"), ("inefficient", "efficient"),
          ("confusing", "clear"), ("boring", "exciting"), ("not interesting", "interesting"),
          ("conventional", "inventive"), ("usual", "leading edge")]
@@ -43,7 +45,7 @@ def entries(folder: Path) -> list[dict]:
     out = []
     for f in sorted(folder.glob("*.jsonl")) if folder.is_dir() else []:
         try:
-            lines = f.read_text(errors="replace").splitlines()
+            lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
             continue
         for line in lines:
@@ -125,7 +127,5 @@ def save(folder: Path, host: str, today: dt.date, at: str, answers: list[int] | 
     e = {"week": week_of(today), "at": at, "host": host, "skipped": skipped}
     if not skipped:
         e["answers"] = answers
-    folder.mkdir(parents=True, exist_ok=True)
-    with open(folder / f"{host}.jsonl", "a") as f:
-        f.write(json.dumps(e, ensure_ascii=False) + "\n")
+    dsync.append_jsonl(folder / f"{host}.jsonl", [e])
     return e

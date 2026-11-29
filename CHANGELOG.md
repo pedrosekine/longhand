@@ -6,6 +6,21 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## Unreleased
 
+- Deadlines reach a computer set up afresh. One with no deadlines of its
+  own yet never took in the other computers' (the notes came, the
+  deadlines did not); now it takes them all in the first time Longhand
+  opens on it.
+- A Longhand left open picks up what you did on another computer when
+  you come back to its window, and every few minutes while it shows, not
+  only when you open a note.
+- A deadline whose note has not reached this computer yet waits for it,
+  instead of being cancelled on every computer.
+- Several rarer ways for computers to disagree about a deadline are
+  closed: a grade or tick given on one computer undone by another, two
+  deadlines with the same name in two courses taken for one, and a
+  computer set up again under its old name mixing its deadlines with its
+  old self's.
+
 ## v0.2.0 — 2026-11-29
 
 - Themes on macOS, Windows and Linux desktops: Settings → Theme. Each one
