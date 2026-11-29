@@ -42,12 +42,22 @@ MouseArea {
     var now = Date.now()
     if (wheel.phase === Qt.ScrollBegin) ts.begin()
     else if (wheel.phase === Qt.ScrollEnd) ts.end(now)
-    else ts.move(wheel.pixelDelta.y, now)
+    else {
+      // macOS glides on by itself after the lift (Qt.ScrollMomentum, its
+      // own inertia, as every Mac app scrolls): followed as it comes, with
+      // no glide of ours started at its end on top of it.
+      if (wheel.phase === Qt.ScrollMomentum) ts.gliding = true
+      ts.move(wheel.pixelDelta.y, now)
+    }
   }
+
+  // The system's own glide is under way (macOS): the end is its end.
+  property bool gliding: false
 
   function begin() {
     ts.flickable.cancelFlick()
     ts.samples = []
+    ts.gliding = false
   }
 
   function move(dy, now) {
@@ -67,7 +77,9 @@ MouseArea {
   function end(now) {
     var recent = ts.samples.filter(function (s) { return now - s.t <= ts.window })
     ts.samples = []
-    if (recent.length < 2) return
+    var glided = ts.gliding
+    ts.gliding = false
+    if (glided || recent.length < 2) return
     var span = Math.max(16, now - recent[0].t)
     var travel = 0
     for (var i = 0; i < recent.length; i++) travel += recent[i].dy

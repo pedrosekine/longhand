@@ -54,7 +54,10 @@ Window {
   // by — painted the page's paper and words, so it reads as the top of the
   // page and not as a second header over it; the private paper sinks it
   // too (windows/dwm.py). Hyprland draws no title bar at all.
-  function paintTitleBar() {
+  // The paper eases from one colour to the next (Page.qml): asked once a
+  // frame at most, not for every step of the animation and the text's too.
+  function paintTitleBar() { Qt.callLater(win.paintNow) }
+  function paintNow() {
     if (win.visible) Host.paintTitleBar(win, String(win.color), String(Commons.Color.foreground))
   }
   onColorChanged: win.paintTitleBar()
@@ -64,8 +67,12 @@ Window {
   }
 
   onVisibleChanged: {
-    if (visible) win.paintTitleBar()
+    if (visible) win.paintNow()
     if (!visible) return
+    // Opened from a Mac's menu bar or the Dock with another app in front:
+    // Longhand comes forward with it (Windows and Hyprland do that for a
+    // window shown).
+    Host.activateWindow()
     if (placed) { win.toScreenHere(); return }
     placed = true
     var g = Host.savedPlace(win.placeName)

@@ -338,7 +338,7 @@ class Host(QObject):
         """A popup by the clock with Windows 11's corners, shadow and edge
         (or macOS's floating popup level and shadow), asked each time it opens."""
         if MACOS:
-            took = _cocoa().configure_popup(window)
+            took = _cocoa().configure_popup(window)      # again on each resize: its shadow follows (KeyboardPanel)
         else:
             took = dwm.round_corners(dwm.native(window))
         FRAMES[window.title() or "popup"] = {"rounded": True, "took": took}
@@ -349,6 +349,40 @@ class Host(QObject):
         if MACOS:
             took = _cocoa().configure_overlay(window)
             FRAMES[window.title() or "overlay"] = {"overlay": True, "took": took}
+
+    @Slot()
+    def activateWindow(self):
+        """activateApp, for the page's window: where the person goes, so no
+        card going after it hands the keys back elsewhere."""
+        if MACOS:
+            _cocoa().activate_app(to_stay=True)
+
+    @Slot()
+    def activateApp(self):
+        """Longhand made the app in front, as a window of it opens to be
+        typed into (the overlay, a popup under the menu bar): on a Mac a
+        click on a menu bar item, or a global key, opens it with another app
+        still holding the keys, and a card that never gets them neither
+        takes typing nor goes away when the person clicks elsewhere. Windows
+        and Hyprland give a shown window the keys themselves."""
+        if MACOS:
+            _cocoa().activate_app()
+
+    @Slot()
+    def yieldFocus(self):
+        """The overlay or a popup went: with no other card of Longhand's
+        showing, the app that had the keys before gets them back (macOS;
+        cocoa.yield_focus). Windows and Hyprland do this themselves."""
+        if not MACOS:
+            return
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QGuiApplication
+        # Another card or the overlay still up keeps them (one card opened
+        # in the other's place); the page's window behind does not: it was
+        # not where the person was (cocoa.yield_focus).
+        cards = [w for w in QGuiApplication.allWindows() if w.isVisible() and (w.flags() & Qt.WindowType.Tool) == Qt.WindowType.Tool]
+        if not cards:
+            _cocoa().yield_focus()
 
     @Slot("QVariantList")
     def execDetached(self, command):

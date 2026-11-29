@@ -10,8 +10,10 @@ caller says it by osascript instead (macos/notify.py), which macOS shows as
 Script Editor's.
 
 macOS asks the person once whether Longhand may send notifications
-(`authorize`, at start). Until they have said yes (or once they say no),
-`post` hands over to `otherwise`: the caller says it as before.
+(`authorize`, at start). Until they have answered, `post` hands over to
+`otherwise`: the caller says it as before. Once they have said no, `refused`
+instead: no banner comes from elsewhere (Script Editor's, by osascript) in
+Longhand's place, only the bell, which they did not refuse.
 
 The timer's bell rides on its notification (`sound`): macOS keeps both
 quiet in a Focus. Nothing else tells an app a Focus is on: INFocusStatusCenter
@@ -41,11 +43,14 @@ BUNDLE_ID = "org.longhand.app"
 
 # UNAuthorizationOptions: an alert, and a sound (the timer's bell).
 SOUND, ALERT = 1 << 1, 1 << 2
-# UNAuthorizationStatus: allowed, or allowed quietly (provisional).
-AUTHORIZED, PROVISIONAL = 2, 3
+# UNAuthorizationStatus: not asked yet, refused, allowed, or allowed quietly
+# (provisional).
+NOT_DETERMINED, DENIED, AUTHORIZED, PROVISIONAL = 0, 1, 2, 3
 # UNNotificationPresentationOptions while Longhand is the app in front:
-# the banner and the list, as when it is not.
-PRESENT = (1 << 4) | (1 << 3)
+# the banner, the list and the sound, as when it is not. Without the sound
+# (1 << 1) the session's bell was silent while the page was being written
+# in, which is most of the time (2026-11-29).
+PRESENT = (1 << 4) | (1 << 3) | (1 << 1)
 
 _center = None
 _opened = None          # what a click on a notification does
@@ -98,9 +103,10 @@ def on_open(callback) -> None:
     _opened = callback
 
 
-def post(title: str, body: str, sound: str = "", otherwise=None) -> bool:
+def post(title: str, body: str, sound: str = "", otherwise=None, refused=None) -> bool:
     """A notification, `sound` (a file) its sound. macOS is asked first
-    whether Longhand may notify: if not (yet), `otherwise()` instead, on a
+    whether Longhand may notify: not yet asked, `otherwise()` instead;
+    refused, `refused()` (or `otherwise()` when none is given); both on a
     thread of macOS's. False when there is no centre to ask."""
     c = center()
     if not c:
@@ -110,8 +116,9 @@ def post(title: str, body: str, sound: str = "", otherwise=None) -> bool:
     def settled(settings):
         status = msg(ctypes.c_long)(settings, sel(b"authorizationStatus")) if settings else 0
         if status not in (AUTHORIZED, PROVISIONAL):
-            if otherwise:
-                otherwise()
+            then = refused if status == DENIED and refused else otherwise
+            if then:
+                then()
             return
         _add(c, title, body, sound)
     msg(None, ctypes.c_void_p)(c, sel(b"getNotificationSettingsWithCompletionHandler:"),

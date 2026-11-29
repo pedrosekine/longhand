@@ -382,7 +382,9 @@ BorderSurface {
             ? (page.keysListen.hypr
                 ? "press the key" + (page.keysListen.add ? " to add" : "") + ", with " + (page.onWindows ? "Win" : page.onMac ? "Ctrl" : "Super") + ", and " + (page.onMac ? "Opt, Cmd or Shift" : "Ctrl, Alt or Shift") + " if you want them · Esc keeps the old one"
                 : "press the key" + (page.keysListen.add ? " to add" : "") + ", with " + (page.onMac ? "Cmd, Opt, Shift or Ctrl" : "Ctrl, Alt, Shift or " + (page.onWindows ? "Win" : "Super")) + " if you want them · Esc keeps the old one")
-            : "↑↓ PgUp/PgDn move · Enter changes · Shift+Enter adds · Del resets · Shift+Del clears"
+            : "↑↓ PgUp/PgDn move · Enter changes · Shift+Enter adds · "
+              + (page.onMac ? Sc.show("Backspace") + " resets · " + Sc.show("Shift+Backspace") + " clears"
+                            : "Del resets · Shift+Del clears")
               + (page.keysUndo.length > 0 ? " · " + Sc.show("Ctrl+Z") + " undoes" : "")
               + " · type to find · Esc back"
           color: page.faint

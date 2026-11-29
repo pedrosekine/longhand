@@ -24,7 +24,7 @@ Item {
     name: "TouchScroll"
     when: windowShown
 
-    function init() { f.cancelFlick(); f.contentY = 3000; ts.samples = [] }
+    function init() { f.cancelFlick(); f.contentY = 3000; ts.samples = []; ts.gliding = false }
 
     function test_fingers_move_the_content_by_the_gain() {
       ts.begin()
@@ -60,6 +60,20 @@ Item {
       ts.move(-30, 1010)
       ts.end(1500)   // half a second still before lifting
       verify(!f.flicking)
+    }
+
+    // macOS glides on by itself after the lift (Qt.ScrollMomentum): its
+    // glide is followed as it comes, and none of ours is started at its end
+    // on top of it (2026-11-29).
+    function test_the_systems_own_glide_is_not_glided_again() {
+      ts.begin()
+      var t = Date.now()
+      for (var i = 0; i < 6; i++) ts.move(-30, t + i * 10)
+      ts.gliding = true                            // what onWheel sets on a ScrollMomentum
+      for (var j = 0; j < 4; j++) ts.move(-20, t + 60 + j * 10)
+      ts.end(t + 100)
+      verify(!f.flicking, "no glide of ours after the system's")
+      verify(!ts.gliding, "and the next scroll starts afresh")
     }
 
     function test_mouse_wheel_is_left_to_the_flickable() {

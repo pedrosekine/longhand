@@ -92,8 +92,12 @@ def login_path() -> list[str]:
 @functools.lru_cache(maxsize=1)
 def _shell_path() -> tuple[str, ...]:
     shell = os.environ.get("SHELL") or "/bin/zsh"
+    # The PATH as the environment has it, written by a program of its own
+    # (printenv), not by the shell: fish puts "$PATH" in words with spaces
+    # between them, not colons. `;` and printf are every shell's.
+    line = 'printf "\n__LONGHAND_PATH__"; /usr/bin/printenv PATH'
     try:
-        r = subprocess.run([shell, "-l", "-i", "-c", 'printf "\n__LONGHAND_PATH__%s\n" "$PATH"'],
+        r = subprocess.run([shell, "-l", "-i", "-c", line],
                            capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return ()
@@ -224,6 +228,16 @@ sys.exit(longhand_launch.host())
 """
 
 
+def framework_build() -> bool:
+    """Whether Longhand's Python is a framework build (python.org's
+    installer, Homebrew's python@3.x): one `own_python` cannot copy. uv's
+    Pythons are not."""
+    if os.environ.get("LONGHAND_FRAMEWORK_PYTHON") is not None:        # tests
+        return os.environ["LONGHAND_FRAMEWORK_PYTHON"] == "1"
+    import sysconfig
+    return bool(sysconfig.get_config_var("PYTHONFRAMEWORK"))
+
+
 def base_python() -> Path:
     """The interpreter the venv was made from, as a file (not a link)."""
     return Path(os.path.realpath(getattr(sys, "_base_executable", "") or sys.executable))
@@ -265,16 +279,24 @@ def own_python(contents: Path) -> bool:
     exe = contents / "MacOS" / APP_NAME
     tmp = exe.with_name(APP_NAME + ".tmp")
     res = contents / "Resources"
+    if framework_build():
+        # Its python3 starts another program (Python.app inside the
+        # framework), which would be the process macOS sees: not the
+        # bundle's own executable. Said by `longhand install` and the doctor.
+        for leftover in (exe, tmp, res / "boot.py", res / "sitecustomize.py"):
+            if leftover.is_file() and leftover.read_bytes()[:2] != b"#!":
+                leftover.unlink(missing_ok=True)
+        return False
     try:
         shutil.copy2(src, tmp)
         os.replace(tmp, exe)
         sites = venv_sites()
         (res / "sitecustomize.py").write_text(SITECUSTOMIZE, encoding="utf-8")
         # The timer's bell, where a notification finds its sound by name
-        # (usernotify.post).
+        # (usernotify.post), at the volume it rings at everywhere else.
         bell = REPO / "sounds" / "done.wav"
         if bell.is_file():
-            shutil.copy2(bell, res / bell.name)
+            quieter(bell, res / bell.name, BELL_VOLUME)
         (res / "boot.py").write_text(BOOT.format(sites=sites, venv_python=sys.executable, macos=str(HERE)),
                                      encoding="utf-8")
         for stale in (contents / "pyvenv.cfg", contents / "MacOS" / "longhand-python"):   # an earlier try's
@@ -290,6 +312,40 @@ def own_python(contents: Path) -> bool:
     for leftover in (exe, tmp, res / "boot.py", res / "sitecustomize.py"):
         leftover.unlink(missing_ok=True)
     return False
+
+
+# What the bell rings at elsewhere: pw-play --volume=0.6 on Omarchy, afplay
+# -v 0.6 here (play_sound.py). A notification's sound has no volume of its
+# own, it plays at the alert volume: so the copy in the bundle is made
+# quieter instead.
+BELL_VOLUME = 0.6
+
+
+def quieter(src: Path, dst: Path, volume: float) -> None:
+    """`src`, a 16-bit PCM WAV, written to `dst` at `volume` of its loudness;
+    copied as it is when it is anything else."""
+    import array
+    import wave
+    try:
+        with wave.open(str(src), "rb") as w:
+            params = w.getparams()
+            frames = w.readframes(params.nframes)
+        if params.sampwidth != 2 or params.comptype != "NONE":
+            raise wave.Error("not 16-bit PCM")
+        samples = array.array("h", frames)
+        if sys.byteorder == "big":
+            samples.byteswap()
+        for i, v in enumerate(samples):
+            samples[i] = int(v * volume)
+        if sys.byteorder == "big":
+            samples.byteswap()
+        tmp = dst.with_name(dst.name + ".tmp")
+        with wave.open(str(tmp), "wb") as out:
+            out.setparams(params)
+            out.writeframes(samples.tobytes())
+        os.replace(tmp, dst)
+    except (wave.Error, EOFError):
+        shutil.copy2(src, dst)
 
 
 def sign(bundle: Path) -> bool:
@@ -330,6 +386,24 @@ def app_runs_own_python() -> bool:
         return False
 
 
+def app_python_gone() -> str:
+    """What Longhand.app's own Python needs and no longer finds — the
+    standard library it was copied from (PYTHONHOME), the venv it was made
+    from — after that Python was upgraded or removed; "" when all is there
+    (or the app is a script)."""
+    try:
+        info = plistlib.loads((app_path() / "Contents" / "Info.plist").read_bytes())
+    except (OSError, ValueError):
+        return ""
+    home = (info.get("LSEnvironment") or {}).get("PYTHONHOME")
+    if home and not os.path.isdir(home):
+        return str(home)
+    venv = info.get("LonghandVenv")
+    if home and venv and not os.path.isfile(os.path.join(venv, "bin", "python")):
+        return str(venv)
+    return ""
+
+
 def write_app_bundle() -> Path:
     """Create or update `~/Applications/Longhand.app`."""
     bundle = app_path()
@@ -353,6 +427,10 @@ def write_app_bundle() -> Path:
         "CFBundleIconFile": "longhand.icns",
         "NSHighResolutionCapable": True,
         "LSMinimumSystemVersion": "13.0",
+        # No App Nap: with every window put away its timers would be put
+        # off, and the menu bar's minutes and the session's bell come late
+        # (cocoa.stay_awake says the same at start).
+        "NSAppSleepDisabled": True,
         # The venv this app was made from: `longhand` from that venv goes
         # through the app (longhand_launch.through_app).
         "LonghandVenv": sys.prefix,
@@ -384,6 +462,12 @@ def write_app_bundle() -> Path:
     return bundle
 
 
+def logs_dir() -> Path:
+    """Where Longhand started at login writes what it says (~/Library/Logs/
+    Longhand; beside the LaunchAgents folder a test gives)."""
+    return Path(os.environ.get("LONGHAND_LOGS") or launch_agents_dir().parent / "Logs" / "Longhand")
+
+
 def _is_real_launch_agents() -> bool:
     return not os.environ.get("LONGHAND_LAUNCH_AGENTS") and sys.platform == "darwin"
 
@@ -406,12 +490,18 @@ def set_autostart(on: bool) -> None:
     else:
         argv = [*launcher_argv(), "--tray"]
         env = {"PATH": _default_path_env(), "PYTHONUTF8": "1"}
+    # What it says reaches a file, not nowhere: a Longhand that fails at
+    # login says why there (launchd makes the file, not the folder).
+    logs = logs_dir()
+    logs.mkdir(parents=True, exist_ok=True)
     data = {
         "Label": AGENT_LABEL,
         "ProgramArguments": argv,
         "RunAtLoad": True,
         "KeepAlive": False,
         "EnvironmentVariables": env,
+        "StandardOutPath": str(logs / "longhand.log"),
+        "StandardErrorPath": str(logs / "longhand.log"),
     }
     tmp = plist.with_name(plist.name + ".tmp")
     tmp.write_bytes(plistlib.dumps(data))
@@ -419,8 +509,19 @@ def set_autostart(on: bool) -> None:
     if _is_real_launch_agents():
         subprocess.run(["launchctl", "bootout", f"gui/{uid}", str(plist)],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-        subprocess.run(["launchctl", "bootstrap", f"gui/{uid}", str(plist)],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        # The Longhand it stopped is still saving and quitting for a moment
+        # (SIGTERM, longhand_host.quit_on_term), and until it is gone launchd
+        # refuses the new one ("Bootstrap failed: 5: Input/output error").
+        import time
+        for _ in range(20):
+            r = subprocess.run(["launchctl", "bootstrap", f"gui/{uid}", str(plist)],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, check=False)
+            if r.returncode == 0:
+                break
+            time.sleep(0.25)
+        else:
+            print(f"longhand: launchctl did not load {plist.name}: {r.stderr.strip()} — "
+                  "it starts at the next login", file=sys.stderr)
 
 
 def autostart() -> str:
@@ -503,7 +604,9 @@ def install(with_autostart: bool = True, out=None, with_path: bool = True) -> in
         say(f"commands → not linked (--no-path): they are in {Path(sys.executable).parent}")
     bundle = write_app_bundle()
     say(f"Applications → {bundle}" + ("" if app_runs_own_python()
-        else " (starts the venv's Python: notifications come from Script Editor, the Dock says Python)"))
+        else " (starts the venv's Python: notifications come from Script Editor, the Dock says Python"
+             + ("; it is a framework build (Homebrew's or python.org's): make .venv with uv for Longhand's own"
+                if framework_build() else "") + ")"))
     set_autostart(with_autostart)
     say(f"at login → {launch_agent_path()}" if with_autostart else "at login → not started (--no-autostart)")
     return 0
@@ -514,12 +617,44 @@ def uninstall(out=None) -> int:
     if sys.platform != "darwin" and not os.environ.get("LONGHAND_APPS_DIR"):
         say("longhand uninstall (macos) is for macOS")
         return 2
+    # The Longhand running goes first (what is typed is saved as it quits),
+    # then what starts it at login, then the app it runs from.
+    if quit_running():
+        say("quit the Longhand running")
+    if autostart():
+        set_autostart(False)
+        say(f"removed {launch_agent_path()}")
     bundle = app_path()
     if bundle.exists():
         shutil.rmtree(bundle)
         say(f"removed {bundle}")
-    if autostart():
-        set_autostart(False)
-        say(f"removed {launch_agent_path()}")
     remove_commands(say)
     return 0
+
+
+def quit_running(wait: float = 5.0) -> bool:
+    """Ask the Longhand running for this config to quit (its socket,
+    notify.instance_name), and wait until it is gone; False when none ran."""
+    import json
+    import socket
+    import time
+    # macos/notify.py by its path: windows/ has a notify.py too, which may
+    # be the one imported by that name (longhand_host.mac_module).
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("longhand_macos_notify_for_quit", HERE / "notify.py")
+    notify = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(notify)
+    path = notify.instance_name()
+    if not os.path.exists(path):
+        return False
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(1.0)
+            s.connect(path)
+            s.sendall((json.dumps({"do": "quit"}) + "\n").encode("utf-8"))
+    except OSError:
+        return False
+    until = time.monotonic() + wait
+    while os.path.exists(path) and time.monotonic() < until:
+        time.sleep(0.1)
+    return True

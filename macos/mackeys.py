@@ -211,6 +211,8 @@ def _load_carbon():
         cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
         carbon.TISCopyCurrentKeyboardLayoutInputSource.argtypes = ()
         carbon.TISCopyCurrentKeyboardLayoutInputSource.restype = ctypes.c_void_p
+        carbon.TISCopyCurrentASCIICapableKeyboardLayoutInputSource.argtypes = ()
+        carbon.TISCopyCurrentASCIICapableKeyboardLayoutInputSource.restype = ctypes.c_void_p
         carbon.TISGetInputSourceProperty.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
         carbon.TISGetInputSourceProperty.restype = ctypes.c_void_p
         carbon.LMGetKbdType.argtypes = ()
@@ -269,13 +271,21 @@ def _scan_active_layout() -> dict[str, tuple[int, int]]:
     carbon, cf = _load_carbon()
     if not carbon:
         return {}
+    prop_key = ctypes.c_void_p.in_dll(carbon, "kTISPropertyUnicodeKeyLayoutData")
     src = carbon.TISCopyCurrentKeyboardLayoutInputSource()
+    data = carbon.TISGetInputSourceProperty(src, prop_key) if src else None
+    if not data:
+        # An input method's (Japanese, Chinese, Korean) layout has no key
+        # table of its own: the keys are those of the ASCII layout it types
+        # Latin letters with, as AppKit takes a shortcut's keys from it.
+        if src:
+            cf.CFRelease(src)
+        src = carbon.TISCopyCurrentASCIICapableKeyboardLayoutInputSource()
+        data = carbon.TISGetInputSourceProperty(src, prop_key) if src else None
     if not src:
         return {}
     mapping: dict[str, tuple[int, int]] = {}
     try:
-        prop_key = ctypes.c_void_p.in_dll(carbon, "kTISPropertyUnicodeKeyLayoutData")
-        data = carbon.TISGetInputSourceProperty(src, prop_key)
         if not data:
             return {}
         ptr = cf.CFDataGetBytePtr(data)

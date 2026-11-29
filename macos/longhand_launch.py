@@ -84,12 +84,14 @@ def through_app() -> None:
     Longhand, whose notifications are the app's (2026-11-29). The app's
     Python is started as macOS starts it (Info.plist's LSEnvironment), the
     arguments in LONGHAND_ARGS. Not for install and uninstall, which rewrite
-    the app, nor for a `--check` run. Returns only when it does not."""
+    the app, nor for a `--check` run. Returns only when it does not.
+    Called by longhand_host.main once the arguments are read (`--help` is
+    answered before it) and no Longhand answered on the socket (`longhand quit`
+    and a second `longhand` never start the app)."""
     if os.environ.get("LONGHAND_IN_APP") or os.environ.get("LONGHAND_NO_APP"):
         return
     if any(a in ("install", "uninstall", "--check") for a in sys.argv[1:]):
         return
-    import json
     import plistlib
     apps = Path(os.environ.get("LONGHAND_APPS_DIR") or Path.home() / "Applications")
     contents = apps / "Longhand.app" / "Contents"
@@ -104,11 +106,27 @@ def through_app() -> None:
         return
     if os.path.realpath(made_from) != os.path.realpath(sys.prefix):
         return
-    os.execve(str(exe), [str(exe)], {**os.environ, **env, "LONGHAND_ARGS": json.dumps(sys.argv[1:])})
+    os.execve(str(exe), [str(exe)], app_environment(env, sys.argv[1:]))
+
+
+def app_environment(env: dict, args: list[str]) -> dict:
+    """The terminal's environment with the app's over it, but one PATH: the
+    app's first (what Longhand finds at login, where it was installed), then
+    what this terminal has that it has not — a tool installed since, found
+    as the terminal finds it (2026-11-29: the app's PATH replaced the
+    terminal's)."""
+    import json
+    merged = {**os.environ, **env, "LONGHAND_ARGS": json.dumps(args)}
+    ours = [p for p in str(env.get("PATH") or "").split(os.pathsep) if p]
+    theirs = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p and p not in ours]
+    if ours or theirs:
+        merged["PATH"] = os.pathsep.join(ours + theirs)
+    return merged
 
 
 def host() -> int:
-    through_app()
+    # `longhand` becomes Longhand.app once it has parsed what was asked and
+    # found no Longhand running (longhand_host.main, through_app).
     surroundings()
     sys.path.insert(0, str(HERE))
     sys.path.insert(0, str(REPO / "windows"))

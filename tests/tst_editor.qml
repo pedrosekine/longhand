@@ -1459,6 +1459,30 @@ after")
       verify(ed.spanning)
       keyClick("#", Qt.AltModifier)
       compare(ed.text, "\nal#ta\nnext")
+      // The Control key's letters, Cocoa's (Qt's Meta on a Mac): ⌃N and ⌃P
+      // go from line to line of the note, which are fields of their own;
+      // ⌃E and ⌃A the line's ends; ⌃K the rest of the line, ⌃H a character.
+      start("\nalpha\nbeta\nnext", 2)
+      keyClick(Qt.Key_N, Qt.MetaModifier)
+      compare(ed.focusedRow, 2)
+      keyClick(Qt.Key_P, Qt.MetaModifier)
+      compare(ed.focusedRow, 1)
+      keyClick(Qt.Key_E, Qt.MetaModifier)
+      compare(Rows.columnIn(ed.rows[1], ed.cursorPosition), "alpha".length)
+      keyClick(Qt.Key_A, Qt.MetaModifier)
+      compare(Rows.columnIn(ed.rows[1], ed.cursorPosition), 0)
+      ed.setCursor(ed.rows[1].start + 2, true)
+      keyClick(Qt.Key_K, Qt.MetaModifier)
+      compare(ed.text, "\nal\nbeta\nnext")
+      keyClick(Qt.Key_H, Qt.MetaModifier)
+      compare(ed.text, "\na\nbeta\nnext")
+      keyClick(Qt.Key_B, Qt.MetaModifier)
+      compare(Rows.columnIn(ed.rows[1], ed.cursorPosition), 0)
+      keyClick(Qt.Key_F, Qt.MetaModifier)
+      compare(Rows.columnIn(ed.rows[1], ed.cursorPosition), 1)
+      keyClick(Qt.Key_B, Qt.MetaModifier)
+      keyClick(Qt.Key_D, Qt.MetaModifier)
+      compare(ed.text, "\n\nbeta\nnext")
     }
 
     function test_ctrl_shift_end_still_reaches_the_note_end() {

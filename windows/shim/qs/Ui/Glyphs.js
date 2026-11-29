@@ -11,11 +11,13 @@ var OWN = {
   "": ""    // back to the start
 }
 
+// Each with U+FE0E, text presentation: without it CoreText may draw ▶ ⏸ ⏭
+// from Apple Color Emoji, blue tiles among the card's grey text.
 var UNICODE = {
-  "": "▶",   // play
-  "": "⏸",   // pause
-  "": "⏭",   // on to the next
-  "": "↻"    // back to the start
+  "": "▶\uFE0E",   // play
+  "": "⏸\uFE0E",   // pause
+  "": "⏭\uFE0E",   // on to the next
+  "": "↻\uFE0E"    // back to the start
 }
 
 function face(families) {

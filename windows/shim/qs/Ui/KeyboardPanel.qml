@@ -95,8 +95,14 @@ Window {
   color: "transparent"
   width: Math.max(1, contentWidth)
   height: Math.max(1, contentHeight)
-  onWidthChanged: if (visible) place()
-  onHeightChanged: if (visible) place()
+  onWidthChanged: if (visible) root.resized()
+  onHeightChanged: if (visible) root.resized()
+  // Placed again at its new size; on a Mac its shadow drawn again too, or
+  // it kept the card's old shape (cocoa.configure_popup).
+  function resized() {
+    root.place()
+    if (Qt.platform.os === "osx") Host.roundCorners(root)
+  }
 
   onOpenChanged: {
     if (root.open) {
@@ -110,6 +116,10 @@ Window {
       // behind it, as the clock's own flyout does beside it.
       Host.roundCorners(root)
       rePlace.restart()
+      // A Mac's menu bar item is clicked with another app holding the keys:
+      // Longhand comes to the front first, or the card never had them (no
+      // typing, and no going away on a click elsewhere).
+      Host.activateApp()
       root.raise()
       root.requestActivate()
       // The keys to the widget's key catcher, unless the widget has already
@@ -117,7 +127,13 @@ Window {
       // Asked of the items themselves: the window may not be the active one
       // yet, and until it is it names no item as having the keys.
       Qt.callLater(function () { if (root.focusTarget && !root.holdsFocus(root.focusTarget)) root.focusTarget.forceActiveFocus() })
-    } else root.hide()
+    } else {
+      root.hide()
+      // Put away with nothing else of Longhand's showing: the keys go back
+      // to the app that had them (macOS; the other systems do it). Later,
+      // so the other card, opened in its place, is showing by then.
+      Qt.callLater(Host.yieldFocus)
+    }
   }
   function holdsFocus(item) {
     if (item.focus) return true

@@ -44,7 +44,7 @@ def _activate_macos() -> None:
     if str(MACOS_DIR) not in sys.path:
         sys.path.insert(0, str(MACOS_DIR))
     import cocoa
-    cocoa.activate_app()
+    cocoa.activate_app(to_stay=True)      # the page's window: where the person goes, nothing given back
 
 # The host's keys (hotkeys.Keys), set when it registers them.
 KEYS = None

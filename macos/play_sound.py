@@ -1,7 +1,10 @@
 """One short sound, played and done: what `pw-play --volume=0.6 file` is on
 Omarchy, and never while Focus / Do Not Disturb is active on macOS.
 
-    play_sound.py [--volume 0.6] FILE
+    play_sound.py [--volume 0.6] [--force] FILE
+
+`--force`: a sound asked for by hand (Settings' "hear it"), played in a
+Focus too, as the page plays it on Omarchy without asking the shell.
 
 Uses macOS's built-in `/usr/bin/afplay -v <volume>`. Checks Focus / Do Not
 Disturb in `~/Library/DoNotDisturb/DB/Assertions.json` (fail-open if macOS
@@ -69,6 +72,9 @@ def main(argv: list[str]) -> int:
         except ValueError:
             pass
         argv = argv[2:]
+    force = bool(argv) and argv[0] == "--force"
+    if force:
+        argv = argv[1:]
     if not argv:
         return 2
     path = path_of(argv[0])
@@ -77,7 +83,7 @@ def main(argv: list[str]) -> int:
         with open(log, "a", encoding="utf-8", newline="\n") as f:
             f.write(path + "\n")
         return 0
-    if silenced():
+    if os.environ.get("LONGHAND_SILENT") or (not force and silenced()):
         return 0
     if sys.platform != "darwin":
         return 2

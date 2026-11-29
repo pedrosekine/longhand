@@ -10,7 +10,7 @@ import QtQuick
 //   arrows, h j k l         moveRequested(dx, dy)
 //   Enter                   returnRequested, then activateRequested(modifiers)
 //   Space                   activateRequested(modifiers)
-//   Delete, x               deleteRequested
+//   Delete, x, ⌫ on a Mac    deleteRequested
 //   any other one character textKey(text, modifiers)
 //
 // It hears a key before what is inside it does. `blocked` lets every key
@@ -68,7 +68,9 @@ Item {
       root.activateRequested(event.modifiers)
     }
     else if (event.key === Qt.Key_Space) root.activateRequested(event.modifiers)
-    else if (event.key === Qt.Key_Delete || event.text === "x" || event.text === "X") root.deleteRequested()
+    // A MacBook's delete key is Backspace (Del is Fn+⌫).
+    else if (event.key === Qt.Key_Delete || (event.key === Qt.Key_Backspace && Qt.platform.os === "osx")
+             || event.text === "x" || event.text === "X") root.deleteRequested()
     else {
       // Not a key of this one's: a popup may still read it by its text,
       // and its own Keys handler sees it after this.
