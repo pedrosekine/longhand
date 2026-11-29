@@ -3691,10 +3691,56 @@ Item {
     agent.reload()
     svc.openToday()
     Qt.callLater(editor.focusNote)
-    // The one thing worth knowing on the first page, said once in the
-    // status line, gone with the next word: the keys are shown on the
-    // things they act on while Ctrl is held (KeyBadge.qml).
+    // The one thing about the keys worth knowing on the first page, said
+    // once in the status line, gone with the next word: the keys are shown
+    // on the things they act on while Ctrl is held (KeyBadge.qml).
     root.showHint("ready · hold " + (root.onMac ? "⌘" : "Ctrl") + " to see the keys, " + root.keyName("keys") + " for all of them")
+    // The rest of what a newcomer needs goes in the empty note itself, as
+    // its welcome (below). The keys that open the page from anywhere are
+    // read as the keys sheet reads them: Hyprland's, Windows' or macOS's.
+    root.welcome = true
+    root.savePageState()
+    root.hypr(["state"])
+  }
+
+  // The first note's welcome (2026-11-29, the first five minutes): faint
+  // words where the empty note is, on today's note after the first run,
+  // until the first thing is typed (kept in page.json, so it outlasts a
+  // restart but never comes back). Not in the status line: that is one
+  // line in the accent that goes after 6 s, and two or three of them in
+  // turn would be a tour; in the note the words wait to be read, cover
+  // nothing, and go with the first key, so they never stand in the way of
+  // the hand (docs/hints.md: help for the hand that is moving). Never in
+  // the note's text, so never written to the file.
+  property bool welcome: false
+  readonly property bool welcomeShown: root.welcome && !svc.needsSetup && svc.ready && svc.isToday && root.dayNote
+    && !svc.readOnly && !root.pdfShown && editor.text.trim() === ""
+  readonly property string welcomeWrite: "Write anything. It is saved as you type."
+  // With a model: how to ask, and that the agent knows Longhand itself
+  // (agent/manual.md goes with a block that asks how).
+  readonly property string welcomeAsk: !svc.agentModel ? ""
+    : root.keyName("ask") + " on a line asks the agent. One ending in ? or a box (- [ ] ) is answered in the margin; "
+      + "ask it how anything in Longhand works, too."
+  // The keys that open the page from anywhere, as the system has them; on
+  // Omarchy without them, where they are given. On Windows, where the
+  // tray hides its icons.
+  readonly property string welcomeKeys: {
+    var st = root.hyprKeys, acts = st && st.actions ? st.actions : []
+    var keyOf = function (id) {
+      var a = acts.filter(function (x) { return x.id === id })[0]
+      return a && a.keys && a.keys.length ? Sc.show(a.keys[0]) : ""
+    }
+    var p = keyOf("page"), w = keyOf("alongside")
+    var out = p !== "" ? p + " opens Longhand from anywhere" + (w !== "" ? ", " + w + " as a window" : "") + "."
+      : !root.onMac && !root.onWindows && st ? "The keys sheet's last row (" + root.keyName("keys") + ") gives Longhand keys to open it from anywhere."
+      : ""
+    if (root.onWindows) out += (out !== "" ? " " : "") + "Longhand's icons in the taskbar may be under its ^ arrow."
+    return out
+  }
+  function welcomeSeen() {
+    if (!root.welcome) return
+    root.welcome = false
+    root.savePageState()
   }
   // While the first run asks (SetupSheet.qml), only the window's keys reach
   // the page: no pane opens over a page with no notes yet (2026-11-29:
@@ -3904,7 +3950,8 @@ Item {
 
   function savePageState() {
     zoomFile.setText(JSON.stringify({ zoom: root.zoom, dashSeen: root.dashSeenId, chatSeen: root.chatSeen,
-                                      dashLens: root.dashLens, dashOrder: root.dashOrder, dashFolds: root.dashFolds }) + "\n")
+                                      dashLens: root.dashLens, dashOrder: root.dashOrder, dashFolds: root.dashFolds,
+                                      welcome: root.welcome ? true : undefined }) + "\n")
   }
 
   // The global keys: the page itself and where you are in it, wherever the
@@ -6598,9 +6645,13 @@ Item {
     root.hyprUndoing = false
     root.hyprBefore = null
     var listening = !!root.keysListen && root.keysListen.hypr
+    // The first run's keys' question asked for it (SetupSheet.qml): told
+    // once the state is the page's, so the first page reads the new keys.
+    var forSetup = kind === "adopt" && setupSheet.binding
     if (!st) {
       if (listening) root.stopListening()
       root.keysNote = "could not reach " + Sc.systemName + "'s keys"
+      if (forSetup) setupSheet.keysAdopted(null)
       return
     }
     var cur = root.keyRows[root.keysFocus]
@@ -6635,6 +6686,7 @@ Item {
     }
     if (root.keysListen && root.keysListen.hypr) root.hyprListen(true)   // a reload ends the submap
     root.keepKeyRow(wantId, wasIdx)
+    if (forSetup) setupSheet.keysAdopted(st)
   }
 
   // Letting the page keep the six is asked once, in words, and done on a
@@ -11641,6 +11693,7 @@ Item {
         if (st.chatSeen && typeof st.chatSeen === "object") root.chatSeen = st.chatSeen
         if (Array.isArray(st.dashLens)) root.dashLens = st.dashLens.filter(function (t) { return typeof t === "string" })
         if (root.dashOrders.indexOf(st.dashOrder) >= 0) root.dashOrder = st.dashOrder
+        if (st.welcome === true) root.welcome = true     // never put out by a read: only by typing
         // A month gone by takes its band's fold with it.
         if (st.dashFolds && typeof st.dashFolds === "object") {
           var folds = {}, month = "m" + Qt.formatDate(new Date(), "yyyy-MM")
@@ -13132,6 +13185,7 @@ Item {
               if (root.applying) { root.restoreAuthors(text); root.restoreThreads(text); return }
               root.carryAuthors(text)
               root.carryThreads(text)
+              root.welcomeSeen()
               svc.markPending(text)
               saveTimer.restart()
               if (root.quiet) return
@@ -13139,6 +13193,41 @@ Item {
               root.tickedCount = Queue.countTicked(text)
               root.scheduleRepaint()
               Qt.callLater(root.updateMention)
+            }
+          }
+
+          // The first note's welcome (welcomeShown, above): over the empty
+          // note's first line and below it, faint, taking no click.
+          Column {
+            id: welcomeNote
+            visible: root.welcomeShown
+            x: root.gutter
+            y: editor.y
+            width: editor.width
+            spacing: root.sp(10)
+            Text {
+              width: parent.width
+              textFormat: Text.PlainText
+              wrapMode: Text.WordWrap
+              text: root.welcomeWrite
+              color: root.faint
+              font.family: root.fontFamily
+              font.styleName: root.fontStyle
+              font.pixelSize: root.textSize
+            }
+            Repeater {
+              model: [root.welcomeAsk, root.welcomeKeys].filter(function (t) { return t !== "" })
+              Text {
+                required property string modelData
+                width: welcomeNote.width
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                text: modelData
+                color: root.faint
+                font.family: root.fontFamily
+                font.styleName: root.fontStyle
+                font.pixelSize: root.fs(Style.font.bodySmall)
+              }
             }
           }
 
