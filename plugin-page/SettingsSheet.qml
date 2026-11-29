@@ -362,8 +362,12 @@ BorderSurface {
 
         Item { width: 1; height: page.sp(22) }
 
-        // The agent: what runs, whether it has passed its evals, and the
-        // week's review — the improvement loop, seen.
+        // The agent: which model answers first, then what it knows, may do
+        // and search, the week's check-in, and — once it has eval cases or
+        // a check has run — whether its instructions passed them, and the
+        // week's review: the improvement loop, seen. On day one that loop
+        // led the section in eval words a newcomer could not read
+        // (2026-11-29, the sheet looked at).
         Text {
           textFormat: Text.PlainText
           text: "The agent"
@@ -371,33 +375,6 @@ BorderSurface {
           font.family: page.fontFamily
           font.styleName: page.fontStyle
           font.pixelSize: page.fs(Style.font.body)
-        }
-        Text {
-          width: parent.width
-          textFormat: Text.PlainText
-          wrapMode: Text.WordWrap
-          text: "Its instructions change only by an edit you make, checked first against its eval cases "
-            + "(longhand-agent eval run). Rate its replies in the margin; the weekly review collects what missed."
-          color: page.faint
-          font.family: page.fontFamily
-          font.styleName: page.fontStyle
-          font.pixelSize: page.fs(Style.font.bodySmall)
-        }
-        Repeater {
-          model: ["margin", "plan"]
-          Text {
-            required property var modelData
-            width: parent.width
-            visible: text !== ""
-            textFormat: Text.PlainText
-            wrapMode: Text.WordWrap
-            text: page.sayEvalState(modelData)
-            // Only a failure is urgent: never checked is how it starts.
-            color: text.indexOf("failed") >= 0 ? page.urgent : text.indexOf("passed") >= 0 ? page.dim : page.faint
-            font.family: page.fontFamily
-            font.styleName: page.fontStyle
-            font.pixelSize: page.fs(Style.font.bodySmall)
-          }
         }
         // Which model answers, or none (2026-11-29): the first run's
         // question again, so its "not now" is never for good.
@@ -562,6 +539,37 @@ BorderSurface {
               onClicked: { page.settingsFocus = page.settingsAt("checkin"); page.openCheckin(false) }
               Tip { host: page; shown: parent.containsMouse; text: page.tip("How Longhand feels: eight answers, once a week, and the weeks so far", "settingsChange") }
             }
+          }
+        }
+        // Whether its instructions passed their eval cases: only once
+        // there are cases, or a check has run.
+        Text {
+          visible: page.evalsKnown
+          width: parent.width
+          topPadding: page.sp(6)
+          textFormat: Text.PlainText
+          wrapMode: Text.WordWrap
+          text: "Its instructions change only by an edit you make, checked first against its eval cases "
+            + "(longhand-agent eval run). Rate its replies beside the note; the weekly review collects what missed."
+          color: page.faint
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.bodySmall)
+        }
+        Repeater {
+          model: page.evalsKnown ? ["margin", "plan"] : []
+          Text {
+            required property var modelData
+            width: parent.width
+            visible: text !== ""
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            text: page.sayEvalState(modelData)
+            // Only a failure is urgent: not checked yet is how it starts.
+            color: text.indexOf("failed") >= 0 ? page.urgent : text.indexOf("passed") >= 0 ? page.dim : page.faint
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.bodySmall)
           }
         }
         // The week's review, a row ↑↓ reach, read in the sheet.

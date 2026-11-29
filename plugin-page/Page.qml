@@ -3691,13 +3691,12 @@ Item {
     agent.reload()
     svc.openToday()
     Qt.callLater(editor.focusNote)
-    // The one thing about the keys worth knowing on the first page, said
-    // once in the status line, gone with the next word: the keys are shown
-    // on the things they act on while Ctrl is held (KeyBadge.qml).
-    root.showHint("ready · hold " + (root.onMac ? "⌘" : "Ctrl") + " to see the keys, " + root.keyName("keys") + " for all of them")
-    // The rest of what a newcomer needs goes in the empty note itself, as
-    // its welcome (below). The keys that open the page from anywhere are
-    // read as the keys sheet reads them: Hyprland's, Windows' or macOS's.
+    // What a newcomer needs goes in the empty note itself, as its welcome
+    // (below), the held Ctrl's keys too: said in the status line, it was
+    // cut off in the window and pushed the date out, and gone after 6 s
+    // (2026-11-29, the sheet looked at). The keys that open the page from
+    // anywhere are read as the keys sheet reads them: Hyprland's, Windows'
+    // or macOS's.
     root.welcome = true
     root.savePageState()
     root.hypr(["state"])
@@ -3716,11 +3715,17 @@ Item {
   readonly property bool welcomeShown: root.welcome && !svc.needsSetup && svc.ready && svc.isToday && root.dayNote
     && !svc.readOnly && !root.pdfShown && editor.text.trim() === ""
   readonly property string welcomeWrite: "Write anything. It is saved as you type."
-  // With a model: how to ask, and that the agent knows Longhand itself
-  // (agent/manual.md goes with a block that asks how).
-  readonly property string welcomeAsk: !svc.agentModel ? ""
-    : root.keyName("ask") + " on a line asks the agent. One ending in ? or a box (- [ ] ) is answered in the margin; "
-      + "ask it how anything in Longhand works, too."
+  // With a model: how to ask, that the agent knows Longhand itself
+  // (agent/manual.md goes with a block that asks how), and what asking
+  // sends. Without one: that it is off, and where it is turned on.
+  readonly property string welcomeAsk: !svc.agentModel ? "The agent is off; Settings → the model turns it on."
+    : root.keyName("ask") + " asks the agent about a line; a question or a to-do gets its answer beside the note. "
+      + "Ask it how anything in Longhand works."
+  readonly property string welcomePrivate: !svc.agentModel ? ""
+    : "Asking, and opening the page, sends today's note (not its private parts); what it learns about you is in Settings → what it knows."
+  // The keyboard's own help (KeyBadge.qml), once, where it waits to be read.
+  readonly property string welcomeHold: "Hold " + (root.onMac ? "Cmd" : "Ctrl") + " to see the keys on everything; "
+    + root.keyName("keys") + " lists them all."
   // The keys that open the page from anywhere, as the system has them; on
   // Omarchy without them, where they are given. On Windows, where the
   // tray hides its icons.
@@ -5686,8 +5691,8 @@ Item {
     var d = root.checkinData
     if (!d) return root.sayUnread("checkin")
     var last = d.weeks.length > 0 ? d.weeks[d.weeks.length - 1] : null
-    return d.due ? "this week: not answered yet" + (last && !last.skipped ? " · last: practical " + root.signed(last.pragmatic) + ", pleasant " + root.signed(last.hedonic) : "")
-      : last.skipped ? "this week: skipped" : "this week: practical " + root.signed(last.pragmatic) + " · pleasant " + root.signed(last.hedonic)
+    return d.due ? "This week: not answered yet" + (last && !last.skipped ? " · last: practical " + root.signed(last.pragmatic) + ", pleasant " + root.signed(last.hedonic) : "")
+      : last.skipped ? "This week: skipped" : "This week: practical " + root.signed(last.pragmatic) + " · pleasant " + root.signed(last.hedonic)
   }
 
   // Which model answers (Settings → The agent, 2026-11-29): the first
@@ -11385,13 +11390,23 @@ Item {
     id: agentChecksProc
     stdout: StdioCollector { onStreamFinished: { try { root.agentChecks = JSON.parse(text) } catch (e) { root.agentChecks = null } } }
   }
+  // Whether Settings speaks of evals at all: once there are eval cases, or
+  // a prompt has been checked against them. Before, "never checked" led
+  // The agent's section on day one (2026-11-29).
+  readonly property bool evalsKnown: {
+    var c = root.agentChecks
+    if (!c) return false
+    var n = c.cases || {}
+    for (var k in n) if (n[k] > 0) return true
+    return (c.rows || []).some(function (r) { return r.checked === "passed" || r.checked === "failed" })
+  }
   function sayEvalState(job) {
     var c = root.agentChecks
     if (!c) return ""
     var row = c.rows.filter(function (r) { return r.job === job && r.prompts === "installed" })[0]
     if (!row) return ""
     return (job === "margin" ? "Replies" : "Planning") + " · " + row.model + " · "
-      + (row.checked === "passed" ? "passed its evals" : row.checked === "failed" ? "failed its last evals" : "never checked")
+      + (row.checked === "passed" ? "passed its evals" : row.checked === "failed" ? "failed its last evals" : "not checked yet")
   }
 
   Process {
@@ -11991,7 +12006,7 @@ Item {
           // agent answered or that something waits (docs/brand/README.md).
           LogoMark {
             id: seal
-            visible: !svc.needsSetup
+            visible: !svc.needsSetup && !setupSheet.visible     // the sheet has its own, over its name
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: dateText.verticalCenter
             width: Math.round(dateText.implicitHeight * 1.05)
@@ -12642,8 +12657,12 @@ Item {
           svc: svc
           anchors.top: searchBar.bottom
           anchors.topMargin: root.sp(24)
+          // Wider than the note's column by its selection bar's reach, so
+          // its words stay in line with the note's (SetupSheet.qml, inset).
           anchors.left: parent.left
+          anchors.leftMargin: -root.sp(10)
           anchors.right: parent.right
+          anchors.rightMargin: -root.sp(10)
           anchors.bottom: parent.bottom
           onDone: root.setupPending = true
         }
@@ -13223,9 +13242,11 @@ Item {
           Column {
             id: welcomeNote
             visible: root.welcomeShown
-            x: root.gutter
+            // Just past the caret, which blinks where the first letter
+            // typed will go: on it, it cut into the W (2026-11-29).
+            x: root.gutter + root.sp(4)
             y: editor.y
-            width: editor.width
+            width: editor.width - root.sp(4)
             spacing: root.sp(10)
             Text {
               width: parent.width
@@ -13238,7 +13259,7 @@ Item {
               font.pixelSize: root.textSize
             }
             Repeater {
-              model: [root.welcomeAsk, root.welcomeKeys].filter(function (t) { return t !== "" })
+              model: [root.welcomeAsk, root.welcomePrivate, root.welcomeHold, root.welcomeKeys].filter(function (t) { return t !== "" })
               Text {
                 required property string modelData
                 width: welcomeNote.width

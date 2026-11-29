@@ -57,8 +57,12 @@ BorderSurface {
         shown: modelSheet.visible
         anchors.top: modelTitle.bottom
         anchors.topMargin: page.sp(18)
+        // Its words in line with the crumb, the whole column wide; the
+        // selection bar reaches past them (SetupSheet.qml, inset).
         anchors.left: parent.left
+        anchors.leftMargin: -modelSetup.inset
         anchors.right: parent.right
+        anchors.rightMargin: -modelSetup.inset
         anchors.bottom: parent.bottom
         onDone: page.closeModel()
       }
