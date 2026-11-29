@@ -826,9 +826,17 @@ def first_run() -> None:
         # Ctrl+, opened Settings over a page with no notes.
         check(p.call("setupPageKey", 0x2c, 0x04000000) == "false" and p.call("settingsOpen") == "false" and st()["visible"],
               "…Ctrl+, opens no settings over it")
+        # The buttons (2026-11-29, the buttons pass): none on the first
+        # question, which has no way back and cannot be skipped.
+        btn = lambda sheet="setup": {b["name"]: b for b in json.loads(p.call("setupButtons", sheet))}  # noqa: E731
+        click = lambda name, sheet="setup": p.call("setupClick", sheet, name) == "true"  # noqa: E731
+        check(btn() == {}, f"…no buttons on the first question: no Back, no Skip ({btn()})")
         p.call("setupKey", up)                          # from the first, up is the last: another folder
         p.call("setupKey", enter)
         check(st()["step"] == "path", f"…another folder: its path asked for ({st()['step']})")
+        b = btn()
+        check(set(b) == {"back", "continue"} and b["back"]["key"] == "Esc" and b["continue"]["key"] == "Enter"
+              and not b["continue"]["on"], f"…Back (Esc) and Continue (Enter), Continue quiet with nothing typed ({b})")
         want = ["Choose it in " + ("Explorer…" if os.name == "nt" else "Finder…")] if os.name == "nt" or sys.platform == "darwin" else []
         check(st()["titles"] == want, f"…the system's folder picker beside it where there is one ({st()['titles']})")
         folders = (p.tmp / "Folders").as_posix()
@@ -845,17 +853,26 @@ def first_run() -> None:
         # made, and nothing is made unasked (2026-11-29).
         typed = p.tmp / "Typed" / "Notes"
         p.call("setupTypePath", str(typed))
-        check(p.wait(lambda: st()["step"] == "missing", 15) and st()["titles"][0] == "Make the folder" and not typed.exists(),
+        check(p.wait(lambda: st()["step"] == "missing", 15) and st()["titles"] == ["Make the folder"] and not typed.exists(),
               f"…a path with no folder: offered to be made, nothing made yet ({st()})")
         s = st()
         check(typed.as_posix() in s["explain"].replace("\\", "/") and not any(typed.name in d for d in s["details"]),
               f"…the path said once ({s['explain']!r}, {s['details']})")
+        check(set(btn()) == {"back"}, f"…and Back, where \"another folder\" was a row ({btn()})")
         p.call("setupKey", esc)
         check(st()["step"] == "path", f"…Esc: back to the path ({st()['step']})")
+        # Continue clicked is Enter: the path looked at, the same answer.
+        check(click("continue") and p.wait(lambda: st()["step"] == "missing", 15), f"…Continue clicked: looked at, as Enter ({st()['step']})")
+        check(click("back") and st()["step"] == "path" and p.wait(lambda: p.call("setupFocus", "setup") == "path", 3),
+              f"…Back clicked: the path again, the keys in it ({st()['step']}, {p.call('setupFocus', 'setup')})")
         p.call("setupPathKey", esc)
         check(st()["step"] == "notes" and st()["pick"] == 0, f"…Esc: back to where the notes are ({st()})")
         p.call("setupKey", enter)
         check(st()["step"] == "daily", f"…daily notes at the vault's top: asked about Obsidian's setting ({st()})")
+        # Back clicked, as Esc: where the notes are, the keys on the list.
+        check(set(btn()) == {"back"} and click("back") and st()["step"] == "notes" and p.call("setupFocus", "setup") == "list",
+              f"…Back clicked: where the notes are again, the keys on the list ({st()['step']}, {p.call('setupFocus', 'setup')})")
+        p.call("setupKey", enter)
         # Obsidian left as it is first, picked: another program's settings
         # change only when asked (2026-11-29).
         s = st()
@@ -863,7 +880,16 @@ def first_run() -> None:
               and "Daily/" in s["explain"], f"…asked where they go, Obsidian left as it is picked ({s})")
         p.call("setupKey", enter)                       # leave Obsidian as it is
         s = st()
-        check(s["step"] == "agent" and "Not now" in s["titles"], f"…then the model, with not now ({s['titles']})")
+        # Not now is a button, with its key, no longer the list's last row.
+        b = btn()
+        check(s["step"] == "agent" and "Not now" not in s["titles"] and set(b) == {"back", "skip"}
+              and b["skip"]["label"] == "Not now" and b["skip"]["key"] == "S", f"…then the model, with Back and Not now (S) ({s['titles']}, {b})")
+        # An error's buttons: Back (as Esc) to the step it came from; Try
+        # again is Enter's (Settings' model, below).
+        p.call("setupFail", "setup", "a test", "agent")
+        check(set(btn()) == {"back", "retry"} and btn()["retry"]["key"] == "Enter" and click("back") and st()["step"] == "agent",
+              f"…an error: Back and Try again; Back clicked, the model's question again ({st()['step']})")
+        s = st()
         # It starts on a program ready to answer, never on one whose Enter
         # opens a sign-in (2026-11-29).
         check(not s["details"][s["pick"]].startswith("not signed in"), f"…picked: one signed in ({s['titles'][s['pick']]}: {s['details'][s['pick']]})")
@@ -880,19 +906,16 @@ def first_run() -> None:
         check(oc == "signed in; Enter picks which model", f"…opencode signed in, naming no model of its own: one to pick ({oc!r})")
         # Each line to install one is picked as a row is; C copies it.
         if s["missing"]:
-            at = s["titles"].index(s["missing"][0].split("   ")[0], s["titles"].index("Not now"))
+            at = next(i for i, t in enumerate(s["titles"]) if t == s["missing"][0].split("   ")[0] and s["details"][i] == s["missing"][0].split("   ")[1])
             for _ in range(len(s["titles"])):
                 if st()["pick"] == at:
                     break
                 p.call("setupKey", down)
             p.call("setupKey", 0x43)                    # C
             check(st()["copied"] == s["missing"][0].split("   ")[1], f"…C on an install line copies it ({st()['copied']!r})")
-        for _ in range(len(s["titles"])):
-            if st()["titles"][st()["pick"]] == "Not now":
-                break
-            p.call("setupKey", down)
-        p.call("setupKey", enter)
-        check(p.wait(lambda: p.cfg_file.is_file(), 15), "…Enter writes the config")
+        # Not now, clicked, as a hand on a Mac takes it.
+        check(click("skip"), "…Not now clicked")
+        check(p.wait(lambda: p.cfg_file.is_file(), 15), "…and the config written")
         cfg = json.loads(p.cfg_file.read_text()) if p.cfg_file.is_file() else {}
         check(cfg.get("vault") == p.notes.resolve().as_posix() and cfg.get("daily", {}).get("dir") == "Daily"
               and cfg.get("model") == "none" and not (p.notes / ".obsidian" / "daily-notes.json").exists(),
@@ -905,9 +928,12 @@ def first_run() -> None:
             check(p.wait(lambda: st()["step"] == "keys", 15) and st()["visible"],
                   f"…then, nothing opening the page from anywhere yet, Hyprland's keys asked about ({st()['step']})")
             s = st()
-            check(s["question"] == "Open Longhand from anywhere with Alt+Super+=?" and s["titles"] == ["Use these keys", "Later (Ctrl+/ → last row)"]
-                  and "Alt+Super+\\" in s["details"][0] and "longhand.lua" in s["details"][0],
+            check(s["question"] == "Open Longhand from anywhere with Alt+Super+=?" and s["titles"] == ["Use these keys"]
+                  and "Alt+Super+\\" in s["details"][0] and "longhand.lua" in s["details"][0] and "(Ctrl+/) adds them any time" in s["explain"],
                   f"…the page's key asked about, the window's and the file in its row, or later from the keys sheet ({s})")
+            b = btn()
+            check(set(b) == {"skip"} and b["skip"]["label"] == "Not now" and b["skip"]["key"] == "Esc",
+                  f"…Not now (Esc) its one button: the config is written, nothing to go back to ({b})")
             check("commented out, not deleted" in s["details"][0], f"…the person's own line for one of them said to be kept ({s['details'][0]!r})")
             check(s["mark"] == "4 of 4", f"…the last of the four steps this run showed ({s['mark']!r})")
             p.call("setupKey", enter)
@@ -961,6 +987,27 @@ def first_run() -> None:
         nm = s["titles"].index("No model") if "No model" in s["titles"] else -1
         check(s["step"] == "agent" and nm >= 0 and s["current"][nm] and s["pick"] == nm,
               f"…no model picked, as it is now ({s})")
+        # From Settings "No model" is a row, an answer: no Not now, and S
+        # is nothing; Back goes back to Settings, as Esc does.
+        b = btn("model")
+        check(set(b) == {"back"} and p.call("modelKey", 0x53) == "false" and ms()["step"] == "agent",
+              f"…from Settings: Back only, S nothing ({b})")
+        check(click("back", "model") and p.wait(lambda: ms()["view"] == "main", 5), f"…Back clicked: Settings again ({ms()['view']})")
+        p.call("settingsPick", "model")
+        p.call("settingsKey", enter, 0)
+        check(p.wait(lambda: ms()["visible"] and ms()["found"] and ms()["step"] == "agent", 15), f"…and the model question again ({ms()})")
+        # An error's Try again clicked runs the step's command again, as
+        # Enter does: `setup model` with the model it had (none, as it is).
+        p.call("setupFail", "model", "a test", "agent")
+        b = btn("model")
+        check(set(b) == {"back", "retry"} and click("retry", "model") and p.wait(lambda: ms()["view"] == "main", 15)
+              and json.loads(p.cfg_file.read_text()).get("model") == "none",
+              f"…an error's Try again clicked: `setup model` again, back in Settings ({b}, {ms()['view']})")
+        cfg = json.loads(p.cfg_file.read_text())
+        p.call("settingsPick", "model")
+        p.call("settingsKey", enter, 0)
+        check(p.wait(lambda: ms()["visible"] and ms()["found"] and ms()["step"] == "agent", 15), f"…the model question once more ({ms()})")
+        s = ms()
         want = next((i for i, t in enumerate(s["titles"]) if t.startswith("opencode")), -1)
         check(want >= 0, f"…opencode offered ({s['titles']})")
         for _ in range(len(s["titles"])):
@@ -1037,6 +1084,11 @@ def first_run() -> None:
         check(p.wait(lambda: ns()["view"] == "main", 5) and read().get("vault") == cfg["vault"], "…Esc: back in Settings, nothing changed")
         p.call("settingsKey", enter, 0)
         check(p.wait(lambda: ns()["visible"] and ns()["step"] == "notes", 15), "…Enter: asked again")
+        # Its first question has Back, as Esc (2026-11-29, the buttons pass).
+        check(set(btn("notes")) == {"back"} and click("back", "notes") and p.wait(lambda: ns()["view"] == "main", 5)
+              and read().get("vault") == cfg["vault"], f"…Back clicked: Settings again, nothing changed ({ns()['view']})")
+        p.call("settingsKey", enter, 0)
+        check(p.wait(lambda: ns()["visible"] and ns()["step"] == "notes", 15), "…Enter: asked again")
         other = ns()["titles"].index("Another folder")
         for _ in range(len(ns()["titles"])):
             if ns()["pick"] == other:
@@ -1053,6 +1105,34 @@ def first_run() -> None:
         check(p.wait(lambda: ns()["view"] == "main" and "moved-notes" in ns()["said"], 10)
               and (moved / "Daily").is_dir() and (p.notes / "agents" / "longhand").is_dir(),
               f"…back in Settings, saying the new folder; the old folder left as it was ({ns()['view']}, {ns()['said']})")
+    finally:
+        p.close()
+
+
+def first_run_keys() -> None:
+    """The first run's Not now by its key (2026-11-29, the buttons pass):
+    S on the model's question, as its button says, writes the config with
+    no model; on Omarchy Esc on Hyprland's keys is their Not now, and
+    nothing is written to Hyprland. first_run clicks them instead."""
+    p = Page(configured=False)
+    try:
+        st = lambda: json.loads(p.call("setupState"))  # noqa: E731
+        enter, esc = 0x01000004, 0x01000000
+        p.call("summon", "{}")
+        check(p.wait(lambda: st()["visible"] and st()["found"], 15), f"no config, by the keys: the setup sheet ({st()['step']})")
+        p.call("setupKey", enter)                       # Obsidian's vault
+        check(p.call("setupKey", 0x53) == "false" and st()["step"] == "daily", "…S on Obsidian's daily notes: nothing, it is no Not now")
+        p.call("setupKey", enter)                       # leave Obsidian as it is
+        check(st()["step"] == "agent", f"…the model's question ({st()['step']})")
+        check(p.call("setupKey", 0x53) == "true", "…S: Not now")
+        check(p.wait(lambda: p.cfg_file.is_file(), 15) and json.loads(p.cfg_file.read_text()).get("model") == "none",
+              "…the config written, no model")
+        if os.name != "nt" and sys.platform != "darwin":
+            check(p.wait(lambda: st()["step"] == "keys", 15), f"…Hyprland's keys asked about ({st()['step']})")
+            p.call("setupKey", esc)
+            check(p.wait(lambda: not st()["visible"], 15) and not (p.hypr / "longhand.lua").exists(),
+                  "…Esc: their Not now, nothing written to Hyprland")
+        check(p.wait(lambda: json.loads(p.call("state"))["ready"] and not st()["visible"], 15), "…and today's note is open")
     finally:
         p.close()
 
@@ -1154,6 +1234,7 @@ def main() -> int:
         if args.smoke:
             theme_switch()
             first_run()
+            first_run_keys()
             print("PASS" if failures == 0 else f"{failures} FAILED")
             return 1 if failures else 0
         return checks()
@@ -1165,6 +1246,7 @@ def main() -> int:
         if args.smoke:
             theme_switch()
             first_run()
+            first_run_keys()
             print("PASS" if failures == 0 else f"{failures} FAILED")
             return 1 if failures else 0
         return checks()
@@ -1173,6 +1255,7 @@ def main() -> int:
 def checks() -> int:
     theme_switch()
     first_run()
+    first_run_keys()
     p = Page()
     try:
         # 0. The first open after the shell starts asks the note for the keys
