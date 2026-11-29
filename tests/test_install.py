@@ -173,6 +173,10 @@ def linux_upkeep() -> None:
     env.pop("LONGHAND_CONFIG", None)
     (tmp / "fakebin" / "omarchy").write_text(FAKE_OMARCHY)
     (tmp / "fakebin" / "omarchy").chmod(0o755)
+    # The config names an opencode model: its program is there to find, as
+    # on a machine that chose it (CI's Arch has none, and the doctor warned).
+    (tmp / "fakebin" / "opencode").write_text("#!/bin/sh\nexit 0\n")
+    (tmp / "fakebin" / "opencode").chmod(0o755)
 
     def run(*cmd, cwd=None):
         return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, env=env, cwd=cwd,

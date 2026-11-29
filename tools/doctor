@@ -408,7 +408,13 @@ def _omarchy_rows() -> list[tuple[str, str, str]]:
 def _qt_host_linux() -> bool:
     """Linux without Omarchy's shell, where the page runs in the PySide6
     host (tools/install's `linux`); LONGHAND_QT_HOST=1 there on Omarchy too."""
-    return os.environ.get("LONGHAND_QT_HOST") == "1" or not shutil.which("omarchy-shell")
+    # As tools/install chooses (qt_host_wanted): LONGHAND_SKIP_SHELL_CHECK=1
+    # is Omarchy's way without the shell running (a test, CI), so the rows
+    # are Omarchy's there too (2026-11-29: Arch CI read them as another
+    # desktop's, and warned of an app menu entry nothing was to make).
+    if os.environ.get("LONGHAND_QT_HOST") == "1":
+        return True
+    return not shutil.which("omarchy-shell") and os.environ.get("LONGHAND_SKIP_SHELL_CHECK") != "1"
 
 
 def _linux_desktop_rows() -> list[tuple[str, str, str]]:
