@@ -1593,6 +1593,14 @@ def show_thinking(heading: str) -> None:
     emit_status((shown or "thinking") + (f" · step {_STEP['n']}" if _STEP["n"] > 1 else ""))
 
 
+def failed_run(cfg: dict, error: str) -> dict:
+    """A pass that never ran, as a result: what `_run_model` returns for
+    one that failed, with why."""
+    return {"text": "", "session": "", "cost": 0.0, "tokens": {"input": 0, "output": 0, "reasoning": 0, "total": 0},
+            "events": "", "error": error, "model": model_of(cfg, cfg.get("agent", "longhand"), cfg.get("_prompts")),
+            "prompt": prompt_version(cfg.get("agent", "longhand"), cfg.get("_prompts"))}
+
+
 def run_model(cfg: dict, paths: Paths, payload: str, session: str = "", message: str = "Context follows on stdin.",
               env: dict | None = None, fresh=None) -> dict:
     """One pass (`_run_model`); a pass the student stopped says so, its
@@ -1607,9 +1615,7 @@ def run_model(cfg: dict, paths: Paths, payload: str, session: str = "", message:
     except Fail as e:
         if not fb or _STOP["asked"]:
             raise
-        out = {"text": "", "session": "", "cost": 0.0, "tokens": {"input": 0, "output": 0, "reasoning": 0, "total": 0},
-               "events": "", "error": str(e), "model": model_of(cfg, cfg.get("agent", "longhand"), cfg.get("_prompts")),
-               "prompt": prompt_version(cfg.get("agent", "longhand"), cfg.get("_prompts"))}
+        out = failed_run(cfg, str(e))
     if out["error"] and fb and not _STOP["asked"] and out.get("model") != model_of(dict(cfg, model=fb, variant=""), ""):
         if not session or fresh is not None:
             if session:
@@ -1898,6 +1904,12 @@ def apply(cfg: dict, paths: Paths, trigger: str, fired: list[dict], visible: lis
                         "key": keys.get(h) or block_key(next(b["text"] for b in fired if b["hash"] == h))})
             if not result["error"]:
                 rec["memory"] = list(carried or [])
+            else:
+                # A failed ask says so on the block, as a chat's failure does
+                # (2026-11-29): the page draws "could not answer: …" in its
+                # conversation, with the way out, and the block keeps it.
+                rec.setdefault("chat", []).append({"role": "agent", "text": "", "error": result["error"], "at": at,
+                                                   "model": result.get("model", ""), "trigger": trigger})
             if len(hashes) > 1:
                 rec["group"] = hashes
             else:
@@ -2050,7 +2062,16 @@ def cmd_run(cfg: dict, args) -> int:
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     payload_file = paths.payloads / f"{stamp}-{args.trigger}-{fired[0]['hash'] if fired else 'open'}.md"
     payload_file.write_text(payload)
-    result = run_model(cfg, paths, payload)
+    try:
+        result = run_model(cfg, paths, payload)
+    except Fail as e:
+        # A route that cannot start (Codex not signed in, a program not
+        # installed) fails like a model that refused: recorded on the block,
+        # so the page has the reason beside it (2026-11-29: the first ask
+        # left nothing but a header line for six seconds).
+        if not fired:
+            raise
+        result = failed_run(cfg, STOPPED if _STOP["asked"] else str(e))
     payload_file.with_suffix(".events.jsonl").write_text(result["events"])
     reply = parse_reply(result["text"]) if not result["error"] else \
         {"reply": "", "proposals": [], "suggestions": [], "knowledge": []}
@@ -2062,6 +2083,11 @@ def cmd_run(cfg: dict, args) -> int:
     if result["error"]:
         print(f"error: {result['error']}", file=sys.stderr)
         return 1
+    # Every pass with a block was asked for (Ctrl+Enter): one that comes
+    # back with nothing says so, so the page is never silent on an ask
+    # (2026-11-29). The prompt keeps silence as an answer; the page words it.
+    if fired and not reply["reply"] and not reply["proposals"]:
+        print("quiet: nothing to add", file=sys.stderr)
     print(f"{args.trigger} {','.join(b['hash'] for b in fired)}: "
           f"{'reply' if reply['reply'] else 'silent'} · ${result['cost']:.4f} · {result['tokens']['total']} tokens")
     return 0
@@ -4036,7 +4062,8 @@ def cmd_documents(cfg: dict, args) -> int:
 
 def cmd_checkin(cfg: dict, args) -> int:
     """How Longhand feels this week (agent/checkin.py): with no answers,
-    whether the week is due and the trend; `--answers 1..7,…` or `--skip`
+    whether the week is due (never in the page's first week of use) and
+    the trend; `--answers 1..7,…` or `--skip`
     answers it."""
     folder = Path(cfg["vault"]) / cfg.get("agentDir", "agents/longhand") / "checkins"
     today = dt.date.today()
@@ -4053,7 +4080,8 @@ def cmd_checkin(cfg: dict, args) -> int:
         print(json.dumps(e, ensure_ascii=False))
         return 0
     ledger = planlib.load_ledger(PROPOSALS)
-    print(json.dumps(checkinlib.status(folder, today, ledger["items"]), ensure_ascii=False))
+    print(json.dumps(checkinlib.status(folder, today, ledger["items"], checkinlib.first_use(STATE_HOME / "usage.tsv")),
+                     ensure_ascii=False))
     return 0
 
 
@@ -6818,10 +6846,33 @@ def review_text(cfg: dict, since: dt.date, until: dt.date) -> str:
     return "\n".join(lines)
 
 
+def first_agent_day(cfg: dict) -> dt.date | None:
+    """The first day a model answered here — a margin run, a chat, the
+    day's conversation — read from the agent's day records; None before
+    any did."""
+    folder = Paths(cfg, dt.date.today()).agent_dir / "daily"
+    first = ""
+    for f in folder.glob("*.json") if folder.is_dir() else []:
+        try:
+            st = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(st, dict):
+            continue
+        turns = (st.get("day") or {}).get("turns") if isinstance(st.get("day"), dict) else []
+        for x in list(st.get("runs") or []) + [t for t in turns or [] if isinstance(t, dict) and t.get("role") == "agent"]:
+            at = str(x.get("at") or "")[:10] if isinstance(x, dict) and not x.get("error") else ""
+            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", at) and (not first or at < first):
+                first = at
+    return dt.date.fromisoformat(first) if first else None
+
+
 def cmd_review(cfg: dict, args) -> int:
     """The weekly review. `--if-due`: written only when no review covers the
     last seven days — what the page asks when it opens (pull, not push:
-    nothing runs on a timer)."""
+    nothing runs on a timer) — and only once the agent has a week behind
+    it: its first answer seven days back or more (2026-11-29: the second
+    opening of day one wrote a week of zeros and said it was ready)."""
     until = dt.date.today()
     since = dt.date.fromisoformat(args.since) if args.since else until - dt.timedelta(days=6)
     paths = Paths(cfg, until)
@@ -6829,6 +6880,10 @@ def cmd_review(cfg: dict, args) -> int:
     year, week, _ = until.isocalendar()
     f = folder / f"{year}-W{week:02d}.md"
     if args.if_due:
+        first = first_agent_day(cfg)
+        if first is None or (until - first).days < 7:
+            print(json.dumps({"written": "", "why": "the agent has not had a week yet"}))
+            return 0
         latest = max((p.stat().st_mtime for p in folder.glob("*.md")), default=0) if folder.is_dir() else 0
         if latest and dt.date.fromtimestamp(latest) > until - dt.timedelta(days=7):
             print(json.dumps({"written": "", "why": "a review covers this week already"}))
@@ -7036,7 +7091,10 @@ def cmd_install(cfg: dict, args) -> int:
     # that passed is not kept waiting on a day prompt still being worked on.
     held = set() if args.force else {b.split(" ")[0] for b in blocked}
     # The agent that answers in the margin, and the one that plans; both
-    # with every tool denied.
+    # with every tool denied. Written whatever the model's route: Claude
+    # Code, Codex and Antigravity read their instructions from these files
+    # too (`agent_def`), and the installed copy is the version the eval
+    # gate above holds back (checked 2026-11-29).
     for name in ("longhand.md", "longhand-plan.md", "longhand-judge.md", "longhand-day.md"):
         if name in held:
             continue

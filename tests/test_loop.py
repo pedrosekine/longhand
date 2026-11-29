@@ -112,8 +112,23 @@ def main() -> int:
     check("1 not helpful" in rv and "By when do you want to decide?" in rv, "the review lists the reply rated not helpful")
     check(f"longhand-agent eval add {payload} --job margin" in rv, "…with the command that makes it an eval case")
     check("never checked" in rv, "…and says the prompt in use has never been checked")
+    # Not on the agent's first day (2026-11-29: the second opening of day
+    # one wrote a week of zeros and said it was ready), nor before any run.
     w = json.loads(agent("review", "--if-due").stdout)
-    check(w["written"].endswith(".md") and pathlib.Path(w["written"]).exists(), "--if-due writes the week's review into the vault")
+    check(w["written"] == "" and not (agent_dir / "reviews").exists(),
+          f"--if-due writes nothing in the agent's first week ({w})")
+    week_ago = (dt.date.today() - dt.timedelta(days=7)).isoformat()
+    (agent_dir / "daily" / f"{week_ago}.json").write_text(json.dumps(
+        {"date": week_ago, "blocks": {}, "suggestions": [], "observations": [],
+         "runs": [{"at": week_ago + "T09:00:00", "trigger": "open", "error": "Model unavailable"}]}))
+    check(json.loads(agent("review", "--if-due").stdout)["written"] == "",
+          "…nor when the run a week back never reached a model")
+    (agent_dir / "daily" / f"{week_ago}.json").write_text(json.dumps(
+        {"date": week_ago, "blocks": {}, "suggestions": [], "observations": [],
+         "runs": [{"at": week_ago + "T09:00:00", "trigger": "open", "prompt": "p1", "model": "stub/margin"}]}))
+    w = json.loads(agent("review", "--if-due").stdout)
+    check(w["written"].endswith(".md") and pathlib.Path(w["written"]).exists(),
+          "--if-due writes the week's review into the vault once the agent's first answer is a week back")
     check(json.loads(agent("review", "--if-due").stdout)["written"] == "", "…once a week, not at every opening")
 
     # A case from that run.

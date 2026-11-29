@@ -688,6 +688,27 @@ def main() -> int:
         failed = sum(1 for l in after[1:] if len(l.split("\t")) > 11 and l.split("\t")[11])
         check(st["agent_failed"] == failed >= 2, f"stats counts failed runs apart ({st['agent_failed']})")
         check(st["agent_runs"] == len(after) - 1 - failed, "…and not as runs")
+        # 2026-11-29: a failed ask left nothing on its block, only the page's
+        # passing line. It is recorded there now, as a chat's failure is.
+        rec = json.loads((t.vault / "agents" / "longhand" / "daily" / f"{DAY}.json").read_text())["blocks"][at_block["hash"]]
+        last_turn = (rec.get("chat") or [{}])[-1]
+        check(last_turn.get("role") == "agent" and "Model unavailable" in last_turn.get("error", "")
+              and last_turn.get("text") == "", f"a failed ask leaves \"could not answer\" in its block's chat ({last_turn})")
+        # A route that cannot start (Codex not signed in) fails the same way,
+        # not as a crash that records nothing.
+        t.cfg.write_text(json.dumps(dict(conf, model="codex/gpt-test", codexHome=str(t.tmp / "codex-home"))))
+        r = t.agent("run", "--trigger", "mention", "--hash", at_block["hash"], "--date", DAY)
+        t.cfg.write_text(json.dumps(conf))
+        rec = json.loads((t.vault / "agents" / "longhand" / "daily" / f"{DAY}.json").read_text())["blocks"][at_block["hash"]]
+        check(r.returncode == 1 and "not signed in" in r.stderr and "not signed in" in rec["chat"][-1].get("error", ""),
+              f"…and so does a route that cannot start ({r.returncode}, {r.stderr.strip()[-80:]})")
+        # An ask that comes back with nothing says so, for the page to word.
+        t.set_reply(reply="")
+        r = t.agent("run", "--trigger", "mention", "--hash", at_block["hash"], "--date", DAY)
+        check(r.returncode == 0 and "quiet: nothing to add" in r.stderr, f"an empty answer to an ask is said ({r.stderr.strip()!r})")
+        t.set_reply(reply="Good point.")
+        r = t.agent("run", "--trigger", "mention", "--hash", at_block["hash"], "--date", DAY)
+        check(r.returncode == 0 and "quiet:" not in r.stderr, "…and an answer is not")
 
         # The ledger when the events carry no price: asked of the session.
         print("-- the price, asked of the session")

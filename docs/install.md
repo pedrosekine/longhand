@@ -494,6 +494,56 @@ signed in to, so the agent's first answer could fail or go elsewhere.
   in to one provider in its own `XDG_DATA_HOME`, with no model of its own;
   the list, the filter, Home/End, Esc, then the model picked in the config.
 
+## Built: the first day with a model (2026-11-29)
+
+An audit of a newcomer's first day, in a sandbox with fake models, found
+the agent's first hours read as broken or as someone else's setup.
+
+- **A failed ask says why, and stays.** The header said "the agent could
+  not run — Invalid API key · Please run /login" for six seconds, and
+  nothing was left beside the note. Now the reason is in plain words
+  (`sayPlanError`: a sign-in refused, a key expired, out of credit, a
+  rate limit, the network, a model not found, a program not installed)
+  and, when it is the person's to fix, ends with "· Settings (Ctrl+,) →
+  the model" — also for Codex, whose own message names a terminal command
+  Settings already runs. The runner records "could not answer" in the
+  block's conversation, as a chat's failure always was, also when the
+  route cannot start at all (Codex not signed in raised before anything
+  was recorded); the block's gutter mark is drawn in the urgent colour,
+  and Ctrl+Enter opens the conversation with the failure in it, the
+  model's own words small under the plain ones. The raw line stays in the
+  transcript, the run's record and the page's log.
+- **An ask is never met with silence.** The prompt keeps `""` as a valid
+  answer (its eval cases rely on it), so the runner says `quiet: nothing
+  to add` on stderr when a block's ask comes back empty, and the page says
+  "the agent has nothing to add to this".
+- **No review and no check-in on day one.** `review --if-due` wrote a
+  week of zeros on the second opening; it now waits until the agent's
+  first answer (a run, a chat or the day's conversation that reached a
+  model) is seven days back. The weekly check-in waits until the page's
+  first recorded use (the first line of `usage.tsv`) is a week back, or a
+  week was answered already.
+- **The author's defaults stay the author's.** The first config took
+  `config.example.json` whole: four languages (so the payload told the
+  model the person also uses German, Portuguese and Spanish) and
+  `~/Downloads` as the inbox, scanned unasked. `make_config` now writes
+  the system's language (LANGUAGE, LC_ALL, LC_MESSAGES, LANG; else
+  Windows' UI language or a Mac's AppleLocale), with English beside it,
+  or English alone, and an empty `inbox`.
+- **Left as is**: `longhand-agent install` writes the agent files into
+  `~/.config/opencode/agent/` whatever the model. Every route reads its
+  instructions from there (`agent_def`), and that installed copy is what
+  the eval gate holds back until a changed prompt passes, so Claude Code
+  and Codex need it too. The prompts still call the person "the student",
+  which may not fit; out of scope here.
+- Tests: `tests/test_agent.py` (a failed ask and a route that cannot
+  start leave the turn; the quiet line), `tests/test_loop.py` (no review
+  in the first week, nor from a failed run), `tests/test_checkin.py`,
+  `tests/test_firstrun.py` (languages from the locale, no inbox),
+  `tests/tst_queue.qml`, and the live page: a failed ask's plain words and
+  its turn, the plain words for each route's failures, and "nothing to
+  add".
+
 ## Making a release
 
 The one line and `longhand update` take the newest GitHub release, so a

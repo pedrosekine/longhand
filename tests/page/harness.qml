@@ -173,7 +173,7 @@ ShellRoot {
     // Prompts and keys
     // Nothing is asked under the cursor any more (2026-10-17): always null.
     function ask(): string { return "null" }
-    function marks(): string { return JSON.stringify(page.paint.map(function (m) { return m.sending ? "sending" : m.reply ? (m.unread ? "reply:unread" : "reply") : "other" })) }
+    function marks(): string { return JSON.stringify(page.paint.map(function (m) { return m.sending ? "sending" : m.reply ? (m.unread ? "reply:unread" : "reply") : m.failed ? "failed" : "other" })) }
     function trigger(): string { return page.triggerForBlock(page.currentHash) }
     function sign(): string { return page.currentTrigger }
     function askNow(): void { page.sendCurrent() }
@@ -251,6 +251,7 @@ ShellRoot {
     }
     function mentionPick(i: int, shift: bool): void { page.mentionFocus = i; page.acceptMention(shift) }
     function hint(): string { return page.hint }
+    function sayError(e: string): string { return page.sayPlanError(e) }
     // The shell's Reduce Motion (Omarchy's: Hyprland's animations off, as on the test's own desktop).
     function reduceMotion(): bool { return Commons.Style.reduceMotion === true }
     function clearHint(): void { page.hint = "" }
@@ -786,7 +787,7 @@ ShellRoot {
     function panel(): string { return JSON.stringify({ project: page.projectOpen, tasks: page.tasksOpen, margin: page.marginOpen, focus: page.sectionFocus }) }
     // The conversation as the margin draws it, and whether the box has the
     // keyboard — which is where Ctrl+Enter on an answered block must land.
-    function chat(): string { return JSON.stringify(page.chatTurns.map(function (t) { return t.role + ": " + t.text })) }
+    function chat(): string { return JSON.stringify(page.chatTurns.map(function (t) { return t.role + ": " + (t.error ? "could not answer: " + page.sayPlanError(t.error) : t.text) })) }
     function answering(): bool { return page.answering }
     function heldTurn(): string { return JSON.stringify(page.pendingChat) }
     function chatFocused(): bool { return page.marginFocus === page.currentProposals.length }
