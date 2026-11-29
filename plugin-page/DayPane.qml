@@ -946,6 +946,10 @@ BorderSurface {
           ? "Chat about this note. Chatting shares it with the agent, for this chat only; the note itself is never written. Point at a part with @."
           : page.dayCanSend
           ? "The day's chat: your tasks, your courses, what you wrote. Point at a block, a task, a note or a paper with @."
+          // No model chosen (the first run's "not now"): said as it is, with
+          // the way to one, not as a past day (2026-11-29).
+          : page.agentOffNow
+          ? "The agent is off: no model chosen yet. Settings (" + page.keyName("settings") + ") → the model chooses one, on your own plan."
           : "Nothing was said on this day."
         color: page.faint
         font.family: page.fontFamily
@@ -1053,7 +1057,9 @@ BorderSurface {
         : page.dayReplies.length > 0 ? "write, or reply to another passage…"
         : page.paper.room ? (page.paper.marks.length > 0 ? "ask about it…" : "ask about this paper…")
         : page.noteRoom ? "chat about this note…"
-        : page.dayCanSend ? "chat with the day…" : "a past day: today's is where you chat (" + page.keyName("today") + ")"
+        : page.dayCanSend ? "chat with the day…"
+        : page.agentOffNow ? "no model chosen yet: Settings → the model"
+        : "a past day: today's is where you chat (" + page.keyName("today") + ")"
       replyQuote: page.dayReplying ? page.dayReplying.quote : ""
       replyN: page.replyNumber("day")
       onCancelReply: { page.cancelReply("day"); dayField.forceActiveFocus() }

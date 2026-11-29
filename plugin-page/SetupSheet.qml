@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as QC
 import Quickshell
 import Quickshell.Io
 import qs.Commons
@@ -16,9 +17,13 @@ import "Shortcuts.js" as Sc
 // ModelSheet.qml): `setup model` changes only the config's model, and the
 // sheet goes back to Settings.
 //
-// Keys: ↑↓ choose, Enter takes it, Esc a step back (and away from the first).
+// Keys: ↑↓ choose, Enter takes it, R looks again (a program installed or
+// signed in meanwhile), Esc a step back (and away from the first).
 // In the path: Tab completes it, Ctrl+B opens the system's folder picker
-// (a Mac and Windows). While a sign-in runs, Esc stops waiting for it.
+// (a Mac and Windows), and Enter has `setup check` look at it before going
+// on. While a sign-in runs, Esc stops it. On a first run only the window's
+// own keys reach the page (Page.qml, setupKey): a pane opened over a page
+// with no notes yet had nothing to show (2026-11-29, the onboarding pass).
 FocusScope {
   id: setup
   required property Item page
@@ -48,6 +53,15 @@ FocusScope {
   property string signing: ""           // the route whose sign-in runs: codex, claude or opencode
   property var matches: []              // Tab in the path: the folders it could go on to
   property alias pathText: pathField.text
+  property string errorFrom: ""         // the step Esc goes back to from an error ("detect": none, look again)
+  property bool been: false             // Longhand has written in the folder chosen before
+  property var checked: null            // `setup check` of the path typed
+  property bool checking: false
+  // A word the step says first: a sign-in stopped or failed, a path that
+  // will not do. Gone when the pick or the step moves.
+  property string hold: ""
+  onPickChanged: if (setup.signing === "") setup.hold = ""
+  onStepChanged: { setup.hold = ""; flick.contentY = 0 }
 
   onVisibleChanged: if (visible) { setup.reset(); setup.detect(); Qt.callLater(keys.forceActiveFocus) }
   Component.onCompleted: if (visible) { setup.detect(); Qt.callLater(keys.forceActiveFocus) }
@@ -55,6 +69,7 @@ FocusScope {
   function reset() {
     setup.step = setup.modelOnly ? "agent" : "notes"; setup.pick = 0; setup.notes = null; setup.vault = null
     setup.obsidianToo = false; setup.model = "none"; setup.error = ""; setup.matches = []
+    setup.errorFrom = ""; setup.been = false; setup.checked = null; setup.checking = false; setup.hold = ""
   }
   function focusKeys() { (setup.step === "path" ? pathField : keys).forceActiveFocus() }
 
@@ -81,9 +96,13 @@ FocusScope {
       var vaults = f ? f.vaults : []
       for (var i = 0; i < vaults.length; i++)
         out.push({ key: "vault", vault: vaults[i], title: "Your Obsidian vault “" + vaults[i].name + "”",
-                   detail: vaults[i].path + " · daily notes in " + vaults[i].daily.dir + "/" })
+                   detail: vaults[i].path + " · daily notes in " + vaults[i].daily.dir + "/"
+                     + (vaults[i].longhand ? " · Longhand's notes already there, kept" : "") })
       out.push({ key: "new", title: "A new notes folder", detail: f ? f.newFolder : "~/Longhand" })
       out.push({ key: "path", title: "Another folder", detail: "type its path" })
+    } else if (setup.step === "missing") {
+      out.push({ key: "make", title: "Make it", detail: setup.checked ? setup.checked.path : "" })
+      out.push({ key: "other", title: "Another folder", detail: "type its path again" })
     } else if (setup.step === "daily") {
       out.push({ key: "point", title: "Point Obsidian's daily notes there too",
                  detail: "Obsidian's old setting is kept beside it, as daily-notes.json.bak" })
@@ -113,6 +132,7 @@ FocusScope {
 
   readonly property string question: setup.step === "notes" ? "Where are your notes?"
     : setup.step === "path" ? "Which folder?"
+    : setup.step === "missing" ? "No folder there yet"
     : setup.step === "daily" ? "Obsidian's daily notes"
     : setup.step === "agent" ? "Which model answers in the margin?"
     : setup.step === "writing" ? (setup.modelOnly ? "Changing the model…" : "Setting up…")
@@ -122,6 +142,9 @@ FocusScope {
     if (setup.step === "notes")
       return setup.detecting && !setup.found ? "Looking for your Obsidian vaults…"
         : "Longhand writes a note for each day, as Markdown files in a folder of yours. An Obsidian vault works as it is."
+    if (setup.step === "path" && setup.checking) return "Looking at it…"
+    if (setup.step === "missing")
+      return "Nothing is at " + (setup.checked ? setup.checked.path : "that path") + ". Longhand can make the folder and keep each day's note in it."
     if (setup.step === "path")
       return "The folder's whole path; Tab completes it" + (setup.canPick ? ", or choose it in " + (page.onMac ? "Finder" : "Explorer") : "")
         + ". Its daily-note settings are read from Obsidian's, when it is a vault."
@@ -130,7 +153,7 @@ FocusScope {
       if (d && d.changed.indexOf("folder") >= 0)
         said.push("Obsidian keeps this vault's daily notes at its top. Longhand keeps them in " + d.dir
           + "/, because nothing but you writes in the daily folder, and the agent keeps its own files in the vault.")
-      if (d && d.changed.indexOf("format") >= 0)
+      if (d && d.changed.indexOf("format") >= 0 && o)
         said.push("Obsidian names them " + o.format + "; Longhand reads names like 2026-11-29 (" + d.format + ").")
       return said.join(" ")
     }
@@ -139,10 +162,13 @@ FocusScope {
         return "Signing in to opencode in the terminal that opened: pick your provider there. This page checks again when it is done."
       if (setup.signing !== "")
         return "Signing in to " + setup.labelOf(setup.signing) + " in your browser. Come back here when it says you are signed in."
-      return setup.found && setup.found.models.length === 0
+          + (loginProc.url !== "" ? " No browser opened? Go to " + loginProc.url : "")
+      var before = !setup.modelOnly && setup.been
+        ? "Longhand has written in this folder before (on another computer, perhaps): its notes and the agent's are kept as they are. " : ""
+      return before + (setup.found && setup.found.models.length === 0
         ? "Longhand's agent answers through Claude Code, Codex or opencode, on your own plan, and none of them is installed. "
-          + "The page works without one."
-        : "The agent answers in the margin when you ask, through a program you already use, on your own plan. Nothing else is sent anywhere."
+          + "The page works without one; install one and R looks again."
+        : "The agent answers in the margin when you ask, through a program you already use, on your own plan. Nothing else is sent anywhere.")
     }
     if (setup.step === "error") return setup.error
     return ""
@@ -155,9 +181,21 @@ FocusScope {
       else if (setup.step === "agent") page.closeModel()
       return
     }
-    if (setup.step === "agent") { setup.step = setup.vault && setup.vault.daily.changed.length ? "daily" : setup.notes && setup.notes.typed ? "path" : "notes"; setup.pick = 0 }
-    else if (setup.step === "daily" || setup.step === "path" || setup.step === "error") { setup.step = "notes"; setup.pick = 0 }
-    else if (page.overlayOpen) page.dismiss()
+    if (setup.checking) return
+    // One step back each time, the typed path kept: an error and the daily
+    // question went back to the start (2026-11-29).
+    var to = ""
+    if (setup.step === "agent") to = setup.vault && setup.vault.daily.changed.length ? "daily" : setup.notes && setup.notes.typed ? "path" : "notes"
+    else if (setup.step === "daily") to = setup.notes && setup.notes.typed ? "path" : "notes"
+    else if (setup.step === "missing") to = "path"
+    else if (setup.step === "path") to = "notes"
+    else if (setup.step === "error") to = setup.errorFrom === "" || setup.errorFrom === "detect" ? "notes" : setup.errorFrom
+    else if (page.overlayOpen) { page.dismiss(); return }
+    if (to === "") return
+    setup.step = to
+    setup.pick = 0
+    if (to === "path") Qt.callLater(pathField.forceActiveFocus)
+    else keys.forceActiveFocus()
   }
 
   function take(i) {
@@ -165,6 +203,7 @@ FocusScope {
     if (!o) return
     if (setup.step === "notes") {
       setup.vault = null
+      setup.been = o.key === "vault" && !!o.vault.longhand
       if (o.key === "vault") {
         setup.vault = o.vault
         setup.notes = { path: o.vault.path, create: false, daily: o.vault.daily }
@@ -177,6 +216,10 @@ FocusScope {
         Qt.callLater(pathField.forceActiveFocus)
         return
       }
+    } else if (setup.step === "missing") {
+      if (o.key === "other") { setup.step = "path"; Qt.callLater(pathField.forceActiveFocus); return }
+      setup.notes = { path: setup.checked.path, create: true, daily: null, typed: true }
+      setup.step = "agent"
     } else if (setup.step === "daily") {
       setup.obsidianToo = o.key === "point"
       setup.step = "agent"
@@ -207,14 +250,20 @@ FocusScope {
   // browser, opencode in a terminal; then what is there is found again, and
   // the model taken if it is now signed in.
   function signIn(route) {
+    setup.hold = ""
+    loginProc.stopped = false
+    loginProc.lastLine = ""
+    loginProc.url = ""
     setup.signing = route
     loginProc.command = [svc.runner, "setup", "login", "--route", route]
     loginProc.running = true
   }
   function stopSignIn() {
     loginProc.route = ""                  // not taken when it comes back
-    loginProc.running = false
+    loginProc.stopped = true
+    loginProc.running = false             // the runner stops the program with it (firstrun._stoppable)
     setup.signing = ""
+    setup.hold = "Sign-in stopped. Enter starts it again."
     setup.detect()
   }
 
@@ -239,14 +288,49 @@ FocusScope {
     pickProc.running = true
   }
 
+  // Enter in the path: looked at first (`setup check`). A typo was found
+  // only after the model's question, as an error (2026-11-29).
   function takePath() {
     var p = pathField.text.trim()
-    if (p === "") return
-    setup.notes = { path: p, create: false, daily: null, typed: true }
+    if (p === "" || setup.checking) return
     setup.matches = []
-    setup.step = "agent"
+    setup.hold = ""
+    setup.checking = true
+    checkProc.command = [svc.runner, "setup", "check", "--vault", p]
+    checkProc.running = true
+  }
+  function typePath(t) { pathField.text = t; setup.takePath() }   // tests/page
+
+  // What `setup check` said: not there, offered to be made; a file or a
+  // relative path, said at once; an Obsidian vault, asked about as a
+  // listed one is.
+  function pathChecked(c) {
+    setup.checking = false
+    if (!c) { setup.hold = "Longhand could not look at that folder. Try again, or another one."; return }
+    if (!c.exists && c.canMake) {
+      setup.checked = c
+      setup.step = "missing"
+      setup.pick = 0
+      keys.forceActiveFocus()
+      return
+    }
+    if (c.problem || !c.isDir) {
+      setup.hold = "That will not do: " + (c.problem || "no folder there") + "."
+      Qt.callLater(pathField.forceActiveFocus)
+      return
+    }
+    setup.vault = c.obsidian ? { daily: c.daily, obsidian: c.obsidianDaily, longhand: c.longhand } : null
+    setup.been = !!c.longhand
+    setup.notes = { path: c.path, create: false, daily: c.obsidian ? c.daily : null, typed: true }
+    setup.step = setup.vault && setup.vault.daily.changed.length ? "daily" : "agent"
     setup.pick = 0
     keys.forceActiveFocus()
+  }
+
+  function fail(text, from) {
+    setup.error = text
+    setup.errorFrom = from
+    setup.step = "error"
   }
 
   function write() {
@@ -263,7 +347,8 @@ FocusScope {
   // The path's own keys; the rest are the field's.
   function pathKey(event) {
     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { setup.takePath(); return true }
-    if (event.key === Qt.Key_Escape) { setup.back(); keys.forceActiveFocus(); return true }
+    if (event.key === Qt.Key_Escape) { setup.back(); return true }
+    if (!setup.modelOnly && page.setupKey(event)) return true
     if (Sc.hit(event, "setupComplete")) { setup.completePath(); return true }
     if (setup.canPick && Sc.hit(event, "setupPick")) { setup.pickFolder(); return true }
     return false
@@ -271,13 +356,14 @@ FocusScope {
 
   function key(event) {
     if (setup.signing !== "" && event.key === Qt.Key_Escape) { setup.stopSignIn(); return true }
-    if (setup.step === "writing" || setup.signing !== "") return event.key === Qt.Key_Escape
+    if (setup.step === "writing" || setup.signing !== "" || setup.checking) return event.key === Qt.Key_Escape
     var n = setup.options.length
     if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab) { if (n) setup.pick = (setup.pick + 1) % n; return true }
     if (event.key === Qt.Key_Up || event.key === Qt.Key_Backtab) { if (n) setup.pick = (setup.pick + n - 1) % n; return true }
     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
       if (setup.step === "error") {
-        if (setup.modelOnly) setup.setModel()
+        if (setup.errorFrom === "detect") { setup.step = setup.modelOnly ? "agent" : "notes"; setup.pick = 0; setup.detect() }
+        else if (setup.modelOnly) setup.setModel()
         else if (setup.notes) setup.write()
         else { setup.step = "notes"; setup.pick = 0; setup.detect() }
         return true
@@ -285,6 +371,13 @@ FocusScope {
       setup.take(setup.pick); return true
     }
     if (event.key === Qt.Key_Escape) { setup.back(); return true }
+    // R: look again, for a program installed or signed in meanwhile.
+    if (event.key === Qt.Key_R && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+        && (setup.step === "notes" || setup.step === "agent")) {
+      setup.hold = ""
+      setup.detect()
+      return true
+    }
     return false
   }
 
@@ -310,8 +403,8 @@ FocusScope {
       if (code !== 0) {
         setup.detecting = false
         setup.found = { vaults: [], models: [], newFolder: "" }
-        setup.error = "Longhand's commands were not found (" + svc.runner + "). Run tools/install from Longhand's folder, then open the page again."
-        setup.step = "error"
+        setup.fail("Longhand's commands were not found (" + svc.runner + "). Run tools/install from Longhand's folder, "
+          + "then Enter looks again.", "detect")
       }
     }
   }
@@ -319,8 +412,43 @@ FocusScope {
   Process {
     id: loginProc
     property string route: ""
+    property bool stopped: false
+    property string lastLine: ""
+    property string url: ""               // the sign-in's address, for when no browser opened
+    function heard(line) {
+      var l = String(line).trim()
+      if (l === "") return
+      loginProc.lastLine = l
+      var u = l.match(/https:\/\/\S+/)
+      if (u && loginProc.url === "") loginProc.url = u[0]
+    }
+    stdout: SplitParser { onRead: function (data) { loginProc.heard(data) } }
+    stderr: SplitParser { onRead: function (data) { loginProc.heard(data) } }
     onRunningChanged: if (running) route = setup.signing
-    onExited: { setup.signing = ""; setup.detect() }
+    onExited: function (code) {
+      var was = setup.signing
+      setup.signing = ""
+      // A sign-in that did not finish says so, and why when it said why;
+      // it used to look again and say nothing.
+      if (!loginProc.stopped && code !== 0 && was !== "") {
+        loginProc.route = ""
+        var said = loginProc.lastLine.replace(/^longhand-agent:\s*/, "")
+        setup.hold = setup.labelOf(was) + "'s sign-in did not finish" + (said !== "" ? " (" + said + ")" : "") + ". Enter tries again."
+      }
+      setup.detect()
+    }
+  }
+
+  Process {
+    id: checkProc
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var c = null
+        try { c = JSON.parse(text) } catch (e) { c = null }
+        setup.pathChecked(c)
+      }
+    }
+    onExited: function (code) { if (code !== 0) setup.pathChecked(null) }
   }
 
   Process {
@@ -329,9 +457,8 @@ FocusScope {
     onExited: function (code) {
       if (code === 0) { svc.reloadConfig(); setup.done(); return }
       var said = modelErr.text.trim().split("\n").filter(function (l) { return l.indexOf("longhand-agent:") === 0 })
-      setup.error = (said.length ? said[said.length - 1].replace(/^longhand-agent:\s*/, "") : "the model could not be changed")
-        + ". Enter tries again, Esc goes back."
-      setup.step = "error"
+      setup.fail((said.length ? said[said.length - 1].replace(/^longhand-agent:\s*/, "") : "the model could not be changed")
+        + ". Enter tries again, Esc goes back.", "agent")
     }
   }
 
@@ -369,9 +496,8 @@ FocusScope {
     onExited: function (code) {
       if (code === 0) { setup.done(); svc.reloadConfig(); return }
       var said = writeErr.text.trim().split("\n").filter(function (l) { return l.indexOf("longhand-agent:") === 0 })
-      setup.error = (said.length ? said[said.length - 1].replace(/^longhand-agent:\s*/, "") : "the config could not be written")
-        + ". Enter tries again, Esc goes back."
-      setup.step = "error"
+      setup.fail((said.length ? said[said.length - 1].replace(/^longhand-agent:\s*/, "") : "the config could not be written")
+        + ". Enter tries again, Esc goes back.", "agent")
     }
   }
 
@@ -379,154 +505,193 @@ FocusScope {
     id: keys
     focus: true
     Keys.onPressed: function (event) {
-      if (page.anywhereKey(event)) { event.accepted = true; return }
+      // From Settings the page's keys are as everywhere; on a first run,
+      // only the window's.
+      if (setup.modelOnly ? page.anywhereKey(event) : page.setupKey(event)) { event.accepted = true; return }
       if (setup.key(event)) event.accepted = true
     }
   }
 
-  Column {
-    id: col
-    width: Math.min(parent.width, Math.round(page.measure * 1.2))
-    x: Math.round((parent.width - width) / 2)
-    spacing: page.sp(10)
+  // A row picked below the fold is scrolled to: four vaults, a large
+  // zoom or a short window put "Not now" out of reach (2026-11-29).
+  function ensureVisible(item) {
+    if (!item) return
+    var at = item.mapToItem(col, 0, 0)
+    if (at.y < flick.contentY) flick.contentY = Math.max(0, at.y)
+    else if (at.y + item.height > flick.contentY + flick.height)
+      flick.contentY = Math.min(Math.max(0, col.implicitHeight - flick.height), at.y + item.height - flick.height)
+  }
 
-    Text {
-      visible: !setup.modelOnly
-      textFormat: Text.PlainText
-      text: "Welcome to Longhand"
-      color: page.foreground
-      font.family: page.fontFamily
-      font.styleName: page.fontStyle
-      font.pixelSize: page.fs(Style.font.title)
-    }
-    Text {
-      visible: !setup.modelOnly
-      width: parent.width
-      textFormat: Text.PlainText
-      wrapMode: Text.WordWrap
-      text: "A blank page for each day, yours alone. Two questions, and it is ready."
-      color: page.faint
-      font.family: page.fontFamily
-      font.styleName: page.fontStyle
-      font.pixelSize: page.fs(Style.font.bodySmall)
-    }
+  Flickable {
+    id: flick
+    acceptedButtons: Qt.NoButton
+    QC.ScrollBar.vertical: ScrollMark { page: setup.page }
+    anchors.fill: parent
+    clip: true
+    contentWidth: width
+    contentHeight: col.implicitHeight + page.sp(16)
+    boundsBehavior: Flickable.StopAtBounds
 
-    Item { visible: !setup.modelOnly; width: 1; height: page.sp(14) }
+    Column {
+      id: col
+      width: Math.min(flick.width, Math.round(page.measure * 1.2))
+      x: Math.round((flick.width - width) / 2)
+      spacing: page.sp(10)
 
-    Text {
-      textFormat: Text.PlainText
-      text: setup.question
-      color: setup.step === "error" ? page.urgent : page.foreground
-      font.family: page.fontFamily
-      font.styleName: page.fontStyle
-      font.pixelSize: page.fs(Style.font.body)
-    }
-    Text {
-      visible: text !== ""
-      width: parent.width
-      textFormat: Text.PlainText
-      wrapMode: Text.WordWrap
-      text: setup.explain
-      color: page.dim
-      font.family: page.fontFamily
-      font.styleName: page.fontStyle
-      font.pixelSize: page.fs(Style.font.bodySmall)
-    }
+      Text {
+        visible: !setup.modelOnly
+        textFormat: Text.PlainText
+        text: "Welcome to Longhand"
+        color: page.foreground
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.title)
+      }
+      Text {
+        visible: !setup.modelOnly
+        width: parent.width
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        text: "A blank page for each day, yours alone. Two questions, and it is ready."
+        color: page.faint
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.bodySmall)
+      }
 
-    TextField {
-      id: pathField
-      visible: setup.step === "path"
-      width: parent.width
-      placeholderText: Qt.platform.os === "windows" ? "C:/Users/you/Notes" : "~/Notes"
-      font.family: page.fontFamily
-      font.styleName: page.fontStyle
-      font.pixelSize: page.fs(Style.font.body)
-      foreground: page.foreground
-      onTextEdited: setup.matches = []
-      Keys.onPressed: function (event) { if (setup.pathKey(event)) event.accepted = true }
-    }
-    // Tab with more than one folder to go on to: their names.
-    Text {
-      visible: setup.step === "path" && setup.matches.length > 0
-      width: parent.width
-      textFormat: Text.PlainText
-      wrapMode: Text.WordWrap
-      text: setup.matches.join("   ")
-      color: page.faint
-      font.family: page.fontFamily
-      font.styleName: page.fontStyle
-      font.pixelSize: page.fs(Style.font.caption)
-    }
+      Item { visible: !setup.modelOnly; width: 1; height: page.sp(14) }
 
-    Item { width: 1; height: page.sp(4) }
+      Text {
+        textFormat: Text.PlainText
+        text: setup.question
+        color: setup.step === "error" ? page.urgent : page.foreground
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.body)
+      }
+      Text {
+        visible: text !== ""
+        width: parent.width
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        text: setup.hold
+        color: page.urgent
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.bodySmall)
+      }
+      Text {
+        visible: text !== ""
+        width: parent.width
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        text: setup.explain
+        color: page.dim
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.bodySmall)
+      }
 
-    Repeater {
-      model: setup.options
-      Item {
-        id: row
-        required property var modelData
-        required property int index
-        // In the path the keys are the field's: no row is theirs.
-        readonly property bool picked: setup.pick === index && setup.step !== "path"
-        width: col.width
-        height: rowCol.implicitHeight + page.sp(12)
-        Rectangle {
-          anchors.fill: parent
-          anchors.leftMargin: -page.sp(10)
-          anchors.rightMargin: -page.sp(10)
-          radius: Style.cornerRadius
-          color: row.picked ? Style.selectedFill : rowArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
-        }
-        MouseArea {
-          id: rowArea
-          anchors.fill: parent
-          hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
-          onClicked: { setup.pick = row.index; keys.forceActiveFocus(); setup.take(row.index) }
-        }
-        Column {
-          id: rowCol
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: page.sp(2)
-          Text {
-            width: parent.width
-            textFormat: Text.PlainText
-            elide: Text.ElideRight
-            text: row.modelData.title
-            color: page.foreground
-            font.family: page.fontFamily
-            font.styleName: page.fontStyle
-            font.pixelSize: page.fs(Style.font.body)
+      TextField {
+        id: pathField
+        visible: setup.step === "path"
+        width: parent.width
+        placeholderText: Qt.platform.os === "windows" ? "C:/Users/you/Notes" : "~/Notes"
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.body)
+        foreground: page.foreground
+        onTextEdited: { setup.matches = []; setup.hold = "" }
+        Keys.onPressed: function (event) { if (setup.pathKey(event)) event.accepted = true }
+      }
+      // Tab with more than one folder to go on to: their names.
+      Text {
+        visible: setup.step === "path" && setup.matches.length > 0
+        width: parent.width
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        text: setup.matches.join("   ")
+        color: page.faint
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.caption)
+      }
+
+      Item { width: 1; height: page.sp(4) }
+
+      Repeater {
+        model: setup.options
+        Item {
+          id: row
+          required property var modelData
+          required property int index
+          // In the path the keys are the field's: no row is theirs.
+          readonly property bool picked: setup.pick === index && setup.step !== "path"
+          onPickedChanged: if (picked) Qt.callLater(setup.ensureVisible, row)
+          width: col.width
+          height: rowCol.implicitHeight + page.sp(12)
+          Rectangle {
+            anchors.fill: parent
+            anchors.leftMargin: -page.sp(10)
+            anchors.rightMargin: -page.sp(10)
+            radius: Style.cornerRadius
+            color: row.picked ? Style.selectedFill : rowArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
           }
-          Text {
-            width: parent.width
-            textFormat: Text.PlainText
-            wrapMode: Text.WordWrap
-            text: row.modelData.detail
-            color: page.faint
-            font.family: page.fontFamily
-            font.styleName: page.fontStyle
-            font.pixelSize: page.fs(Style.font.caption)
+          MouseArea {
+            id: rowArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            enabled: setup.signing === "" && setup.step !== "writing" && !setup.checking
+            onClicked: { setup.pick = row.index; keys.forceActiveFocus(); setup.take(row.index) }
+          }
+          Column {
+            id: rowCol
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: page.sp(2)
+            Text {
+              width: parent.width
+              textFormat: Text.PlainText
+              elide: Text.ElideRight
+              text: row.modelData.title
+              color: page.foreground
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.body)
+            }
+            Text {
+              width: parent.width
+              textFormat: Text.PlainText
+              wrapMode: Text.WordWrap
+              text: row.modelData.detail
+              color: page.faint
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.caption)
+            }
           }
         }
       }
-    }
 
-    Item { width: 1; height: page.sp(10) }
+      Item { width: 1; height: page.sp(10) }
 
-    Text {
-      textFormat: Text.PlainText
-      text: setup.step === "path" ? "Tab completes it · Enter takes it · " + (setup.canPick ? Sc.label("setupPick") + " " + (page.onMac ? "Finder" : "Explorer") + " · " : "") + "Esc back"
-        : setup.step === "error" ? "Enter tries again · Esc back"
-        : setup.signing !== "" ? "Esc stops waiting"
-        : setup.step === "writing" ? ""
-        : "↑↓ choose · Enter takes it · Esc " + (setup.step === "notes" ? "closes" : "back")
-      color: page.faint
-      font.family: page.fontFamily
-      font.styleName: page.fontStyle
-      font.pixelSize: page.fs(Style.font.caption)
+      Text {
+        width: parent.width
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: setup.checking ? "" : setup.step === "path" ? "Tab completes it · Enter takes it · " + (setup.canPick ? Sc.label("setupPick") + " " + (page.onMac ? "Finder" : "Explorer") + " · " : "") + "Esc back"
+          : setup.step === "error" ? "Enter tries again · Esc back"
+          : setup.signing !== "" ? "Esc stops waiting"
+          : setup.step === "writing" ? ""
+          : "↑↓ choose · Enter takes it" + (setup.step === "notes" || setup.step === "agent" ? " · R looks again" : "")
+            + (setup.step === "notes" ? (page.overlayOpen ? " · Esc closes" : "") : " · Esc back")
+        color: page.faint
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.caption)
+      }
     }
   }
 }

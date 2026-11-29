@@ -103,13 +103,66 @@ agent off until one is chosen.
   Omarchy, which keeps the typed path. Qt Quick's `FolderDialog` was tried
   first: loading its module stopped the page on both hosts in CI.
 
+## Built: the onboarding pass (2026-11-29)
+
+From a second assessment of the first five minutes on each system. What it
+found broken, and what changed:
+
+- **A fresh install failed its own doctor.** `tools/install` without
+  `--vault` writes no config on purpose, then ran the doctor, which called
+  the missing config a failure, and the install exited 1. No config yet is
+  now a fresh install ("not set up yet: Longhand asks where your notes are
+  the first time it opens").
+- **The page's keys reached past the sheet.** Ctrl+1, Ctrl+, Ctrl+/ and
+  the rest opened panes over a page with no notes, and the seal and the
+  date in the header were doors too. On a first run only the window's own
+  keys reach the page (`Page.qml`, `setupKey`: close, zoom, full screen)
+  and the header's doors are shut. From Settings the page's keys are as
+  everywhere.
+- **A typed path was taken on trust.** A typo surfaced only after the
+  model's question, as an error whose Esc went back to the start. Enter in
+  the path now has `setup check` look first: not there, it offers to make
+  it ("No folder there yet"); a file or a relative path is said at once;
+  an Obsidian vault typed by hand gets the daily-notes question as a listed
+  one does. Esc goes back one step, from an error too, not to the start.
+- **A vault Longhand wrote in before** (synced from another computer:
+  `agents/longhand/` is there) is said to be kept, in the list and on the
+  model's question.
+- **A sign-in stopped left its program running**, holding its localhost
+  port, so the next one could fail unseen; one that failed said nothing.
+  Stopping it now stops Codex or Claude Code too (`firstrun._stoppable`),
+  a sign-in that did not finish says so and why, and the address is shown
+  in case no browser opened.
+- **R looks again**, for a program installed or signed in while the sheet
+  was open.
+- **The sheet did not scroll**: with several vaults or a large zoom, "Not
+  now" was out of reach. It scrolls, and follows the pick.
+- **Model programs outside the PATH Longhand was started with** (a Mac
+  app's short PATH, a program installed after Longhand): npm's global
+  folder on each system (`%APPDATA%\npm` on Windows), Volta, mise, asdf,
+  nvm's newest node, and Homebrew's on a Mac are looked in too.
+- **With no model, the page said the wrong thing**: Ctrl+Enter answered
+  "private: the agent sees nothing of this note", and the day's pane said
+  "Nothing was said on this day" and "a past day" on today. Both now say
+  the agent is off, no model chosen yet, and where to choose one.
+- **macOS asked about notifications over the first run**, before the page
+  had asked anything. The question now waits until there is a config.
+- **The first page** says, once, in the status line: hold Ctrl (⌘) to see
+  the keys, Ctrl+/ for all of them.
+
+Looked at and left: Omarchy's shell picks up a new plugin by itself (it
+watches its plugin folder and `shell.json`), so the page opens without a
+restart; a Windows launcher running when `longhand install` copies it is
+already said, and skipped.
+
 ## Next
 
 1. **One line to paste**: `install.sh` and `install.ps1` that fetch uv (which
    brings Python), download a tagged release, run `tools/install`, and open
    the page; `longhand update` and `longhand uninstall` on all three systems.
    Releases from tags rather than `main`.
-2. **A fresh install in CI**, on each system.
+2. **A fresh install in CI**, on each system: `tools/install --no-open` then
+   the doctor, which would have caught its exit 1.
 3. **Downloads** for people who never open a terminal: a signed `.dmg` and
    `.exe` that ship only the runtime (Python, Qt, a launcher), with
    Longhand's code fetched as a release, so an app change never rebuilds the
@@ -125,3 +178,6 @@ agent off until one is chosen.
    wait for a click). Worth one look on each: that it comes up above the
    overlay. In Windows PowerShell 5.1, without PowerShell 7, the dialog is
    the older tree of folders.
+6. Omarchy: the theme-aware launcher icon (`tools/theme_icon.py
+   --install-hook`) and the page's Hyprland keys offered at install, as the
+   global keys come with the install on macOS and Windows.

@@ -762,6 +762,10 @@ def first_run() -> None:
         s = st()
         check(s["step"] == "notes" and s["titles"][0] == "Your Obsidian vault “Notes”" and "A new notes folder" in s["titles"],
               f"…Obsidian's vault first, a new folder offered too ({s['titles']})")
+        # Only the window's keys reach the page meanwhile (2026-11-29):
+        # Ctrl+, opened Settings over a page with no notes.
+        check(p.call("setupPageKey", 0x2c, 0x04000000) == "false" and p.call("settingsOpen") == "false" and st()["visible"],
+              "…Ctrl+, opens no settings over it")
         p.call("setupKey", up)                          # from the first, up is the last: another folder
         p.call("setupKey", enter)
         check(st()["step"] == "path", f"…another folder: its path asked for ({st()['step']})")
@@ -777,6 +781,14 @@ def first_run() -> None:
         p.call("setupPathKey", tab)
         check(p.wait(lambda: path()["text"] == folders + "/Beta/", 10) and path()["matches"] == [],
               f"…one folder: the whole of it ({path()})")
+        # Enter looks at the path first: not there, it is offered to be
+        # made, and nothing is made unasked (2026-11-29).
+        typed = p.tmp / "Typed" / "Notes"
+        p.call("setupTypePath", str(typed))
+        check(p.wait(lambda: st()["step"] == "missing", 15) and st()["titles"][0] == "Make it" and not typed.exists(),
+              f"…a path with no folder: offered to be made, nothing made yet ({st()})")
+        p.call("setupKey", esc)
+        check(st()["step"] == "path", f"…Esc: back to the path ({st()['step']})")
         p.call("setupPathKey", esc)
         check(st()["step"] == "notes" and st()["pick"] == 0, f"…Esc: back to where the notes are ({st()})")
         p.call("setupKey", enter)
@@ -821,7 +833,10 @@ def first_run() -> None:
         check({k: v for k, v in cfg.items() if k not in ("model", "daily")} == {k: v for k, v in before.items() if k not in ("model", "daily", "variant")}
               and cfg["daily"] == dict(before["daily"], template="agents/longhand/templates/daily"),
               f"…nothing else changed but the daily template, there now ({cfg})")
-        check((p.notes / "agents" / "longhand" / "templates" / "daily.md").is_file(),
+        # `setup model` writes the config, then runs `install`: the config
+        # read back can come before the template (Windows CI, beside the
+        # other files, 2026-11-29).
+        check(p.wait(lambda: (p.notes / "agents" / "longhand" / "templates" / "daily.md").is_file(), 30),
               "…and from no model, the agent's folders and the template made")
         check(p.wait(lambda: ms()["view"] == "main" and "opencode (prov/m-1)" in ms()["said"], 10),
               f"…back in Settings, saying which model answers ({ms()['view']}, {ms()['said']})")

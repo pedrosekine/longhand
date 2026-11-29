@@ -318,6 +318,42 @@ def main() -> int:
                        capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
     check(r.returncode == 2 and "Claude Code is not installed" in r.stderr, f"a sign-in with the program not there: said ({r.stderr.strip()})")
 
+    # --- a folder typed by its path, looked at first (setup check)
+    c = firstrun.check_folder(str(tmp / "Typed" / "Notes"))
+    check(not c["exists"] and c["canMake"] and "problem" not in c, f"a folder not there yet: it can be made ({c})")
+    (tmp / "afile.md").write_text("x")
+    c = firstrun.check_folder(str(tmp / "afile.md"))
+    check(c["exists"] and not c["isDir"] and "file" in c.get("problem", ""), f"a file is no folder ({c.get('problem')})")
+    c = firstrun.check_folder("Notes")
+    check("whole path" in c.get("problem", "") and not c["exists"], f"a path not from the top refused ({c.get('problem')})")
+    c = firstrun.check_folder(str(nested))
+    check(c["isDir"] and c["obsidian"] and c["daily"]["dir"] == "journal/daily" and c["daily"]["changed"] == []
+          and c["obsidianDaily"]["format"] == "YYYY.MM.DD" and not c["longhand"],
+          f"an Obsidian vault typed: its daily notes as Longhand keeps them ({c['daily']})")
+    (nested / "agents" / "longhand").mkdir(parents=True)
+    c = firstrun.check_folder(str(nested))
+    check(c["longhand"] and c["obsidian"], "a vault Longhand wrote in before (synced from another computer) is known")
+    check(any(v["name"] == "Nested" and v["longhand"] for v in firstrun.find_vaults({"HOME": str(home), "PATH": ""}, "linux")),
+          "…in Obsidian's list too")
+    r = subprocess.run([sys.executable, str(AGENT), "setup", "check", "--vault", str(tmp / "Typed" / "Notes")],
+                       env=run_env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    c = json.loads(r.stdout) if r.returncode == 0 else {}
+    check(c.get("canMake") is True and not (tmp / "Typed").exists(), f"`setup check` looks, making nothing ({r.stderr[-200:]})")
+
+    # --- where model programs are looked for beyond PATH
+    win = firstrun.program_dirs({"USERPROFILE": str(home), "APPDATA": str(tmp / "Roaming")}, "windows")
+    check(tmp / "Roaming" / "npm" in win, f"on Windows, npm's global folder (%APPDATA%\\npm) ({win[-2:]})")
+    check(pathlib.Path("/opt/homebrew/bin") in firstrun.program_dirs({"HOME": str(home)}, "macos"), "on a Mac, Homebrew's")
+    for v in ("v18.2.0", "v22.11.0", "v9.0.0"):
+        (home / ".nvm" / "versions" / "node" / v / "bin").mkdir(parents=True)
+    nvm = [d for d in firstrun.program_dirs({"HOME": str(home)}, "linux") if ".nvm" in d.parts]
+    check([d.parent.name for d in nvm] == ["v22.11.0", "v18.2.0", "v9.0.0"], f"nvm's node folders, the newest first ({nvm})")
+    nhome = tmp / "npmhome"
+    (nhome / ".npm-global" / "bin").mkdir(parents=True)
+    program(nhome / ".npm-global" / "bin", "codex")
+    got = [m["route"] for m in firstrun.find_models({"HOME": str(nhome), "PATH": ""}, "linux", tmp / "npmstate")]
+    check(got == ["codex"], f"a program in npm's global folder found with no PATH naming it (a Mac app's PATH) ({got})")
+
     # --- tools/install: shell.json, and the doctor's features
     loader = importlib.machinery.SourceFileLoader("longhand_install_probe", str(ROOT / "tools" / "install"))
     spec = importlib.util.spec_from_loader(loader.name, loader)

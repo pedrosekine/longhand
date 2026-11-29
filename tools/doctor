@@ -101,8 +101,11 @@ def diagnose() -> tuple[list[tuple[str, str, str]], bool]:
 
     # 1. config.json
     if not cfg_p.is_file():
-        rows.append(("fail", "config.json", f"missing at {cfg_p} — copy config.example.json"
-                                            + ("" if WINDOWS else " or run tools/install")))
+        # Not a fault: the page's first run asks where the notes are and
+        # writes it (agent/firstrun.py), so a fresh install is a healthy one
+        # (it failed every `tools/install` without --vault until 2026-11-29).
+        rows.append(("ok", "config.json", f"not set up yet: Longhand asks where your notes are the first time it opens "
+                                          f"(and writes {cfg_p})"))
     else:
         try:
             cfg = json.loads(cfg_p.read_text(encoding="utf-8"))
