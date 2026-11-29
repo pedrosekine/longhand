@@ -282,6 +282,8 @@ def main() -> int:
     win = firstrun.pick_command("windows", {"PATH": str(tmp / "empty")})
     check(win[0] == "powershell.exe" and "-STA" in win and "FolderBrowserDialog" in win[-1] and "TopMost = $true" in win[-1],
           f"Windows: its folder dialog, owned by a form on top ({win[:3]})")
+    check(firstrun.pick_command("windows", {"PATH": str(tmp / "empty"), "LONGHAND_PICK_SHELL": "pwsh"})[0] == "pwsh",
+          "…or the PowerShell LONGHAND_PICK_SHELL names (tests/picker_check.py)")
 
     class Ran:
         def __init__(self, code, out):

@@ -557,13 +557,14 @@ def pick_command(platform: str | None = None, env: dict | None = None) -> list[s
     top, so it is not behind Longhand's overlay). [] where there is none:
     on Linux the path is typed. A program rather than Qt Quick's
     FolderDialog, whose module stopped the page on both systems' hosts
-    (2026-11-29, CI)."""
+    (2026-11-29, CI). LONGHAND_PICK_SHELL names the PowerShell to run
+    (tests/picker_check.py looks at both)."""
     env = dict(os.environ if env is None else env)
     platform = platform or _platform()
     if platform == "macos":
         return ["osascript", "-e", f'POSIX path of (choose folder with prompt "{PICK_PROMPT}")']
     if platform == "windows":
-        exe = shutil.which("pwsh", path=env.get("PATH")) or "powershell.exe"
+        exe = env.get("LONGHAND_PICK_SHELL") or shutil.which("pwsh", path=env.get("PATH")) or "powershell.exe"
         script = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
                   "Add-Type -AssemblyName System.Windows.Forms; "
                   "$o = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }; "

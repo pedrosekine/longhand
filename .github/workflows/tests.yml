@@ -28,6 +28,11 @@
 # PySide6 host; its sh is dash), macOS and Windows (Windows PowerShell,
 # then pwsh). Where uv is needed it comes from astral's installer, as for a
 # newcomer.
+#
+# And the folder picker (`setup pick`), on the desktop GitHub's macOS and
+# Windows machines have, after the page test: the real dialog, under a
+# stand-in for the overlay, must come up in front of it
+# (tests/picker_check.py); a picture of the screen is kept as an artifact.
 name: tests
 
 on:
@@ -291,6 +296,21 @@ jobs:
           PAGE_LOG: ${{ runner.temp }}\page.log
           LONGHAND_HOST_TRACE: "1"
         run: .venv\Scripts\python -X utf8 -u tests\page\run.py --host qt
+      # The folder picker on the runner's own desktop, under a stand-in for
+      # the overlay, with Windows PowerShell 5.1 and PowerShell 7: in front
+      # of it, and closed with no click (tests/picker_check.py). Its
+      # pictures are kept, whatever it found.
+      - name: The folder picker, in front of the overlay
+        if: ${{ !cancelled() && steps.host.outputs.here == 'true' && matrix.part == 'page' }}
+        shell: pwsh
+        run: .venv\Scripts\python -X utf8 -u tests\picker_check.py --shot "$env:RUNNER_TEMP\picker\picker.png"
+      - name: The folder picker's pictures
+        if: ${{ !cancelled() && matrix.part == 'page' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: picker-windows
+          path: ${{ runner.temp }}/picker/
+          if-no-files-found: ignore
       # A home of its own (USERPROFILE, Python's home on Windows; APPDATA,
       # the Start menu's), and the registry's Run and PATH under a key of
       # the job's (windows/shortcuts.py), so the runner's own are not read.
@@ -412,6 +432,18 @@ jobs:
           PAGE_LOG: ${{ runner.temp }}/page.log
           LONGHAND_HOST_TRACE: "1"
         run: .venv/bin/python -u tests/page/run.py --host qt
+      # As on Windows: `choose folder` under a stand-in for the overlay, at
+      # its window level (tests/picker_check.py), and its picture kept.
+      - name: The folder picker, in front of the overlay
+        if: ${{ !cancelled() && matrix.part == 'page' }}
+        run: .venv/bin/python -u tests/picker_check.py --shot "$RUNNER_TEMP/picker/picker.png"
+      - name: The folder picker's pictures
+        if: ${{ !cancelled() && matrix.part == 'page' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: picker-macos
+          path: ${{ runner.temp }}/picker/
+          if-no-files-found: ignore
       # The one line, as README → Install has it: uv from astral (before
       # Homebrew's is installed, in the next step), its Python, Longhand.app;
       # then `longhand update` on the copy, from a second archive's run.
