@@ -4694,7 +4694,10 @@ def checks() -> int:
             return {r["text"]: r["status"] for r in json.loads(p.call("dashRows")) if r["kind"] == "deadline"}
         check(p.wait(lambda: deadline_rows().get("cancelled this morning") == "cancelled"),
               f"a deadline cancelled today keeps its row on the dashboard ({deadline_rows()})")
-        check("cancelled yesterday" not in deadline_rows() and p.deadline(yid)["status"] == "cancelled",
+        # Waited for, as the row above is: the dashboard can still be the one
+        # read before the cancel and the store's rewrite (2026-11-29, macOS CI
+        # twice: "cancelled yesterday" there, still open).
+        check(p.wait(lambda: "cancelled yesterday" not in deadline_rows()) and p.deadline(yid)["status"] == "cancelled",
               f"…one cancelled yesterday is gone from it, and kept in the store ({deadline_rows()}, {p.deadline(yid)})")
         p.call("dash")
 
