@@ -1009,6 +1009,23 @@ ShellRoot {
     function notebookAsking(): bool { return page.notebookAsking }
     function notebookType(t: string): void { page.notebookSheetItem.notebookFieldRef.text = t }
 
+    // What's new and the update (Updates.qml, UpdateLine.qml, WhatsNewSheet.qml).
+    function updates(): string {
+      var u = page.updates
+      return JSON.stringify({ status: u.status, version: u.version, newer: u.newer, notice: u.notice, looked: u.looked,
+                              looking: u.looking, updating: u.updating, failed: u.failed, startError: u.startError,
+                              line: page.updateLineItem.visible, lineMode: page.updateLineItem.mode,
+                              card: page.whatsNewOpen, mode: page.whatsNewMode, cardShown: page.whatsNewItem.visible,
+                              headline: page.whatsNewItem.headline, standing: page.whatsNewItem.standing,
+                              notes: page.whatsNewItem.notes.map(function (n) { return n.text }),
+                              acts: page.whatsNewItem.acts.map(function (a) { return a.act || a.key }) })
+    }
+    function updatesRefresh(): void { page.updates.refresh() }
+    function updatesDue(): void { page.updates.due() }
+    function whatsNew(mode: string): void { page.showWhatsNew(mode) }
+    function whatsNewKey(key: int, mods: int): bool { return page.whatsNewKey({ key: key, text: "", modifiers: mods }) }
+    function updateLineDo(act: string): void { page.updateLineDo(act) }
+
     // The measure
     function zoom(z: real): void { page.setZoom(z) }
     function layout(): string { return JSON.stringify({ chars: page.editorItem.width / page.chWidth, x: page.sheetX, w: page.sheetWidth }) }

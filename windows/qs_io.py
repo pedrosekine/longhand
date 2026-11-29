@@ -37,6 +37,10 @@ SCRIPTS = {
     "longhand-agent": REPO / "agent" / "longhand-agent",
     "longhand-check": REPO / "cli" / "longhand-check",
     "longhand-read": REPO / "cli" / "longhand-read",
+    # The page asks it which Longhand this is (`longhand version`) and
+    # starts the update chosen in it (`longhand update --from-app`), by
+    # ~/.local/bin/longhand, which an install made with --no-path has not.
+    "longhand": REPO / "windows" / "longhand_host.py",
 }
 # Names Windows has too, meaning something else (find.exe), or not at all.
 POSIX = {"sh", "bash", "find", "file", "sed", "grep", "date", "test", "cat", "ls", "head", "tail", "sort", "xargs"}

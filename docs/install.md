@@ -857,17 +857,87 @@ Looked at and left:
   account or a certificate of the author's, and Flatpak's sandbox would
   keep the agent from the model programs it runs.
 
+## Built: a new version, said in the app (2026-11-29)
+
+The product owner, on a Mac with v0.1.0: "How do I know about a version
+update of the app? How do I know about what has changed?" Nothing said
+either: `longhand update` in a terminal was the only way, and what changed
+was in commit messages.
+
+- **Which version** (`tools/updates.py`, `longhand version` on every
+  system): a release copy's RELEASE (`tag=v0.1.0`), a clone's `git
+  describe --tags`. Settings → Updates says it, and the menu's "About
+  Longhand (v0.1.0)".
+- **The look**: one GET of GitHub's `releases/latest` (the one-line
+  install's own), a User-Agent of "Longhand" and nothing else; at most
+  once a day (when the page opens, and hourly while Longhand runs, which
+  asks nothing until a day has passed); a failure is silent and counts as
+  the day's look. Kept in the state folder's `updates.json`. Settings →
+  Updates says exactly that, and turns it off (`updateCheck` in
+  settings.json); "look now" and Check for Updates… ask when asked, on or
+  off. A clone is compared by its newest tag, so a developer ahead of the
+  release is not nagged, and is told of the next one.
+- **Saying it**: a quiet line under the date ("Longhand v0.2.0 is out ·
+  what's new · update · not now", `UpdateLine.qml`), put away per version.
+  What's new (Ctrl+Shift+N, `WhatsNewSheet.qml`) is a small card over the
+  middle, as the switcher is: the release's notes from the API's answer,
+  Enter updates, O the release on GitHub, Del not this version, Esc or a
+  click outside closes. The host's menu: About Longhand (v…), Check for
+  Updates…, Update to v…; on a Mac About and Check for Updates… are in
+  the app menu too (Qt's AboutRole and ApplicationSpecificRole), and
+  What's New in Help.
+- **Updating from the app**: `longhand update --from-app`
+  (`upkeep.start_app_update`) starts `longhand update` in a session of its
+  own (detached on Windows) and answers at once; that process quits the
+  Longhand running, as from a terminal, so it is not taken along. What it
+  says goes to `update-app.log` (the install's whole output after it), how
+  it ended to `update-result.json`, written before Longhand starts again
+  — with its window open this time, so what is new is seen. A refused or
+  failed update is said under the date with the log's path until seen;
+  one at a time (`update.lock`). On Windows a release's swap goes on in
+  its PowerShell window, as it does from a terminal. On Omarchy nothing is
+  quit and the page reloads by itself when the plugins are copied, as
+  after `longhand update` in a terminal, so the in-app update is offered
+  there too rather than a command to type.
+- **What's new, once**: `CHANGELOG.md` at the top of the repo, for
+  people, a few lines a version, an "Unreleased" section at the top. The
+  first time the page opens after the installed version changed, its
+  section, once (`seen` in updates.json). With nothing seen yet it shows
+  only when app.old (the copy an update keeps) was another release: a
+  first run is not greeted by a changelog, an update from v0.1.0 (which
+  had none of this) is.
+- Tests: `tests/test_updates.py` (versions and the comparison; which
+  Longhand; once a day, a failure silent, off asks nothing, asked now
+  asks; the request's address and headers, to a server of the test's
+  own; the line and "not now"; what's new once; CHANGELOG.md; the update
+  from the app: detached, one at a time, its end before Longhand starts
+  again, why it failed), `tests/tst_notes.qml`, and the live page
+  (`tests/page/run.py --updates`: the line, the card, Del, Ctrl+R, the
+  look off, what's new once, a failed update; `LONGHAND_UPDATES_URL`
+  points every page test at a file, never at GitHub).
+
+Looked at and left:
+- **A release workflow.** `.github/workflows` has only the tests; a
+  release is made by hand (below), its notes now CHANGELOG.md's section
+  (`tools/updates.py --changelog vX.Y.Z`), not GitHub's generated list of
+  PRs. A workflow would only run the same two lines.
+- **Updating by itself.** Never: the person chooses, and the line can be
+  put away.
+
 ## Making a release
 
 The one line and `longhand update` take the newest GitHub release, so a
-release is what reaches people:
+release is what reaches people, and the page tells them of it:
 
-1. Bump `version` in `windows/pyproject.toml` and `macos/pyproject.toml`
-   (the same `X.Y.Z`), commit, and merge to `main`.
-2. Tag `main` and publish the release, its notes from the merged PRs:
+1. In `CHANGELOG.md`, rename "Unreleased" to `vX.Y.Z — YYYY-MM-DD` (and
+   start a new empty "Unreleased" above it), in words for the people who
+   use Longhand. Bump `version` in `windows/pyproject.toml` and
+   `macos/pyproject.toml` (the same `X.Y.Z`), commit, and merge to `main`.
+2. Tag `main` and publish the release, its notes the changelog's section
+   (the page's "what's new" before an update shows these):
    ```bash
    git tag vX.Y.Z origin/main && git push origin vX.Y.Z
-   gh release create vX.Y.Z --generate-notes
+   python3 tools/updates.py --changelog vX.Y.Z | gh release create vX.Y.Z --notes-file -
    ```
 3. That is all: GitHub serves the tag's source (`archive/refs/tags/vX.Y.Z.tar.gz`,
    `.zip`), `releases/latest` names it, and every one-line install takes it

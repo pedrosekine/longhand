@@ -265,6 +265,27 @@ Item {
   // The page, on its dashboard: where what the agent asks is settled.
   function dashboard() { host.summon(JSON.stringify({ shape: "alongside", view: "dashboard" })) }
 
+  // Which Longhand this is, and a newer one (2026-11-29; the page's
+  // Updates.qml, tools/updates.py): "About Longhand (v0.1.0)", "Check for
+  // Updates…" and, while one is out, "Update to v0.2.0…", each the page's
+  // What's new card, where the update is one key (the "…": it asks there
+  // first). On a Mac the menu bar's app menu has About and Check for
+  // Updates… where every Mac app keeps them.
+  readonly property var updates: page.updates
+  readonly property string aboutLine: "About Longhand" + (host.updates.version !== "" ? " (" + host.updates.version + ")" : "")
+  function whatsNew(mode) {
+    host.pinned()
+    afterOpen.mode = mode
+    afterOpen.restart()
+  }
+  // The page opened first (a summon waits for the config): then the card.
+  Timer {
+    id: afterOpen
+    property string mode: ""
+    interval: 350
+    onTriggered: if (!host.configRead) restart(); else if (mode === "look") page.lookForUpdate(); else page.showWhatsNew(mode)
+  }
+
   // A session ran out: `pomo expired`, which the timer's service runs, says
   // it as notify-send says it on Omarchy, and here that comes to the tray
   // (windows/notify.py). The sound is pomo's too.
@@ -322,6 +343,12 @@ Item {
                         onTriggered: { Host.statusSetVisible("timer", true); host.lookHidden() } }
     Platform.MenuItem { text: "Show the deadlines in the menu bar"; visible: host.ownItems && host.hiddenItems.indexOf("deadlines") >= 0
                         onTriggered: { Host.statusSetVisible("deadlines", true); host.lookHidden() } }
+    Platform.MenuSeparator {}
+    // NoRole: a Mac would take a line starting "About" for its app menu's.
+    Platform.MenuItem { text: host.updates.newer ? "Update to " + host.updates.latest + "…" : "Update…"; visible: host.updates.newer
+                        role: Platform.MenuItem.NoRole; onTriggered: host.whatsNew("release") }
+    Platform.MenuItem { text: host.aboutLine; role: Platform.MenuItem.NoRole; onTriggered: host.whatsNew("installed") }
+    Platform.MenuItem { text: "Check for Updates…"; role: Platform.MenuItem.NoRole; onTriggered: host.whatsNew("look") }
     Platform.MenuItem { text: "Quit Longhand"; onTriggered: host.leave() }
     onAboutToShow: host.lookHidden()
   }
@@ -502,6 +529,9 @@ Item {
         // The app menu's Settings…, where a Mac app keeps it (Qt moves it there).
         Platform.MenuItem { text: "Settings…"; role: Platform.MenuItem.PreferencesRole; shortcut: host.keyOf("settings")
                             onTriggered: host.pageKey("settings") }
+        // …and About and Check for Updates…, above it (Qt moves them there too).
+        Platform.MenuItem { text: "About Longhand"; role: Platform.MenuItem.AboutRole; onTriggered: host.whatsNew("installed") }
+        Platform.MenuItem { text: "Check for Updates…"; role: Platform.MenuItem.ApplicationSpecificRole; onTriggered: host.whatsNew("look") }
       }
       Platform.Menu {
         title: "Edit"
@@ -540,6 +570,7 @@ Item {
       Platform.Menu {
         title: "Help"
         Platform.MenuItem { text: "Longhand Keys"; shortcut: host.keyOf("keys"); onTriggered: host.pageKey("keys") }
+        Platform.MenuItem { text: "What's New in Longhand"; shortcut: host.keyOf("whatsNew"); onTriggered: host.pageKey("whatsNew") }
       }
     }
   }

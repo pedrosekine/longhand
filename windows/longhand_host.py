@@ -19,7 +19,10 @@ qs_io.py, qs_wayland.py).
                                   without Omarchy, the app menu: linux_desktop.py)
     longhand uninstall [--yes]    all of that taken away; says what it leaves (the notes, the config, the code)
     longhand update               the newest release (a git pull in a clone), the install again, Longhand
-                                  started again (tools/upkeep.py)
+                                  started again (tools/upkeep.py; --from-app: in a process of its own,
+                                  as the page and the menu start it)
+    longhand version [--json]     which Longhand this is, and a newer one when GitHub was asked
+                                  (tools/updates.py: --check asks now, --if-due once a day)
     longhand tools                the optional programs the doctor finds missing (PDF export, PDF
                                   reading, OCR), installed with Homebrew or winget (tools/install
                                   --tools-only; the same in a clone and in a one-line install's copy)
@@ -88,6 +91,8 @@ def sandbox(root: Path) -> dict:
         "agentDir": "agents/longhand",
         "runner": (REPO / "agent" / "longhand-agent").as_posix(),
         "read": (REPO / "cli" / "longhand-read").as_posix(),
+        # This checkout's `longhand version`, not an install's.
+        "longhand": (REPO / "windows" / "longhand_host.py").as_posix(),
         "languages": ["English"],
         "weekStart": "monday",
     }
@@ -97,6 +102,9 @@ def sandbox(root: Path) -> dict:
     os.environ["XDG_CONFIG_HOME"] = (root / "config").as_posix()
     os.environ["XDG_STATE_HOME"] = (root / "state").as_posix()
     os.environ["LONGHAND_SILENT"] = "1"
+    # A sandbox never asks GitHub for the newest release (tools/updates.py):
+    # a file that is not there, a look that fails, silent.
+    os.environ.setdefault("LONGHAND_UPDATES_URL", (root / "no-release.json").as_uri())
     return {"vault": vault, "state": root / "state", "note": vault / "daily" / f"{datetime.date.today():%Y-%m-%d}.md"}
 
 
@@ -422,10 +430,17 @@ def quit_on_term(app):
 
 
 def main() -> int:
+    if sys.argv[1:2] == ["version"]:
+        # Its own words (tools/updates.py), the same on every system: the
+        # page and the menu ask it which Longhand this is, and whether a
+        # newer one is out. No console made and no Qt: the page reads it.
+        sys.path.insert(0, str(REPO / "tools"))
+        import updates
+        return updates.main(sys.argv[2:])
     ap = argparse.ArgumentParser(prog="longhand", description=(
         "Longhand's page on macOS" if MACOS else "Longhand's page on Linux" if LINUX else "Longhand's page on Windows"))
     ap.add_argument("command", nargs="?", choices=("summon", "toggle", "timer", "deadlines", "quit", "install", "uninstall",
-                                                    "update", "tools", "doctor"),
+                                                    "update", "tools", "doctor", "version"),
                     help=("what to ask of Longhand; timer, deadlines: the popup under the menu bar; "
                           "install: Longhand.app, Longhand started at login, the commands on PATH") if MACOS else
                          ("what to ask of Longhand; timer, deadlines: the popup by the tray; "
@@ -439,6 +454,8 @@ def main() -> int:
     ap.add_argument("--no-path", action="store_true",
                     help="with install: the commands not put on PATH (in ~/.local/bin), and taken off it")
     ap.add_argument("--yes", action="store_true", help="with uninstall: not asked first")
+    ap.add_argument("--from-app", action="store_true",
+                    help="with update: in a process of its own, as the page starts it (update-app.log in the state folder)")
     ap.add_argument("--sandbox", type=Path, help="use a throwaway vault, config and state in this folder")
     ap.add_argument("--check", type=Path, help="drive the page and write what happened to this JSON file")
     ap.add_argument("--shot", type=Path, help="with --check: save a picture of the window here")
@@ -449,10 +466,13 @@ def main() -> int:
     if args.command == "update":
         # The same on every system (2026-11-29): a git pull (or the newest
         # release, in a copy the one-line install made), the install again,
-        # the Longhand running quit and started again.
-        to_console()
+        # the Longhand running quit and started again. From the page, in a
+        # process of its own that outlives this Longhand (upkeep.app_update).
         sys.path.insert(0, str(REPO / "tools"))
         import upkeep
+        if args.from_app:
+            return upkeep.start_app_update()
+        to_console()
         return upkeep.update()
     if args.command == "doctor":
         # The same word on every system (2026-11-29): `longhand doctor`

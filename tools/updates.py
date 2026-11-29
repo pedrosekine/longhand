@@ -1,0 +1,374 @@
+#!/usr/bin/env python3
+"""updates — which Longhand this is, whether a newer one is out, and what
+changed (2026-11-29; README → Updates, docs/install.md).
+
+Until then nothing in Longhand said a new version existed: `longhand
+update` in a terminal was the only way, and only for someone who thought
+to type it. And what had changed was in commit messages, written for the
+one who wrote them.
+
+  longhand version                  "Longhand v0.1.0", and the newer one when one was seen
+  longhand version --json           all of it, as the page and the menu read it (nothing is asked)
+  longhand version --json --if-due  …after asking GitHub, when the daily look is on and a day has passed
+  longhand version --json --check   …after asking GitHub now (Check for Updates…), on or off
+  longhand version --seen V         what's new in V was shown: not again
+  longhand version --dismiss V      the line about V goes, until a newer one
+  longhand version --ack            the last update's end was said
+  tools/updates.py --changelog V    CHANGELOG.md's section for V, as a release's notes
+                                    (docs/install.md → Making a release)
+
+What is asked, and what is not. The look is one GET of
+https://api.github.com/repos/pedrosekine/longhand/releases/latest, the
+same the one-line install makes: no version, no name, no identifier in
+it; a User-Agent of "Longhand" (GitHub refuses a request without one)
+and the Accept header GitHub documents. At most once a day (`DAY`), and
+never when `updateCheck` is false in settings.json (Settings → Updates);
+"Check for Updates…" asks when the person asks, on or off. A failure is
+silent and counts as the day's look: an offline laptop is not asked
+again every hour. What it answered is kept in the state folder's
+updates.json, with what was seen and dismissed.
+
+Which Longhand this is (`installed`): a copy the one-line install made
+has a RELEASE file (`tag=v0.1.0`); a git clone says `git describe
+--tags` (v0.1.0-12-gabc1234: twelve commits past v0.1.0). A clone is
+compared by its newest tag (the part before the commits): a developer
+twelve commits past v0.1.0 is not told v0.1.0 is out, and is told of
+v0.2.0 once it is, as anyone (the update there is `git pull --ff-only`,
+which `longhand update` runs).
+
+What's new, once: the first time the page opens after the installed
+version changed (a clone: its newest tag), the CHANGELOG.md section of
+that version, which is local. The version shown is kept as `seen`. With
+no `seen` yet (the first run, or the update from a Longhand before this
+file), it is shown only when the copy before this one (app.old, which an
+update keeps) was another release: a new person is not greeted by a
+changelog over their first questions.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+REPO = "pedrosekine/longhand"
+LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
+RELEASES = f"https://github.com/{REPO}/releases"
+DAY = 24 * 3600
+TIMEOUT = 6                 # seconds: a look that takes longer is a look that failed
+NOTES_KEPT = 12000          # characters of a release's notes kept in updates.json
+
+
+def config_home() -> pathlib.Path:
+    return pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config")
+
+
+def state_home() -> pathlib.Path:
+    return pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local" / "state")
+
+
+def state_path() -> pathlib.Path:
+    return state_home() / "longhand" / "updates.json"
+
+
+def result_path() -> pathlib.Path:
+    """What the last update from the app ended with (upkeep.app_update)."""
+    return state_home() / "longhand" / "update-result.json"
+
+
+def latest_url() -> str:
+    """GitHub's answer, or a stand-in for it (LONGHAND_UPDATES_URL, the
+    tests' file:// or local server): never another address in use."""
+    return os.environ.get("LONGHAND_UPDATES_URL") or LATEST
+
+
+# ------------------------------------------------------------ versions
+
+
+VERSION = re.compile(r"^v?(\d+)\.(\d+)(?:\.(\d+))?(?:-(\d+)-g[0-9a-f]+)?(?:-dirty)?$")
+
+
+def parse(tag: str) -> tuple[int, int, int, int] | None:
+    """v0.1.0 → (0, 1, 0, 0); a clone's v0.1.0-12-gabc1234 → (0, 1, 0, 12).
+    None for what is not a version (a pre-release's v0.2.0-rc1, a bare
+    commit): never newer, never older."""
+    m = VERSION.match((tag or "").strip())
+    if not m:
+        return None
+    return int(m.group(1)), int(m.group(2)), int(m.group(3) or 0), int(m.group(4) or 0)
+
+
+def newer(latest: str, mine: str) -> bool:
+    """Whether the release `latest` is past `mine`: by the release's three
+    numbers, so commits past a tag do not count (a clone ahead of the
+    release is not behind it)."""
+    a, b = parse(latest), parse(mine)
+    return bool(a and b and a[:3] > b[:3])
+
+
+def base(tag: str) -> str:
+    """The release a version is of: v0.1.0-12-gabc1234 → v0.1.0."""
+    p = parse(tag)
+    if not p:
+        return ""
+    return f"v{p[0]}.{p[1]}.{p[2]}"
+
+
+def _git(root: pathlib.Path, *args: str) -> str:
+    try:
+        r = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=5,
+                           stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def release_tag(root: pathlib.Path) -> str:
+    try:
+        for line in (root / "RELEASE").read_text(encoding="utf-8").splitlines():
+            if line.startswith("tag="):
+                return line[4:].strip()
+    except OSError:
+        pass
+    return ""
+
+
+def installed(root: pathlib.Path = ROOT) -> dict:
+    """This Longhand: `kind` release (the one-line install's copy) or clone
+    (git), `version` as it is said, `base` the release it is compared by."""
+    if (root / "RELEASE").is_file() and not (root / ".git").exists():
+        tag = release_tag(root)
+        return {"kind": "release", "version": tag, "base": base(tag)}
+    if (root / ".git").exists():
+        said = _git(root, "describe", "--tags") or _git(root, "rev-parse", "--short", "HEAD")
+        return {"kind": "clone", "version": said, "base": base(said) or base(_git(root, "describe", "--tags", "--abbrev=0"))}
+    return {"kind": "", "version": "", "base": ""}
+
+
+# ------------------------------------------------------------ the state
+
+
+def read_state() -> dict:
+    try:
+        data = json.loads(state_path().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_json(path: pathlib.Path, data: dict) -> None:
+    """Whole or not at all: the page and the menu read it as it changes."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=path.name + ".", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1, ensure_ascii=False)
+            f.write("\n")
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def enabled() -> bool:
+    """The daily look: on unless Settings turned it off (`updateCheck`
+    false in settings.json, the page's own file)."""
+    try:
+        data = json.loads((config_home() / "longhand" / "settings.json").read_text(encoding="utf-8"))
+        return not (isinstance(data, dict) and data.get("updateCheck") is False)
+    except (OSError, ValueError):
+        return True
+
+
+def fetch(url: str, timeout: float = TIMEOUT) -> dict:
+    """The one request: GitHub's newest release, as JSON."""
+    import urllib.request
+    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "Longhand"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:     # noqa: S310 — GitHub's API, or the tests' stand-in
+        return json.loads(r.read().decode("utf-8"))
+
+
+def due(st: dict, now: float) -> bool:
+    """A day since the last look (or never looked, or a clock set back)."""
+    checked = st.get("checked")
+    return not isinstance(checked, (int, float)) or not (0 <= now - checked < DAY)
+
+
+def look(now: float | None = None, fetcher=None, force: bool = False) -> dict:
+    """Ask GitHub, when it is time (or `force`: the person asked), and keep
+    what it said; the state either way. Nothing is asked while the daily
+    look is off, unless forced."""
+    now = time.time() if now is None else now
+    st = read_state()
+    if not force and (not enabled() or not due(st, now)):
+        return st
+    st["checked"] = now
+    try:
+        data = (fetcher or fetch)(latest_url())
+        tag = str(data.get("tag_name") or "")
+        if not parse(tag):
+            raise ValueError(f"no version in the answer ({tag!r})")
+        st.update({"latest": tag, "url": str(data.get("html_url") or f"{RELEASES}/tag/{tag}"),
+                   "notes": str(data.get("body") or "")[:NOTES_KEPT], "published": str(data.get("published_at") or "")[:10]})
+        st.pop("error", None)
+    except Exception as e:  # noqa: BLE001 — offline, refused, slow, malformed: silent, and the day's look
+        st["error"] = f"could not reach GitHub ({type(e).__name__})"
+    try:
+        write_json(state_path(), st)
+    except OSError:
+        pass
+    return st
+
+
+def remember(**fields) -> dict:
+    st = read_state()
+    st.update(fields)
+    try:
+        write_json(state_path(), st)
+    except OSError:
+        pass
+    return st
+
+
+# ------------------------------------------------------------ what changed
+
+
+def changelog(root: pathlib.Path = ROOT) -> str:
+    try:
+        return (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def section(text: str, version: str) -> str:
+    """The words under CHANGELOG.md's heading for `version` (`## v0.1.0 —
+    2026-11-29`, `## Unreleased`), up to the next; "" when it has none."""
+    want = version.strip().lower().lstrip("v")
+    out, inside = [], False
+    for line in text.splitlines():
+        m = re.match(r"^##\s+(\S+)", line)
+        if m:
+            if inside:
+                break
+            inside = m.group(1).strip().lower().lstrip("v") == want
+            continue
+        if inside:
+            out.append(line)
+    return "\n".join(out).strip()
+
+
+def previous_release(root: pathlib.Path = ROOT) -> str:
+    """The release the copy before this one was (app.old, which an update
+    keeps beside the new copy); "" when there is none."""
+    return release_tag(root.with_name(root.name + ".old"))
+
+
+def whats_new(st: dict, mine: dict, root: pathlib.Path = ROOT) -> dict | None:
+    """What's new in this version, when it has not been shown yet: the
+    module's docstring has the rule."""
+    version = mine.get("base") or ""
+    if not version:
+        return None
+    seen = str(st.get("seen") or "")
+    if seen == version:
+        return None
+    if not seen:
+        before = previous_release(root)
+        if not before or base(before) == version:
+            return None
+    notes = section(changelog(root), version)
+    return {"version": version, "notes": notes} if notes else None
+
+
+def last_update() -> dict | None:
+    """The last update from the app, until its end has been said."""
+    try:
+        data = json.loads(result_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) and not data.get("said") else None
+
+
+def status(st: dict | None = None, root: pathlib.Path = ROOT) -> dict:
+    """All the page and the menu say about versions, from what is kept:
+    nothing is asked here."""
+    st = read_state() if st is None else st
+    mine = installed(root)
+    latest = str(st.get("latest") or "")
+    is_newer = newer(latest, mine["base"] or mine["version"])
+    return {
+        "version": mine["version"], "kind": mine["kind"], "base": mine["base"],
+        "enabled": enabled(), "checked": st.get("checked"), "error": st.get("error", ""),
+        "latest": latest, "newer": is_newer, "url": st.get("url") or RELEASES,
+        "notes": st.get("notes", "") if is_newer else "", "published": st.get("published", ""),
+        # The line under the date: a newer release, not put away for this one.
+        "notice": is_newer and latest != st.get("dismissed"),
+        "changes": section(changelog(root), mine["base"]) if mine["base"] else "",
+        "whatsNew": whats_new(st, mine, root),
+        "lastUpdate": last_update(),
+        # How the page updates: as `longhand update` does, whatever the system.
+        "command": "longhand update",
+    }
+
+
+def said(mine: dict, st: dict) -> str:
+    """What `longhand version` prints."""
+    line = f"Longhand {mine['version'] or '(version unknown)'}"
+    if mine["kind"] == "clone":
+        line += " (a git clone)"
+    latest = str(st.get("latest") or "")
+    if newer(latest, mine["base"] or mine["version"]):
+        line += f"\n{latest} is out: `longhand update` takes it ({st.get('url') or RELEASES})"
+    elif latest and st.get("checked"):
+        line += f"\nthe newest ({time.strftime('%Y-%m-%d', time.localtime(st['checked']))} it was {latest})"
+    return line
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="longhand version", description="Which Longhand this is, and whether a newer one is out")
+    ap.add_argument("--json", action="store_true", help="everything, as JSON (the page's and the menu's)")
+    when = ap.add_mutually_exclusive_group()
+    when.add_argument("--check", action="store_true", help="ask GitHub now (one request), even with the daily look off")
+    when.add_argument("--if-due", action="store_true", help="ask GitHub when the daily look is on and a day has passed")
+    ap.add_argument("--seen", metavar="V", help="what's new in V was shown")
+    ap.add_argument("--dismiss", metavar="V", help="no line about V until a newer one")
+    ap.add_argument("--ack", action="store_true", help="the last update's end was said")
+    ap.add_argument("--changelog", metavar="V", help="print CHANGELOG.md's section for V (a release's notes); 1 when it has none")
+    args = ap.parse_args(argv)
+    if args.changelog:
+        notes = section(changelog(), args.changelog)
+        if not notes:
+            print(f"CHANGELOG.md has no section for {args.changelog} (a heading `## {args.changelog} — date`)", file=sys.stderr)
+            return 1
+        print(notes)
+        return 0
+    if args.seen:
+        remember(seen=args.seen)
+    if args.dismiss:
+        remember(dismissed=args.dismiss)
+    if args.ack:
+        try:
+            data = json.loads(result_path().read_text(encoding="utf-8"))
+            data["said"] = True
+            write_json(result_path(), data)
+        except (OSError, ValueError):
+            pass
+    st = look(force=True) if args.check else look() if args.if_due else read_state()
+    if args.json:
+        print(json.dumps(status(st), ensure_ascii=False))
+    else:
+        print(said(installed(), st))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
