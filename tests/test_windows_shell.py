@@ -670,7 +670,9 @@ def placed_again(app):
 import QtQuick
 import Quickshell
 import qs.Ui
+import qs.Commons as Commons
 Item {
+  property string words: String(Commons.Color.foreground)
   property var page: FloatingWindow { title: "placed again"; implicitWidth: 420; implicitHeight: 320 }
   property var popup: KeyboardPanel { contentWidth: 220; contentHeight: 160 }
 }
@@ -732,7 +734,9 @@ def frames(app):
 import QtQuick
 import Quickshell
 import qs.Ui
+import qs.Commons as Commons
 Item {
+  property string words: String(Commons.Color.foreground)
   property var page: FloatingWindow { title: "framed"; color: "#202020"; implicitWidth: 400; implicitHeight: 300 }
   property var popup: KeyboardPanel { contentWidth: 220; contentHeight: 160 }
 }
@@ -746,7 +750,10 @@ Item {
     win.setVisible(True)
     app.processEvents()
     got = host_api.FRAMES.get("framed", {})
-    check(got.get("ground") == "#202020" and got.get("text") in ("#f3f3f3", "#1b1b1b") and got.get("took") is False,
+    # The words are the shell's own, whichever theme is kept (2026-11-29:
+    # Longhand's by default now, not Windows' #f3f3f3 or #1b1b1b).
+    words = host_api.hexed(holder.property("words"))
+    check(got.get("ground") == "#202020" and got.get("text") == words and got.get("took") is False,
           f"shown, the title bar is asked for in the page's paper and words (offscreen, not taken: {got})")
     win.setProperty("color", "#191919")
     app.processEvents()
