@@ -461,6 +461,106 @@ def from_sheet(key: str) -> tuple[str, str]:
     return out, ""
 
 
+# macOS's own keys that hold Control, as every key from anywhere does:
+# Carbon registers them for Longhand all the same, and they never reach it
+# (2026-11-29: Ctrl+Left was taken, and moved to the Space beside instead).
+# By its id in System Settings → Keyboard → Keyboard Shortcuts (the
+# `com.apple.symbolichotkeys` defaults, which keep only what was changed:
+# a key moved, or turned off), with the key and words it has untouched.
+SYMBOLIC = {
+    7: ("Ctrl+F2", "moves the keys to the menu bar"),
+    8: ("Ctrl+F3", "moves the keys to the Dock"),
+    9: ("Ctrl+F4", "moves the keys to the next window"),
+    10: ("Ctrl+F5", "moves the keys to the window's toolbar"),
+    11: ("Ctrl+F6", "moves the keys to a floating window"),
+    12: ("Ctrl+F1", "turns keyboard navigation on or off"),
+    13: ("Ctrl+F7", "changes what Tab moves to"),
+    29: ("Ctrl+Cmd+Shift+3", "copies a picture of the screen"),
+    31: ("Ctrl+Cmd+Shift+4", "copies a picture of a part of the screen"),
+    32: ("Ctrl+Up", "shows Mission Control"),
+    33: ("Ctrl+Down", "shows the app's windows"),
+    60: ("Ctrl+Space", "selects the previous input source"),
+    61: ("Ctrl+Opt+Space", "selects the next input source"),
+    79: ("Ctrl+Left", "moves to the Space on the left"),
+    81: ("Ctrl+Right", "moves to the Space on the right"),
+}
+# And what no setting moves: the Apple menu's and every app's.
+MACOS_OWN = {
+    "Ctrl+Cmd+Q": "locks the screen",
+    "Ctrl+Cmd+Space": "opens Emoji & Symbols",
+    "Ctrl+Cmd+F": "puts a window in full screen",
+}
+# NSEvent's modifier flags, as the defaults keep them.
+_NS_MODS = ((1 << 17, SHIFT_KEY), (1 << 18, CTRL_KEY), (1 << 19, OPT_KEY), (1 << 20, CMD_KEY))
+
+
+def symbolic_hotkeys() -> dict:
+    """`com.apple.symbolichotkeys`' AppleSymbolicHotKeys: {id: entry}, as
+    `defaults` exports it ({} when it cannot be read; tests may set
+    LONGHAND_SYMBOLIC_HOTKEYS to a file standing in for it)."""
+    import plistlib
+    import subprocess
+    given = os.environ.get("LONGHAND_SYMBOLIC_HOTKEYS")
+    try:
+        if given:
+            raw = Path(given).read_bytes()
+        elif sys.platform == "darwin":
+            raw = subprocess.run(["/usr/bin/defaults", "export", "com.apple.symbolichotkeys", "-"],
+                                 capture_output=True, timeout=5, stdin=subprocess.DEVNULL).stdout
+        else:
+            return {}
+        got = plistlib.loads(raw).get("AppleSymbolicHotKeys") or {}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
+    out = {}
+    for k, v in got.items():
+        try:
+            out[int(k)] = v if isinstance(v, dict) else {}
+        except ValueError:
+            continue
+    return out
+
+
+def macos_keys(lmap: dict[str, tuple[int, int]] | None = None) -> dict[tuple[int, int], str]:
+    """The keys macOS keeps for itself now, as (carbon_mods, keycode) → what
+    each does: the system's shortcuts that are on (moved where they were
+    moved), and MACOS_OWN."""
+    out: dict[tuple[int, int], str] = {}
+    for key, why in MACOS_OWN.items():
+        got = parse(key, lmap)
+        if got:
+            out[got] = why
+    told = symbolic_hotkeys()
+    for hid in sorted(set(SYMBOLIC) | set(told)):
+        entry = told.get(hid)
+        default, why = SYMBOLIC.get(hid, ("", "is a macOS shortcut"))
+        if entry is not None and not entry.get("enabled", True):
+            continue
+        params = ((entry or {}).get("value") or {}).get("parameters")
+        if isinstance(params, list) and len(params) >= 3:
+            code, flags = int(params[1]), int(params[2])
+            if code == 0xFFFF:
+                continue
+            mods = 0
+            for ns, carbon in _NS_MODS:
+                if flags & ns:
+                    mods |= carbon
+            got = (mods, code)
+        elif default:
+            got = parse(default, lmap)
+        else:
+            continue
+        if got and got[0] & CTRL_KEY:
+            out.setdefault(got, why)
+    return out
+
+
+def macos_has(key: str, lmap: dict[str, tuple[int, int]] | None = None) -> str:
+    """What macOS does with `key` ("" when it leaves it to Longhand)."""
+    got = parse(key, lmap)
+    return macos_keys(lmap).get(got, "") if got else ""
+
+
 def free(key: str) -> bool:
     """Test whether Carbon RegisterEventHotKey accepts this key."""
     if sys.platform != "darwin":
@@ -552,6 +652,14 @@ def set_keys(aid: str, new: list[str], add: bool = False) -> dict:
 
     ours = {held(k) for ks in keys.values() for k in ks}
     for m in asked:
+        why = macos_has(m, lmap)
+        if why:
+            said = f"{shown(m)} {why}" if why.startswith("is ") else f"{shown(m)} is macOS's own: it {why}"
+            return state(
+                error=said + " — pick another, or turn it off in System Settings → Keyboard → Keyboard "
+                             "Shortcuts; Esc keeps the old one",
+                key=to_sheet(m),
+            )
         if held(m) not in ours and not free(m):
             return state(
                 error=f"{shown(m)} is taken by macOS or another program — pick another, Esc keeps the old one",

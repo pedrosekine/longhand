@@ -3692,8 +3692,10 @@ Item {
     try { payload = JSON.parse(payloadJson || "{}") } catch (e) { payload = ({}) }
     var goto = payload.goto ? Bound.parseLink(payload.goto) : null
     var toDash = payload.view === "dashboard"
+    // `{"open": path}`: a file given to the page (openGiven).
+    var given = payload.open ? String(payload.open) : ""
     var fresh = !root.showing
-    if (payload.shape === "alongside" || ((goto || toDash) && root.windowOpen && !root.overlayOpen)) {
+    if (payload.shape === "alongside" || ((goto || toDash || given) && root.windowOpen && !root.overlayOpen)) {
       // Already a window (maybe on another workspace): bring it here. The
       // app launcher waits for a window to appear or take focus, and says
       // "Launching…" over the page until one does.
@@ -3751,6 +3753,47 @@ Item {
     }
     Qt.callLater(editor.focusNote)
     if (toDash) Qt.callLater(root.showDash)
+    if (given !== "") {
+      // Opened from nothing, the day's note is on its way first: the file
+      // once it is there (svc's onLoaded), or in a moment if it was there.
+      if (fresh) { root.pendingOpen = given; pendingOpenTimer.restart() }
+      else Qt.callLater(function () { root.openGiven(given) })
+    }
+  }
+
+  // A file given to the page from outside it: dropped on the page or its
+  // window, and on a Mac dropped on the Dock's icon or opened with "Open
+  // With" (longhand_host.py, a FileOpen event); anywhere, `longhand summon
+  // '{"open": path}'`, as the shell's summon takes it. A PDF opens in the
+  // middle and a Markdown note as the note, as the Files pane opens them:
+  // one in the vault as any of its files, one outside it as it is (a PDF
+  // unmarked, a note read only, as a project's page from outside is).
+  property string pendingOpen: ""
+  Timer { id: pendingOpenTimer; interval: 1500; onTriggered: root.takePendingOpen() }
+  function takePendingOpen() {
+    pendingOpenTimer.stop()
+    if (root.pendingOpen === "") return
+    var p = root.pendingOpen
+    root.pendingOpen = ""
+    root.openGiven(p)
+  }
+  function givenKind(path) {
+    var p = String(path || "")
+    return /\.pdf$/i.test(p) ? "pdf" : /\.(md|markdown)$/i.test(p) ? "note" : ""
+  }
+  function openGiven(path) {
+    var p = String(path || "").replace(/\\/g, "/")
+    if (p === "") return false
+    var kind = root.givenKind(p)
+    if (kind === "") { root.showHint("“" + Links.baseOf(p) + "” is not a PDF or a note: only those open here"); return false }
+    if (!svc.configured) { root.showHint("no vault set yet: Settings first"); return false }
+    var v = String(svc.config.vault || "").replace(/\\/g, "/").replace(/\/+$/, "")
+    var inVault = v !== "" && p.indexOf(v + "/") === 0
+    var rel = inVault ? p.slice(v.length + 1) : p
+    root.used("given", kind)
+    if (kind === "pdf") root.openPdf(rel)
+    else root.openFile(rel, !inVault)
+    return true
   }
 
   // ------------------------------------------------------------ usage
@@ -7751,6 +7794,8 @@ Item {
   // Asked for while one is under way: once more right after it, so what
   // changed meanwhile (a document just downloaded) is not missed.
   property bool proposalsAgain: false
+  // Why the Downloads inbox could not be read, the last time ("" when it could).
+  property string inboxUnread: ""
   // When the list on screen was read (local time, as the runner writes
   // `at`): a day's card made after it is not known to be settled yet.
   property string proposalsAsked: ""
@@ -10447,7 +10492,8 @@ Item {
     // A new day: yesterday's sessions are behind, so the runner is asked
     // which come next (a page left open overnight, 2026-11-23).
     onTodayChanged: if (root.projectsListed.length > 0) root.refreshProjects()
-    onLoaded: { root.applyText(svc.body); root.reconcilePending = true; root.startCheck(); root.reconcile(); root.openPass(); root.datedSeen = root.datedLines(editor.text); root.refreshDated() }
+    onLoaded: { root.applyText(svc.body); root.reconcilePending = true; root.startCheck(); root.reconcile(); root.openPass(); root.datedSeen = root.datedLines(editor.text); root.refreshDated()
+                if (root.pendingOpen !== "") Qt.callLater(root.takePendingOpen) }
     // A write that never said it landed, written again (Service.unstick).
     onStall: root.showHint("a save did not land: writing it again")
     onToolWarningChanged: if (toolWarning !== "") root.showHint(toolWarning)
@@ -11229,6 +11275,13 @@ Item {
             .filter(function (x) { return !root.settledHere[x.id] })
           root.proposalsReadAt = root.proposalsAsked
           root.applyAuto(p.open || [])
+          // The inbox could not be read (a Mac refusing Downloads): the
+          // other proposals still come, and why no document does is said,
+          // once each time it starts or changes.
+          if ((p.inboxUnread || "") !== root.inboxUnread) {
+            root.inboxUnread = p.inboxUnread || ""
+            if (root.inboxUnread !== "") root.showHint(root.inboxUnread)
+          }
           // What waited above the cap went quiet: said once, when it goes.
           if (p.trimmed > 0)
             root.showHint(p.trimmed + (p.trimmed === 1 ? " older proposal" : " older proposals")
@@ -11627,6 +11680,59 @@ Item {
       anchors.fill: parent
       visible: !root.alongside
       color: root.scrim
+    }
+
+    // A PDF or a Markdown note dragged from Finder, Explorer or a file
+    // manager onto the page: opened as the page opens a file given to it
+    // (openGiven). Anything else is not taken, and the pointer says so.
+    DropArea {
+      id: fileDrop
+      anchors.fill: parent
+      z: 1000
+      property string kind: ""
+      function given(drag) {
+        var urls = drag.urls || []
+        for (var i = 0; i < urls.length; i++) {
+          var u = String(urls[i])
+          if (u.indexOf("file:") !== 0) continue
+          var path = decodeURIComponent(u.replace(/^file:\/\/(localhost)?/, ""))
+          if (/^\/[A-Za-z]:\//.test(path)) path = path.slice(1)          // file:///C:/…
+          if (root.givenKind(path) !== "") return path
+        }
+        return ""
+      }
+      onEntered: function (drag) {
+        var path = fileDrop.given(drag)
+        fileDrop.kind = root.givenKind(path)
+        drag.accepted = path !== ""
+        if (path !== "") drag.acceptProposedAction()
+      }
+      onExited: fileDrop.kind = ""
+      onDropped: function (drop) {
+        var path = fileDrop.given(drop)
+        fileDrop.kind = ""
+        if (path === "") return
+        drop.acceptProposedAction()
+        root.openGiven(path)
+      }
+      Rectangle {
+        anchors.fill: parent
+        anchors.margins: root.sp(8)
+        visible: fileDrop.containsDrag && fileDrop.kind !== ""
+        radius: root.overlayRadius
+        color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.06)
+        border.width: Math.max(1, root.sp(2))
+        border.color: root.accent
+        Text {
+          anchors.centerIn: parent
+          textFormat: Text.PlainText
+          text: fileDrop.kind === "pdf" ? "open this PDF" : "open this note"
+          color: root.accent
+          font.family: root.fontFamily
+          font.styleName: root.fontStyle
+          font.pixelSize: root.fs(Style.font.body)
+        }
+      }
     }
 
     // A click outside the sheet: on the overlay, outside the cards, it
@@ -12708,9 +12814,12 @@ Item {
                   GradientStop { position: 0.5; color: root.accent }
                   GradientStop { position: 1.0; color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0) }
                 }
+                // Standing at the bar's middle with Reduce Motion.
+                y: (parent.height - height) / 2
                 SequentialAnimation on y {
-                  running: spark.visible
+                  running: spark.visible && !Style.reduceMotion
                   loops: Animation.Infinite
+                  onStopped: spark.y = (spark.parent.height - spark.height) / 2
                   NumberAnimation { from: -spark.height; to: spark.parent.height
                                     duration: 1500; easing.type: Easing.InOutSine }
                 }
@@ -13244,7 +13353,7 @@ Item {
         color: "transparent"
         borderSpec: root.frameSpec
         Behavior on opacity {
-          NumberAnimation { duration: 539; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1] }
+          NumberAnimation { duration: Style.duration(539); easing.type: Easing.BezierSpline; easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1] }
         }
       }
     }

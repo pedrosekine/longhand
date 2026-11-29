@@ -624,9 +624,11 @@ BorderSurface {
           // What a click does, and its key (the second pass: it said nothing).
           Tip { host: margin.page; shown: parent.containsMouse; act: "marginBack"; text: page.tip("Stop it: your words back in the box", "marginBack") }
         }
+        // Still, at full strength, with Reduce Motion (Style.reduceMotion).
         SequentialAnimation on opacity {
-          running: thinking.visible
+          running: thinking.visible && !Style.reduceMotion
           loops: Animation.Infinite
+          onStopped: thinking.opacity = 1
           NumberAnimation { to: 0.35; duration: 900; easing.type: Easing.InOutSine }
           NumberAnimation { to: 1.0; duration: 900; easing.type: Easing.InOutSine }
         }

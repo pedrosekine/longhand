@@ -348,16 +348,29 @@ def quieter(src: Path, dst: Path, volume: float) -> None:
         shutil.copy2(src, dst)
 
 
+# What macOS takes for "the same app" when it keeps the person's answers
+# (Notifications, Files and Folders): an ad-hoc signature's own requirement
+# is its code's hash, and Info.plist is in the hash — the login PATH, the
+# venv, PYTHONHOME are written there — so a reinstall after any of them
+# moved made another app to macOS, and the answers were asked again
+# (2026-11-29, measured: a PATH change changed it). Named by its identifier
+# instead, it is Longhand however often it is installed.
+REQUIREMENT = f'designated => identifier "{BUNDLE_ID}"'
+
+
+def sign_argv(codesign: str, bundle: Path) -> list[str]:
+    return [codesign, "--force", "--sign", "-", "--identifier", BUNDLE_ID, f"-r={REQUIREMENT}", str(bundle)]
+
+
 def sign(bundle: Path) -> bool:
     """An ad-hoc signature over the bundle, named as the bundle: the name
     macOS knows the process by (usernotificationsd refused one signed under
-    the Python's own name), and what keeps the person's answers to Longhand
-    with it. The same Python copied again signs the same."""
+    the Python's own name), and, as its designated requirement, what keeps
+    the person's answers to Longhand with it (REQUIREMENT)."""
     codesign = shutil.which("codesign") or "/usr/bin/codesign"
     if sys.platform != "darwin" or not os.path.isfile(codesign):
         return False
-    r = subprocess.run([codesign, "--force", "--sign", "-", "--identifier", BUNDLE_ID, str(bundle)],
-                       capture_output=True, text=True)
+    r = subprocess.run(sign_argv(codesign, bundle), capture_output=True, text=True)
     if r.returncode != 0:
         print(f"longhand: could not sign {bundle.name}: {r.stderr.strip()}", file=sys.stderr)
         return False
@@ -404,6 +417,17 @@ def app_python_gone() -> str:
     return ""
 
 
+# The files Longhand opens (Finder's "Open With", a drop on the Dock's icon):
+# as a viewer, never claiming to be their default app.
+DOCUMENT_TYPES = [
+    {"CFBundleTypeName": "PDF document", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate",
+     "LSItemContentTypes": ["com.adobe.pdf"]},
+    {"CFBundleTypeName": "Markdown note", "CFBundleTypeRole": "Editor", "LSHandlerRank": "Alternate",
+     "LSItemContentTypes": ["net.daringfireball.markdown", "public.markdown"],
+     "CFBundleTypeExtensions": ["md", "markdown"]},
+]
+
+
 def write_app_bundle() -> Path:
     """Create or update `~/Applications/Longhand.app`."""
     bundle = app_path()
@@ -434,6 +458,17 @@ def write_app_bundle() -> Path:
         # The venv this app was made from: `longhand` from that venv goes
         # through the app (longhand_launch.through_app).
         "LonghandVenv": sys.prefix,
+        # What macOS says when it asks the person (Files and Folders): the
+        # Downloads inbox, where course documents and papers are found
+        # (agent/documents.py); Documents, where a vault or a PDF to read
+        # is often kept.
+        "NSDownloadsFolderUsageDescription":
+            "Longhand looks in Downloads for course documents and papers to file into your notes.",
+        "NSDocumentsFolderUsageDescription":
+            "Longhand opens notes and PDFs you keep in Documents.",
+        # A PDF or a Markdown note dropped on the Dock's icon, or opened
+        # with "Open With": Longhand opens it in the page (cocoa.on_open_files).
+        "CFBundleDocumentTypes": DOCUMENT_TYPES,
     }
     if own:
         info["LSEnvironment"] = app_environment(contents)

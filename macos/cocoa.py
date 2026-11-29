@@ -377,6 +377,100 @@ def on_reopen(callback) -> bool:
         return False
 
 
+# A distributed notification's callback (CFNotificationCallback): centre,
+# observer, name, object, userInfo.
+_NOTIFIED = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
+_notified_held: list = []
+# What macOS posts when the keyboard's input source is switched
+# (kTISNotifySelectedKeyboardInputSourceChanged, HIToolbox's TextInputSources.h).
+INPUT_SOURCE_CHANGED = "com.apple.Carbon.TISNotifySelectedKeyboardInputSourceChanged"
+
+
+def on_distributed(name: str, callback) -> bool:
+    """`callback()` on the main thread whenever macOS posts the distributed
+    notification `name` (to every app: the input source switched, the
+    appearance changed). Heard through the main run loop, which Qt's runs:
+    nothing is polled. False where it cannot be listened for."""
+    if sys.platform != "darwin" or _load() is None:
+        return False
+    try:
+        cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+        cf.CFNotificationCenterGetDistributedCenter.argtypes = ()
+        cf.CFNotificationCenterGetDistributedCenter.restype = ctypes.c_void_p
+        cf.CFNotificationCenterAddObserver.argtypes = (ctypes.c_void_p, ctypes.c_void_p, _NOTIFIED, ctypes.c_void_p,
+                                                       ctypes.c_void_p, ctypes.c_long)
+        cf.CFNotificationCenterAddObserver.restype = None
+        centre = cf.CFNotificationCenterGetDistributedCenter()
+        what = _nsstring(name)
+        if not centre or not what:
+            return False
+        what = _msg(ctypes.c_void_p)(what, _sel(b"retain"))
+
+        def heard(_centre, _observer, _name, _object, _info):
+            try:
+                callback()
+            except Exception as e:  # noqa: BLE001  (an error here must not reach CoreFoundation)
+                print(f"longhand: {name}: {e!r}", file=sys.stderr)
+        fn = _NOTIFIED(heard)
+        observer = ctypes.c_int(len(_notified_held) + 1)       # any address of its own: one per callback
+        # CFNotificationSuspensionBehaviorDeliverImmediately
+        cf.CFNotificationCenterAddObserver(centre, ctypes.addressof(observer), fn, what, None, 4)
+        _notified_held.append((fn, observer, what))
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _workspace() -> int:
+    ws = _cls(b"NSWorkspace")
+    return int(_msg(ctypes.c_void_p)(ws, _sel(b"sharedWorkspace")) or 0) if ws else 0
+
+
+def display_options() -> dict:
+    """What the person asked of every app in System Settings →
+    Accessibility → Display: {"reduceMotion": bool, "increaseContrast": bool}
+    (both False off a Mac)."""
+    out = {"reduceMotion": False, "increaseContrast": False}
+    if sys.platform != "darwin" or _load() is None:
+        return out
+    try:
+        shared = _workspace()
+        if shared:
+            out["reduceMotion"] = bool(_msg(ctypes.c_bool)(shared, _sel(b"accessibilityDisplayShouldReduceMotion")))
+            out["increaseContrast"] = bool(
+                _msg(ctypes.c_bool)(shared, _sel(b"accessibilityDisplayShouldIncreaseContrast")))
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+_observers: list = []
+
+
+def on_display_options(callback) -> bool:
+    """`callback()` on the main thread when one of `display_options`
+    changes (NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification,
+    on NSWorkspace's own notification centre): followed live, as the
+    appearance is. False where it cannot be listened for."""
+    if sys.platform != "darwin" or _load() is None:
+        return False
+    try:
+        shared = _workspace()
+        centre = _msg(ctypes.c_void_p)(shared, _sel(b"notificationCenter")) if shared else 0
+        name = ctypes.c_void_p.in_dll(_appkit, "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification").value
+        queue = _msg(ctypes.c_void_p)(_cls(b"NSOperationQueue"), _sel(b"mainQueue"))
+        if not centre or not name or not queue:
+            return False
+        token = _msg(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(
+            centre, _sel(b"addObserverForName:object:queue:usingBlock:"), name, None, queue,
+            block(lambda _note: callback(), ctypes.c_void_p))
+        if token:
+            _observers.append(_msg(ctypes.c_void_p)(token, _sel(b"retain")))
+        return bool(token)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def name_app(name: str) -> bool:
     """Longhand's name where macOS says the app's: the menu bar's app menu
     ("Hide Longhand", "Quit Longhand"), the Dock's label, Activity Monitor.

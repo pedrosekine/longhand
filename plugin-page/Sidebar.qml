@@ -311,15 +311,18 @@ BorderSurface {
     }
     // The caret, after the letters, while they are being typed.
     Rectangle {
+      id: findCaret
       visible: box.typing
       x: findRow.x + findText.x + (page.sideTyped !== "" ? findText.width + page.sp(1) : 0)
       anchors.verticalCenter: parent.verticalCenter
       width: Math.max(1, page.sp(1.5))
       height: findText.implicitHeight * 0.9
       color: page.accent
+      // Steady with Reduce Motion (Style.reduceMotion).
       SequentialAnimation on opacity {
-        running: box.typing
+        running: box.typing && !Style.reduceMotion
         loops: Animation.Infinite
+        onStopped: findCaret.opacity = 1
         NumberAnimation { to: 0; duration: 530; easing.type: Easing.InOutQuad }
         NumberAnimation { to: 1; duration: 530; easing.type: Easing.InOutQuad }
       }

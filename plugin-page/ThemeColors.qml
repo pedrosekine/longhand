@@ -73,10 +73,13 @@ Item {
   // main ground and the sunk paper; secondary text (dates, done items, code,
   // what is live) a step above it, so the two never come out one colour
   // (Theme.dimTarget): the theme's own lighter grey where it sits there.
-  readonly property color faint: { root.keys; return root.readable(["dark_foreground", "muted"], 4.5) }
+  // With Increase Contrast (a Mac's Accessibility → Display, the shim's
+  // Style; Omarchy's has none) faint text is held to AAA's 7:1 instead.
+  readonly property real faintTarget: Style.increaseContrast === true ? 7.0 : 4.5
+  readonly property color faint: { root.keys; return root.readable(["dark_foreground", "muted"], root.faintTarget) }
   readonly property color dim: {
     root.keys
-    var t = Theme.dimTarget(4.5, root.contrast(root.foreground, root.background))
+    var t = Theme.dimTarget(root.faintTarget, root.contrast(root.foreground, root.background))
     return root.readable(["light_foreground"], t, t * 1.2)
   }
   readonly property color selection: pick("selection", Util.alpha(accent, 0.25))

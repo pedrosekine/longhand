@@ -28,8 +28,9 @@ function activeBorder(text) {
 // faint — so secondary text sits between the faint grey and the foreground:
 // their middle as the eye counts it (a ratio's middle is its geometric
 // mean), and no brighter than 6:1, where it would stop reading as secondary.
-// On 2026-11-20 both were held to 4.5:1 and came out one colour.
+// On 2026-11-20 both were held to 4.5:1 and came out one colour. Faint held
+// higher (7:1, Increase Contrast), the cap rises with it: never below faint.
 function dimTarget(faint, top) {
   if (!(top > faint)) return faint
-  return Math.min(6.0, Math.sqrt(faint * top))
+  return Math.min(Math.max(6.0, faint * 1.2), Math.sqrt(faint * top))
 }

@@ -4,7 +4,7 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import Property, QObject, Signal, Slot
 from PySide6.QtQml import QmlElement, QmlSingleton
 
 import dwm
@@ -219,9 +219,26 @@ def _status():
 
 class HostSignals(QObject):
     statusClicked = Signal(str, bool)   # which ("timer" | "deadlines"), the right button (or Control)
+    displayChanged = Signal()           # Reduce Motion or Increase Contrast turned on or off
 
 
 HOST_SIGNALS = HostSignals()
+
+# System Settings → Accessibility → Display, as macOS says it (cocoa.py):
+# read once, then again each time macOS says it changed.
+_DISPLAY: list = [None]
+
+
+def display() -> dict:
+    if _DISPLAY[0] is None:
+        cocoa = _cocoa()
+        _DISPLAY[0] = cocoa.display_options() if cocoa else {"reduceMotion": False, "increaseContrast": False}
+        if cocoa:
+            def changed() -> None:
+                _DISPLAY[0] = cocoa.display_options()
+                HOST_SIGNALS.displayChanged.emit()
+            cocoa.on_display_options(changed)
+    return _DISPLAY[0]
 
 
 @QmlElement
@@ -229,10 +246,23 @@ HOST_SIGNALS = HostSignals()
 class Host(QObject):
     # A Mac's menu bar item clicked (statusShow made it): its card, or its menu.
     statusClicked = Signal(str, bool)
+    displayChanged = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         HOST_SIGNALS.statusClicked.connect(self.statusClicked)
+        HOST_SIGNALS.displayChanged.connect(self.displayChanged)
+
+    # What the shell's Style and Color read (shim/qs/Commons): the person's
+    # Reduce Motion and Increase Contrast, followed live. False on Windows.
+    def _reduce_motion(self):
+        return bool(display()["reduceMotion"]) or os.environ.get("LONGHAND_REDUCE_MOTION") == "1"
+
+    def _increase_contrast(self):
+        return bool(display()["increaseContrast"]) or os.environ.get("LONGHAND_INCREASE_CONTRAST") == "1"
+
+    reduceMotion = Property(bool, _reduce_motion, notify=displayChanged)
+    increaseContrast = Property(bool, _increase_contrast, notify=displayChanged)
 
     @Slot(str, str, str, bool, bool, str, result=bool)
     def statusShow(self, which, title, symbol, faded, urgent, tip):

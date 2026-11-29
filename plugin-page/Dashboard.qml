@@ -773,14 +773,14 @@ BorderSurface {
             SequentialAnimation {
               id: tickAnim
               ParallelAnimation {
-                NumberAnimation { target: box; property: "scale"; from: 1; to: 1.35; duration: 110; easing.type: Easing.OutQuad }
-                NumberAnimation { target: tickGlow; property: "opacity"; from: 0; to: 0.28; duration: 110 }
-                NumberAnimation { target: strike; property: "progress"; from: 0; to: 0.15; duration: 110 }
+                NumberAnimation { target: box; property: "scale"; from: 1; to: 1.35; duration: Style.duration(110); easing.type: Easing.OutQuad }
+                NumberAnimation { target: tickGlow; property: "opacity"; from: 0; to: 0.28; duration: Style.duration(110) }
+                NumberAnimation { target: strike; property: "progress"; from: 0; to: 0.15; duration: Style.duration(110) }
               }
               ParallelAnimation {
-                NumberAnimation { target: box; property: "scale"; to: 1; duration: 300; easing.type: Easing.OutBack; easing.overshoot: 3 }
-                NumberAnimation { target: strike; property: "progress"; to: 1; duration: 260; easing.type: Easing.OutCubic }
-                NumberAnimation { target: tickGlow; property: "opacity"; to: 0; duration: 650; easing.type: Easing.OutQuad }
+                NumberAnimation { target: box; property: "scale"; to: 1; duration: Style.duration(300); easing.type: Easing.OutBack; easing.overshoot: 3 }
+                NumberAnimation { target: strike; property: "progress"; to: 1; duration: Style.duration(260); easing.type: Easing.OutCubic }
+                NumberAnimation { target: tickGlow; property: "opacity"; to: 0; duration: Style.duration(650); easing.type: Easing.OutQuad }
               }
             }
             // By the dashboard's minute (page.dashNow), so a row turns late
@@ -873,9 +873,12 @@ BorderSurface {
                   GradientStop { position: 0.5; color: page.accent }
                   GradientStop { position: 1.0; color: Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0) }
                 }
+                // Standing at the bar's middle with Reduce Motion.
+                y: (parent.height - height) / 2
                 SequentialAnimation on y {
-                  running: chatSpark.visible
+                  running: chatSpark.visible && !Style.reduceMotion
                   loops: Animation.Infinite
+                  onStopped: chatSpark.y = (chatSpark.parent.height - chatSpark.height) / 2
                   NumberAnimation { from: -chatSpark.height; to: chatSpark.parent.height; duration: 1500; easing.type: Easing.InOutSine }
                 }
               }
@@ -1126,6 +1129,10 @@ BorderSurface {
                   anchors.centerIn: parent
                   opacity: dashRow.done ? 1 : 0
                   scale: dashRow.done ? 1 : 0.4
+                  // Scaled as it pops in (and with its box): Qt's own
+                  // glyphs stay sharp through it where a system's blur
+                  // (windows/longhand_host.py, NativeTextRendering).
+                  renderType: Text.QtRendering
                   Behavior on opacity { NumberAnimation { duration: 160 } }
                   Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
                   textFormat: Text.PlainText
