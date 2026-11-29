@@ -269,27 +269,70 @@ def ask_mac(opened):
     return opener
 
 
+def files_given(app, act):
+    """A PDF or a note dropped on the Dock's icon, or opened with Finder's
+    "Open With" (Info.plist's CFBundleDocumentTypes, macos/shortcuts.py):
+    AppKit tells the app delegate (application:openFiles:), which Qt's
+    already answers with a FileOpen event to the app, so it is heard here
+    rather than in the delegate (cocoa.on_reopen's way). Opened in the
+    page as `longhand summon '{"open": path}'` opens it (Page.qml,
+    openGiven). Returned, to be held."""
+    from PySide6.QtCore import QEvent, QObject
+
+    class Given(QObject):
+        def eventFilter(self, obj, event):
+            if event.type() == QEvent.Type.FileOpen:
+                path = event.file() or event.url().toLocalFile()
+                if path:
+                    act({"do": "summon", "payload": json.dumps({"shape": "alongside", "open": path})})
+                return True
+            return False
+
+    given = Given()
+    app.installEventFilter(given)
+    return given
+
+
+def page_showing(app) -> bool:
+    """Whether the page is showing, as its window or as the overlay: a
+    visible window that is not a card under the menu bar (the timer's, the
+    deadlines'; KeyboardPanel's `popupCard`)."""
+    return any(w.isVisible() and not w.property("popupCard") for w in app.allWindows())
+
+
 def quit_on_term(app):
     """On a Mac, SIGTERM is how Longhand is told to stop when it is not
     asked through AppKit: `launchctl bootout` of its LaunchAgent, `kill`,
     a script. Python's own answer is to end at once, past the page's save
     timer; here it quits as Cmd+Q does, and aboutToQuit saves what is typed
     (save_at_session_end). Python hears a signal only while it runs, and
-    under Qt's loop it runs only when Qt calls it: a timer calls it four
-    times a second. Returned, to be held."""
+    under Qt's loop it runs only when Qt calls it: the signal's number is
+    written to a socket (signal.set_wakeup_fd) that Qt watches, so Qt calls
+    in when one comes and not otherwise (2026-11-29: a timer four times a
+    second was most of Longhand's idle wakeups). Returned, to be held."""
     import signal
-    from PySide6.QtCore import QTimer
+    import socket
+    from PySide6.QtCore import QSocketNotifier, QTimer
 
     def asked(*_):
         QTimer.singleShot(0, app.quit)
 
     signal.signal(signal.SIGTERM, asked)
     signal.signal(signal.SIGHUP, asked)
-    beat = QTimer()
-    beat.setInterval(250)
-    beat.timeout.connect(lambda: None)
-    beat.start()
-    return beat
+    ours, theirs = socket.socketpair()
+    for s in (ours, theirs):
+        s.setblocking(False)
+    signal.set_wakeup_fd(theirs.fileno(), warn_on_full_buffer=False)
+    heard = QSocketNotifier(ours.fileno(), QSocketNotifier.Type.Read)
+
+    def woken() -> None:
+        # Python runs the handler above as soon as it runs at all: here.
+        try:
+            ours.recv(64)
+        except OSError:
+            pass
+    heard.activated.connect(woken)
+    return heard, ours, theirs
 
 
 def main() -> int:
@@ -375,14 +418,17 @@ def main() -> int:
     from PySide6.QtQuick import QQuickWindow
 
     QQuickWindow.setDefaultAlphaBuffer(True)
-    # Text as Windows draws its own (DirectWrite, fitted to the pixel grid)
-    # rather than Qt Quick's distance fields, which come out soft at the
-    # 100–125% most Windows screens run at: compared on this laptop's screen
-    # at 125% on 2026-11-25, the page's prose was the sharper for it. The
-    # page sizes its text rather than scaling it (a ticked box's mark pops
-    # in for a fifth of a second), and scaled text is where native text
-    # blurs. LONGHAND_TEXT_RENDERING=qt goes back to Qt's own.
-    if os.name == "nt" and os.environ.get("LONGHAND_TEXT_RENDERING", "").lower() != "qt":
+    # Text as the system draws its own (DirectWrite on Windows, CoreText on
+    # a Mac) rather than Qt Quick's distance fields, which come out soft at
+    # the 100–125% most Windows screens run at (compared on this laptop's
+    # screen at 125% on 2026-11-25, the page's prose was the sharper for it)
+    # and visibly thinner than a Mac draws the same face at 13 and 16 px
+    # (side by side on the Air, 2026-11-29). The page sizes its text rather
+    # than scaling it (a ticked box's mark pops in for a fifth of a second),
+    # and scaled text is where native text blurs: the one glyph it does
+    # scale, the dashboard's tick, keeps Qt's own (Dashboard.qml).
+    # LONGHAND_TEXT_RENDERING=qt goes back to Qt's own.
+    if (os.name == "nt" or MACOS) and os.environ.get("LONGHAND_TEXT_RENDERING", "").lower() != "qt":
         QQuickWindow.setTextRenderType(QQuickWindow.TextRenderType.NativeTextRendering)
     if MACOS:
         import cocoa
@@ -442,7 +488,7 @@ def main() -> int:
         return 1
     roots = engine.rootObjects()               # held: let go of, PySide deletes the page with them
     ending = save_at_session_end(app, roots[0]) if resident else None  # noqa: F841  (held: the window Windows asks)
-    stopping = quit_on_term(app) if resident and MACOS else None  # noqa: F841  (held: the timer that lets Python hear it)
+    stopping = quit_on_term(app) if resident and MACOS else None  # noqa: F841  (held: the socket that lets Python hear it)
 
     def come_forward() -> None:
         """The page's window to the front, out of the taskbar as it was put
@@ -558,22 +604,39 @@ def main() -> int:
 
             # A symbol is the key that types it on the layout typed in
             # (Win+Alt+= is Win+Alt+Shift+0 on a German keyboard), and that
-            # can be switched in any window: the active layout is checked
-            # every second and keys re-registered only when one moves.
+            # can be switched in any window: keys are re-registered when one
+            # moves. A Mac says when the input source is switched (a
+            # distributed notification, heard without a timer: 2026-11-29,
+            # the check each second was a wakeup a second); Windows, and a
+            # Mac that cannot be listened to, check the layout every second.
             relayout = QTimer()
             relayout.setInterval(1000)
             relayout.timeout.connect(lambda: compositor.listening() or keys.follow_layout())
-            relayout.start()
+            told = False
+            if MACOS:
+                import cocoa
+
+                def relaid() -> None:
+                    # The keys sheet listening for a key: once it is done.
+                    if compositor.listening():
+                        QTimer.singleShot(1000, relaid)
+                    else:
+                        keys.follow_layout()
+                told = cocoa.on_distributed(cocoa.INPUT_SOURCE_CHANGED, relaid)
+            if not told:
+                relayout.start()
 
         if MACOS:
             # A click on the Dock's icon with the page's window put away opens
             # today's note, as a Mac app opens a window when it has none
             # showing. Only the click: Longhand coming to the front for the
-            # overlay or a popup is not one (cocoa.on_reopen).
+            # overlay or a popup is not one (cocoa.on_reopen). The page's
+            # window and the overlay count as showing, a card does not
+            # (2026-11-29: with the timer's card open the click did nothing).
             import cocoa
 
             def reopened() -> None:
-                if not any(w.isVisible() for w in app.allWindows() if w.title()):
+                if not page_showing(app):
                     bridge.summonRequested.emit('{"shape":"alongside"}')
                     QTimer.singleShot(200, come_forward)
             if not cocoa.on_reopen(reopened):
@@ -583,6 +646,7 @@ def main() -> int:
                 bridge.summonRequested.emit('{"shape":"alongside"}')
                 QTimer.singleShot(200, come_forward)
             asked_mac = ask_mac(to_today)  # noqa: F841  (held: what a notification's click reaches)
+            given = files_given(app, act)  # noqa: F841  (held: the filter that hears a file opened)
 
     if args.check and args.popups:
         import popup_check

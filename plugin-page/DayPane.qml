@@ -592,7 +592,7 @@ BorderSurface {
       radius: Style.cornerRadius
       color: Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.12)
       opacity: litTimer.running ? 1 : 0
-      Behavior on opacity { NumberAnimation { duration: 500 } }
+      Behavior on opacity { NumberAnimation { duration: Style.duration(500) } }
     }
 
     Column {
@@ -924,9 +924,11 @@ BorderSurface {
         font.family: page.fontFamily
         font.styleName: page.fontStyle
         font.pixelSize: page.fs(Style.font.bodySmall)
+        // Still, at full strength, with Reduce Motion (Style.reduceMotion).
         SequentialAnimation on opacity {
-          running: dayThinking.visible
+          running: dayThinking.visible && !Style.reduceMotion
           loops: Animation.Infinite
+          onStopped: dayThinking.opacity = 1
           NumberAnimation { to: 0.35; duration: 900; easing.type: Easing.InOutSine }
           NumberAnimation { to: 1; duration: 900; easing.type: Easing.InOutSine }
         }

@@ -81,10 +81,16 @@ def doctor() -> int:
 def through_app() -> None:
     """`longhand` from a terminal goes through Longhand.app when the app was
     made from this venv and is its own Python (macos/shortcuts.py): one
-    Longhand, whose notifications are the app's (2026-11-29). The app's
-    Python is started as macOS starts it (Info.plist's LSEnvironment), the
-    arguments in LONGHAND_ARGS. Not for install and uninstall, which rewrite
-    the app, nor for a `--check` run. Returns only when it does not.
+    Longhand, whose notifications are the app's (2026-11-29). The app is
+    opened as the Dock opens it, by LaunchServices (`open`), and the
+    terminal gets its prompt back: the app is nobody's child, so closing
+    the terminal's tab does not quit it (it took the terminal over, and its
+    SIGHUP quit Longhand), and what macOS asks (Downloads, notifications)
+    is asked for Longhand, not for the terminal. Info.plist's LSEnvironment
+    starts its Python; the arguments come as LONGHAND_ARGS, with what the
+    terminal's environment says of Longhand (`open_argv`). Not for install
+    and uninstall, which rewrite the app, nor for a `--check` run. Returns
+    only when it does not go through the app.
     Called by longhand_host.main once the arguments are read (`--help` is
     answered before it) and no Longhand answered on the socket (`longhand quit`
     and a second `longhand` never start the app)."""
@@ -93,8 +99,10 @@ def through_app() -> None:
     if any(a in ("install", "uninstall", "--check") for a in sys.argv[1:]):
         return
     import plistlib
+    import subprocess
     apps = Path(os.environ.get("LONGHAND_APPS_DIR") or Path.home() / "Applications")
-    contents = apps / "Longhand.app" / "Contents"
+    bundle = apps / "Longhand.app"
+    contents = bundle / "Contents"
     exe = contents / "MacOS" / "Longhand"
     try:
         info = plistlib.loads((contents / "Info.plist").read_bytes())
@@ -102,11 +110,72 @@ def through_app() -> None:
         return
     env = info.get("LSEnvironment")
     made_from = info.get("LonghandVenv")
-    if not env or not made_from or not os.access(exe, os.X_OK):
+    if not env or not made_from or not os.access(exe, os.X_OK) or not os.access(OPEN, os.X_OK):
         return
     if os.path.realpath(made_from) != os.path.realpath(sys.prefix):
         return
-    os.execve(str(exe), [str(exe)], app_environment(env, sys.argv[1:]))
+    argv = open_argv(bundle, env, sys.argv[1:], os.getcwd())
+    try:
+        r = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"longhand: could not open {bundle.name} ({e}); Longhand runs here instead", file=sys.stderr)
+        return
+    if r.returncode != 0:
+        print(f"longhand: could not open {bundle.name} ({r.stderr.strip()}); Longhand runs here instead",
+              file=sys.stderr)
+        return
+    raise SystemExit(0)
+
+
+OPEN = "/usr/bin/open"
+# What of the terminal's environment the app is given: what says where
+# Longhand's config, state and keys are (a sandbox, a test), and Qt's own.
+PASSED = ("LONGHAND_", "XDG_", "QT_")
+# Options naming a file, read by an app whose working folder is not the
+# terminal's (LaunchServices starts it in /).
+PATH_OPTIONS = ("--sandbox", "--shot")
+
+
+def absolute_args(args: list[str], cwd: str) -> list[str]:
+    out: list[str] = []
+    take = False
+    for a in args:
+        if take:
+            a, take = os.path.join(cwd, os.path.expanduser(a)), False
+        elif a in PATH_OPTIONS:
+            take = True
+        elif a.split("=", 1)[0] in PATH_OPTIONS and "=" in a:
+            k, v = a.split("=", 1)
+            a = k + "=" + os.path.join(cwd, os.path.expanduser(v))
+        out.append(a)
+    return out
+
+
+def log_file() -> Path:
+    """Where the app says what it says, as it does started at login
+    (shortcuts.logs_dir)."""
+    return Path(os.environ.get("LONGHAND_LOGS") or Path.home() / "Library" / "Logs" / "Longhand") / "longhand.log"
+
+
+def open_argv(bundle: Path, env: dict, args: list[str], cwd: str) -> list[str]:
+    """`open` for Longhand.app: a new one (`-n`: one running for another
+    config, a sandbox's, is not this one, and it answered nothing on this
+    one's socket), given the arguments and the environment `app_environment`
+    merges (of the terminal's, only PASSED), what it says going where it
+    goes when started at login."""
+    merged = app_environment(env, absolute_args(args, cwd))
+    given = {k: v for k, v in merged.items()
+             if k in ("PATH", "LONGHAND_ARGS") or (k.startswith(PASSED) and k not in env)}
+    argv = [OPEN, "-n", "-a", str(bundle)]
+    for k, v in sorted(given.items()):
+        argv += ["--env", f"{k}={v}"]
+    log = log_file()
+    try:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        argv += ["--stdout", str(log), "--stderr", str(log)]
+    except OSError:
+        pass
+    return argv
 
 
 def app_environment(env: dict, args: list[str]) -> dict:

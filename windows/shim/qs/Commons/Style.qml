@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import LonghandHost
 import qs.Commons as Commons
 
 // omarchy-shell's Style, as far as the page reads it, with Windows 11's own
@@ -18,7 +19,13 @@ QtObject {
   readonly property int cornerRadius: onMac ? 6 : 4
   readonly property int overlayRadius: onMac ? 10 : 8
   readonly property real effectiveSpacingScale: 1.0
-  readonly property bool reduceMotion: false
+  // As the person asked of every app (a Mac's System Settings →
+  // Accessibility → Display), followed live: the page's repeating and long
+  // animations stand still with Reduce Motion, as Omarchy's do with
+  // Hyprland's animations off; its quiet greys go darker with Increase
+  // Contrast (ThemeColors.qml, Color.qml).
+  readonly property bool reduceMotion: Host.reduceMotion
+  readonly property bool increaseContrast: Host.increaseContrast
 
   readonly property var families: Qt.fontFamilies()
   // The shell's face is a monospace on Omarchy, and the page keeps it for

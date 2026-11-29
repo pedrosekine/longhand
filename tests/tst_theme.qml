@@ -35,6 +35,7 @@ TestCase {
     verify(soft > 4.5 * 1.15 && soft < 6.7 / 1.15, "between the two, a clear step from each: " + soft)
     compare(Theme.dimTarget(4.5, 4.5), 4.5)                      // no room: the faint grey itself
     compare(Theme.dimTarget(4.5, 3.0), 4.5)
+    verify(Math.abs(Theme.dimTarget(7.0, 21) - 8.4) < 1e-9)        // Increase Contrast: above the faint grey still
   }
 
   function test_written_over_lines() {

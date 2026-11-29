@@ -1420,7 +1420,7 @@ Item {
           border.width: 2
           border.color: page.accent
           opacity: flashTimer.running ? 1 : 0
-          Behavior on opacity { NumberAnimation { duration: 400 } }
+          Behavior on opacity { NumberAnimation { duration: Style.duration(400) } }
         }
       }
       // What Ctrl+F found, lit while it is open; the one shown, outlined.

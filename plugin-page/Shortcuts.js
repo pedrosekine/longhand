@@ -673,7 +673,11 @@ var macDefaults = {
   dayPrev: ["Ctrl+Alt+[", "Ctrl+PgUp"],
   dayNext: ["Ctrl+Alt+]", "Ctrl+PgDn"],
   dayHelpful: ["Ctrl+Alt+="],
-  dayNotHelpful: ["Ctrl+Alt+-"]
+  dayNotHelpful: ["Ctrl+Alt+-"],
+  // F3 is Mission Control on a Mac's keyboard: the next match is Cmd+G, as
+  // in every Mac app.
+  findNext: ["Enter", "Down", "Ctrl+G"],
+  findPrev: ["Shift+Enter", "Up", "Ctrl+Shift+G"]
 }
 // What macOS does with a key itself, for the sheet to refuse it there.
 var macOwn = {
@@ -690,7 +694,19 @@ var macOwn = {
   "Ctrl+Super+Q": "locks the screen",
   "Ctrl+Super+Space": "opens the emoji picker",
   "Ctrl+Shift+Q": "logs out",
-  "F11": "shows the desktop"
+  "F11": "shows the desktop",
+  // The Control key is Super here (Qt's Meta), as the keys sheet spells it.
+  "Super+Space": "selects the previous input source",
+  "Alt+Super+Space": "selects the next input source",
+  "Super+Left": "moves to the Space on the left",
+  "Super+Right": "moves to the Space on the right",
+  "Super+Up": "shows Mission Control",
+  "Super+Down": "shows the app's windows",
+  // Not here: Cmd+Shift+3, 4, 5 (the screenshots). macOS takes them before
+  // any app, so the sheet is never pressed them, and a Shift with a digit
+  // is written as the digit (Ctrl+Shift+3 is Ctrl+3, the third pane's).
+  "F3": "shows Mission Control",
+  "F4": "opens Spotlight or Launchpad"
 }
 for (var mk in macDefaults)
   for (var mq = 0; mq < macDefaults[mk].length; mq++) macDefaults[mk][mq] = canonical(macDefaults[mk][mq])

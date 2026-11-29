@@ -449,14 +449,14 @@ Panel {
     SequentialAnimation {
       id: tickAnim
       ParallelAnimation {
-        NumberAnimation { target: markText; property: "scale"; from: 1; to: 1.45; duration: 110; easing.type: Easing.OutQuad }
-        NumberAnimation { target: tickGlow; property: "opacity"; from: 0; to: 0.16; duration: 110 }
-        NumberAnimation { target: strike; property: "progress"; from: 0; to: 0.15; duration: 110 }
+        NumberAnimation { target: markText; property: "scale"; from: 1; to: 1.45; duration: Style.duration(110); easing.type: Easing.OutQuad }
+        NumberAnimation { target: tickGlow; property: "opacity"; from: 0; to: 0.16; duration: Style.duration(110) }
+        NumberAnimation { target: strike; property: "progress"; from: 0; to: 0.15; duration: Style.duration(110) }
       }
       ParallelAnimation {
-        NumberAnimation { target: markText; property: "scale"; to: 1; duration: 300; easing.type: Easing.OutBack; easing.overshoot: 3 }
-        NumberAnimation { target: strike; property: "progress"; to: 1; duration: 260; easing.type: Easing.OutCubic }
-        NumberAnimation { target: tickGlow; property: "opacity"; to: 0; duration: 650; easing.type: Easing.OutQuad }
+        NumberAnimation { target: markText; property: "scale"; to: 1; duration: Style.duration(300); easing.type: Easing.OutBack; easing.overshoot: 3 }
+        NumberAnimation { target: strike; property: "progress"; to: 1; duration: Style.duration(260); easing.type: Easing.OutCubic }
+        NumberAnimation { target: tickGlow; property: "opacity"; to: 0; duration: Style.duration(650); easing.type: Easing.OutQuad }
       }
     }
     readonly property bool grading: root.gradingId > 0 && root.gradingId === item.id
@@ -526,6 +526,9 @@ Panel {
         Text {
           id: markText
           textFormat: Text.PlainText
+          // It pops as it is ticked (scaled): Qt's own glyphs stay sharp
+          // through that where a system's blur (longhand_host.py).
+          renderType: Text.QtRendering
           text: row.isDone ? "✓" : "○"
           color: markMouse.containsMouse && root.handOn ? root.foreground : row.textColor
           font.family: root.fontFamily

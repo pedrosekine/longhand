@@ -87,6 +87,34 @@ def main() -> int:
     check(next(a for a in st2["actions"] if a["id"] == "page")["keys"] == [],
           "mackeys: previous owner loses the moved key")
 
+    # macOS's own keys are refused, as System Settings → Keyboard Shortcuts
+    # has them now: Carbon registers them for Longhand all the same, and
+    # they never reach it (2026-11-29). A stand-in for its defaults: the
+    # Spaces' keys on as they come, the input sources' turned off, Mission
+    # Control moved to Ctrl+Opt+M.
+    hot = tmp / "symbolichotkeys.plist"
+    hot.write_bytes(plistlib.dumps({"AppleSymbolicHotKeys": {
+        "60": {"enabled": False, "value": {"parameters": [32, 49, 262144], "type": "standard"}},
+        "79": {"enabled": True},
+        "32": {"enabled": True, "value": {"parameters": [109, 46, 262144 | 524288], "type": "standard"}},
+        "118": {"enabled": True, "value": {"parameters": [65535, 18, 262144], "type": "standard"}},
+    }}))
+    os.environ["LONGHAND_SYMBOLIC_HOTKEYS"] = str(hot)
+    try:
+        own = mackeys.macos_keys()
+        check(mackeys.macos_has("Ctrl+Left") == "moves to the Space on the left", "mackeys: Ctrl+Left is the Spaces'")
+        check(mackeys.macos_has("Ctrl+Space") == "", "mackeys: an input source's key turned off is Longhand's to take")
+        check(mackeys.macos_has("Ctrl+Opt+M") == "shows Mission Control" and mackeys.macos_has("Ctrl+Up") == "",
+              "mackeys: a key moved in System Settings is refused where it went, not where it was")
+        check(mackeys.macos_has("Ctrl+1") == "is a macOS shortcut" and mackeys.macos_has("Ctrl+Cmd+Q") == "locks the screen",
+              f"mackeys: a desktop's key turned on, and the Apple menu's ({len(own)} known)")
+        st_own = mackeys.set_keys("pomoSkip", ["Super+Left"])
+        check("macOS's own" in st_own.get("error", "") and "Space on the left" in st_own["error"]
+              and next(a for a in st_own["actions"] if a["id"] == "pomoSkip")["keys"] == ["Alt+Super+N"],
+              f"mackeys: the keys sheet refuses it, saying why, and the old key stays ({st_own.get('error')})")
+    finally:
+        os.environ.pop("LONGHAND_SYMBOLIC_HOTKEYS", None)
+
     # Problems persistence & reporting.
     mackeys.keep_problems({"page": "Ctrl+Opt+= is taken by macOS or another program"})
     check("page" in mackeys.problems(), "mackeys: problems file round-trips")
@@ -223,6 +251,15 @@ def main() -> int:
     env = info.get("LSEnvironment") or {}
     check(info.get("LonghandVenv") == sys.prefix, "shortcuts: Info.plist names the venv it was made from")
     check(info.get("NSAppSleepDisabled") is True, "shortcuts: Info.plist keeps App Nap off")
+    check("Downloads" in info.get("NSDownloadsFolderUsageDescription", "")
+          and "Documents" in info.get("NSDocumentsFolderUsageDescription", ""),
+          "shortcuts: Info.plist says why it asks for Downloads and Documents")
+    types = {t for d in info.get("CFBundleDocumentTypes") or [] for t in d.get("LSItemContentTypes") or []}
+    check({"com.adobe.pdf", "net.daringfireball.markdown"} <= types
+          and all(d.get("LSHandlerRank") == "Alternate" for d in info.get("CFBundleDocumentTypes") or []),
+          f"shortcuts: it opens PDFs and Markdown notes, never as their default app ({sorted(types)})")
+    check('-r=designated => identifier "org.longhand.app"' in mac_shortcuts.sign_argv("codesign", bundle),
+          "shortcuts: signed with the identifier as its requirement")
     if mac_shortcuts.framework_build():
         check(exe_file.read_bytes()[:2] == b"#!" and not mac_shortcuts.app_runs_own_python(),
               "shortcuts: framework Python leaves the app a wrapper script")
@@ -249,6 +286,13 @@ def main() -> int:
             check(v.returncode == 0, f"shortcuts: the bundle is signed, and still is after a start ({v.stderr.strip()})")
             ident = subprocess.run(["codesign", "-dv", str(bundle)], capture_output=True, text=True).stderr
             check("Identifier=org.longhand.app" in ident, "shortcuts: signed as org.longhand.app")
+            # The designated requirement is the identifier, not the code's
+            # hash: a reinstall with Info.plist changed (the login PATH) is
+            # the same app to macOS, and its answers stay (2026-11-29).
+            req = subprocess.run(["codesign", "-d", "-r-", str(bundle)], capture_output=True, text=True)
+            check('designated => identifier "org.longhand.app"' in req.stdout + req.stderr
+                  and "cdhash" not in req.stdout + req.stderr,
+                  f"shortcuts: its designated requirement is its identifier ({(req.stdout + req.stderr).strip()[-160:]})")
         # The bell in the bundle rings at the 0.6 it rings at elsewhere (a
         # notification's sound has no volume of its own).
         import array
@@ -414,6 +458,19 @@ def main() -> int:
         # The Mac's menus say the page's own keys, in Qt's words (Super is Meta).
         check(said(root, 'keyOf("pin")') == "Ctrl+Meta+F" and said(root, 'keyOf("settings")') == "Ctrl+,",
               f"Main.qml: the menus' keys are the page's ({said(root, 'keyOf(\"pin\")')})")
+        # The tray's menus say a global key in the line, in the Mac's
+        # glyphs (a tab made it a key equivalent macOS could not read).
+        check(said(root, 'macGlyphs("Ctrl+Opt+\\\\")') == "⌃⌥\\" and said(root, 'macGlyphs("Ctrl+Opt+Shift+P")') == "⌃⌥⇧P"
+              and said(root, 'macGlyphs("Ctrl+Cmd+Left")') == "⌃⌘←",
+              f"Main.qml: a key in a Mac's glyphs ({said(root, 'macGlyphs(\"Ctrl+Opt+Shift+P\")')})")
+        # Reduce Motion and Increase Contrast, as the person set them, reach the shell's Style.
+        check(said(root, "typeof Commons.Style.reduceMotion === 'boolean' && typeof Commons.Style.increaseContrast === 'boolean'"),
+              "Main.qml: Style says Reduce Motion and Increase Contrast")
+        import cocoa as cocoa_probe
+        opts = cocoa_probe.display_options()
+        check(said(root, "Commons.Style.reduceMotion") == opts["reduceMotion"]
+              and said(root, "Commons.Style.increaseContrast") == opts["increaseContrast"],
+              f"Main.qml: …as macOS says them ({opts})")
         # The timer's own menu bar item: a symbol alone while idle.
         check(said(root, "timerItem[0]") == "" and said(root, "timerItem[1]") == "timer",
               f"Main.qml: the idle timer is its symbol alone ({said(root, 'JSON.stringify(timerItem)')})")
@@ -579,6 +636,12 @@ def main() -> int:
     os.unlink(sock_path)
     check(rc == 0 and json.loads(got_bell[0]).get("sound") == "/x/done.wav",
           f"notify: --sound goes with the notification to Longhand ({got_bell})")
+    # One identifier for each kind: the session after replaces the one before
+    # in Notification Centre instead of piling up beside it.
+    import usernotify as un_ids
+    check(un_ids.request_id("Pomodoro") == un_ids.request_id("Pomodoro") == "longhand-pomodoro"
+          and un_ids.request_id("Longhand") != un_ids.request_id("Pomodoro"),
+          f"usernotify: one id per kind ({un_ids.request_id('Pomodoro')})")
     # Without a bundle there is no centre: the caller says it otherwise.
     un_probe = (f"import sys; sys.path.insert(0, {str(ROOT / 'macos')!r}); import usernotify; "
                 "print(usernotify.available())")
@@ -647,6 +710,34 @@ def main() -> int:
         os.environ["PATH"] = saved_path
     check(merged["PATH"] == "/venv/bin:/usr/bin:/terminal/new" and merged["LONGHAND_ARGS"] == '["--tray"]',
           f"longhand_launch: one PATH, the app's first ({merged['PATH']})")
+    # …opened by LaunchServices and not exec'd: the terminal gets its prompt
+    # back, and its tab closed does not quit Longhand (2026-11-29).
+    kept = {k: os.environ.get(k) for k in ("PATH", "LONGHAND_LOGS", "LONGHAND_SANDBOXED_BY", "HOMEBREW_PREFIX")}
+    os.environ.update(PATH="/terminal/new:/usr/bin", LONGHAND_LOGS=str(tmp / "logs"),
+                      LONGHAND_SANDBOXED_BY="test", HOMEBREW_PREFIX="/opt/homebrew")
+    try:
+        argv = longhand_launch.open_argv(pathlib.Path("/Apps/Longhand.app"), {"PATH": "/venv/bin:/usr/bin", "LONGHAND_APP": "1"},
+                                         ["--sandbox", "try", "timer"], "/Users/someone/work")
+    finally:
+        for k, v in kept.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    given = dict(a.split("=", 1) for a in argv[argv.index("-a") + 2:] if "=" in a and not a.startswith("/"))
+    check(argv[:4] == ["/usr/bin/open", "-n", "-a", "/Apps/Longhand.app"], f"longhand_launch: `open -n -a` the app ({argv[:4]})")
+    check(json.loads(given.get("LONGHAND_ARGS", "[]")) == ["--sandbox", "/Users/someone/work/try", "timer"],
+          f"longhand_launch: the arguments, a path made whole (the app starts in /) ({given.get('LONGHAND_ARGS')})")
+    check(given.get("PATH") == "/venv/bin:/usr/bin:/terminal/new" and given.get("LONGHAND_SANDBOXED_BY") == "test"
+          and "HOMEBREW_PREFIX" not in given and "LONGHAND_APP" not in given,
+          f"longhand_launch: the PATH and what says where Longhand's files are, nothing else ({sorted(given)})")
+    check(argv[-4:] == ["--stdout", str(tmp / "logs" / "longhand.log"), "--stderr", str(tmp / "logs" / "longhand.log")],
+          "longhand_launch: what it says goes to the log, as at login")
+    r = subprocess.run([sys.executable, "-c", "import os, sys; sys.path.insert(0, %r); import longhand_launch; "
+                        "longhand_launch.through_app(); print('returned')" % str(ROOT / "macos")],
+                       capture_output=True, text=True, timeout=60,
+                       env={**os.environ, "LONGHAND_APPS_DIR": str(tmp / "no-apps")})
+    check(r.stdout.strip() == "returned", f"longhand_launch: with no app made from this venv, Longhand runs here ({r.stderr[-200:]})")
 
     # The doctor finds Antigravity's sign-in in the login Keychain.
     import importlib.machinery

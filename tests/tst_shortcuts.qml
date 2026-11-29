@@ -95,9 +95,16 @@ TestCase {
     compare(Sc.canonical("menu"), "Menu")
     // Ctrl+S answers.
     verify(Sc.hit(ev(Qt.Key_S, Qt.ControlModifier), "save"))
-    // Find: F3 and the arrows, the note's and a PDF's.
-    verify(Sc.hit(ev(Qt.Key_F3), "findNext"))
-    verify(Sc.hit(ev(Qt.Key_F3, Qt.ShiftModifier), "findPrev"))
+    // Find: F3 and the arrows, the note's and a PDF's; on a Mac Cmd+G,
+    // as every Mac app has it (F3 is Mission Control there).
+    if (Qt.platform.os === "osx") {
+      verify(Sc.hit(ev(Qt.Key_G, Qt.ControlModifier), "findNext"))
+      verify(Sc.hit(ev(Qt.Key_G, Qt.ControlModifier | Qt.ShiftModifier), "findPrev"))
+      verify(!Sc.hit(ev(Qt.Key_F3), "findNext"))
+    } else {
+      verify(Sc.hit(ev(Qt.Key_F3), "findNext"))
+      verify(Sc.hit(ev(Qt.Key_F3, Qt.ShiftModifier), "findPrev"))
+    }
     verify(Sc.hit(ev(Qt.Key_Down), "findNext"))
     verify(Sc.hit(ev(Qt.Key_Up), "findPrev"))
     // F2 renames and Backspace removes wherever they do one of them.

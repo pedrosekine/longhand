@@ -4446,8 +4446,27 @@ def checks() -> int:
         sys.path.insert(0, str(ROOT / "tests"))
         from test_documents import pdf as make_pdf
         make_pdf(course / "Reading.pdf", "Reflexive thematic analysis is a method.")
-        p.call("openFile", "Studies/Course A/Reading.pdf", "false")
         pd = lambda: json.loads(p.call("pdf"))
+        # A file given to the page from outside it (2026-11-29: dropped on
+        # it, on a Mac's Dock icon, opened with "Open With"): `{"open": path}`
+        # in a summon, as `longhand summon` and the shell take it. In the
+        # vault it opens as its files do; outside it, as it is, read only.
+        p.call("summon", json.dumps({"shape": "alongside", "open": str(course / "Reading.pdf")}))
+        check(p.wait(lambda: pd()["shown"] and pd()["label"] == "Reading"
+                     and json.loads(p.call("pane"))["pdf"] == "Studies/Course A/Reading.pdf"),
+              f"a PDF given to the page opens in the middle, by its place in the vault ({pd()})")
+        elsewhere = p.tmp / "elsewhere"
+        elsewhere.mkdir(exist_ok=True)
+        (elsewhere / "Draft.md").write_text("# A draft from elsewhere\n\nKept outside the vault.\n", encoding="utf-8")
+        p.call("summon", json.dumps({"open": (elsewhere / "Draft.md").as_posix()}))
+        fl = lambda: json.loads(p.call("files"))
+        check(p.wait(lambda: not pd()["shown"] and fl()["filePath"] == (elsewhere / "Draft.md").as_posix() and fl()["readOnly"]
+                     and "Kept outside the vault." in p.call("text")),
+              f"…a note from outside the vault opens as it is, read only ({fl()['filePath']} {fl()['readOnly']})")
+        p.call("summon", json.dumps({"open": (elsewhere / "photo.jpg").as_posix()}))
+        check(p.wait(lambda: "not a PDF or a note" in p.call("hint")) and fl()["filePath"] == (elsewhere / "Draft.md").as_posix(),
+              f"…anything else is not opened, and that is said ({p.call('hint')!r})")
+        p.call("openFile", "Studies/Course A/Reading.pdf", "false")
         check(p.wait(lambda: pd()["shown"] and pd()["ready"] and pd()["pages"] == 1 and pd()["label"] == "Reading"),
               f"a PDF opens in the note's place, read and named ({pd()})")
         check(p.wait(lambda: pd()["here"] == "center"), "…the keys in it")

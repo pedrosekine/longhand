@@ -35,7 +35,7 @@ from __future__ import annotations
 import ctypes
 import os
 import sys
-import uuid
+import re
 
 import cocoa
 
@@ -126,6 +126,15 @@ def post(title: str, body: str, sound: str = "", otherwise=None, refused=None) -
     return True
 
 
+def request_id(title: str) -> str:
+    """One identifier for each kind of notification, by its title: a new
+    one replaces the last of its kind in Notification Centre, as a session
+    done replaces the session before, instead of every session ever piling
+    up there (2026-11-29: each had an identifier of its own)."""
+    kind = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "note"
+    return "longhand-" + kind
+
+
 def _add(c, title: str, body: str, sound: str) -> None:
     msg, sel = cocoa._msg, cocoa._sel
     pool = msg(ctypes.c_void_p)(msg(ctypes.c_void_p)(cocoa._cls(b"NSAutoreleasePool"), sel(b"alloc")), sel(b"init"))
@@ -144,7 +153,7 @@ def _add(c, title: str, body: str, sound: str) -> None:
             msg(None, ctypes.c_void_p)(content, sel(b"setSound:"), named)
         request = msg(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(
             cocoa._cls(b"UNNotificationRequest"), sel(b"requestWithIdentifier:content:trigger:"),
-            cocoa._nsstring("longhand-" + uuid.uuid4().hex), content, None)
+            cocoa._nsstring(request_id(title)), content, None)
 
         def done(error):
             if error:

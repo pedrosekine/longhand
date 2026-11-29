@@ -3929,14 +3929,41 @@ def cmd_plan(cfg: dict, args) -> int:
     return 0 if not result["error"] else 1
 
 
+# Why the inbox could not be read, the last time it was looked at (one line,
+# for the dashboard); empty when it could.
+INBOX_UNREAD: list[str] = []
+
+
+def inbox_unread(inbox: Path, e: OSError) -> str:
+    if isinstance(e, FileNotFoundError):
+        return f"the inbox folder {inbox} is not there"
+    if sys.platform == "darwin" and isinstance(e, PermissionError):
+        # What a Mac asks of the person, and where they answer it again.
+        name = "Downloads" if inbox == doclib.downloads() else f"“{inbox.name}”"
+        return f"Longhand can't read {name} (System Settings → Privacy & Security → Files and Folders)"
+    return f"Longhand can't read {inbox}: {e.strerror or e}"
+
+
+def readable_file(p: Path) -> bool:
+    """Whether a waiting document is still where it was: True also when it
+    cannot be looked at (macOS refusing the folder is not its leaving)."""
+    try:
+        return p.is_file()
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
 def inbox_pass(cfg: dict, ledger: dict, at: str) -> int:
     """The Downloads inbox (documents.py): its PDFs that belong to a course
     become proposals to file them — local code, no model; nothing else in
     the folder is listed. A proposal whose file has left the inbox is moot.
     Returns how many items changed."""
     n = 0
+    INBOX_UNREAD.clear()
     for x in planlib.open_items(ledger):
-        if x["kind"] == "file" and not Path(x["src"]).is_file():
+        if x["kind"] == "file" and not readable_file(Path(x["src"])):
             x["status"], x["resolved"] = "moot", at
             n += 1
     level = planlib.autonomy(cfg)["file"]
@@ -3949,7 +3976,15 @@ def inbox_pass(cfg: dict, ledger: dict, at: str) -> int:
         return n
     events = timetable.sessions(cfg, STATE_HOME, fetch=False) or []
     cache = doclib.load_cache(INBOX_CACHE)
-    found = doclib.scan(inbox, courses, events, cache, now, timetable.matches)
+    try:
+        found = doclib.scan(inbox, courses, events, cache, now, timetable.matches)
+    except OSError as e:
+        # macOS refused the folder (Files and Folders), or it is not
+        # there: the other proposals stand, the inbox's waiting ones too
+        # (2026-11-29: a PermissionError here took every proposal off the
+        # dashboard), and the dashboard says why there are no new ones.
+        INBOX_UNREAD.append(inbox_unread(inbox, e))
+        return n
     doclib.save_cache(INBOX_CACHE, cache)
     # One that no longer matches a course (2026-11-18: personal documents are
     # never one's) is moot, and its name and path are not kept.
@@ -4073,7 +4108,8 @@ def cmd_proposals(cfg: dict, args) -> int:
                 if x["kind"] == "do-date" and x["status"] == "accepted" and x.get("resolved", "") >= since]
     told = [dict(x, where=None) for x in planlib.told(ledger)]
     print(json.dumps({"open": out, "told": told, "accepted": accepted, "threads": threads, "trimmed": trimmed,
-                      "count": len(out) + len(told)}, ensure_ascii=False))
+                      "count": len(out) + len(told), "inboxUnread": INBOX_UNREAD[0] if INBOX_UNREAD else ""},
+                     ensure_ascii=False))
     return 0
 
 

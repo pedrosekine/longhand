@@ -65,6 +65,7 @@ its own, so on a Mac the page's own actions have the Mac's keys instead (`macDef
 | The agent's pane: reading ↔ discussing | `Alt+Z` | `Cmd+Opt+Z` | `Opt+Z` types Ω |
 | The day before / after | `Alt+[` / `Alt+]` | `Cmd+Opt+[` / `Cmd+Opt+]` | `Opt+[` types “ |
 | The agent's answer helpful / not | `Alt+=` / `Alt+-` | `Cmd+Opt+=` / `Cmd+Opt+-` | `Opt+=` types ≠ |
+| Next / previous match in find | `F3` / `Shift+F3` (and `Enter`, `↓` / `Shift+Enter`, `↑`) | `Cmd+G` / `Cmd+Shift+G` (and the same) | `F3` is Mission Control |
 
 In the note, text moves as it does everywhere on a Mac: `Opt+←/→` a word
 (to the word's end going right), `Cmd+←/→` the line's start and end,
@@ -89,8 +90,13 @@ one there, and what Option types goes into the note, find and the
 dashboard's search like any letter (`Shortcuts.js` `types`).
 
 The keys sheet refuses keys macOS keeps for itself (`Cmd+H`, `Cmd+Q`,
-`Cmd+M`, ``Cmd+` ``, `Cmd+Tab`, `Cmd+Space`, `Cmd+Shift+Q`, `F11`, and a few
-more: `macOwn`). Its search takes keys in the Mac's words: `ctrl+opt+=`
+`Cmd+M`, ``Cmd+` ``, `Cmd+Tab`, `Cmd+Space`, `Cmd+Shift+Q`, `F11`, `F3`, `F4`,
+`Ctrl+Space`, `Ctrl+←/→/↑/↓`, and a few more: `macOwn`). For the six keys from
+anywhere it also reads System Settings → Keyboard → Keyboard Shortcuts (the
+`com.apple.symbolichotkeys` defaults: Mission Control, the Spaces, the input
+sources, the screenshots, as they are set now) and refuses what is on there,
+saying what it does (`mackeys.macos_keys`): macOS would take those first and
+Longhand's would never fire. Its search takes keys in the Mac's words: `ctrl+opt+=`
 finds what is shown `Ctrl+Opt+=`, `cmd+opt+z` what is shown `Cmd+Opt+Z`.
 
 From anywhere on macOS (registered via Carbon `RegisterEventHotKey` — **no
@@ -104,6 +110,10 @@ Accessibility or Input Monitoring permission required**):
 | `Ctrl+Opt+N` | Timer: skip to next phase |
 | `Ctrl+Opt+O` | Timer popup under the menu bar |
 | `Ctrl+Opt+U` | Deadlines popup under the menu bar |
+
+In the menu bar's menus each says its key in the Mac's glyphs, after the
+line's words (`Today's note  ⌃⌥\`): a real key equivalent there would fire
+with the global key too.
 
 All six move in the page's keys sheet (`Cmd+/`) and are stored in
 `~/.config/longhand/macos-keys.json` (watched live). Symbols follow your active
@@ -157,16 +167,41 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
   System Settings all see Longhand with its icon, not Python. It reads the
   venv's packages and the repo's code where they are: a `git pull` is still
   the update. The LaunchAgent starts the app itself, and `longhand` in a
-  Terminal hands over to it (`longhand_launch.through_app`; a Longhand
-  already running is told over its socket instead, and `longhand quit`
-  never starts one), so there is one
-  Longhand however it is started. A Python that cannot be copied so (a
-  framework build) gets the old app: a script starting the venv's Python.
+  Terminal opens it as the Dock does, through LaunchServices (`open -n -a
+  Longhand.app`, the arguments and the PATH given with `--env`;
+  `longhand_launch.through_app`), and the Terminal gets its prompt back: the
+  app is nobody's child, so closing the tab does not quit it, and what macOS
+  asks (Downloads, notifications) is asked for Longhand, not for Terminal.
+  What it says goes to `~/Library/Logs/Longhand/longhand.log`, as at login.
+  A Longhand already running is told over its socket instead, and `longhand
+  quit` never starts one, so there is one Longhand however it is started.
+  A Python that cannot be copied so (a framework build) gets the old app: a
+  script starting the venv's Python.
+- **Signed as itself**: the ad-hoc signature's designated requirement is
+  `identifier "org.longhand.app"` (`shortcuts.REQUIREMENT`), not the
+  code's hash: Info.plist is in the hash (the login PATH, the venv), so a
+  reinstall after one moved made a new app to macOS, and its answers
+  (Notifications, Files and Folders) were asked again. `codesign -d -r-
+  ~/Applications/Longhand.app` shows it.
+- **Files**: a PDF or a Markdown note dragged onto the page opens there; so
+  does one dropped on the Dock's icon or opened with Finder's "Open With"
+  (Info.plist's `CFBundleDocumentTypes`, as a viewer, never their default
+  app; Qt's app delegate hands it over as a FileOpen event,
+  `longhand_host.files_given`). In the vault it opens as its files do;
+  outside it, a PDF unmarked and a note read only. `longhand summon
+  '{"open":"/path/to/file.pdf"}'` does the same from a terminal.
+- **Downloads**: macOS asks once whether Longhand may read Downloads, where
+  the agent finds course documents and papers to file (Info.plist says
+  why). Refused, the page says "Longhand can't read Downloads (System
+  Settings → Privacy & Security → Files and Folders)" and the dashboard's
+  other proposals stay.
 - **Notifications**: `pomo` hands them to the running Longhand over its
   Unix domain socket (`/tmp/longhand-<uid>-<hash>.sock`, the same one a
   second `longhand` uses), which posts them through macOS's notification
   centre (`macos/usernotify.py`): Longhand's name and icon, and a click
-  opens today's note. macOS asks once whether Longhand may notify; until it
+  opens today's note. One of a kind replaces the one before (one
+  identifier per title), so the sessions of a day do not pile up in
+  Notification Centre. macOS asks once whether Longhand may notify; until it
   may (System Settings → Notifications → Longhand), and with no Longhand
   running, they are said by `osascript`, which macOS shows as Script
   Editor's.
@@ -204,8 +239,21 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
   moving one.
 - **The app's menu**: `Cmd+Q` quits Longhand (what is typed is saved first);
   `Cmd+W` puts the page away and leaves it in the menu bar; `Cmd+M` puts its
-  window in the Dock; a click on the Dock's icon with nothing showing opens
-  today's note.
+  window in the Dock; a click on the Dock's icon with the page put away
+  opens today's note (a card under the menu bar open or not).
+- **Text**: drawn by CoreText, as a Mac draws its own (Qt's own glyphs
+  were visibly thinner at 13 and 16 px); `LONGHAND_TEXT_RENDERING=qt` goes
+  back to Qt's. The glyphs the page scales as they pop in (a tick) keep
+  Qt's, which stay sharp through it.
+- **Accessibility**: Reduce Motion and Increase Contrast (System Settings →
+  Accessibility → Display) are followed live (`cocoa.display_options`):
+  the page's repeating and long animations stand still (the "thinking"
+  pulse, the sparks on an answered block's bar, the find caret's blink, a
+  tick's pop), and its quiet greys are held to 7:1 instead of 4.5:1.
+- **Idle**: with only the menu bar, Longhand wakes for nothing: SIGTERM is
+  heard through a socket Qt watches (`signal.set_wakeup_fd`), and a new
+  keyboard layout through macOS's input-source notification, not by
+  polling (5 wakeups a second before, 0 after, measured with `top`).
 - **Colours & PDF export**: Follows macOS light/dark appearance and Accent
   colour live (`macos/palette.py`); PDF export (`Cmd+Shift+E`) discovers
   installed fonts via CoreText without needing `fc-list`.

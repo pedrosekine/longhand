@@ -91,6 +91,9 @@ Window {
   transientParent: null
   // Never drawn (no title bar): the widget's name, for whoever lists windows.
   title: owner && owner.moduleName ? owner.moduleName : "longhand.popup"
+  // A card, not one of the page's windows: a click on the Dock's icon with
+  // only a card showing opens today's note (longhand_host.py, `reopened`).
+  readonly property bool popupCard: true
   flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
   color: "transparent"
   width: Math.max(1, contentWidth)

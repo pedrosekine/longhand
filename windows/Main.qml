@@ -187,10 +187,30 @@ Item {
   }
 
   property int keysRead: 0
+  // A global key, said after its menu line. On Windows after a tab, which
+  // Qt draws as the line's key. A Mac's menu takes a tab and a key name for
+  // a key equivalent of its own, and draws an unknown one as nothing (the
+  // line alone, an invalid key, 2026-11-29); a real key equivalent would
+  // fire with the Carbon key too. So there the key is in the line's words,
+  // in the Mac's own glyphs: "Today's note  ⌃⌥\".
   function key(action) {
     host.keysRead
     var k = hostBridge.keyName(action)
-    return k === "" ? "" : "\t" + k
+    return k === "" ? "" : host.onMac ? "  " + host.macGlyphs(k) : "\t" + k
+  }
+  function macGlyphs(k) {
+    var parts = String(k).split("+")
+    var last = parts.pop()
+    if (last === "" && parts.length > 0) { parts.pop(); last = "+" }       // "Ctrl+Opt++"
+    var mods = { "Ctrl": "⌃", "Opt": "⌥", "Alt": "⌥", "Shift": "⇧", "Cmd": "⌘", "Super": "⌘", "Meta": "⌃" }
+    var keys = { "Left": "←", "Right": "→", "Up": "↑", "Down": "↓", "Return": "↩", "Enter": "↩", "Tab": "⇥",
+                 "Backspace": "⌫", "Delete": "⌦", "Del": "⌦", "Esc": "⎋", "Escape": "⎋", "Space": "Space",
+                 "Home": "↖", "End": "↘", "PgUp": "⇞", "PgDown": "⇟" }
+    var out = ""
+    ;["Ctrl", "Meta", "Opt", "Alt", "Shift", "Cmd", "Super"].forEach(function (m) {
+      if (parts.indexOf(m) >= 0 && out.indexOf(mods[m]) < 0) out += mods[m]
+    })
+    return out + (keys[last] || (last.length === 1 ? last.toUpperCase() : last))
   }
 
   // A key Windows would not give Longhand (another program holds it): said

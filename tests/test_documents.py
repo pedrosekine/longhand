@@ -145,6 +145,76 @@ def downloads_folder(tmp: pathlib.Path) -> None:
         check(doclib._known_folder(doclib.FOLDERID_DOWNLOADS) is None, "elsewhere Windows is not asked")
 
 
+# The agent with its inbox refused, as macOS refuses Downloads to an app the
+# person has not let in (Files and Folders): listing it raises
+# PermissionError, and so does looking at a file in it. Played here, since a
+# folder made unreadable does not stop root (a container's runner).
+REFUSED = """import errno, os, pathlib, runpy, sys
+inbox = os.environ["REFUSED_INBOX"]
+real_iterdir, real_stat = pathlib.Path.iterdir, pathlib.Path.stat
+def inside(p):
+    p = os.path.abspath(str(p))
+    return p == inbox or p.startswith(inbox + os.sep)
+def iterdir(self):
+    if inside(self):
+        raise PermissionError(errno.EPERM, "Operation not permitted", str(self))
+    return real_iterdir(self)
+def stat(self, *a, **k):
+    if inside(self) and os.path.abspath(str(self)) != inbox:
+        raise PermissionError(errno.EPERM, "Operation not permitted", str(self))
+    return real_stat(self, *a, **k)
+pathlib.Path.iterdir, pathlib.Path.stat = iterdir, stat
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+def refused_inbox(tmp: pathlib.Path) -> None:
+    """Downloads refused (2026-11-29): every proposal left the dashboard,
+    since the inbox's PermissionError ended `proposals` before it said
+    anything. Now the waiting ones stay, and why no new one comes is said."""
+    root = tmp / "refused"
+    vault = root / "vault"
+    know = vault / "agents/longhand/knowledge/projects"
+    know.mkdir(parents=True)
+    (vault / "Daily").mkdir()
+    (know / "dtm.md").write_text("# Design Theory & Methods\n\n- Tag: `#dtm`\n- Course code: M_IC_DTM_Spe_W26\n")
+    inbox = root / "Downloads"
+    inbox.mkdir()
+    pdf(inbox / "DTM_week3_reading.pdf", "Some reading")
+    cfgdir, state = root / "config", root / "state"
+    cfgdir.mkdir()
+    cfg = cfgdir / "config.json"
+    cfg.write_text(json.dumps({"vault": str(vault), "daily": {"dir": "Daily", "format": "YYYY-MM-DD"},
+                               "agentDir": "agents/longhand", "inbox": str(inbox)}))
+    env = dict(os.environ, LONGHAND_CONFIG=str(cfg), XDG_STATE_HOME=str(state), XDG_CONFIG_HOME=str(cfgdir),
+               REFUSED_INBOX=str(inbox))
+    wrapper = root / "refused.py"
+    wrapper.write_text(REFUSED)
+
+    def proposals(refused: bool):
+        argv = [sys.executable, str(wrapper), str(AGENT)] if refused else [sys.executable, str(AGENT)]
+        return subprocess.run(argv + ["proposals"], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+
+    r = proposals(False)
+    first = json.loads(r.stdout) if r.returncode == 0 else {}
+    waiting = [x for x in first.get("open", []) if x["kind"] == "file"]
+    check(len(waiting) == 1 and first.get("inboxUnread") == "", f"read: one document waits ({r.stderr[-300:]})")
+    r = proposals(True)
+    try:
+        out = json.loads(r.stdout)
+    except ValueError:
+        out = {}
+    check(r.returncode == 0 and "open" in out, f"refused: the dashboard's proposals still come ({r.returncode} {r.stderr[-300:]})")
+    check([x["id"] for x in out.get("open", []) if x["kind"] == "file"] == [x["id"] for x in waiting],
+          "…the document waiting stays waiting, not moot")
+    check("can't read" in out.get("inboxUnread", ""), f"…and why no new one comes is said ({out.get('inboxUnread')!r})")
+    items = json.loads((state / "longhand" / "proposals.json").read_text())["items"]
+    check(all(x["status"] == "open" for x in items if x["kind"] == "file"), "…in the ledger too")
+    r = proposals(False)
+    check(json.loads(r.stdout).get("inboxUnread") == "", "read again: nothing said")
+
+
 def main() -> int:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="docs-test-"))
     vault = tmp / "vault"
@@ -444,6 +514,7 @@ def main() -> int:
     check(len(seen) == 2 and "Rechnung" not in json.dumps(seen), "…and the cache still keeps only hashes")
 
     downloads_folder(tmp)
+    refused_inbox(tmp)
 
     print("PASS" if failures == 0 else f"{failures} FAILED")
     return 1 if failures else 0
