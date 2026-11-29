@@ -204,9 +204,95 @@ SHOWN: dict[str, str] = {}
 FRAMES: dict[str, dict] = {}
 
 
+_STATUS = [None]        # macos/statusbar.Items: the timer's and the deadlines' own menu bar items
+
+
+def _status():
+    if not MACOS:
+        return None
+    if _STATUS[0] is None:
+        _cocoa()
+        import statusbar
+        _STATUS[0] = statusbar.Items(lambda which, right: HOST_SIGNALS.statusClicked.emit(which, right))
+    return _STATUS[0]
+
+
+class HostSignals(QObject):
+    statusClicked = Signal(str, bool)   # which ("timer" | "deadlines"), the right button (or Control)
+
+
+HOST_SIGNALS = HostSignals()
+
+
 @QmlElement
 @QmlSingleton
 class Host(QObject):
+    # A Mac's menu bar item clicked (statusShow made it): its card, or its menu.
+    statusClicked = Signal(str, bool)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        HOST_SIGNALS.statusClicked.connect(self.statusClicked)
+
+    @Slot(str, str, str, bool, bool, str, result=bool)
+    def statusShow(self, which, title, symbol, faded, urgent, tip):
+        """The timer or the deadlines as macOS's own menu bar item: `title`
+        in the menu bar's font beside the SF Symbol `symbol`, dimmed when
+        `faded`, red when `urgent` (macos/statusbar.py). False where there is
+        none (not a Mac, offscreen): the tray's picture stands in."""
+        items = _status()
+        return bool(items and items.show(which, title, symbol, faded, urgent, tip))
+
+    @Slot(str, result="QVariant")
+    def statusGeometry(self, which):
+        """Where a menu bar item is, for its card to hang under it; else
+        under the pointer that clicked it; else null (the corner)."""
+        items = _status()
+        if items is None:
+            return None
+        x, y, w, h = items.geometry(which)
+        if w > 0 and h > 0:
+            return {"x": x, "y": y, "width": w, "height": h}
+        from PySide6.QtGui import QCursor
+        p = QCursor.pos()
+        return {"x": p.x() - 12, "y": 0, "width": 24, "height": 24}
+
+    @Slot(str, result=bool)
+    def statusVisible(self, which):
+        """False once the person has Cmd-dragged the item out of the menu bar."""
+        items = _status()
+        return bool(items is None or not items.items.get(which) or items.visible(which))
+
+    @Slot(str, bool)
+    def statusSetVisible(self, which, on):
+        items = _status()
+        if items is not None:
+            items.set_visible(which, on)
+
+    @Slot(str, result=bool)
+    def sendKey(self, sequence):
+        """`sequence` (Qt's words: "Ctrl+,", "Meta+1") pressed in the window
+        that has the keys, as if typed: a Mac's menus (windows/Main.qml) say
+        the page's own keys and, chosen, press them, so a menu does what its
+        key does wherever the person is in the page. False with no window."""
+        from PySide6.QtCore import QCoreApplication, QEvent, Qt
+        from PySide6.QtGui import QGuiApplication, QKeyEvent, QKeySequence
+        window = QGuiApplication.focusWindow()
+        if window is None:
+            # Longhand in front with none of its windows given the keys yet
+            # (a menu chosen just as the page's window opens): the page's.
+            shown = [w for w in QGuiApplication.allWindows() if w.isVisible() and w.title()
+                     and not (w.flags() & Qt.WindowType.Tool) == Qt.WindowType.Tool]
+            window = shown[0] if shown else None
+        seq = QKeySequence(sequence)
+        if window is None or seq.isEmpty():
+            return False
+        combo = seq[0]
+        key, mods = combo.key(), combo.keyboardModifiers()
+        for kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+            QCoreApplication.sendEvent(window, QKeyEvent(kind, key, mods, ""))
+        return True
+
     @Slot(str, result="QVariant")
     def env(self, name):
         v = os.environ.get(name)

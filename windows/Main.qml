@@ -7,6 +7,7 @@ import qs.Commons as Commons
 import "../plugin-page"
 import "../plugin" as Pomo
 import "../plugin-deadline" as Deadline
+import "../plugin-page/Shortcuts.js" as Sc
 
 // What omarchy-shell is to Longhand, on Windows: something that holds the
 // page, opens it when asked — by a global key, the tray, a second `longhand`
@@ -89,7 +90,7 @@ Item {
     // On a Mac the card opens under its own icon in the menu bar, as a
     // menu bar item's own card does (KeyboardPanel.place).
     if (w && host.onMac) {
-      var g = (which === "timer" ? timerTray : deadlineTray).geometry
+      var g = host.ownItems ? Host.statusGeometry(which) : (which === "timer" ? timerTray : deadlineTray).geometry
       w.anchorRect = g && g.width > 0 ? Qt.rect(g.x, g.y, g.width, g.height) : null
     }
     if (!asked.opened && w && Date.now() - w.lostAt < 400) return
@@ -288,7 +289,13 @@ Item {
     Platform.MenuSeparator {}
     Platform.MenuItem { text: (deadlines.nextItem ? deadlines.tooltipText : "Deadlines") + "…" + host.key("deadlines"); onTriggered: host.popup("deadlines") }
     Platform.MenuSeparator {}
+    // Cmd-dragged out of a crowded menu bar (a MacBook's notch): put back here.
+    Platform.MenuItem { text: "Show the timer in the menu bar"; visible: host.ownItems && host.hiddenItems.indexOf("timer") >= 0
+                        onTriggered: { Host.statusSetVisible("timer", true); host.lookHidden() } }
+    Platform.MenuItem { text: "Show the deadlines in the menu bar"; visible: host.ownItems && host.hiddenItems.indexOf("deadlines") >= 0
+                        onTriggered: { Host.statusSetVisible("deadlines", true); host.lookHidden() } }
     Platform.MenuItem { text: "Quit Longhand"; onTriggered: host.leave() }
+    onAboutToShow: host.lookHidden()
   }
 
   // The bar's other two widgets, each an icon of its own beside the seal,
@@ -310,7 +317,7 @@ Item {
   readonly property string timerRole: !pomo.live ? "muted" : pomo.phase === "focus" ? "accent" : "text"
   Platform.SystemTrayIcon {
     id: timerTray
-    visible: hostResident
+    visible: hostResident && !host.ownItems
     icon.source: host.glyph("timer", host.timerGlyph, host.timerRole) || Qt.resolvedUrl("../launcher/longhand.svg")
     icon.mask: host.onMac
     tooltip: ("Longhand timer · " + (host.timerLine || "not started")).slice(0, 127)
@@ -344,7 +351,7 @@ Item {
     : deadlines.isLate(deadlines.nextItem.due) || deadlines.isUrgent(deadlines.nextItem.due) ? "urgent" : "text"
   Platform.SystemTrayIcon {
     id: deadlineTray
-    visible: hostResident
+    visible: hostResident && !host.ownItems
     icon.source: host.glyph("deadlines", host.deadlineGlyph, host.deadlineRole) || Qt.resolvedUrl("../launcher/longhand.svg")
     icon.mask: host.onMac
     tooltip: ("Longhand deadlines · " + deadlines.tooltipText).slice(0, 127)
@@ -359,5 +366,120 @@ Item {
   Platform.Menu {
     id: deadlineMenu
     Platform.MenuItem { text: (deadlines.nextItem ? deadlines.tooltipText : "Deadlines") + "…" + host.key("deadlines"); onTriggered: host.popup("deadlines") }
+  }
+
+  // ------------------------------------------------------------ a Mac's own menu bar items
+
+  // On a Mac the timer and the deadlines are macOS's own menu bar items
+  // (macos/statusbar.py), in words as Omarchy's bar has them: "24:59" in
+  // the menu bar's font beside a symbol, dimmed while paused, red once a
+  // deadline is late or near. The tray's pictures above stand in where
+  // there are none (offscreen, a check). `ownItems` once the first is made.
+  property bool ownItems: false
+  readonly property var timerItem: {
+    var p = host.pomo
+    var symbol = p.phase === "idle" ? "timer" : p.expired ? "checkmark.circle"
+      : p.countup ? "stopwatch" : p.phase === "break" ? "cup.and.saucer" : "timer"
+    var title = p.phase === "idle" ? "" : p.expired ? p.phaseTitle : p.fmt(p.remaining)
+    return [title, symbol, p.phase !== "idle" && !p.live && !p.expired, false,
+            "Longhand timer · " + (host.timerLine || "not started")]
+  }
+  readonly property var deadlineItem: {
+    var d = host.deadlines
+    var next = d.nextItem
+    var late = next && d.isLate(next.due)
+    return [next ? (late ? "late" : d.unit(next.due - d.nowSec)) : "",
+            next ? "calendar" : d.items.length > 0 ? "calendar.badge.checkmark" : "calendar",
+            !next, !!next && (late || d.isUrgent(next.due)), "Longhand deadlines · " + d.tooltipText]
+  }
+  function showItem(which, v) {
+    if (!host.onMac || !hostResident) return
+    if (Host.statusShow(which, v[0], v[1], v[2], v[3], v[4])) host.ownItems = true
+  }
+  onTimerItemChanged: host.showItem("timer", host.timerItem)
+  onDeadlineItemChanged: host.showItem("deadlines", host.deadlineItem)
+  Component.onCompleted: { host.showItem("timer", host.timerItem); host.showItem("deadlines", host.deadlineItem) }
+  // The ones the person took out of the menu bar, looked at as the seal's menu opens.
+  property var hiddenItems: []
+  function lookHidden() {
+    host.hiddenItems = ["timer", "deadlines"].filter(function (w) { return !Host.statusVisible(w) })
+  }
+  Connections {
+    target: Host
+    // The left button its card, the right one (or Control-click) its menu,
+    // as the tray's two do above.
+    function onStatusClicked(which, right) {
+      if (right) (which === "timer" ? timerMenu : deadlineMenu).open()
+      else host.popup(which)
+    }
+  }
+
+  // ------------------------------------------------------------ a Mac's menus
+
+  // The menus a Mac app has in the menu bar (2026-11-29: there was only
+  // the app menu Qt makes). Each says the page's own key for it, as the
+  // keys sheet has it (moved there, it moves here), and chosen, presses it
+  // in the page (Host.sendKey), so it does what the key does where the
+  // person is; with the page put away, the page is opened first. Edit's
+  // are the text's own keys, pressed in whatever has the keys.
+  function keyOf(id) {
+    page.keysVersion
+    var a = Sc.byId[id]
+    return a && a.keys.length > 0 ? a.keys[0].replace(/Super/g, "Meta") : ""
+  }
+  function pageKey(id) {
+    var k = host.keyOf(id)
+    if (k === "") return
+    if (page.windowOpen && !page.overlayOpen && Host.sendKey(k)) return
+    pressLater.key = k
+    host.pinned()
+    pressLater.restart()
+  }
+  Timer { id: pressLater; property string key: ""; interval: 350; onTriggered: Host.sendKey(key) }
+  Instantiator {
+    active: host.onMac && hostResident
+    delegate: Platform.MenuBar {
+      Platform.Menu {
+        title: "File"
+        Platform.MenuItem { text: "Today's Note"; shortcut: host.keyOf("today"); onTriggered: host.pageKey("today") }
+        Platform.MenuItem { text: "Quick Overlay"; onTriggered: host.toggle("{}") }
+        Platform.MenuItem { text: "Dashboard"; shortcut: host.keyOf("dashGo"); onTriggered: host.pageKey("dashGo") }
+        Platform.MenuSeparator {}
+        Platform.MenuItem { text: "Close Window"; shortcut: host.keyOf("closeWindow"); onTriggered: page.putAway() }
+        // The app menu's Settings…, where a Mac app keeps it (Qt moves it there).
+        Platform.MenuItem { text: "Settings…"; role: Platform.MenuItem.PreferencesRole; shortcut: host.keyOf("settings")
+                            onTriggered: host.pageKey("settings") }
+      }
+      Platform.Menu {
+        title: "Edit"
+        Platform.MenuItem { text: "Undo"; shortcut: StandardKey.Undo; onTriggered: Host.sendKey("Ctrl+Z") }
+        Platform.MenuItem { text: "Redo"; shortcut: StandardKey.Redo; onTriggered: Host.sendKey("Ctrl+Shift+Z") }
+        Platform.MenuSeparator {}
+        Platform.MenuItem { text: "Cut"; shortcut: StandardKey.Cut; onTriggered: Host.sendKey("Ctrl+X") }
+        Platform.MenuItem { text: "Copy"; shortcut: StandardKey.Copy; onTriggered: Host.sendKey("Ctrl+C") }
+        Platform.MenuItem { text: "Paste"; shortcut: StandardKey.Paste; onTriggered: Host.sendKey("Ctrl+V") }
+        Platform.MenuItem { text: "Select All"; shortcut: StandardKey.SelectAll; onTriggered: Host.sendKey("Ctrl+A") }
+        Platform.MenuSeparator {}
+        Platform.MenuItem { text: "Find"; shortcut: host.keyOf("find"); onTriggered: host.pageKey("find") }
+      }
+      Platform.Menu {
+        title: "View"
+        Platform.MenuItem { text: "Zoom In"; shortcut: host.keyOf("zoomIn"); onTriggered: host.pageKey("zoomIn") }
+        Platform.MenuItem { text: "Zoom Out"; shortcut: host.keyOf("zoomOut"); onTriggered: host.pageKey("zoomOut") }
+        Platform.MenuItem { text: "Actual Size"; shortcut: host.keyOf("zoomReset"); onTriggered: host.pageKey("zoomReset") }
+      }
+      Platform.Menu {
+        title: "Window"
+        Platform.MenuItem { text: "Minimize"; shortcut: "Ctrl+M"; enabled: page.windowOpen && !page.overlayOpen; onTriggered: page.minimizeWindow() }
+        Platform.MenuItem { text: "Zoom"; enabled: page.windowOpen && !page.overlayOpen; onTriggered: page.zoomWindow() }
+        Platform.MenuSeparator {}
+        Platform.MenuItem { text: "Enter Full Screen"; shortcut: host.keyOf("pin"); enabled: page.windowOpen && !page.overlayOpen
+                            onTriggered: host.pageKey("pin") }
+      }
+      Platform.Menu {
+        title: "Help"
+        Platform.MenuItem { text: "Longhand Keys"; shortcut: host.keyOf("keys"); onTriggered: host.pageKey("keys") }
+      }
+    }
   }
 }

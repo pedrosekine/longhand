@@ -73,6 +73,7 @@ Window {
     // Longhand comes forward with it (Windows and Hyprland do that for a
     // window shown).
     Host.activateWindow()
+    Qt.callLater(Host.activateWindow)       // again once AppKit has put it on the screen
     if (placed) { win.toScreenHere(); return }
     placed = true
     var g = Host.savedPlace(win.placeName)

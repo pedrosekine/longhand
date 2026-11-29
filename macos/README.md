@@ -112,14 +112,27 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
 
 ## Menu bar, windows, and notifications
 
-- **Menu bar**: Three status items — the canonical A2 seal (`launcher/longhand-mark.svg`),
-  the live Pomodoro countdown, and the next deadline. A click is the item's
-  own (the seal opens today's note, the other two their popups, each under
-  its own item); the right button or Control-click opens its menu. Qt would
-  open the menu on any click if it were handed to macOS, so it is not
-  (`windows/Main.qml`, `trayMenu`). The pictures are template images, drawn
-  by macOS in the menu bar's ink over any wallpaper; a paused timer is half
-  there.
+- **Menu bar**: the canonical A2 seal (`launcher/longhand-mark.svg`), and
+  the timer and the next deadline as macOS's own menu bar items
+  (`macos/statusbar.py`): in words, as Omarchy's bar says them — `24:59` in
+  the menu bar's font with digits of one width, beside an SF Symbol (a
+  timer, a cup in a break, a stopwatch counting up, a tick when a session is
+  done; a calendar) — dimmed while paused, red once a deadline is late or
+  near, the symbol alone while there is nothing to say. A click is the
+  item's own (the seal opens today's note, the other two their popups, each
+  under its own item); the right button or Control-click opens its menu.
+  Cmd-drag moves them, and takes the timer or the deadlines out of a
+  crowded menu bar (a MacBook's notch); the seal's menu puts one back. The
+  seal is a template image, drawn by macOS in the menu bar's ink over any
+  wallpaper.
+- **The menus**: Longhand has a Mac's menus: File (Today's Note, Quick
+  Overlay, Dashboard, Close Window), Edit (Undo … Select All, Find; macOS
+  adds Dictation and Emoji & Symbols), View (Zoom In, Zoom Out, Actual
+  Size), Window (Minimize, Zoom, Enter Full Screen), Help (Longhand Keys),
+  and Settings… (`Cmd+,`) in the app menu. Each says the page's own key,
+  as the keys sheet has it (moved there, it moves in the menu), and chosen,
+  presses that key in the page (`Host.sendKey`), so it does what the key
+  does where you are; with the page put away, it opens it first.
 - **Who has the keys**: a popup or the overlay, opened from the menu bar or
   by its key over another app, brings Longhand forward (only Longhand, not
   all its windows, so no Space switch) and, put away with nothing else of

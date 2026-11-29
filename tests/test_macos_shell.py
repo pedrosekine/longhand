@@ -411,6 +411,12 @@ def main() -> int:
         check([said(t, "menu === null") for t in trays] == [True] * 3,
               "Main.qml: no menu handed to a menu bar item on macOS")
         check([said(t, "icon.mask") for t in trays] == [True] * 3, "Main.qml: menu bar pictures are template images")
+        # The Mac's menus say the page's own keys, in Qt's words (Super is Meta).
+        check(said(root, 'keyOf("pin")') == "Ctrl+Meta+F" and said(root, 'keyOf("settings")') == "Ctrl+,",
+              f"Main.qml: the menus' keys are the page's ({said(root, 'keyOf(\"pin\")')})")
+        # The timer's own menu bar item: a symbol alone while idle.
+        check(said(root, "timerItem[0]") == "" and said(root, "timerItem[1]") == "timer",
+              f"Main.qml: the idle timer is its symbol alone ({said(root, 'JSON.stringify(timerItem)')})")
     del engine
 
     # ------------------------------------------------------------ one Longhand
@@ -492,6 +498,39 @@ def main() -> int:
     else:
         check(r.stdout.strip() == "[true, true, true, false, 1]",
               f"cocoa: the overlay stays, the title is not drawn ({r.stdout.strip()} {r.stderr.strip()[-200:]})")
+
+    # ------------------------------------------------------------ the menu bar's own items
+    # The timer and the deadlines as macOS's own status items: words, a
+    # symbol, dimmed, a tip; a click heard as Longhand's (macos/statusbar.py).
+    items_probe = (
+        "import ctypes, sys, json\n"
+        f"sys.path.insert(0, {str(ROOT / 'macos')!r})\n"
+        "from PySide6.QtGui import QGuiApplication\n"
+        "app = QGuiApplication([])\n"
+        "import cocoa, statusbar\n"
+        "if app.platformName() != 'cocoa':\n"
+        "    print('skip'); sys.exit(0)\n"
+        "heard = []\n"
+        "items = statusbar.Items(lambda w, r: heard.append([w, r]))\n"
+        "m, sel = cocoa._msg, cocoa._sel\n"
+        "out = [items.show('timer', '24:59', 'timer', tip='Longhand timer'), items.show('deadlines', 'late', 'calendar', urgent=True)]\n"
+        "b = items.buttons['timer']\n"
+        "out.append(cocoa.text(m(ctypes.c_void_p)(b, sel(b'title'))))\n"
+        "out.append(cocoa.text(m(ctypes.c_void_p)(b, sel(b'toolTip'))))\n"
+        "out.append(bool(m(ctypes.c_void_p)(b, sel(b'image'))))\n"
+        "items.show('timer', '24:59', 'timer', faded=True, tip='Longhand timer')\n"
+        "out.append(bool(m(ctypes.c_bool)(b, sel(b'appearsDisabled'))))\n"
+        "m(None, ctypes.c_void_p)(b, sel(b'performClick:'), None)\n"
+        "out.append(heard)\n"
+        "items.close()\n"
+        "print(json.dumps(out))\n"
+    )
+    r = subprocess.run([sys.executable, "-c", items_probe], cwd=str(tmp), capture_output=True, text=True, env=env, timeout=60)
+    if r.stdout.strip() == "skip":
+        print("skip the menu bar's own items: no cocoa platform here")
+    else:
+        check(r.stdout.strip() == '[true, true, "24:59", "Longhand timer", true, true, [["timer", false]]]',
+              f"statusbar: the timer says its minutes, dims, and its click is heard ({r.stdout.strip()} {r.stderr.strip()[-200:]})")
 
     # ------------------------------------------------------------ a notification, said
     # Run as the venv's Python (no bundle, no notification centre), the
