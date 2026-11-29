@@ -1738,6 +1738,36 @@ after")
       compare(ed.focusTag, "studio")
     }
 
+    // Enter at the end of a section with a blank line after it, or on a
+    // tagged heading with nothing under it yet (2026-11-29): the new empty
+    // line, beside the blank one already there, read as added below that
+    // one, between two folded lines; it stayed folded, and the cursor on it
+    // gave the whole day back.
+    function test_focus_keeps_a_line_made_beside_a_blank_one() {
+      var t = "Morning notes.\n\n# Studio #studio\nthe crit\n\n# Thesis #thesis\nch.2"
+      start(t); ed.focusTag = "studio"
+      ed.setCursor(lineEnd(3), true)              // "the crit"
+      keyClick(Qt.Key_Return)
+      compare(ed.focusTag, "studio", "the view stays")
+      compare(row(), 4)
+      verify(ed.isShown(4), "the new line is drawn")
+      type("more")
+      compare(ed.text, "Morning notes.\n\n# Studio #studio\nthe crit\nmore\n\n# Thesis #thesis\nch.2")
+      compare(ed.focusTag, "studio")
+
+      t = "Morning notes.\n\n# Studio #studio\n\n# Thesis #thesis\nch.2"
+      start(t); ed.focusTag = "studio"
+      ed.setCursor(lineEnd(2), true)              // the heading, nothing under it
+      keyClick(Qt.Key_Return)
+      compare(ed.focusTag, "studio", "the view stays")
+      compare(row(), 3)
+      verify(ed.isShown(3), "the new line is drawn")
+      type("first")
+      compare(ed.text, "Morning notes.\n\n# Studio #studio\nfirst\n\n# Thesis #thesis\nch.2")
+      compare(ed.focusTag, "studio")
+      ed.focusTag = ""
+    }
+
     function test_focus_gives_the_day_back_for_a_folded_line() {
       start(day); ed.setCursor(lineEnd(3), true)
       ed.focusTag = "studio"
