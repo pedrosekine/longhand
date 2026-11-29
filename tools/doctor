@@ -8,6 +8,12 @@ the session's start, and whether a new terminal finds the commands by name;
 on another Linux desktop the app menu's entry and the session's start),
 and optional PDF/search/OCR tools, reporting a crisp
 checklist with actionable fixes.
+
+`tools/doctor --summary` (what tools/install ends with, 2026-11-29): one
+line, "all N checks pass" or "N of M checks pass", then only the rows that
+warn or fail, each with its fix, and one line for the features that can be
+added and the command that adds them. Plain `tools/doctor` (`longhand
+doctor`) lists every row. The exit code is the same either way.
 """
 from __future__ import annotations
 
@@ -28,10 +34,45 @@ INSTALL = (
     "`pip install -e windows` (from the repo, into Longhand's Python)" if WINDOWS
     else "tools/install"
 )
-# How the features the doctor lists last get installed.
-INSTALL_TOOLS = ("`python tools\\install --tools` installs them with winget" if WINDOWS
-                 else "`tools/install --tools` installs them with Homebrew" if MACOS
-                 else "your package manager has them: pandoc, texlive, poppler, gitleaks, tesseract, qpdf")
+# What each optional program is for, in the summary's words.
+FEATURE = {"pandoc": "PDF export", "xelatex": "PDF export", "pdftotext": "PDF reading", "pdfinfo": "PDF reading",
+           "gitleaks": "secret scrubbing", "pdftoppm": "OCR", "tesseract": "OCR", "qpdf": "OCR"}
+# The package that brings each, by Linux's package manager (Arch's is
+# Omarchy's). `longhand tools` does it on macOS (Homebrew) and Windows
+# (winget): a name a one-line install has too, where `tools/install
+# --tools` named a path only a clone has (2026-11-29).
+LINUX_PACKAGES = {
+    "pacman": ("sudo pacman -S --needed", {"pandoc": "pandoc-cli", "xelatex": "texlive-xetex", "pdftotext": "poppler",
+                                           "pdfinfo": "poppler", "pdftoppm": "poppler", "gitleaks": "gitleaks",
+                                           "tesseract": "tesseract tesseract-data-eng", "qpdf": "qpdf"}),
+    "apt": ("sudo apt install", {"pandoc": "pandoc", "xelatex": "texlive-xetex", "pdftotext": "poppler-utils",
+                                 "pdfinfo": "poppler-utils", "pdftoppm": "poppler-utils", "gitleaks": "gitleaks",
+                                 "tesseract": "tesseract-ocr", "qpdf": "qpdf"}),
+    "dnf": ("sudo dnf install", {"pandoc": "pandoc", "xelatex": "texlive-xetex", "pdftotext": "poppler-utils",
+                                 "pdfinfo": "poppler-utils", "pdftoppm": "poppler-utils", "gitleaks": "gitleaks",
+                                 "tesseract": "tesseract", "qpdf": "qpdf"}),
+}
+
+
+def install_tools_hint(missing: list[str]) -> str:
+    """The command that adds the optional programs `missing` (by their
+    names), as one would type it here."""
+    if WINDOWS:
+        return "`longhand tools` installs them with winget"
+    if MACOS:
+        return "`longhand tools` installs them with Homebrew"
+    for manager, (cmd, packages) in LINUX_PACKAGES.items():
+        if shutil.which(manager):
+            names = list(dict.fromkeys(w for m in missing for w in packages.get(m, m).split()))
+            return f"`{cmd} {' '.join(names)}`"
+    return f"your package manager has them: {', '.join(missing)}"
+
+
+def tilde(text: str) -> str:
+    """Paths under the home said from ~, as a person types them (not on
+    Windows, whose cmd has no ~)."""
+    home = str(pathlib.Path.home())
+    return text if WINDOWS or len(home) < 2 else text.replace(home + "/", "~/")
 PLUGINS = ("longhand.page", "longhand.pomo", "longhand.deadline")
 
 # A model route: its prefix, the config key that can name its program, and
@@ -199,7 +240,11 @@ def diagnose() -> tuple[list[tuple[str, str, str]], bool]:
         if not found:
             rows.append(("add", f"optional:{opt}", f"not installed: {why}"))
         elif opt == "pdftotext" and not _is_poppler(found):
-            rows.append(("warn", f"optional:{opt}", f"{found} is xpdf's, not poppler's: put poppler's first on PATH"))
+            # Git for Windows' shell carries xpdf's: everyone with Git had a
+            # WARN for a feature they never asked for (2026-11-29). Nothing
+            # reads a PDF until one is searched or read, so it is a feature
+            # to add: poppler's, first on PATH.
+            rows.append(("add", f"optional:{opt}", f"{why} needs poppler's ({found} is xpdf's): put poppler's first on PATH"))
         else:
             rows.append(("ok", f"optional:{opt}", found))
     rows += _tex_rows()
@@ -520,18 +565,42 @@ def _launch_agent_loaded(label: str) -> bool | None:
     return r.returncode == 0
 
 
-def main() -> int:
+MARKS = {"ok": "ok  ", "warn": "WARN", "fail": "FAIL", "add": "  + "}
+
+
+def summary(rows: list[tuple[str, str, str]]) -> list[str]:
+    """What an install ends with (`--summary`): how many checks pass, the
+    rows that do not, and one line for the features to add. An install
+    ended on fifteen `ok` rows of full paths, read past (2026-11-29)."""
+    checks = [r for r in rows if r[0] != "add"]
+    passed = sum(1 for r in checks if r[0] == "ok")
+    lines = [f"longhand doctor: all {passed} checks pass" if passed == len(checks)
+             else f"longhand doctor: {passed} of {len(checks)} checks pass"]
+    lines += [tilde(f"{MARKS[st]} {label:22s} {detail}") for st, label, detail in checks if st != "ok"]
+    missing = [label.removeprefix("optional:") for st, label, _ in rows if st == "add"]
+    if missing:
+        features = list(dict.fromkeys(FEATURE.get(m, m) for m in missing))
+        named = features[0] if len(features) == 1 else ", ".join(features[:-1]) + " and " + features[-1]
+        lines.append(f"{named} can be added: {install_tools_hint(missing)}")
+    return lines
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     rows, ok = diagnose()
-    marks = {"ok": "ok  ", "warn": "WARN", "fail": "FAIL", "add": "  + "}
+    if "--summary" in argv:
+        print("\n".join(summary(rows)))
+        return 0 if ok else 1
     # What is missing but only adds a feature comes last, under its own
     # heading: a working install should not read as a broken one.
     for st, label, detail in [r for r in rows if r[0] != "add"]:
-        print(f"{marks[st]} {label:22s} {detail}")
+        print(f"{MARKS[st]} {label:22s} {detail}")
     extra = [r for r in rows if r[0] == "add"]
     if extra:
-        print(f"\nfeatures you can add ({INSTALL_TOOLS}):")
+        hint = install_tools_hint([label.removeprefix("optional:") for _, label, _ in extra])
+        print(f"\nfeatures you can add ({hint}):")
         for st, label, detail in extra:
-            print(f"{marks[st]} {label.removeprefix('optional:'):22s} {detail}")
+            print(f"{MARKS[st]} {label.removeprefix('optional:'):22s} {detail}")
     return 0 if ok else 1
 
 

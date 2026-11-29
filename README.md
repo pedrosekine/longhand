@@ -143,13 +143,18 @@ The details:
   colours), copies the plugins and puts their widgets in the bar; on macOS
   it makes Longhand.app in `~/Applications`, on Windows a Start menu entry,
   on another Linux desktop an app menu entry, each started with the
-  session. Then the doctor (`tools/doctor`: config,
-  vault, commands, model programs; optional tools listed as features you can
-  add) and the page. Run again, it changes nothing that is right already.
+  session. Then the doctor's summary (`tools/doctor --summary`: one line
+  when config, vault, commands and model programs all pass, else the rows
+  that do not, with their fixes; one line for the features you can add),
+  the page, and a short block: how to open Longhand, its keys from
+  anywhere, `longhand update` and `longhand uninstall`. Run again, it
+  changes nothing that is right already, and says nothing of what it did
+  not change. `longhand doctor` lists every check.
 - `--vault PATH` writes the config without asking (the first model found
   signed in, else none); `--no-open` leaves the page closed; on macOS and
-  Windows `--tools` installs the optional tools the doctor names
-  (Homebrew, winget). A config that is there is never written over.
+  Windows `longhand tools` (or `--tools` at install) installs the optional
+  tools the doctor names (Homebrew, winget). A config that is there is
+  never written over.
 - More for each system: [macos/README.md](macos/README.md),
   [windows/README.md](windows/README.md), [linux/README.md](linux/README.md)
   (other Linux desktops: the tray, which stock GNOME shows only with an
@@ -165,14 +170,19 @@ replace a folder a running program is in. In a clone it pulls instead
 your own or on no branch). Either way it runs the install again (the
 plugins, the commands, the agent's definitions, `pip install` on macOS,
 Windows and other Linux desktops), starts a Longhand that was running
-again, and ends with the doctor and the releases (or commits) it moved by.
-On Omarchy the page reloads by itself; nothing is restarted. `longhand
+again, and says the releases (or commits) it moved by, or that it was the
+newest already, then only the doctor's rows that do not pass and the
+install's last block (the whole install's output is in
+`~/.local/state/longhand/update.log`, and said whole when it fails). On
+Omarchy the page reloads by itself; nothing is restarted. `longhand
 uninstall` takes away what the install and the page put outside Longhand's
 folder (on Omarchy: the commands, the launcher entry, the plugins and their
 place in `shell.json`, the Hyprland keys the page kept, with your own lines
 put back) and says what it leaves: your notes, `~/.config/longhand`,
 `~/.local/state/longhand` and the code (the repo, or the copy of Longhand
-the one line made).
+the one line made, with its size, about 700 MB with Qt, and the line that
+removes it; from a terminal it asks whether to remove it now, No unless
+you say y, and `--yes` never does), and the copies of `shell.json` it kept.
 
 Upgrading from **omarchy-student** (Longhand's name until 2026-10-16):
 `tools/migrate-to-longhand` says what it would move, then

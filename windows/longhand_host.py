@@ -20,6 +20,9 @@ qs_io.py, qs_wayland.py).
     longhand uninstall [--yes]    all of that taken away; says what it leaves (the notes, the config, the code)
     longhand update               the newest release (a git pull in a clone), the install again, Longhand
                                   started again (tools/upkeep.py)
+    longhand tools                the optional programs the doctor finds missing (PDF export, PDF
+                                  reading, OCR), installed with Homebrew or winget (tools/install
+                                  --tools-only; the same in a clone and in a one-line install's copy)
 
 One Longhand runs at a time: a second `longhand` tells the first what was
 asked and ends. From anywhere, Win+Alt+\\ is the window and Win+Alt+= the
@@ -422,7 +425,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(prog="longhand", description=(
         "Longhand's page on macOS" if MACOS else "Longhand's page on Linux" if LINUX else "Longhand's page on Windows"))
     ap.add_argument("command", nargs="?", choices=("summon", "toggle", "timer", "deadlines", "quit", "install", "uninstall",
-                                                    "update"),
+                                                    "update", "tools"),
                     help=("what to ask of Longhand; timer, deadlines: the popup under the menu bar; "
                           "install: Longhand.app, Longhand started at login, the commands on PATH") if MACOS else
                          ("what to ask of Longhand; timer, deadlines: the popup by the clock; "
@@ -450,15 +453,25 @@ def main() -> int:
         sys.path.insert(0, str(REPO / "tools"))
         import upkeep
         return upkeep.update()
+    if args.command == "tools":
+        # What the doctor's summary names when a feature can be added: a
+        # word a one-line install has too (`tools/install --tools` was a
+        # path only a clone has, 2026-11-29).
+        to_console()
+        sys.path.insert(0, str(REPO / "tools"))
+        import upkeep
+        import subprocess
+        return subprocess.call([upkeep.console_python(), str(REPO / "tools" / "install"), "--tools-only"])
     if args.command in ("install", "uninstall"):
         if LINUX:
             import linux_desktop
             if args.command == "install":
                 return linux_desktop.install(not args.no_autostart, with_path=not args.no_path)
-            return linux_desktop.uninstall()
+            return linux_desktop.uninstall(ask=not args.yes)
         if MACOS:
             sc = mac_module("shortcuts")
-            return sc.install(not args.no_autostart, with_path=not args.no_path) if args.command == "install" else sc.uninstall()
+            return (sc.install(not args.no_autostart, with_path=not args.no_path) if args.command == "install"
+                    else sc.uninstall(ask=not args.yes))
         import shortcuts
         to_console()
         if args.command == "install":

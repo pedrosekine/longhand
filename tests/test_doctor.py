@@ -5,6 +5,10 @@ agents installed where it reads them, Codex's sign-in in Longhand's own
 Codex folder, on Windows Antigravity's sign-in in the Credential Manager;
 on Omarchy the shell's plugins, on
 Windows the Start menu entry and the session's start in their place.
+`--summary` (what an install ends with, 2026-11-29): how many checks pass,
+only the rows that do not, one line for the features to add and the
+command that adds them; the exit code as without it. An xpdf pdftotext
+(Git for Windows') is a feature to add, not a warning.
 
 Run: python3 tests/test_doctor.py
 """
@@ -112,6 +116,50 @@ def main() -> int:
     r3 = subprocess.run([sys.executable, str(DOCTOR)], env=base_env, capture_output=True, text=True)
     check(r3.returncode == 0 and "ok   vault" in r3.stdout and "ok   daily template" in r3.stdout,
           f"healthy setup exits 0 ({r3.stdout.strip()})")
+
+    # --summary: one line when every check passes, else the rows that do
+    # not; the features to add in one line, with the command; the same exit.
+    s2 = subprocess.run([sys.executable, str(DOCTOR), "--summary"], env=base_env, capture_output=True, text=True)
+    first = (s2.stdout.splitlines() or [""])[0]
+    rows = [l for l in r3.stdout.splitlines() if l[:4] in ("ok  ", "WARN", "FAIL")]
+    passed = sum(1 for l in rows if l.startswith("ok"))
+    check(s2.returncode == r3.returncode and first == (f"longhand doctor: all {passed} checks pass" if passed == len(rows)
+                                                         else f"longhand doctor: {passed} of {len(rows)} checks pass")
+          and not any(l.startswith("ok  ") for l in s2.stdout.splitlines())
+          and [l[:27] for l in s2.stdout.splitlines() if l.startswith(("WARN", "FAIL"))]
+          == [l[:27] for l in r3.stdout.splitlines() if l.startswith(("WARN", "FAIL"))],
+          f"--summary: how many checks pass, then only those that do not ({s2.stdout.strip()!r})")
+    s1 = subprocess.run([sys.executable, str(DOCTOR), "--summary"], env=dict(base_env, XDG_CONFIG_HOME=str(tmp / "none")),
+                        capture_output=True, text=True)
+    (tmp / "broken.json").write_text("{not json")
+    r2s = subprocess.run([sys.executable, str(DOCTOR), "--summary"], env=dict(base_env, LONGHAND_CONFIG=str(tmp / "broken.json")),
+                         capture_output=True, text=True)
+    check(r2s.returncode == 1 and " of " in r2s.stdout.splitlines()[0] and "FAIL config.json" in r2s.stdout,
+          f"--summary: a failure counted, shown with its fix, and the exit 1 as without it ({r2s.stdout.strip()[:200]!r})")
+    check(s1.stdout.startswith("longhand doctor: "), "--summary with no config yet")
+    # Nothing optional here: one line names the features, and the command
+    # that adds them (on Arch, pacman's packages).
+    if not (WINDOWS or MACOS):
+        bare = tmp / "bare-bin"
+        bare.mkdir()
+        for name in os.listdir(bin_dir):
+            (bare / name).symlink_to(bin_dir / name)
+        (bare / "pacman").write_text("#!/bin/sh\n")
+        (bare / "pacman").chmod(0o755)
+        # Git for Windows' pdftotext is xpdf's: a feature to add (poppler's), not a WARN.
+        (bare / "pdftotext").write_text("#!/bin/sh\necho 'pdftotext version 4.04' >&2\necho 'Copyright 1996-2022 Glyph & Cog, LLC' >&2\n")
+        (bare / "pdftotext").chmod(0o755)
+        lean = dict(base_env, PATH=str(bare), HOME=str(tmp / "lean-home"))
+        s3 = subprocess.run([sys.executable, str(DOCTOR), "--summary"], env=lean, capture_output=True, text=True)
+        last = s3.stdout.strip().splitlines()[-1] if s3.stdout.strip() else ""
+        check(last == "PDF export, PDF reading, secret scrubbing and OCR can be added: `sudo pacman -S --needed pandoc-cli "
+                      "texlive-xetex poppler gitleaks tesseract tesseract-data-eng qpdf`"
+              and "WARN optional:pdftotext" not in s3.stdout,
+              f"--summary: the features to add in one line, with the command that adds them; xpdf's pdftotext no WARN ({last!r})")
+        f3 = subprocess.run([sys.executable, str(DOCTOR)], env=lean, capture_output=True, text=True)
+        check(any(l.startswith("  +  pdftotext") and "xpdf's" in l and "poppler's" in l for l in f3.stdout.splitlines())
+              and "`sudo pacman -S --needed" in f3.stdout,
+              f"…and the full list says xpdf's as a feature to add, under the same command ({[l for l in f3.stdout.splitlines() if 'pdftotext' in l]})")
 
     # Each configured route by the program the agent starts: Antigravity's
     # is `agy` (the doctor looked for `antigravity`, which nobody has).

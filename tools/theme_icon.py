@@ -124,12 +124,14 @@ exec python3 "{script}"
 """
 
 
-def install_hook() -> int:
+def install_hook(quiet: bool = False) -> int:
+    """The theme-set hook, by `omarchy hook install`; `quiet`: what it says
+    kept back (tools/install says it in its own line)."""
     with tempfile.TemporaryDirectory() as d:
         hook = Path(d) / "longhand-icon"
         hook.write_text(HOOK.format(script=Path(__file__).resolve()))
         hook.chmod(0o755)
-        return subprocess.run(["omarchy", "hook", "install", "theme-set", str(hook)]).returncode
+        return subprocess.run(["omarchy", "hook", "install", "theme-set", str(hook)], capture_output=quiet).returncode
 
 
 def main(argv: list[str]) -> int:
