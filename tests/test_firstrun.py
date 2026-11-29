@@ -201,21 +201,29 @@ def main() -> int:
     for name in ("Alpha", "Alphabet", "Beta", ".hidden"):
         (fs / name).mkdir(parents=True)
     (fs / "Alfile.md").write_text("")
+    # The paths are this system's, so the platform is too: Linux's rules
+    # where it is Linux, a Mac's where it is a Mac, Windows' on Windows.
+    plat = "windows" if WINDOWS else "macos" if sys.platform == "darwin" else "linux"
     base = fs.as_posix()
-    c = firstrun.complete(base + "/Al", platform="linux")
+    c = firstrun.complete(base + "/Al", platform=plat)
     check(c == {"text": base + "/Alpha", "matches": ["Alpha", "Alphabet"]}, f"Tab: as far as the folders agree; files left out ({c})")
-    c = firstrun.complete(base + "/B", platform="linux")
+    c = firstrun.complete(base + "/B", platform=plat)
     check(c == {"text": base + "/Beta/", "matches": ["Beta"]}, f"…one folder: all of it, and on into it ({c})")
-    check(firstrun.complete(base + "/", platform="linux")["matches"] == ["Alpha", "Alphabet", "Beta"], "…a hidden folder only when its dot is typed")
-    check(firstrun.complete(base + "/.h", platform="linux")["text"] == base + "/.hidden/", "…as it is then")
-    check(firstrun.complete(base + "/al", platform="linux")["matches"] == [], "…case counts on Linux")
-    c = firstrun.complete(base + "/al", platform="macos")
-    check(c["text"] == base + "/Alpha" and len(c["matches"]) == 2, f"…not on a Mac, and the folder's own case is given ({c})")
+    check(firstrun.complete(base + "/", platform=plat)["matches"] == ["Alpha", "Alphabet", "Beta"], "…a hidden folder only when its dot is typed")
+    check(firstrun.complete(base + "/.h", platform=plat)["text"] == base + "/.hidden/", "…as it is then")
+    c = firstrun.complete(base + "/al", platform=plat)
+    if plat == "linux":
+        check(c["matches"] == [], "…case counts on Linux")
+        c = firstrun.complete(base + "/al", platform="macos")
+    check(c["text"] == base + "/Alpha" and len(c["matches"]) == 2, f"…not on a Mac or Windows, and the folder's own case is given ({c})")
+    if WINDOWS:
+        c = firstrun.complete(str(fs) + "\\B", platform="windows")
+        check(c["text"] == base + "/Beta/", f"…Windows' backslashes read, / given back ({c})")
     (home / "Notes").mkdir()
-    c = firstrun.complete("~/No", {"HOME": str(home)}, "linux")
+    c = firstrun.complete("~/No", {"HOME": str(home)}, plat)
     check(c["text"] == "~/Notes/", f"…~ stays ~ ({c})")
-    check(firstrun.complete("Notes", {"HOME": str(home)}, "linux") == {"text": "Notes", "matches": []}, "…a relative path: nothing guessed")
-    check(firstrun.complete(base + "/Zz", platform="linux") == {"text": base + "/Zz", "matches": []}, "…no match: as typed")
+    check(firstrun.complete("Notes", {"HOME": str(home)}, plat) == {"text": "Notes", "matches": []}, "…a relative path: nothing guessed")
+    check(firstrun.complete(base + "/Zz", platform=plat) == {"text": base + "/Zz", "matches": []}, "…no match: as typed")
 
     # --- a sign-in in a terminal
     marker = tmp / "sign" / "done"

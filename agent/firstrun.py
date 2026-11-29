@@ -432,7 +432,7 @@ def complete(typed: str, env: dict | None = None, platform: str | None = None, l
     home = _home(env)
     fold = platform in ("windows", "macos")       # their file systems ignore case
     shown = typed.replace("\\", "/") if platform == "windows" else typed
-    real = str(home) + shown[1:] if shown == "~" or shown.startswith("~/") else shown
+    real = home.as_posix() + shown[1:] if shown == "~" or shown.startswith("~/") else shown
     if shown == "~":
         return {"text": "~/", "matches": []}
     head, _, base = real.rpartition("/")
