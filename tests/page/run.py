@@ -493,6 +493,7 @@ esac
         self.release = self.tmp / "release.json"
         self.release.write_text(json.dumps({"tag_name": "v0.0.1", "html_url": "https://example.invalid/r", "body": ""}))
         self.env["LONGHAND_UPDATES_URL"] = self.release.as_uri()
+        self.env["LONGHAND_INSTALLED"] = INSTALLED    # not the checkout's tags, which CI's has none of
         # Every deadline the check cancels, and why (cli/longhand-check,
         # `trace`): said in the failures that come from a line lost.
         self.cancels = self.tmp / "cancels.log"
@@ -1273,6 +1274,11 @@ def main() -> int:
 SHOTS = None
 
 
+# The version the page is said to be, for the updates' checks: a release's
+# tag with a CHANGELOG.md section (2026-11-29).
+INSTALLED = "v0.1.0"
+
+
 def updates_pass() -> None:
     """What's new and the update (2026-11-29; Updates.qml, tools/updates.py):
     the line under the date when GitHub's newest is newer, once a day at
@@ -1282,7 +1288,11 @@ def updates_pass() -> None:
     app_update are tests/test_updates.py's."""
     sys.path.insert(0, str(ROOT / "tools"))
     import updates as upd
-    mine = upd.installed()
+    os.environ["LONGHAND_INSTALLED"] = INSTALLED       # as the page's own (Page.env)
+    try:
+        mine = upd.installed()
+    finally:
+        os.environ.pop("LONGHAND_INSTALLED", None)
     p = Page()
     state = p.state / "longhand" / "updates.json"
 

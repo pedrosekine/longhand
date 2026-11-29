@@ -141,7 +141,13 @@ def release_tag(root: pathlib.Path) -> str:
 
 def installed(root: pathlib.Path = ROOT) -> dict:
     """This Longhand: `kind` release (the one-line install's copy) or clone
-    (git), `version` as it is said, `base` the release it is compared by."""
+    (git), `version` as it is said, `base` the release it is compared by.
+    LONGHAND_INSTALLED says it instead, as a release's tag: the page's test
+    pins it, since a CI checkout has no tags and its clone said only a
+    commit (2026-11-29)."""
+    pinned = os.environ.get("LONGHAND_INSTALLED", "").strip()
+    if pinned:
+        return {"kind": "release", "version": pinned, "base": base(pinned)}
     if (root / "RELEASE").is_file() and not (root / ".git").exists():
         tag = release_tag(root)
         return {"kind": "release", "version": tag, "base": base(tag)}
