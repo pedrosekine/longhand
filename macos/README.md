@@ -8,18 +8,39 @@ load directly from the repo.
 
 ## Install and run
 
-Needs macOS 13+ (Apple Silicon or Intel) and Python 3.11+ (or `uv`, which
-fetches Python 3.13 automatically — macOS's built-in `/usr/bin/python3` is 3.9).
+Needs macOS 13+ (Apple Silicon or Intel), git and uv (which brings Python
+3.13; macOS's built-in `/usr/bin/python3` is 3.9):
 
 ```bash
-tools/install --vault ~/path/to/your-vault   # sets up .venv, installs macos/, creates Longhand.app + LaunchAgent + ~/.local/bin links, runs doctor
+xcode-select --install                                # git
+curl -LsSf https://astral.sh/uv/install.sh | sh       # uv (or: brew install uv)
+git clone https://github.com/pedrosekine/longhand
+cd longhand
+tools/install
+```
+
+The page opens and asks where your notes are and which model answers;
+nothing to edit by hand. From then on Longhand is in `~/Applications`
+(Spotlight finds it) and in the menu bar; Ctrl+Opt+= opens the page from
+anywhere, Ctrl+Opt+\ as a window.
+
+```bash
+tools/install --vault ~/path/to/your-vault   # the config written without asking
 tools/install --tools                        # also installs optional tools via Homebrew
 ```
+
+`tools/install` sets up `.venv` with uv's own Python (`--python-preference
+only-managed`, so not Homebrew's even when it is there), installs `macos/`
+(Qt comes with it, about 200 MB the first time), makes Longhand.app, its
+LaunchAgent and the `~/.local/bin` links, and runs the doctor. A `.venv`
+made from a framework build (Homebrew's or python.org's Python) is made
+again with uv's, saying so. uv just installed and not on PATH yet is found
+in `~/.local/bin` (or `~/.cargo/bin`).
 
 Or by hand:
 
 ```bash
-uv venv --python 3.13 .venv                  # or: python3.13 -m venv .venv
+uv venv --python 3.13 --python-preference only-managed .venv   # or: python3.13 -m venv .venv
 uv pip install --python .venv/bin/python -e macos   # or: .venv/bin/pip install -e macos
 .venv/bin/longhand install                   # ~/Applications/Longhand.app, LaunchAgent, ~/.local/bin links
 ```

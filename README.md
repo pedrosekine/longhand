@@ -35,48 +35,89 @@ canonical assets, and historical studies.
 
 ## Install
 
-Needs Omarchy (for `omarchy-shell`). For the agent, a way to reach a
-model: [opencode](https://opencode.ai) with one model key, Claude Code
-signed in to your own Claude plan, or the Codex CLI signed in to your own
-ChatGPT plan (below). The page works without one.
+One command on each system, from a copy of the repo. On Linux, Longhand
+runs in [Omarchy](https://omarchy.org)'s shell; on macOS and Windows, in a
+window and a menu bar (or tray) icon of its own.
 
-```bash
-tools/install --restart   # links the CLIs, the launcher, installs the plugins and switches them on in shell.json, runs the doctor, opens the page
-                          # (Windows: windows/README.md; macOS: macos/README.md)
-tools/doctor              # verify config, vault, CLIs, model programs, plugins; optional tools listed as features you can add
-```
+**Omarchy**
 
-The first time it opens, the page asks two things (`SetupSheet.qml`,
-`docs/install.md`): where your notes are (an Obsidian vault it found, a new
-folder at `~/Longhand`, or another folder) and which model answers in the
-margin (a program it found installed, or not now). It writes
+1. Have git (Omarchy has it).
+2. In a terminal:
+   ```bash
+   git clone https://github.com/pedrosekine/longhand
+   cd longhand
+   tools/install
+   ```
+
+**macOS**
+
+1. Have git and uv: `xcode-select --install` (git), then
+   `curl -LsSf https://astral.sh/uv/install.sh | sh` (or `brew install uv`).
+   uv brings the Python Longhand runs on.
+2. In Terminal:
+   ```bash
+   git clone https://github.com/pedrosekine/longhand
+   cd longhand
+   tools/install
+   ```
+
+**Windows**
+
+1. Have git and Python, in PowerShell: `winget install Git.Git Python.Python.3.13`,
+   then open a new PowerShell.
+2. In it:
+   ```powershell
+   git clone https://github.com/pedrosekine/longhand
+   cd longhand
+   py -3.13 tools\install
+   ```
+
+Then the page opens and asks two things: where your notes are (an Obsidian
+vault it found, a new folder at `~/Longhand`, or another folder) and which
+model answers in the margin (a program it found, or not now). It writes
 `~/.config/longhand/config.json` from your answers and opens today's note;
-nothing to edit by hand. Your vault's daily-note settings in Obsidian are
-kept, except daily notes at the vault's top (Longhand keeps them in
-`Daily/`) and a date format with words in it (`YYYY-MM-DD`); it says so and
-asks before changing Obsidian's setting to match. A model program not
-signed in yet signs in from the page: Codex and Claude Code in the browser,
-opencode in a terminal it opens. Another folder's path completes with Tab;
-on a Mac and on Windows, Finder's or Explorer's own picker is beside it
-(Ctrl+B). A path typed is looked at first: one that is not there is
-offered to be made, and a vault Longhand wrote in before (synced from
-another computer) is kept as it is. Not now is never for good: Settings → The agent → the model asks
-the same question again and changes only `model` in `config.json` (a copy
-kept as `config.json.bak`). `tools/install --vault
-PATH` writes the same config without asking (the first model found signed
-in, else none); `--no-open` leaves the page closed. A config that is there
-is never written over, and no config yet is a fresh install to the doctor,
-not a failure.
+nothing to edit by hand. The install ends saying how to open Longhand again.
 
-Upgrading from **omarchy-student** (Longhand's name until 2026-10-16): run
-`tools/migrate-to-longhand` to see what it would move, then
+The details:
+
+- **A model** is only for the agent; the page works without one.
+  [opencode](https://opencode.ai) with one model key, Claude Code signed in
+  to your own Claude plan, or the Codex CLI signed in to your own ChatGPT
+  plan (below). One not signed in yet signs in from the page: Codex and
+  Claude Code in the browser, opencode in a terminal it opens. Not now is
+  never for good: Settings → The agent → the model asks again (and changes
+  only `model`, a copy kept as `config.json.bak`).
+- **Your vault's daily notes** are kept as Obsidian has them, except daily
+  notes at the vault's top (Longhand keeps them in `Daily/`) and a date
+  format with words in it (`YYYY-MM-DD`); the page says so and asks before
+  changing Obsidian's setting to match. A path typed completes with Tab
+  (on a Mac and Windows, Ctrl+B opens Finder's or Explorer's picker); one
+  not there yet is offered to be made, and a vault Longhand wrote in before
+  (synced from another computer) is kept as it is.
+- **What the install does**: on Omarchy it links the commands into
+  `~/.local/bin`, the app launcher's entry (its icon in your theme's
+  colours), copies the plugins and puts their widgets in the bar; on macOS
+  it makes Longhand.app in `~/Applications`, on Windows a Start menu entry,
+  both started with the session. Then the doctor (`tools/doctor`: config,
+  vault, commands, model programs; optional tools listed as features you can
+  add) and the page. Run it again to update after a `git pull`.
+- `--vault PATH` writes the config without asking (the first model found
+  signed in, else none); `--no-open` leaves the page closed; on macOS and
+  Windows `--tools` installs the optional tools the doctor names
+  (Homebrew, winget). A config that is there is never written over.
+- More for each system: [macos/README.md](macos/README.md),
+  [windows/README.md](windows/README.md). On Linux without Omarchy the
+  install says so and stops: a window of its own there is not built yet.
+
+Upgrading from **omarchy-student** (Longhand's name until 2026-10-16):
+`tools/migrate-to-longhand` says what it would move, then
 `tools/migrate-to-longhand --apply` and `omarchy restart shell`. It moves
-`~/.config/omarchy-student` and `~/.local/state/omarchy-student` to
-`longhand` (the old paths stay as symlinks), the vault's `agents/student` to
-`agents/longhand` with the agent link in each daily note, the plugins and
-their ids in `shell.json`, `hypr/student.lua`, and `student-agent`. A copy of
-everything it moves or replaces goes to `~/Backups/longhand-rename-<date>`
-first, and a second run does nothing.
+the config and state folders, the vault's `agents/student` (and the agent
+link in each daily note), the plugins and
+their ids in `shell.json`, `hypr/student.lua` and `student-agent` to their
+`longhand` names (the old paths stay as symlinks), with a copy of
+everything first in `~/Backups/longhand-rename-<date>`; a second run does
+nothing.
 
 ## The page
 

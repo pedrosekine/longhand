@@ -214,6 +214,48 @@ def to_console() -> None:
         sys.stdout = sys.stderr = None
 
 
+def log_path() -> Path:
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
+    return state / "longhand" / "host.log"
+
+
+def to_log() -> Path | None:
+    """Started from the Start menu (longhand.exe, no console), what the
+    host says went nowhere, and a page that did not load was a click with
+    nothing after it (2026-11-29). Said into host.log in Longhand's state
+    folder instead, each run under a line of its own; the file is started
+    again once it grows past 256 KB (the one before kept as host.log.old).
+    None with a console, or no file to write."""
+    if os.name != "nt" or sys.stderr is not None:
+        return None
+    path = log_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_file() and path.stat().st_size > 256_000:
+            os.replace(path, path.with_name("host.log.old"))
+    except OSError:
+        pass                                    # another Longhand holds it: written on
+    try:
+        f = open(path, "a", encoding="utf-8", errors="replace", buffering=1)
+    except OSError:
+        return None
+    f.write(f"\n--- {datetime.datetime.now():%Y-%m-%d %H:%M:%S} longhand {' '.join(sys.argv[1:])}\n")
+    sys.stderr = f
+    if sys.stdout is None:
+        sys.stdout = f
+    return path
+
+
+def tell_not_loaded(log: Path | None) -> None:
+    """A page that did not load, said where it can be seen: a message box
+    naming the log, when there is no console to say it in."""
+    if os.name != "nt" or log is None:
+        return
+    import ctypes
+    ctypes.windll.user32.MessageBoxW(None, f"Longhand's page did not load. What went wrong is in:\n\n{log}",
+                                     "Longhand", 0x10)          # MB_ICONERROR
+
+
 def save_at_session_end(app, root):
     """What is typed reaches the disk when Windows ends the session (sign-out,
     restart, shutdown) with Longhand still running: the last words can sit in
@@ -388,6 +430,7 @@ def main() -> int:
         return shortcuts.uninstall()
 
     box = sandbox(args.sandbox.resolve()) if args.sandbox else None
+    log = to_log()                              # no console (the Start menu's): what is said goes to host.log
     if args.check and not box:
         ap.error("--check needs --sandbox: it types into the note")
     if os.name == "nt" and not box:
@@ -504,6 +547,7 @@ def main() -> int:
             print("  " + w, file=sys.stderr)
         if args.check:
             args.check.write_text(json.dumps({"loaded": False, "warnings": warnings}, indent=2), encoding="utf-8")
+        tell_not_loaded(log)
         return 1
     roots = engine.rootObjects()               # held: let go of, PySide deletes the page with them
     ending = save_at_session_end(app, roots[0]) if resident else None  # noqa: F841  (held: the window Windows asks)

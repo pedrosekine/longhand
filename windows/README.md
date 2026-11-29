@@ -27,25 +27,46 @@ first check of `tests/page/run.py`).
 
 ## Install and run
 
-Python 3.13. Git for Windows is no longer needed by the page: what it ran
-through `sh` and `find` is done in Python (`page_fs.py`, `play_sound.py`);
-where Git is installed, a script with a bash shebang still runs under its
-bash. From the repo, into a Python of Longhand's own:
+In PowerShell:
 
 ```powershell
-python tools\install --vault C:/Users/you/your-vault   # all of it, as on Omarchy
-python tools\install --tools                          # …and with winget, the optional tools it finds missing
+winget install Git.Git Python.Python.3.13        # then open a new PowerShell
+git clone https://github.com/pedrosekine/longhand
+cd longhand
+py -3.13 tools\install
 ```
 
+The page opens and asks where your notes are and which model answers;
+nothing to edit by hand. From then on Longhand is in the Start menu, and by
+the clock (Windows may keep its icons under the taskbar's ^ arrow: Settings
+→ Personalization → Taskbar → Other system tray icons pins them);
+Win+Alt+= opens the page from anywhere, Win+Alt+\ as a window.
+
+```powershell
+py -3.13 tools\install --vault C:/Users/you/your-vault   # the config written without asking
+py -3.13 tools\install --tools                          # …and with winget, the optional tools it finds missing
+```
+
+Python 3.11 or newer, python.org's or winget's: the install refuses an
+older one, and the Microsoft Store's (Windows keeps what it writes under
+AppData apart, so the Start menu entry would never show), saying which to
+get. Git for Windows is not needed by the page itself: what it ran through
+`sh` and `find` is done in Python (`page_fs.py`, `play_sound.py`); where
+Git is installed, a script with a bash shebang still runs under its bash.
+
 `tools/install` makes the repo's `.venv` (or uses the virtual environment
-it runs in), installs Longhand into it (`pip install -e windows`), writes
-a config from `config.example.json` if there is none (`--vault` goes into
-it), puts the commands on your PATH, puts Longhand in the Start menu and
-starts it with the session (`longhand install`; `--no-path` and
-`--no-autostart` leave those out), runs `longhand-agent install` once the
-vault is there, and ends with the doctor. Run again, it changes nothing
-that is already right. Open a new terminal afterwards: one already open
-keeps the PATH it started with.
+it runs in; a `.venv` made by a Python older than 3.11 is made again),
+installs Longhand into it (`pip install -e windows`: Qt comes with it,
+about 200 MB the first time), writes a config only with `--vault` (else
+the page asks the first time it opens), puts the commands on your PATH,
+puts Longhand in the Start menu and starts it with the session (`longhand
+install`; `--no-path` and `--no-autostart` leave those out), runs
+`longhand-agent install` once the vault is there, and ends with the doctor.
+Run again, it changes nothing that is already right. Open a new terminal
+afterwards: one already open keeps the PATH it started with. Started from
+the Start menu, Longhand has no console: what it says goes to
+`~/.local/state/longhand/host.log`, and a page that does not load says so
+in a message box naming that file.
 
 `--tools` installs with winget what the doctor found missing. winget
 writes a program's folder into the registry's PATH only, so before
@@ -77,7 +98,11 @@ well. A copied launcher holds the path of the `python.exe` it starts, so
 it works from anywhere; a pull still needs nothing, a new `.venv` needs
 `longhand install` again. `longhand uninstall` (or `install --no-path`)
 takes the copies away, and the folder off PATH when nothing else is in it
-(uv keeps its tools there too). `longhand-doctor` says whether a new
+(uv keeps its tools there too). It quits the Longhand running first; the
+copy it runs from itself (`longhand uninstall` typed in a terminal) is moved
+out of the folder and deleted once it ends; and it says what it leaves: your
+notes, the config, the state folder, `.venv` and the repo, for you to delete
+if you want everything gone. `longhand-doctor` says whether a new
 terminal finds each command by name.
 
 ```powershell
@@ -241,8 +266,11 @@ dark, headings in the accent as Windows sets text in it
 
 ## Your own vault
 
-`%USERPROFILE%\.config\longhand\config.json`, as `config.example.json`, with
-the vault written with `/` (`"C:/Users/you/your-vault"`). `font` and
+The page asks for it the first time it opens and writes
+`%USERPROFILE%\.config\longhand\config.json` from the answers (or
+`tools\install --vault`); nothing to edit by hand. Edited by hand, it is
+`config.example.json`'s shape, the vault written with `/`
+(`"C:/Users/you/your-vault"`). `font` and
 `codeFont` can stay empty, and should, for the page to read as it does on
 Omarchy: it brings Adwaita Sans with it (`plugin-page/fonts`), and code is
 in Windows' `Cascadia Mono`. A `font` named there wins (`Segoe UI Variable

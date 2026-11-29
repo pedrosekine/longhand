@@ -26,6 +26,9 @@ users, nothing that needs an administrator):
 
 `longhand uninstall` takes them away, and the icon: the copies, and the
 folder off PATH when nothing else is left in it (uv puts its tools there too).
+It quits the Longhand running first, deletes a copy that is running (itself,
+typed in a terminal) once it ends, and says what it leaves: the notes, the
+config, the state folder, Longhand's Python and the code (2026-11-29).
 
 Where they go can be moved for a test: APPDATA (the Start menu is under
 it), XDG_STATE_HOME (the icon), LONGHAND_RUN_KEY (the key under
@@ -330,10 +333,66 @@ def place_commands(say) -> bool:
     return not failed
 
 
+# What deletes a running copy once it has ended (`_delete_later`): a minute
+# of tries, then the folder too when that left it empty.
+DELETE_LATER = """import os, sys, time
+folder, paths = sys.argv[1], sys.argv[2:]
+end = time.monotonic() + 60
+while paths and time.monotonic() < end:
+    time.sleep(0.5)
+    for p in list(paths):
+        try:
+            os.remove(p)
+            paths.remove(p)
+        except FileNotFoundError:
+            paths.remove(p)
+        except OSError:
+            pass
+try:
+    os.rmdir(folder)
+except OSError:
+    pass
+"""
+
+
+def _move_aside(path: Path) -> Path | None:
+    """A running program cannot be deleted on Windows, but it can be moved
+    on its own volume: out of the folder (the temporary one), else beside
+    itself under another name. Where it went; None when it could not."""
+    import tempfile
+    for aside in (Path(tempfile.gettempdir()) / f"longhand-removed-{os.getpid()}-{path.name}",
+                  path.with_name(path.name + ".removed")):
+        try:
+            os.replace(path, aside)
+            return aside
+        except OSError:
+            continue
+    return None
+
+
+def _delete_later(paths: list[Path], folder: Path) -> None:
+    """Delete `paths` once what runs them has ended, then `folder` when that
+    leaves it empty: a small Python of its own, apart from this one and
+    from the launcher's job (which ends what it started when it ends)."""
+    python = Path(sys.executable).with_name("pythonw.exe")
+    argv = [str(python if python.is_file() else sys.executable), "-c", DELETE_LATER, str(folder), *map(str, paths)]
+    detached = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    for flags in (detached | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0), detached):
+        try:
+            subprocess.Popen(argv, creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+        except OSError:
+            continue                            # a job that allows no breakaway: started inside it
+
+
 def remove_commands(say) -> None:
     """The copies away; the folder, and its place on PATH, too when nothing
-    else is in it."""
+    else is in it. A copy running (`longhand uninstall` typed in a terminal
+    is ~/.local/bin's longhand.exe, running) is moved aside and deleted once
+    it ends: until 2026-11-29 it stayed, and the folder on PATH with it."""
     folder = bin_dir()
+    pending: list[Path] = []
     for name in COMMANDS:
         path = folder / f"{name}.exe"
         try:
@@ -342,14 +401,66 @@ def remove_commands(say) -> None:
         except FileNotFoundError:
             pass
         except OSError as e:
-            say(f"longhand: {path} not removed ({e.strerror or e}): it is running")
+            aside = _move_aside(path)
+            if aside is None:
+                say(f"longhand: {path} not removed ({e.strerror or e}): it is running")
+                continue
+            pending.append(aside)
+            say(f"removed {path} (running now: deleted once it ends)")
+    left = [p for p in folder.iterdir() if p not in pending] if folder.is_dir() else []
     try:
-        if folder.is_dir() and not any(folder.iterdir()):
+        if folder.is_dir() and not left and not any(p.parent == folder for p in pending):
             folder.rmdir()
     except OSError:
         pass
-    if not folder.exists() and set_on_path(folder, False):
+    if pending:
+        _delete_later(pending, folder)
+    if (not folder.exists() or not left) and set_on_path(folder, False):
         say(f"PATH → {folder} taken off yours")
+
+
+def quit_running(wait: float = 5.0) -> bool:
+    """Ask the Longhand running for this config to quit (its pipe,
+    longhand_host.instance_name), as `longhand quit` does, and wait until it
+    is gone: its tray icons and its keys go with it, and what is typed is
+    saved as it quits. False when none ran."""
+    import time
+    try:
+        from PySide6.QtCore import QCoreApplication
+        from PySide6.QtNetwork import QLocalSocket
+        import longhand_host
+    except ImportError:
+        return False
+    app = QCoreApplication.instance() or QCoreApplication(sys.argv[:1])   # held while the pipe is asked  # noqa: F841
+    if not longhand_host.tell_running({"do": "quit"}):
+        return False
+    until = time.monotonic() + wait
+    while time.monotonic() < until:
+        sock = QLocalSocket()
+        sock.connectToServer(longhand_host.instance_name())
+        if not sock.waitForConnected(200):
+            return True
+        sock.disconnectFromServer()
+        time.sleep(0.2)
+    return True
+
+
+def left_behind() -> list[str]:
+    """What uninstall leaves, so that nothing surprises: the person's own,
+    and what a reinstall would use again."""
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "longhand"
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "longhand"
+    vault = ""
+    try:
+        vault = str(json.loads((config / "config.json").read_text(encoding="utf-8")).get("vault") or "")
+    except (OSError, ValueError, AttributeError):
+        pass
+    lines = [f"  your notes: {os.path.expanduser(vault)}" if vault else "",
+             f"  the config: {config}" if config.exists() else "",
+             f"  Longhand's state (the agent's runs, the icon's folder, host.log): {state}" if state.exists() else "",
+             f"  Longhand's Python: {Path(sys.prefix)}" if sys.prefix != getattr(sys, "base_prefix", sys.prefix) else "",
+             f"  the code: {REPO}"]
+    return [line for line in lines if line]
 
 
 def install(with_autostart: bool = True, out=None, with_path: bool = True) -> int:
@@ -383,6 +494,10 @@ def uninstall(out=None) -> int:
     if os.name != "nt":
         say("longhand uninstall is for Windows")
         return 2
+    # The Longhand running goes first (what is typed is saved as it quits),
+    # as on macOS: its icons by the clock and its keys with it.
+    if quit_running():
+        say("quit the Longhand running")
     for path in (shortcut_path(), icon_path()):
         try:
             path.unlink()
@@ -393,4 +508,7 @@ def uninstall(out=None) -> int:
         set_autostart(False)
         say("no longer started with the session")
     remove_commands(say)
+    say("left as they are (delete them yourself to remove everything):")
+    for line in left_behind():
+        say(line)
     return 0
