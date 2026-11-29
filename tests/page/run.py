@@ -833,9 +833,13 @@ def first_run() -> None:
             check(p.wait(lambda: ours.is_file() and 'o.bind("SUPER + ALT + equal", "Page (today\'s note)"' in ours.read_text(), 15)
                   and 'o.bind("SUPER + ALT + backslash", "Page alongside"' in ours.read_text(),
                   "…Enter: the page's keys written into longhand.lua")
+            # Hyprland is reloaded just after longhand.lua is written: waited
+            # for, not read at once (it was there a moment late on Ubuntu's
+            # CI, 2026-11-29).
+            calls = p.hypr / "calls"
+            reloaded = p.wait(lambda: calls.is_file() and "reload config-only" in calls.read_text(), 15)
             b = binds.read_text()
-            check("hypr.longhand" in b and '-- o.bind("SUPER + ALT + P"' in b and "Todoist" in b
-                  and "reload config-only" in (p.hypr / "calls").read_text(),
+            check("hypr.longhand" in b and '-- o.bind("SUPER + ALT + P"' in b and "Todoist" in b and reloaded,
                   f"…bindings.lua loads it, the person's own line commented out, the rest kept, Hyprland reloaded ({b!r})")
         check(p.wait(lambda: json.loads(p.call("state"))["ready"] and not st()["visible"], 15),
               "…and today's note is open, ready to write")
