@@ -50,6 +50,17 @@ def heard(log: pathlib.Path) -> list[dict]:
         return []
 
 
+def lock_pid(lock_file: str) -> int | None:
+    """The pid of the Longhand holding the lock, as QLockFile writes it (its
+    first line). Not Popen's pid: on Windows a venv's python.exe is a
+    launcher that starts the real Python as its child (2026-11-29, CI)."""
+    try:
+        with open(lock_file, encoding="utf-8", errors="replace") as f:
+            return int(f.readline().strip())
+    except (OSError, ValueError):
+        return None
+
+
 def keys_off(config: pathlib.Path) -> None:
     """None of the keys from anywhere: a Longhand started here would take
     the real one's (Carbon's and Windows' keys are the session's)."""
@@ -139,7 +150,7 @@ def main() -> int:
         check(all(p.returncode == 0 for p in ended),
               f"…the others end at once, saying nothing went wrong ({[p.returncode for p in ended]} "
               f"{[said(procs.index(p)) for p in ended if p.returncode]})")
-        owner = left[0].pid if left else None
+        owner = lock_pid(lock_file)
         got = summons()
         check(len(got) == 2 and {m["pid"] for m in got} == {owner},
               f"…and the one that stays was handed both pages asked for, the other's too ({got})")
@@ -178,15 +189,18 @@ def main() -> int:
         crashed.kill()
         crashed.wait(30)
         check(os.path.exists(lock_file), "(it crashed: its lock is left behind)")
+        gone = lock_pid(lock_file)
         after = start("--tray")
         procs.append(after)
         up = wait_for(lambda: longhand_host_answers(env, box), 60) and after.poll() is None
+        taker = lock_pid(lock_file)
+        check(taker is not None and taker != gone, f"…its pid in the lock now ({gone} → {taker})")
         check(up, "a lock left by a Longhand that crashed is taken over by the next"
               + ("" if up else f" ({after.poll()} {said(len(errs) - 1)})"))
         told = start("summon", '{"goto":"2026-11-26"}')
         procs.append(told)
         code = told.wait(60)
-        check(code == 0 and wait_for(lambda: any(m.get("payload") == '{"goto":"2026-11-26"}' and m["pid"] == after.pid
+        check(code == 0 and wait_for(lambda: any(m.get("payload") == '{"goto":"2026-11-26"}' and m["pid"] == taker
                                                  for m in heard(log)), 20),
               f"…and is the one told after ({code} {said(len(errs) - 1)[-300:]})")
         start("quit").wait(60)
