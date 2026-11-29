@@ -156,23 +156,25 @@ def say(bridge, title: str, body: str, sound: str = "") -> None:
     bridge.notifyRequested.emit(title, body)
 
 
-def tell_running(message: dict) -> bool:
-    """Hand what was asked to the Longhand already running; False when none is."""
+def tell_running(message: dict | None) -> bool:
+    """Hand what was asked to the Longhand already running; False when none
+    is. None asks nothing: only whether one answers."""
     from PySide6.QtNetwork import QLocalSocket
     sock = QLocalSocket()
     sock.connectToServer(instance_name())
     if not sock.waitForConnected(300):
         return False
-    if os.name == "nt":
-        import ctypes
-        ctypes.windll.user32.AllowSetForegroundWindow(-1)      # it may come to the front: we were asked to
-    sock.write((json.dumps(message) + "\n").encode("utf-8"))
-    sock.waitForBytesWritten(1000)
+    if message is not None:
+        if os.name == "nt":
+            import ctypes
+            ctypes.windll.user32.AllowSetForegroundWindow(-1)      # it may come to the front: we were asked to
+        sock.write((json.dumps(message) + "\n").encode("utf-8"))
+        sock.waitForBytesWritten(1000)
     sock.disconnectFromServer()
     return True
 
 
-def tell_running_mac(message: dict) -> bool:
+def tell_running_mac(message: dict | None) -> bool:
     """tell_running, without Qt: the running Longhand's Unix socket
     (macos/notify.instance_name, which its QLocalServer listens on; on
     Linux linux_desktop.instance_name)."""
@@ -184,10 +186,77 @@ def tell_running_mac(message: dict) -> bool:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             s.settimeout(1.0)
             s.connect(path)
-            s.sendall((json.dumps(message) + "\n").encode("utf-8"))
+            if message is not None:
+                s.sendall((json.dumps(message) + "\n").encode("utf-8"))
         return True
     except OSError:
         return False
+
+
+QUIT = {"do": "quit"}
+# How long a Longhand that finds another starting waits for it to answer:
+# Qt and the page take a few seconds to load, and on a busy Windows more
+# than 15 (tests/page/run.py, 2026-11-26).
+STARTING = 30.0
+
+
+def lock_path() -> str:
+    """The file whose lock makes a Longhand the one for its config: beside
+    its socket on macOS and Linux (/tmp under the uid, XDG_RUNTIME_DIR),
+    under the person's own temporary folder on Windows, where the name is a
+    pipe's. Per person and per config, as the socket is: a sandbox's is
+    its own."""
+    name = instance_name()
+    if os.name == "nt":
+        import tempfile
+        return os.path.join(tempfile.gettempdir(), name + ".lock")
+    return (name[:-len(".sock")] if name.endswith(".sock") else name) + ".lock"
+
+
+def the_one(asked: dict | None, tell) -> tuple[object | None, int | None]:
+    """Whether this process is the Longhand for its config: (the lock, held
+    for as long as it runs, None) when it is; (None, exit code) when another
+    is, once it was handed what was asked.
+
+    Asking the socket first and listening after was a race (2026-11-29): the
+    one-line install on a Mac loaded the login item (RunAtLoad: `--tray`)
+    and opened the page a moment later, neither Longhand was listening yet
+    while Qt and the page loaded, so each found none and listened, the
+    second removing the first's socket: two Longhands, the first unreachable
+    (no `longhand quit`, no timer notifications) with its own menu bar items
+    and keys. Now the lock comes before Qt is listening: one process has it;
+    another hands what was asked over once the one with it answers (`tell`:
+    tell_running_mac before Qt, tell_running after), within STARTING, and
+    ends. `--tray` asks nothing, and ends as soon as one answers. `longhand
+    quit` with the lock free finds none running and starts none. A lock left
+    by a Longhand that crashed is stale (its process is gone: QLockFile
+    looks) and taken over. With no lock to be had (a folder not writable),
+    Longhand goes on without, as before."""
+    import time
+    from PySide6.QtCore import QLockFile
+    lock = QLockFile(lock_path())
+    # Stale only for its process gone, never for its age: a Longhand runs
+    # for days.
+    lock.setStaleLockTime(0)
+    until = time.monotonic() + STARTING
+    while True:
+        if lock.tryLock(0):
+            if asked == QUIT:
+                lock.unlock()
+                return None, 0                  # none was running
+            return lock, None
+        if lock.error() != QLockFile.LockError.LockFailedError:
+            print(f"longhand: no lock at {lock_path()} ({lock.error().name}); going on without one", file=sys.stderr)
+            return None, None
+        if tell(asked):
+            return None, 0
+        if time.monotonic() > until:
+            info = lock.getLockInfo()               # (pid, host, app), as PySide gives it
+            pid = info[0] if isinstance(info, tuple) and info else "?"
+            print(f"longhand: the Longhand holding {lock_path()} (pid {pid}) did not answer in "
+                  f"{STARTING:.0f} s", file=sys.stderr)
+            return None, 1
+        time.sleep(0.1)
 
 
 def to_console() -> None:
@@ -541,17 +610,30 @@ def main() -> int:
             print(f"longhand: {problem}", file=sys.stderr)
             linux_desktop.notify("Longhand could not open", problem)
             return 1
+    lock = None                                 # held while this is the Longhand (the_one)
     if (MACOS or LINUX) and resident:
         # On Linux too, before Qt: a key bound to `longhand toggle` starts
         # this each time, and a QApplication connects to the display first.
         if asked is not None and tell_running_mac(asked):
             return 0
-        if asked == {"do": "quit"}:
-            return 0                            # none was running
+        # None answered: one may still be starting (its lock held). Then it
+        # is handed what was asked once it answers, and this one ends; a
+        # `longhand quit` with none running ends here too.
+        lock, code = the_one(asked, tell_running_mac)
+        if code is not None:
+            return code
     if MACOS and resident:
         sys.path.insert(0, str(MACOS_DIR))
         import longhand_launch
+        # From a terminal this becomes Longhand.app, which takes the lock
+        # itself: let go of it first, and taken again when it does not.
+        if lock is not None:
+            lock.unlock()
         longhand_launch.through_app()           # returns only when it does not
+        if lock is not None:
+            lock, code = the_one(asked, tell_running_mac)
+            if code is not None:
+                return code
 
     # The page restyles its controls; the native Windows style refuses that.
     os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
@@ -593,8 +675,13 @@ def main() -> int:
     app.setQuitOnLastWindowClosed(False)       # the page put away is not Longhand gone
 
     if resident and asked is not None and tell_running(asked):
-        return 0
-    if asked == {"do": "quit"}:
+        return 0                                # (on a Mac or Linux: one from before the lock, 2026-11-29)
+    if resident and not (MACOS or LINUX):
+        # Windows: Qt's pipe is asked only with an app made.
+        lock, code = the_one(asked, tell_running)
+        if code is not None:
+            return code
+    if asked == QUIT:
         return 0                                # none was running
 
     import host_api                            # registers LonghandHost
@@ -654,8 +741,15 @@ def main() -> int:
             if w.title():
                 compositor.come_forward(w)
 
+    heard_log = os.environ.get("LONGHAND_HEARD_LOG")
+
     def act(message: dict) -> None:
         do, payload = message.get("do"), str(message.get("payload") or "{}")
+        if heard_log:
+            # What this Longhand was asked, and by whom: a test of the one
+            # Longhand reads which one took it (test_one_longhand.py).
+            with open(heard_log, "a", encoding="utf-8", newline="\n") as f:
+                f.write(json.dumps({"pid": os.getpid(), **message}) + "\n")
         if do == "summon":
             bridge.summonRequested.emit(payload)
             QTimer.singleShot(200, come_forward)
@@ -677,6 +771,9 @@ def main() -> int:
     server = None
     if resident:
         server = QLocalServer()
+        # Only the one with the lock gets here (the_one): what it removes is
+        # a socket left by a Longhand that ended without closing it, never a
+        # live one's.
         QLocalServer.removeServer(instance_name())
 
         def heard() -> None:
@@ -822,6 +919,8 @@ def main() -> int:
         hotkeys.keep_problems({})              # no Longhand holding keys: none refused it
     if server is not None:
         server.close()
+    if lock is not None:
+        lock.unlock()                          # after the socket: a `longhand` now starts one of its own
     if not args.check:
         for w in warnings:
             print(w, file=sys.stderr)
