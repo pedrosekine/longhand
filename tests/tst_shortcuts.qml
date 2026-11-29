@@ -30,7 +30,8 @@ TestCase {
     compare(Sc.fromEvent(ev(Qt.Key_ssharp, Qt.ControlModifier | Qt.AltModifier)), "Ctrl+Alt+ß")
     compare(Sc.canonical("ctrl+ß"), "Ctrl+ß")
     compare(Sc.fromEvent(ev(Qt.Key_Eacute, Qt.ControlModifier)), "Ctrl+É")
-    verify(Sc.hit(ev(Qt.Key_Dead_Grave, Qt.ControlModifier), "code"))
+    // Cmd+` is macOS's (the app's next window): there code is Cmd+E only.
+    compare(Sc.hit(ev(Qt.Key_Dead_Grave, Qt.ControlModifier), "code"), Qt.platform.os !== "osx")
     verify(Sc.hit(ev(Qt.Key_E, Qt.ControlModifier), "code"))
     // The panes, left to right, are the digits (2026-10-27); Ctrl+\ and its
     // Shift, which arrives as the bar, open and close the side ones.
@@ -44,7 +45,9 @@ TestCase {
     verify(Sc.hit(ev(Qt.Key_Backslash, Qt.ControlModifier), "sidebar"))
     verify(Sc.hit(ev(Qt.Key_Bar, Qt.ControlModifier | Qt.ShiftModifier), "day"))
     verify(!Sc.hit(ev(Qt.Key_BracketLeft, Qt.ControlModifier), "sidebar"))
-    verify(Sc.hit(ev(Qt.Key_Left, Qt.AltModifier), "paneLeft"))
+    // Opt+← is a word on a Mac: the panes are Cmd+Opt+← there (macDefaults).
+    compare(Sc.hit(ev(Qt.Key_Left, Qt.AltModifier), "paneLeft"), Qt.platform.os !== "osx")
+    compare(Sc.hit(ev(Qt.Key_Left, Qt.ControlModifier | Qt.AltModifier), "paneLeft"), Qt.platform.os === "osx")
     verify(Sc.hit(ev(Qt.Key_BracketLeft, Qt.AltModifier), "dayPrev"))
   }
 
@@ -60,12 +63,13 @@ TestCase {
   }
 
   function test_show() {
-    compare(Sc.show("Alt+Up"), "Alt+↑")
+    var onMac = Qt.platform.os === "osx"
+    compare(Sc.show("Alt+Up"), onMac ? "Opt+↑" : "Alt+↑")
     compare(Sc.show("T"), "t")
-    compare(Sc.show("Ctrl+T"), "Ctrl+T")
-    compare(Sc.show("Ctrl+Plus"), "Ctrl++")
-    // Super is Windows' own key there, said first, as the manual says it.
-    compare(Sc.show("Alt+Super+P"), Qt.platform.os === "windows" ? "Win+Alt+P" : "Alt+Super+P")
+    compare(Sc.show("Ctrl+T"), onMac ? "Cmd+T" : "Ctrl+T")
+    compare(Sc.show("Ctrl+Plus"), onMac ? "Cmd++" : "Ctrl++")
+    // Super is Windows'/macOS's own key there, said first, as the manual says it.
+    compare(Sc.show("Alt+Super+P"), Qt.platform.os === "windows" ? "Win+Alt+P" : onMac ? "Ctrl+Opt+P" : "Alt+Super+P")
     compare(Sc.show("Super"), "Super")
   }
 
@@ -123,7 +127,7 @@ TestCase {
     var rows = Sc.rows("", { owned: true, actions: [{ id: "page", does: "Page", keys: ["Alt+Super+="], own: ["Alt+Super+="] }] })
     var page = rows.filter(function (r) { return r.id === "hypr:page" })[0]
     compare(page.where, Sc.systemName)
-    compare(Sc.systemName, Qt.platform.os === "windows" ? "Windows" : "Hyprland")
+    compare(Sc.systemName, Qt.platform.os === "windows" ? "Windows" : Qt.platform.os === "osx" ? "macOS" : "Hyprland")
   }
 
   // No two actions that can be pressed in the same place share a key.
@@ -135,6 +139,76 @@ TestCase {
         verify(c.ok, a.id + " " + a.keys[j] + ": " + c.reason)
         compare(c.taken.length, 0, a.id + " " + a.keys[j] + " also " + c.taken.join(","))
       }
+    }
+  }
+
+  // The keys macOS keeps for itself (2026-11-28): on a Mac the actions on
+  // them have the Mac's own, and the sheet will not put one back there.
+  function test_mac_keys() {
+    var onMac = Qt.platform.os === "osx"
+    for (var id in Sc.macDefaults) {
+      verify(Sc.byId[id] !== undefined, "macDefaults: " + id + " is an action")
+      var ks = Sc.macDefaults[id]
+      verify(ks.length > 0, id + " has a key on macOS")
+      for (var i = 0; i < ks.length; i++) {
+        verify(ks[i] !== "", id + ": a key that parses")
+        verify(Sc.macOwnKeys[ks[i]] === undefined, id + " " + ks[i] + " is not macOS's own")
+      }
+      if (onMac) compare(Sc.defaults(id).join(), ks.join(), id + " takes the Mac's keys")
+    }
+    // Every default on the Mac is free of macOS's own keys.
+    if (onMac)
+      for (var a = 0; a < Sc.actions.length; a++)
+        for (var j = 0; j < Sc.actions[a].keys.length; j++)
+          verify(Sc.macOwnKeys[Sc.actions[a].keys[j]] === undefined, Sc.actions[a].id + " " + Sc.actions[a].keys[j])
+    compare(Sc.keysOf("today").indexOf("Ctrl+H") >= 0, !onMac)
+    compare(Sc.keysOf("today").indexOf("Ctrl+Shift+H") >= 0, onMac)
+    compare(Sc.keysOf("pin").indexOf("F11") >= 0, !onMac)
+    verify(Sc.hit(ev(Qt.Key_P, Qt.ControlModifier | Qt.AltModifier), "pin"))
+    compare(Sc.hit(ev(Qt.Key_F, Qt.ControlModifier | Qt.MetaModifier), "pin"), onMac)
+    var c = Sc.check("bold", "Ctrl+Q")
+    compare(c.ok, !onMac)
+    // Cmd+W puts the page away, as a Mac app closes its window; only there.
+    compare(Sc.byId.closeWindow !== undefined, onMac)
+    if (onMac) verify(Sc.hit(ev(Qt.Key_W, Qt.ControlModifier), "closeWindow"))
+    if (onMac) {
+      verify(c.reason.indexOf("macOS's own") >= 0, c.reason)
+      compare(Sc.show("Ctrl+Super+F"), "Ctrl+Cmd+F")
+      verify(!Sc.check("today", "Ctrl+H").ok)
+    }
+  }
+
+  // A Mac's text keys in the note's words (Sc.macText), on any platform
+  // with `mac` given.
+  function test_mac_text() {
+    function said(k, m) {
+      var e = ev(k, m)
+      var t = Sc.macText(e, true)
+      return t === e ? "same" : Sc.fromEvent(t)
+    }
+    compare(said(Qt.Key_Left, Qt.AltModifier), "Ctrl+Left")
+    compare(said(Qt.Key_Right, Qt.AltModifier | Qt.ShiftModifier), "Ctrl+Shift+Right")
+    compare(said(Qt.Key_Backspace, Qt.AltModifier), "Ctrl+Backspace")
+    compare(said(Qt.Key_Delete, Qt.AltModifier), "Ctrl+Del")
+    compare(said(Qt.Key_Left, Qt.ControlModifier), "Home")
+    compare(said(Qt.Key_Right, Qt.ControlModifier | Qt.ShiftModifier), "Shift+End")
+    compare(said(Qt.Key_Up, Qt.ControlModifier | Qt.ShiftModifier), "Ctrl+Shift+Home")
+    compare(said(Qt.Key_Down, Qt.ControlModifier | Qt.ShiftModifier), "Ctrl+Shift+End")
+    // Left as they are: Cmd+↑/↓ (the note's ends, an action), Cmd+Opt (the
+    // panes, the block), the Control key, plain keys, and Opt+↑/↓ (a line moved).
+    compare(said(Qt.Key_Up, Qt.ControlModifier), "same")
+    compare(said(Qt.Key_Left, Qt.ControlModifier | Qt.AltModifier), "same")
+    compare(said(Qt.Key_Left, Qt.MetaModifier), "same")
+    compare(said(Qt.Key_Left, 0), "same")
+    compare(said(Qt.Key_Up, Qt.AltModifier), "same")
+    compare(said(Qt.Key_B, Qt.ControlModifier), "same")
+    var e = ev(Qt.Key_Left, Qt.AltModifier)
+    compare(Sc.macText(e, false), e, "not on a Mac: the event itself")
+    // A Mac's text keys are the text field's own there: no action takes them.
+    if (Qt.platform.os === "osx") {
+      verify(!Sc.check("bold", "Alt+Left").ok)
+      verify(!Sc.check("bold", "Alt+Backspace").ok)
+      compare(Sc.show("Ctrl+Alt+Left"), "Cmd+Opt+←")
     }
   }
 
@@ -223,7 +297,7 @@ TestCase {
     Sc.load({ bold: "ctrl+k", italic: ["Ctrl+Shift+I", "nonsense"], nothing: ["Ctrl+Q"], code: 3 })
     compare(Sc.keysOf("bold").join(), "Ctrl+K")
     compare(Sc.keysOf("italic").join(), "Ctrl+Shift+I")
-    compare(Sc.keysOf("code").join(), "Ctrl+`,Ctrl+E")
+    compare(Sc.keysOf("code").join(), Qt.platform.os === "osx" ? "Ctrl+E" : "Ctrl+`,Ctrl+E")
     compare(Sc.save().nothing, undefined)
   }
 
@@ -272,11 +346,12 @@ TestCase {
     verify(Sc.hit(ev(Qt.Key_7, Qt.ControlModifier | Qt.AltModifier), "projectKey"))
     verify(!Sc.hit(ev(Qt.Key_7, Qt.AltModifier), "projectKey"))
     var prow = Sc.rows("first second project").filter(function (r) { return r.id === "projectKey" })[0]
-    compare(prow.keys.join(","), "Ctrl+Alt+1…9")
-    compare(prow.own.join(","), "Alt+1…9")
+    var onMac = Qt.platform.os === "osx"
+    compare(prow.keys.join(","), onMac ? "Cmd+Opt+1…9" : "Ctrl+Alt+1…9")
+    compare(prow.own.join(","), onMac ? "Opt+1…9" : "Alt+1…9")
     verify(Sc.rows("ctrl+alt+7").some(function (r) { return r.id === "projectKey" }))
     Sc.reset("projectKey")
-    compare(Sc.rows("first second project").filter(function (r) { return r.id === "projectKey" })[0].keys.join(","), "Alt+1…9")
+    compare(Sc.rows("first second project").filter(function (r) { return r.id === "projectKey" })[0].keys.join(","), onMac ? "Opt+1…9" : "Alt+1…9")
   }
 
   function test_clear_count_and_search() {

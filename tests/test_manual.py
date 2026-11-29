@@ -59,19 +59,28 @@ def main() -> int:
     (cfgdir / "longhand").mkdir(parents=True)
     os.environ.update(fakes.machine(tmp, cfgdir))   # Hyprland's keys from a throwaway hypr folder
     k = manual.keys(cfgdir)
-    check(k.get("deadline") == ["Ctrl+D"] and k.get("sys:page"), "the keys, from Shortcuts.js and Hyprland's")
+    # On a Mac the page's keys are a Mac's, said in its words (Cmd is Qt's Ctrl).
+    mac = sys.platform == "darwin"
+    cmd = "Cmd" if mac else "Ctrl"
+    check(k.get("deadline") == [f"{cmd}+D"] and k.get("sys:page"), "the keys, from Shortcuts.js and Hyprland's")
+    if mac:
+        check(k.get("today") == ["Cmd+Shift+H", "Opt+Home"] and k.get("sys:page") == ["Ctrl+Opt+="],
+              f"on a Mac, the Mac's keys in the Mac's words ({k.get('today')}, {k.get('sys:page')})")
     (cfgdir / "longhand" / "keys.json").write_text(json.dumps({"deadline": ["Ctrl+Shift+D"]}))
     t = manual.text(cfgdir)
-    check("`Ctrl+Shift+D`" in t and "{key:" not in t and "<!--" not in t,
+    check(f"`{cmd}+Shift+D`" in t and "{key:" not in t and "<!--" not in t,
           "a key the student moved reads as theirs, and nothing is left unfilled")
-    check(manual.render("{key:deadline}", {}) == "(a key: see the keys list, Ctrl+/)", "…without node, it says where the keys are")
+    check(manual.render("{key:deadline}", {}, "omarchy") == "(a key: see the keys list, Ctrl+/)", "…without node, it says where the keys are")
+    check(manual.render("{key:deadline}", {}, "macos") == "(a key: see the keys list, Cmd+/)", "…on a Mac, in its words")
     check("{os:" not in t, "the system's own words are filled in")
     raw = manual.MANUAL.read_text()
-    omarchy, windows = manual.render(raw, k, "omarchy"), manual.render(raw, k, "windows")
+    omarchy, windows, macos = manual.render(raw, k, "omarchy"), manual.render(raw, k, "windows"), manual.render(raw, k, "macos")
     check("Omarchy shell" in omarchy and "bar's glyph" in omarchy and "tray" not in omarchy,
           "on Omarchy the manual speaks of the shell and the bar")
     check("Omarchy" not in windows and not re.search(r"\bbar's", windows) and "tray" in windows,
           "on Windows, of the tray and the Start menu, never the bar")
+    check("Omarchy" not in macos and not re.search(r"\bbar's", macos) and "menu bar" in macos and "Applications" in macos,
+          "on macOS, of the menu bar and Applications, never the bar or Start menu")
     pages = manual.pages(cfgdir)
     check(pages[0].startswith("## The page") and any(p.startswith("## Deadlines") for p in pages), "cut into its sections")
 
@@ -105,7 +114,7 @@ def main() -> int:
     note.write_text("How do I reschedule a deadline?\n\n- [ ] read the paper\n")
     bl = blocks.split(note.read_text())
     how = agent("context", "--trigger", "question", "--hash", bl[0]["hash"])
-    check("# Longhand's manual — what the page can do" in how and "`Ctrl+Shift+D`" in how,
+    check("# Longhand's manual — what the page can do" in how and f"`{cmd}+Shift+D`" in how,
           "a how-to block carries the manual whole, with the student's keys")
     box = agent("context", "--trigger", "checkbox", "--hash", bl[1]["hash"])
     check("Not carried this time" in box and "## Deadlines" not in box, "any other block only names it")
@@ -115,7 +124,7 @@ def main() -> int:
     agent("run", "--trigger", "checkbox", "--hash", bl[1]["hash"])
     calls = sorted(stub.glob("call-*.json"))
     msg = json.loads(calls[-1].read_text())["argv"][-1] if len(calls) == 2 else ""
-    check(len(calls) == 2 and "Longhand's manual — passages with “reschedule”" in msg and "`Ctrl+Shift+D`" in msg,
+    check(len(calls) == 2 and "Longhand's manual — passages with “reschedule”" in msg and f"`{cmd}+Shift+D`" in msg,
           "asked for, the manual is searched like a document — by section, with the student's keys")
 
     print("PASS" if failures == 0 else f"{failures} FAILED")

@@ -14,15 +14,18 @@ QtObject {
   // over the others, as its windows and flyouts do. On Omarchy one radius,
   // Hyprland's rounding, does both; 8 for both here made a 20 px tab a
   // circle and a checkbox a ring.
-  readonly property int cornerRadius: 4
-  readonly property int overlayRadius: 8
+  readonly property bool onMac: Qt.platform.os === "osx"
+  readonly property int cornerRadius: onMac ? 6 : 4
+  readonly property int overlayRadius: onMac ? 10 : 8
   readonly property real effectiveSpacingScale: 1.0
   readonly property bool reduceMotion: false
 
   readonly property var families: Qt.fontFamilies()
   // The shell's face is a monospace on Omarchy, and the page keeps it for
-  // code: Windows 11 ships Cascadia Mono, every Windows has Consolas.
-  readonly property string fontFamily: families.indexOf("Cascadia Mono") >= 0 ? "Cascadia Mono" : "Consolas"
+  // code: SF Mono / Menlo on macOS, Cascadia Mono / Consolas on Windows.
+  readonly property string fontFamily: onMac
+    ? (families.indexOf("SF Mono") >= 0 ? "SF Mono" : "Menlo")
+    : (families.indexOf("Cascadia Mono") >= 0 ? "Cascadia Mono" : "Consolas")
   readonly property int fontBaseSize: 12
 
   readonly property int normalBorderWidth: 1

@@ -38,7 +38,29 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
+MACOS = sys.platform == "darwin"
+MACOS_DIR = REPO / "macos"
 sys.path.insert(0, str(HERE))
+if MACOS:
+    sys.path.insert(0, str(MACOS_DIR))
+
+
+def mac_module(name: str):
+    """macos/<name>.py, by its path. Five of its modules share a name with
+    one in windows/ (notify, hotkeys, palette, play_sound, shortcuts), and
+    qs_io puts windows/ back in front of sys.path when it is imported: a
+    plain `import notify` after that is Windows' one. Found 2026-11-28: the
+    Longhand started at login (`--tray`, which imports qs_io before it
+    listens) listened where no other `longhand` looked, so each started a
+    second one."""
+    import importlib.util
+    key = "longhand_macos_" + name
+    if key not in sys.modules:
+        spec = importlib.util.spec_from_file_location(key, MACOS_DIR / f"{name}.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[key] = module
+        spec.loader.exec_module(module)
+    return sys.modules[key]
 
 
 def sandbox(root: Path) -> dict:
@@ -68,8 +90,25 @@ def sandbox(root: Path) -> dict:
 
 def instance_name() -> str:
     """One Longhand for each config: a sandbox does not answer for the real one."""
+    if MACOS:
+        return mac_module("notify").instance_name()
     config = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
     return "longhand-" + hashlib.md5(os.path.normcase(os.path.abspath(config)).encode()).hexdigest()[:12]
+
+
+def say(bridge, title: str, body: str) -> None:
+    """A notification from the running Longhand. Windows' comes from the
+    tray (Main.qml). On macOS the tray's goes nowhere: Qt posts it through
+    NSUserNotificationCenter, which gives a program with no bundle of its
+    own (the venv's Python) no centre, and drops it without a word
+    (2026-11-28). There it is said as `pomo` says it with no Longhand
+    running, by osascript, off the main thread: it takes a moment."""
+    if MACOS:
+        import threading
+        notify = mac_module("notify")
+        threading.Thread(target=notify.osascript_notify, args=(title, body), daemon=True).start()
+        return
+    bridge.notifyRequested.emit(title, body)
 
 
 def tell_running(message: dict) -> bool:
@@ -185,6 +224,9 @@ def main() -> int:
     args = ap.parse_args()
 
     if args.command in ("install", "uninstall"):
+        if MACOS:
+            sc = mac_module("shortcuts")
+            return sc.install(not args.no_autostart, with_path=not args.no_path) if args.command == "install" else sc.uninstall()
         import shortcuts
         to_console()
         if args.command == "install":
@@ -237,6 +279,9 @@ def main() -> int:
     # blurs. LONGHAND_TEXT_RENDERING=qt goes back to Qt's own.
     if os.name == "nt" and os.environ.get("LONGHAND_TEXT_RENDERING", "").lower() != "qt":
         QQuickWindow.setTextRenderType(QQuickWindow.TextRenderType.NativeTextRendering)
+    if MACOS:
+        import cocoa
+        cocoa.name_app("Longhand")             # the app menu says "Quit Longhand", not the Python's name
     app = QGuiApplication(sys.argv[:1])
     app.setApplicationName("Longhand")
     app.setQuitOnLastWindowClosed(False)       # the page put away is not Longhand gone
@@ -251,7 +296,7 @@ def main() -> int:
     import qs_io  # noqa: F401                  (registers Quickshell.Io)
     import qs_wayland  # noqa: F401             (registers Quickshell.Wayland)
     import file_urls
-    if os.name == "nt":
+    if os.name == "nt" or MACOS:
         import compositor
         qs_io.INSIDE["hyprctl"] = compositor.hyprctl     # what the page asks Hyprland, answered here
     file_handler = file_urls.install()          # held: the page's file:// links, by drive  # noqa: F841
@@ -306,13 +351,19 @@ def main() -> int:
             bridge.summonRequested.emit(payload)
             QTimer.singleShot(200, come_forward)
         elif do == "toggle":
+            if MACOS:
+                import cocoa
+                cocoa.activate_app()
             bridge.toggleRequested.emit(payload)
         elif do == "popup":
+            if MACOS:
+                import cocoa
+                cocoa.activate_app()
             bridge.popupRequested.emit(payload)
         elif do == "notify":
             # `pomo` said something (a session ran out), as notify-send
             # says it on Omarchy: the tray says it here.
-            bridge.notifyRequested.emit(str(message.get("title") or "Longhand"), str(message.get("body") or ""))
+            say(bridge, str(message.get("title") or "Longhand"), str(message.get("body") or ""))
         elif do == "quit":
             bridge.quitRequested.emit()
 
@@ -339,29 +390,36 @@ def main() -> int:
         server.newConnection.connect(heard)
         server.listen(instance_name())
 
-        if os.name == "nt":
-            import hotkeys
+        if os.name == "nt" or MACOS:
+            if MACOS:
+                hotkeys = mac_module("hotkeys")
+            else:
+                import hotkeys
 
             def pressed(action: str) -> None:
+                if MACOS:
+                    import cocoa
+                    cocoa.activate_app()
                 bridge.act(action)
                 if action == "alongside":
                     QTimer.singleShot(200, come_forward)
             keys = hotkeys.Keys(pressed)
-            app.installNativeEventFilter(keys)
+            if os.name == "nt":
+                app.installNativeEventFilter(keys)
 
             def registered() -> None:
                 bridge.keys, bridge.problems = dict(keys.held), dict(keys.problems)
                 bridge.keysChanged.emit()
                 # Said where a person will see it — the keys sheet, the
                 # tray's menu — and not only here, which a Longhand started
-                # from the Start menu prints to nowhere.
+                # from the launcher prints to nowhere.
                 hotkeys.keep_problems(keys.problems)
                 for why in keys.problems.values():
                     print("longhand: " + why, file=sys.stderr)
             keys.on_register = registered
             compositor.KEYS = keys
 
-            # The keys sheet writes windows-keys.json (winkeys.py), and a
+            # The keys sheet writes windows-keys.json / macos-keys.json, and a
             # person may by hand: either is taken at once. The folder is
             # watched too, since a file written whole is a new file.
             from PySide6.QtCore import QFileSystemWatcher
@@ -390,13 +448,26 @@ def main() -> int:
 
             # A symbol is the key that types it on the layout typed in
             # (Win+Alt+= is Win+Alt+Shift+0 on a German keyboard), and that
-            # can be switched in any window: WM_INPUTLANGCHANGE only reaches
-            # Longhand's own, so the layout in front is asked every second
-            # (a few calls into Windows, nothing more when it is the same).
+            # can be switched in any window: the active layout is checked
+            # every second and keys re-registered only when one moves.
             relayout = QTimer()
             relayout.setInterval(1000)
             relayout.timeout.connect(lambda: compositor.listening() or keys.follow_layout())
             relayout.start()
+
+        if MACOS:
+            # A click on the Dock's icon with the page's window put away opens
+            # today's note, as a Mac app opens a window when it has none
+            # showing. Only the click: Longhand coming to the front for the
+            # overlay or a popup is not one (cocoa.on_reopen).
+            import cocoa
+
+            def reopened() -> None:
+                if not any(w.isVisible() for w in app.allWindows() if w.title()):
+                    bridge.summonRequested.emit('{"shape":"alongside"}')
+                    QTimer.singleShot(200, come_forward)
+            if not cocoa.on_reopen(reopened):
+                print("longhand: the Dock's click is not heard (no cocoa platform)", file=sys.stderr)
 
     if args.check and args.popups:
         import popup_check
@@ -409,7 +480,10 @@ def main() -> int:
 
     code = app.exec()
     if keys is not None:
-        keys.release()
+        if hasattr(keys, "close"):
+            keys.close()
+        else:
+            keys.release()
         hotkeys.keep_problems({})              # no Longhand holding keys: none refused it
     if server is not None:
         server.close()

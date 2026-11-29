@@ -65,6 +65,40 @@ import desktop  # noqa: E402
 CALL_TIMEOUT = 30
 
 
+
+# On a Mac the page has a Mac's keys for what macOS keeps or its text keys
+# are (Shortcuts.js macDefaults): what this file presses as on Omarchy is
+# pressed there as the page has it. Only the keys of actions moved; a
+# word's Ctrl+←/→ and the rest are sent as written.
+MAC_KEYS = sys.platform == "darwin"
+_C, _A, _S, _M = 0x04000000, 0x08000000, 0x02000000, 0x10000000
+_LT, _UP, _RT, _DN, _F11 = 0x01000012, 0x01000013, 0x01000014, 0x01000015, 0x0100003a
+MAC_KEY = {
+    (_LT, _A): (_LT, _C | _A), (_RT, _A): (_RT, _C | _A),                       # the panes
+    (_LT, _A | _S): (_LT, _C | _A | _S), (_RT, _A | _S): (_RT, _C | _A | _S),   # the pane's width
+    (_LT, _C | _A): (0x5b, _C), (_RT, _C | _A): (0x5d, _C),                     # back, on: Cmd+[ Cmd+]
+    (_UP, _C): (_UP, _C | _A), (_DN, _C): (_DN, _C | _A),                       # the block's edges
+    (_UP, _C | _S): (_UP, _C | _A | _S), (_DN, _C | _S): (_DN, _C | _A | _S),
+    (0x48, _C): (0x48, _C | _S),                                                # today: Cmd+Shift+H
+    (_F11, 0): (0x46, _C | _M),                                                 # full screen: Ctrl+Cmd+F
+    (0x60, _C): (0x45, _C),                                                     # inline code: Cmd+E
+}
+
+
+def mac_keys(fn, args):
+    """(…, key, modifiers, …) as a Mac's page has the key: the first two
+    whole numbers in a row that MAC_KEY knows are the key and its modifiers."""
+    out = list(args)
+    for i in range(len(out) - 1):
+        try:
+            pair = (int(out[i]), int(out[i + 1]))
+        except (TypeError, ValueError):
+            continue
+        if pair in MAC_KEY:
+            out[i], out[i + 1] = MAC_KEY[pair]
+            break
+    return tuple(out)
+
 class PageFrozen(Exception):
     pass
 
@@ -336,7 +370,7 @@ class Page:
             if os.name != "nt":
                 (bindir / "opencode").chmod(0o755)
                 (bindir / "hyprctl").chmod(0o755)
-                (bindir / "pomo").symlink_to(ROOT / "cli" / "pomo")
+                (bindir / "pomo").symlink_to(ROOT / "cli" / ("pomo.py" if sys.platform == "darwin" else "pomo"))
             # One Python, not a wrapper starting another: on Windows each
             # start costs a few hundred milliseconds, and the page starts the
             # runner for nearly everything it asks.
@@ -390,7 +424,7 @@ esac
         self.hypr.mkdir()
         (self.hypr / "bindings.lua").write_text(BINDINGS)
         extra_path = [str(bindir)]
-        if os.name == "nt":
+        if os.name == "nt" or sys.platform == "darwin":
             extra_path.append(str(pathlib.Path(sys.executable).parent))
         self.env = dict(os.environ, XDG_CONFIG_HOME=cfg.as_posix(), XDG_STATE_HOME=self.state.as_posix(),
                         STUB_DIR=str(self.stub),
@@ -478,6 +512,8 @@ esac
             self.wait(lambda: self.call("state").startswith("{"), 10)
 
     def call(self, fn, *args):
+        if self.qt and MAC_KEYS and (fn.endswith("Key") or fn.startswith("key")):
+            args = mac_keys(fn, args)
         if self.qt:
             try:
                 req = json.dumps({"fn": fn, "args": [str(a) for a in args]}) + "\n"
@@ -538,7 +574,7 @@ esac
         return False
 
     def pomo(self, *args):
-        cmd = [sys.executable, str(ROOT / "cli" / "pomo.py"), "deadline", *args] if os.name == "nt" else ["pomo", "deadline", *args]
+        cmd = [sys.executable, str(ROOT / "cli" / "pomo.py"), "deadline", *args] if (os.name == "nt" or sys.platform == "darwin") else ["pomo", "deadline", *args]
         return subprocess.run(cmd, capture_output=True, text=True, env=self.env).stdout
 
     def check(self):
@@ -2006,7 +2042,7 @@ def checks() -> int:
         check(p.wait(lambda: gone in p.call("text")), f"…cancelled, with the day it was dropped ({p.call('text')[-45:]!r})")
         check(p.wait(lambda: row_now("loose thought").get("cancelled") is True and row_now("loose thought").get("pills") == []),
               f"…and it stays until tomorrow, cancelled, as a deadline does ({row_now('loose thought')})")
-        check("Ctrl+Z" in p.call("hint"), f"…saying how it comes back ({p.call('hint')!r})")
+        check(("Cmd+Z" if sys.platform == "darwin" else "Ctrl+Z") in p.call("hint"), f"…saying how it comes back ({p.call('hint')!r})")
         check(p.call("dashKey", KEY_Z, CTRL) == "true", "Ctrl+Z takes a drop back")
         check(p.wait(lambda: "- [ ] loose thought\n" in p.call("text")), "…with no mark left on the line")
         check(p.wait(lambda: "took back" in p.call("hint")), f"…and says so ({p.call('hint')!r})")
@@ -3521,13 +3557,16 @@ def checks() -> int:
         def keys_of(i):
             return json.loads(p.call("keysOf", i))
 
+        def kshow(s):
+            return s.replace("Ctrl+", "Cmd+").replace("Alt+", "Opt+") if sys.platform == "darwin" else s
+
         p.call("keys")
         check(p.call("keysOpen") == "true", "the keys sheet opens")
-        check(keys_of("bold") == ["Ctrl+B"] and keys_of("dashPriority") == ["p"], "…listing every key, bold on Ctrl+B")
+        check(keys_of("bold") == [kshow("Ctrl+B")] and keys_of("dashPriority") == ["p"], "…listing every key, bold on Ctrl+B")
         p.call("keysFind", "bold")
         p.call("keysKey", KEY_RETURN, 0)
         p.call("keysKey", KEY_K, CTRL | SHIFT)
-        check(keys_of("bold") == ["Ctrl+Shift+K"], "Enter, then a key: bold moves to it")
+        check(keys_of("bold") == [kshow("Ctrl+Shift+K")], "Enter, then a key: bold moves to it")
         check(p.wait(lambda: keysjson.exists() and json.loads(keysjson.read_text()) == {"bold": ["Ctrl+Shift+K"]}),
               "…and keys.json keeps only that")
         p.call("keysFind", "italic")
@@ -3535,26 +3574,26 @@ def checks() -> int:
         p.call("keysKey", KEY_K, 0)
         check("would be typed" in p.call("keysNote"), f"a letter alone is refused where you write ({p.call('keysNote')})")
         p.call("keysKey", KEY_K, CTRL | SHIFT)
-        check("again" in p.call("keysNote") and keys_of("bold") == ["Ctrl+Shift+K"], "a key bold has: asked first, not taken")
+        check("again" in p.call("keysNote") and keys_of("bold") == [kshow("Ctrl+Shift+K")], "a key bold has: asked first, not taken")
         p.call("keysKey", KEY_K, CTRL | SHIFT)
-        check(keys_of("italic") == ["Ctrl+Shift+K"] and keys_of("bold") == [], "…and taken on the second press")
-        check(p.call("tip", "italic") == "does   Ctrl+Shift+K" and p.call("tip", "bold") == "does   no key (Ctrl+/ gives it one)",
+        check(keys_of("italic") == [kshow("Ctrl+Shift+K")] and keys_of("bold") == [], "…and taken on the second press")
+        check(p.call("tip", "italic") == f"does   {kshow('Ctrl+Shift+K')}" and p.call("tip", "bold") == f"does   no key ({kshow('Ctrl+/')} gives it one)",
               f"a hover's hint names the moved key, or says there is none ({p.call('tip', 'bold')!r})")
         p.call("keysFind", "bold")
         p.call("keysKey", KEY_DELETE, 0)
-        check(keys_of("bold") == ["Ctrl+B"], "Del gives bold its own key back")
+        check(keys_of("bold") == [kshow("Ctrl+B")], "Del gives bold its own key back")
         check(p.wait(lambda: json.loads(keysjson.read_text()) == {"italic": ["Ctrl+Shift+K"]}), "…and the file follows")
         # Shift+Del clears a key to none; Ctrl+Z undoes it right back.
         p.call("keysKey", KEY_DELETE, SHIFT)
         check(keys_of("bold") == [], "Shift+Del clears a key to none")
         p.call("keysKey", KEY_Z, CTRL)
-        check(keys_of("bold") == ["Ctrl+B"], "Ctrl+Z undoes the last key change")
+        check(keys_of("bold") == [kshow("Ctrl+B")], "Ctrl+Z undoes the last key change")
         # Del with the cursor inside the filter box edits the filter instead of resetting the row.
         p.call("keysFieldSet", "italic", 2)
-        check(p.call("keysKey", KEY_DELETE, 0) == "false" and keys_of("italic") == ["Ctrl+Shift+K"],
+        check(p.call("keysKey", KEY_DELETE, 0) == "false" and keys_of("italic") == [kshow("Ctrl+Shift+K")],
               "Del mid-filter leaves the row alone so the filter can forward-delete")
         p.call("keysFieldSet", "italic", 6)
-        check(p.call("keysKey", KEY_DELETE, 0) == "true" and keys_of("italic") == ["Ctrl+I"],
+        check(p.call("keysKey", KEY_DELETE, 0) == "true" and keys_of("italic") == [kshow("Ctrl+I")],
               "…at the filter's end, Del resets the row")
         # Clear filter, test PgDn / End / Home and mouse click-to-select + fixed stops listening.
         p.call("keysFieldSet", "", 0)
@@ -3582,23 +3621,23 @@ def checks() -> int:
         # Edited by hand, read again; the moved key works in the note;
         # deleting or breaking keys.json is handled live.
         keysjson.write_text(json.dumps({"bold": ["ctrl+shift+k"]}))
-        check(p.wait(lambda: keys_of("bold") == ["Ctrl+Shift+K"]), "keys.json edited by hand is read again")
+        check(p.wait(lambda: keys_of("bold") == [kshow("Ctrl+Shift+K")]), "keys.json edited by hand is read again")
         (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "a word here\n")
         p.open_fresh()
         p.wait(lambda: "a word here" in p.call("text"))
         p.call("cursor", p.call("text").index("word") + 1)
         check(p.call("pageKey", KEY_B, CTRL) == "false", "Ctrl+B is nothing once bold has moved")
         check(p.call("pageKey", KEY_K, CTRL | SHIFT) == "true", "…and Ctrl+Shift+K is bold")
-        check(p.call("tip", "ask") == "does   Ctrl+Enter" and p.call("tip", "bold") == "does   Ctrl+Shift+K", "…and the hints say so")
+        check(p.call("tip", "ask") == f"does   {kshow('Ctrl+Enter')}" and p.call("tip", "bold") == f"does   {kshow('Ctrl+Shift+K')}", "…and the hints say so")
         check(p.wait(lambda: "a **word** here" in p.call("text")), f"…on the word ({p.call('text')!r})")
         keysjson.unlink()
-        check(p.wait(lambda: keys_of("bold") == ["Ctrl+B"]), "deleting keys.json restores every key live")
+        check(p.wait(lambda: keys_of("bold") == [kshow("Ctrl+B")]), "deleting keys.json restores every key live")
         keysjson.write_text("{broken json")
         p.call("keys")
         check(p.wait(lambda: "could not be read" in p.call("keysNote")), "a broken keys.json says so in the sheet")
         p.call("keys")
         keysjson.write_text("{}\n")
-        check(p.wait(lambda: keys_of("bold") == ["Ctrl+B"]), "an empty keys.json is every key its own")
+        check(p.wait(lambda: keys_of("bold") == [kshow("Ctrl+B")]), "an empty keys.json is every key its own")
 
         # 12b. The panes (docs/navigation.md): the digits are the sidebar,
         # the middle and the agent's pane, from any box; a pane's number goes
@@ -3684,7 +3723,7 @@ def checks() -> int:
         p.call("dashKey", KEY_ESC, 0)
         # Off on Windows unless told otherwise (2026-11-25): it shows the
         # pointer while the keys move, so a warp looked like a jump.
-        want_pointer = "off" if os.name == "nt" else "panes"
+        want_pointer = "off" if (os.name == "nt" or sys.platform == "darwin") else "panes"
         check(panes()["pointer"] == want_pointer, f"the pointer follows pane changes unless told otherwise ({want_pointer} here)")
         p.call("closePanes")
 
@@ -5374,7 +5413,7 @@ def checks() -> int:
         KEY_CTRL_ALONE = 0x01000021
         p.call("keyPage", KEY_CTRL_ALONE, CTRL)
         check(p.wait(lambda: p.call("ctrlShown") == "true", 3), "Ctrl held a moment shows its keys")
-        check(p.call("ctrlKey", "checkbox") == "L" and p.call("ctrlKey", "pin") == "Alt+P" and p.call("ctrlKey", "dashDone") == "L",
+        check(p.call("ctrlKey", "checkbox") == "L" and p.call("ctrlKey", "pin") == ("Ctrl+F" if MAC_KEYS else "Alt+P") and p.call("ctrlKey", "dashDone") == "L",
               f"…each the rest of its key after Ctrl ({p.call('ctrlKey', 'pin')!r})")
         check(any(i["words"] == "every key" for i in json.loads(p.call("ctrlStrip"))), "…and the strip names the rest")
         p.call("keyPage", KEY_A, 0)

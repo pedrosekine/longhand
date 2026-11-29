@@ -1,14 +1,21 @@
 .pragma library
 
 // The shell's buttons name their pictures by a Nerd Font's code points.
-// Windows has no Nerd Font, and has the same pictures in its own icon face
-// (Segoe Fluent Icons on Windows 11, Segoe MDL2 Assets before it, the same
-// code points in both). The ones Longhand's popups use:
+// Windows and macOS ship no Nerd Font by default: Windows has the same
+// pictures in Segoe Fluent Icons / Segoe MDL2 Assets; macOS falls back to
+// clean standard Unicode symbols in the system font.
 var OWN = {
   "": "",   // play
   "": "",   // pause
   "": "",   // on to the next
   "": ""    // back to the start
+}
+
+var UNICODE = {
+  "": "▶",   // play
+  "": "⏸",   // pause
+  "": "⏭",   // on to the next
+  "": "↻"    // back to the start
 }
 
 function face(families) {
@@ -18,9 +25,11 @@ function face(families) {
 }
 
 // What to draw for a picture and in which face: Windows' own when it has
-// one, else the text as it was given, in the face asked for.
+// one, Unicode on macOS (no Nerd Font), else the text as it was given.
 function drawn(iconText, families, fallbackFace) {
   var f = face(families)
   if (f !== "" && OWN[iconText] !== undefined) return { text: OWN[iconText], face: f }
+  if (typeof Qt !== "undefined" && Qt.platform.os === "osx" && UNICODE[iconText] !== undefined)
+    return { text: UNICODE[iconText], face: fallbackFace }
   return { text: iconText, face: fallbackFace }
 }

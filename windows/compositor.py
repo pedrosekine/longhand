@@ -28,9 +28,23 @@ qs_io.Process sends a `hyprctl` command here instead of starting a program
 from __future__ import annotations
 
 import re
+import sys
+from pathlib import Path
 
 from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtGui import QCursor, QGuiApplication
+
+MACOS = sys.platform == "darwin"
+MACOS_DIR = Path(__file__).resolve().parent.parent / "macos"
+
+
+def _activate_macos() -> None:
+    if not MACOS:
+        return
+    if str(MACOS_DIR) not in sys.path:
+        sys.path.insert(0, str(MACOS_DIR))
+    import cocoa
+    cocoa.activate_app()
 
 # The host's keys (hotkeys.Keys), set when it registers them.
 KEYS = None
@@ -82,6 +96,7 @@ def come_forward(w) -> bool:
     states = w.windowStates()
     if states & Qt.WindowState.WindowMinimized:
         w.setWindowStates(states & ~Qt.WindowState.WindowMinimized)
+    _activate_macos()
     w.raise_()
     w.requestActivate()
     return True

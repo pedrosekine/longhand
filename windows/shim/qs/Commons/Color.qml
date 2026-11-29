@@ -11,14 +11,15 @@ QtObject {
 
   readonly property SystemPalette sys: SystemPalette { colorGroup: SystemPalette.Active }
   readonly property bool dark: Qt.styleHints.colorScheme === Qt.ColorScheme.Dark
+  readonly property bool onMac: Qt.platform.os === "osx"
 
-  // Windows 11's own grounds and text for each mode.
-  property color foreground: dark ? "#f3f3f3" : "#1b1b1b"
-  property color background: dark ? "#202020" : "#f9f9f9"
+  // System grounds and semantic colours for each mode (Windows 11 Fluent / macOS HIG).
+  property color foreground: onMac ? (dark ? "#f5f5f7" : "#1d1d1f") : (dark ? "#f3f3f3" : "#1b1b1b")
+  property color background: onMac ? (dark ? "#1e1e1e" : "#ffffff") : (dark ? "#202020" : "#f9f9f9")
   property color accent: sys.accent
-  property color urgent: dark ? "#ff99a4" : "#c42b1c"
-  property color warning: dark ? "#fce100" : "#9d5d00"
-  property color muted: dark ? "#9a9a9a" : "#6b6b6b"
+  property color urgent: onMac ? (dark ? "#ff6961" : "#d70015") : (dark ? "#ff99a4" : "#c42b1c")
+  property color warning: onMac ? (dark ? "#ffd426" : "#a05a00") : (dark ? "#fce100" : "#9d5d00")
+  property color muted: onMac ? (dark ? "#98989d" : "#6e6e73") : (dark ? "#9a9a9a" : "#6b6b6b")
 
   readonly property var shellValues: ({})
 

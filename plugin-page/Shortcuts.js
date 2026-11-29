@@ -19,11 +19,12 @@
 // no action can be moved onto them and take typing away.
 .pragma library
 
-// On Windows the host stands in for the shell and Hyprland (windows/):
-// what the sheet says of the system is said in Windows' words there.
+// On Windows and macOS the host stands in for the shell and Hyprland:
+// what the sheet says of the system is said in that system's words there.
 var onWindows = typeof Qt !== "undefined" && Qt.platform.os === "windows"
+var onMac = typeof Qt !== "undefined" && Qt.platform.os === "osx"
 // What keeps the six keys that reach the page from outside it, by name.
-var systemName = onWindows ? "Windows" : "Hyprland"
+var systemName = onWindows ? "Windows" : onMac ? "macOS" : "Hyprland"
 
 // Where an action works. "any" is everywhere in the page; the typing ones
 // are where a bare letter has to stay a letter.
@@ -74,7 +75,7 @@ var groups = [
   { id: "margin", title: "The margin" },
   { id: "settings", title: "Settings" },
   { id: "typing", title: "Typing (the text field's own, not changeable)" },
-  { id: "system", title: onWindows ? "Outside the page (anywhere in Windows)" : "Outside the page (Hyprland)" }
+  { id: "system", title: onWindows ? "Outside the page (anywhere in Windows)" : onMac ? "Outside the page (anywhere on macOS)" : "Outside the page (Hyprland)" }
 ]
 
 // A key is global ("any") when it is about the page itself or where you
@@ -415,7 +416,7 @@ var actions = [
   { id: "exportPick", group: "export", places: ["export"], does: "Put the block in, or leave it out", keys: ["Space"] },
   { id: "exportPrevSection", group: "export", places: ["export"], does: "From a deadline: the section found before (its likelier one)", keys: ["Left"] },
   { id: "exportNextSection", group: "export", places: ["export"], does: "From a deadline: the next section found", keys: ["Right"] },
-  { id: "exportLook", group: "export", places: ["export"], does: "The look: minimal or your " + (onWindows ? "Windows colours" : "Omarchy theme"), keys: ["L"] },
+  { id: "exportLook", group: "export", places: ["export"], does: "The look: minimal or your " + (onWindows ? "Windows colours" : onMac ? "macOS colours" : "Omarchy theme"), keys: ["L"] },
   { id: "exportTitle", group: "export", places: ["export"], does: "Edit the title (Tab: on to your name; Enter: back to the blocks; Esc: as it was)", keys: ["Tab"] },
   { id: "exportWrite", group: "export", places: ["export"], does: "Write the PDF and open it", keys: ["Enter"] },
   { id: "exportClose", group: "export", places: ["export"], does: "Close it, back to the note (or the dashboard it came from)", keys: ["Esc"] },
@@ -445,16 +446,19 @@ var fixed = [
   // sends, so a new line in a message is Shift+Enter.
   { group: "typing", places: ["chat"], does: "New line in what you write", show: ["Shift+Enter"], keys: ["Shift+Enter"] },
   { group: "typing", places: ["note"], does: "Nest or un-nest the line (or every line selected)", show: ["Tab", "Shift+Tab"], keys: ["Tab", "Shift+Tab"] },
-  { group: "typing", places: ["note", "search", "chat", "switcher", "mention", "cue"], does: "Move; by word with Ctrl", show: ["Left", "Right", "Up", "Down", "Ctrl+Left", "Ctrl+Right"],
-    keys: ["Left", "Right", "Ctrl+Left", "Ctrl+Right", "Home", "End"] },
+  { group: "typing", places: ["note", "search", "chat", "switcher", "mention", "cue"],
+    does: onMac ? "Move; by word with Opt, to the line's ends with Cmd" : "Move; by word with Ctrl",
+    show: onMac ? ["Left", "Right", "Up", "Down", "Alt+Left", "Alt+Right", "Ctrl+Left", "Ctrl+Right"] : ["Left", "Right", "Up", "Down", "Ctrl+Left", "Ctrl+Right"],
+    keys: onMac ? ["Left", "Right", "Alt+Left", "Alt+Right", "Ctrl+Left", "Ctrl+Right", "Home", "End"] : ["Left", "Right", "Ctrl+Left", "Ctrl+Right", "Home", "End"] },
   // Up and down are the note's lines; a one-line box lends them out (the
   // conversation box's ↑ goes to the proposals). Reserved, not shown twice.
   { group: "typing", places: ["note"], does: "Move a line", show: [], keys: ["Up", "Down"] },
   // The note is a column of lines, not one field, so a screen at a time is
   // the editor's own (NoteEditor.pageStep, 2026-11-25).
   { group: "typing", places: ["note"], does: "A screen up or down; with Shift, selecting", show: ["PgUp", "PgDn"], keys: ["PgUp", "PgDn", "Shift+PgUp", "Shift+PgDn"] },
-  { group: "typing", places: ["note", "search", "chat", "switcher"], does: "Select, across lines too; by word with Ctrl", show: ["Shift+Left", "Shift+Right", "Shift+Up", "Shift+Down"],
-    keys: ["Shift+Left", "Shift+Right", "Shift+Up", "Shift+Down", "Ctrl+Shift+Left", "Ctrl+Shift+Right", "Shift+Home", "Shift+End", "Ctrl+Shift+Home", "Ctrl+Shift+End"] },
+  { group: "typing", places: ["note", "search", "chat", "switcher"], does: "Select, across lines too; by word with " + (onMac ? "Opt" : "Ctrl"), show: ["Shift+Left", "Shift+Right", "Shift+Up", "Shift+Down"],
+    keys: ["Shift+Left", "Shift+Right", "Shift+Up", "Shift+Down", "Ctrl+Shift+Left", "Ctrl+Shift+Right", "Shift+Home", "Shift+End", "Ctrl+Shift+Home", "Ctrl+Shift+End"]
+      .concat(onMac ? ["Alt+Shift+Left", "Alt+Shift+Right", "Ctrl+Shift+Up", "Ctrl+Shift+Down"] : []) },
   // In the note Ctrl+A climbs (NoteEditor.selectAllStep); the one-line boxes
   // take it as select all. Esc in the note lets go of a selection before it
   // closes anything, so it is shown here and reserved by "close" above.
@@ -462,8 +466,9 @@ var fixed = [
   { group: "typing", places: ["search", "chat", "switcher"], does: "Select all", show: ["Ctrl+A"], keys: ["Ctrl+A"] },
   { group: "typing", places: ["note"], does: "Let go of a selection (Esc again: close the overlay)", show: ["Esc"], keys: [] },
   { group: "typing", places: ["note", "search", "chat", "switcher"], does: "Copy, cut, paste", show: ["Ctrl+C", "Ctrl+X", "Ctrl+V"], keys: ["Ctrl+C", "Ctrl+X", "Ctrl+V"] },
-  { group: "typing", places: ["note", "search", "chat", "switcher", "strip", "mention", "cue"], does: "Delete a letter; a word with Ctrl", show: ["Backspace", "Del", "Ctrl+Backspace"],
-    keys: ["Backspace", "Del", "Ctrl+Backspace", "Ctrl+Del"] },
+  { group: "typing", places: ["note", "search", "chat", "switcher", "strip", "mention", "cue"], does: "Delete a letter; a word with " + (onMac ? "Opt" : "Ctrl"),
+    show: ["Backspace", "Del", onMac ? "Alt+Backspace" : "Ctrl+Backspace"],
+    keys: ["Backspace", "Del", "Ctrl+Backspace", "Ctrl+Del"].concat(onMac ? ["Alt+Backspace", "Alt+Del"] : []) },
   { group: "typing", places: [], does: "In a box that asks \"when?\": confirm, or leave it", show: ["Enter", "Esc"], keys: [] },
   // Every list in the page answers to the same few keys (2026-11-25, the
   // keyboard pass): the dashboard, the files, a paper's marks, the export,
@@ -543,8 +548,8 @@ function canonical(s) {
   var ctrl = false, alt = false, shift = false, meta = false
   for (var i = 0; i < parts.length - 1; i++) {
     var p = parts[i].trim().toLowerCase()
-    if (p === "ctrl" || p === "control") ctrl = true
-    else if (p === "alt") alt = true
+    if (p === "ctrl" || p === "control" || p === "cmd" || p === "command") ctrl = true
+    else if (p === "alt" || p === "opt" || p === "option") alt = true
     else if (p === "shift") shift = true
     else if (p === "super" || p === "meta" || p === "win" || p === "mod") meta = true
     else return ""
@@ -567,11 +572,27 @@ function show(seq) {
   if (parts.length === 1 && last.length === 1) last = last.toLowerCase()   // a bare letter is the letter you type
   parts[parts.length - 1] = last
   // Windows calls Super its own key's name, and says it first: Win+Alt+=
-  // (as agent/manual.py tells the agent).
+  // (as agent/manual.py tells the agent). On macOS Qt maps Cmd to Ctrl, Opt
+  // to Alt, and physical Ctrl to Super: show macOS's names (Cmd+T, Opt+↑,
+  // Ctrl+Opt+=).
   var sup = parts.indexOf("Super")
   if (onWindows && sup >= 0 && sup < parts.length - 1) parts = ["Win"].concat(parts.slice(0, sup), parts.slice(sup + 1))
+  else if (onMac && parts.length > 1) {
+    var mods = parts.slice(0, -1), mapped = []
+    if (mods.indexOf("Super") >= 0) mapped.push("Ctrl")
+    if (mods.indexOf("Ctrl") >= 0) mapped.push("Cmd")
+    if (mods.indexOf("Alt") >= 0) mapped.push("Opt")
+    if (mods.indexOf("Shift") >= 0) mapped.push("Shift")
+    parts = mapped.concat([last])
+  }
   return parts.join("+")
 }
+
+// A Mac's Cmd+W: the window put away, as every Mac app closes one, with
+// Longhand still in the menu bar (and on the overlay, the overlay). Only
+// there: elsewhere the window is closed as the system closes windows.
+if (onMac)
+  actions.push({ id: "closeWindow", group: "page", places: ["any"], does: "Put the page away (Longhand stays in the menu bar)", keys: ["Ctrl+W"] })
 
 // ------------------------------------------------------------ state
 
@@ -583,6 +604,81 @@ for (var a = 0; a < actions.length; a++) {
 }
 for (var f = 0; f < fixed.length; f++)
   for (var q = 0; q < fixed[f].keys.length; q++) fixed[f].keys[q] = canonical(fixed[f].keys[q])
+
+// macOS keeps a few keys before the page hears them (2026-11-28, the Mac
+// port). Qt calls Cmd "Ctrl" there and the Control key "Super", so Ctrl+H
+// is Cmd+H, which hides the app from its menu; Cmd+` goes to its next
+// window; F11 shows the desktop. On a Mac those actions take the Mac's own
+// keys in their place: Cmd+Shift+H is Finder's Home, Ctrl+Cmd+F the Mac's
+// full screen.
+//
+// And a Mac's text keys are its own everywhere text is written: Opt+←/→
+// by word, Cmd+←/→ to the line's ends, Cmd+↑/↓ to the note's (macText,
+// below). So what sat on them moves up a modifier, as a browser on a Mac
+// goes between its tabs with Cmd+Opt+←/→: the panes, their width, the
+// block's edges. Back and on are Cmd+[ and Cmd+], Safari's and Finder's.
+var macDefaults = {
+  today: ["Ctrl+Shift+H", "Alt+Home"],
+  code: ["Ctrl+E"],
+  pin: ["Ctrl+Super+F", "Ctrl+Alt+P"],
+  paneLeft: ["Ctrl+Alt+Left"],
+  paneRight: ["Ctrl+Alt+Right"],
+  paneWider: ["Ctrl+Alt+Shift+Left"],
+  paneNarrower: ["Ctrl+Alt+Shift+Right"],
+  linkBack: ["Ctrl+["],
+  linkForward: ["Ctrl+]"],
+  blockStart: ["Ctrl+Alt+Up"],
+  blockEnd: ["Ctrl+Alt+Down"],
+  selectBlockStart: ["Ctrl+Alt+Shift+Up"],
+  selectBlockEnd: ["Ctrl+Alt+Shift+Down"],
+  noteStart: ["Ctrl+Up", "Ctrl+Home"],
+  noteEnd: ["Ctrl+Down", "Ctrl+End"]
+}
+// What macOS does with a key itself, for the sheet to refuse it there.
+var macOwn = {
+  "Ctrl+H": "hides Longhand",
+  "Ctrl+Alt+H": "hides the other apps",
+  "Ctrl+Q": "quits Longhand",
+  "Ctrl+M": "puts the window in the Dock",
+  "Ctrl+`": "goes to Longhand's next window",
+  "Ctrl+Tab": "switches apps",
+  "Ctrl+Space": "opens Spotlight",
+  "Ctrl+Alt+Space": "searches in Finder",
+  "Ctrl+Alt+Esc": "force quits apps",
+  "Ctrl+Alt+D": "shows or hides the Dock",
+  "Ctrl+Super+Q": "locks the screen",
+  "Ctrl+Super+Space": "opens the emoji picker",
+  "F11": "shows the desktop"
+}
+for (var mk in macDefaults)
+  for (var mq = 0; mq < macDefaults[mk].length; mq++) macDefaults[mk][mq] = canonical(macDefaults[mk][mq])
+var macOwnKeys = {}
+for (var mo in macOwn) macOwnKeys[canonical(mo)] = macOwn[mo]
+if (onMac)
+  for (var md in macDefaults) if (byId[md]) byId[md].keys = macDefaults[md].slice()
+
+// A key in the note's text, in the words the note's editor reads it in
+// (NoteEditor.key): there Ctrl+←/→ is a word, Home/End a line's ends,
+// Ctrl+Shift+Home/End the note's. On a Mac (or with `mac`) the Mac's own
+// keys are given in those words — Opt+←/→ and Opt+⌫ by word, Cmd+←/→ to
+// the line's ends, Cmd+Shift+↑/↓ selecting to the note's — as an object
+// that stands in for the event; any other key is the event itself.
+// Cmd+↑/↓ alone are the actions noteStart and noteEnd (macDefaults).
+var LEFT = 0x01000012, UP = 0x01000013, RIGHT = 0x01000014, DOWN = 0x01000015
+var HOME = 0x01000010, END = 0x01000011, BACKSPACE = 0x01000003, DELETE = 0x01000007
+function macText(event, mac) {
+  if (!(mac === undefined ? onMac : mac)) return event
+  var k = event.key, m = event.modifiers
+  var cmd = !!(m & CTRL), opt = !!(m & ALT), ctl = !!(m & META), shift = m & SHIFT
+  if (ctl || (cmd && opt)) return event
+  var key = k, mods = -1
+  if (opt && (k === LEFT || k === RIGHT || k === BACKSPACE || k === DELETE)) mods = CTRL | shift
+  else if (cmd && (k === LEFT || k === RIGHT)) { key = k === LEFT ? HOME : END; mods = shift }
+  else if (cmd && shift && (k === UP || k === DOWN)) { key = k === UP ? HOME : END; mods = CTRL | SHIFT }
+  if (mods < 0) return event
+  return { key: key, modifiers: (m & ~(CTRL | ALT | SHIFT)) | mods, text: "", isAutoRepeat: !!event.isAutoRepeat,
+           count: 1, accepted: false, macFrom: event }
+}
 
 var changed = {}   // id → [keys], only what differs from the action's own
 
@@ -708,6 +804,8 @@ function check(id, seq) {
   var taken = []
   for (var s = 0; s < seqs.length; s++) {
     var cur = seqs[s]
+    if (onMac && macOwnKeys[cur] !== undefined)
+      return { ok: false, reason: show(cur) + " is macOS's own: it " + macOwnKeys[cur], taken: [] }
     var parts = cur.split("+")
     var bare = parts.length === 1 || (parts.length === 2 && parts[0] === "Shift")
     var printable = parts[parts.length - 1].length === 1 || parts[parts.length - 1] === "Space" || parts[parts.length - 1] === "Plus"

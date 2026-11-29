@@ -13,7 +13,7 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-POMO = ROOT / "cli" / "pomo"
+POMO = ROOT / "cli" / ("pomo.py" if sys.platform == "darwin" else "pomo")
 CHECK = ROOT / "cli" / "longhand-check"
 failures = 0
 

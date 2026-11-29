@@ -532,9 +532,14 @@ function continuation(row) {
 // "ação", "Übung" and "año" are one word each.
 var SEP_RE = /[\s.,;:!?()\[\]{}"'`<>\/\\|@#*_~=+–—-]/
 
-function wordStep(text, col, dir) {
+// With `ends`, forward lands at the end of the word, as Opt+→ does on a
+// Mac (Shortcuts.js macText), not at the start of the next one.
+function wordStep(text, col, dir, ends) {
   var i = col
-  if (dir > 0) {
+  if (dir > 0 && ends) {
+    while (i < text.length && SEP_RE.test(text.charAt(i))) i++
+    while (i < text.length && !SEP_RE.test(text.charAt(i))) i++
+  } else if (dir > 0) {
     while (i < text.length && !SEP_RE.test(text.charAt(i))) i++
     while (i < text.length && SEP_RE.test(text.charAt(i))) i++
   } else {

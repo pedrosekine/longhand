@@ -41,7 +41,7 @@ to your own Claude plan, or the Codex CLI signed in to your own ChatGPT plan
 
 ```bash
 tools/install --restart   # symlinks CLIs, scaffolds config.json + launcher, installs plugins, runs `longhand-agent install` & `tools/doctor`
-                          # (--vault PATH writes the vault into a config it makes; on Windows: windows/README.md)
+                          # (--vault PATH writes the vault into a config it makes; Windows: windows/README.md; macOS: macos/README.md)
 # then edit "vault" in ~/.config/longhand/config.json if newly created, and add
 # {"id":"longhand.page"}, {"id":"longhand.pomo"}, {"id":"longhand.deadline"} to plugins[] in ~/.config/omarchy/shell.json
 tools/doctor              # verify config, vault, CLIs, model programs, plugins, and optional tools (pandoc/xelatex/poppler/gitleaks/OCR)
@@ -311,13 +311,18 @@ live page test runs after them, alone. Each file also runs alone
 (`python3 tests/test_check.py`).
 
 On GitHub the offscreen suite runs on every push to `main` and every pull
-request (`.github/workflows/tests.yml`), in an Arch container and on
-Windows. Two things are not run on Arch, for want of a desktop:
+request (`.github/workflows/tests.yml`), in an Arch container, on
+Windows and on macOS. Two things are not run on Arch, for want of a desktop:
 `test_popup` and the live page test in Quickshell. Run those on a machine
 with Hyprland before a change to the bar's widgets or the page lands. The
-live page test does run on GitHub's Windows machine, over the Windows host
-(`python tests/page/run.py --host qt`, offscreen; `windows/README.md`): the
-same checks, on Windows' processes, files and paths, not in Quickshell.
+live page test does run on GitHub's Windows and macOS machines, over the
+host that stands in for Quickshell there (`python tests/page/run.py --host
+qt`, offscreen; `windows/README.md`, `macos/README.md`): the same checks, on
+those systems' processes, files and paths, not in Quickshell. On a Mac the
+QML tests also take the Mac's own keys (`tst_shortcuts.qml`,
+`tst_editor.qml`: Cmd is Qt's Ctrl there, Opt a word), and
+`test_macos_shell.py` drives AppKit itself (the app menu's name, the Dock's
+click) in a cocoa app of its own, with no window.
 
 **Every test runs beside the others**, so a new one keeps to itself:
 

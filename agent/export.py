@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import tomllib
 from pathlib import Path
@@ -32,7 +33,9 @@ LOOKS = ("minimal", "omarchy")
 # one. Then the faces a machine may have, the static Segoe UI on Windows.
 OWN_FACE = "Adwaita Sans"
 OWN_CUTS = Path(__file__).resolve().parent.parent / "plugin-page" / "fonts"
-FONTS = ("Inter", "Noto Sans", "iA Writer Quattro S", "iA Writer Duo S") + (("Segoe UI",) if os.name == "nt" else ())
+FONTS = ("Inter", "Noto Sans", "iA Writer Quattro S", "iA Writer Duo S") + (
+    ("Segoe UI",) if os.name == "nt" else ("SF Pro Text", "Helvetica Neue") if sys.platform == "darwin" else ()
+)
 COLORS = Path.home() / ".local" / "state" / "omarchy" / "current" / "theme" / "colors.toml"
 
 LINK_LINE = re.compile(r"^\[\[[^\]\n]*\|agent\]\]$")
@@ -322,8 +325,27 @@ def theme_colors(path: Path = COLORS) -> dict:
     try:
         raw = tomllib.loads(path.read_text())
     except (OSError, ValueError):
-        return windows_colors() if os.name == "nt" and path == COLORS else {}
+        if path == COLORS:
+            if os.name == "nt":
+                return windows_colors()
+            if sys.platform == "darwin":
+                return macos_colors()
+        return {}
     return {k: v.lstrip("#") for k, v in raw.items() if isinstance(v, str) and re.fullmatch(r"#?[0-9A-Fa-f]{6}", v)}
+
+
+def macos_colors() -> dict:
+    """macOS's light or dark and accent under a theme's names (macos/palette.py)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "longhand_macos_palette", Path(__file__).resolve().parent.parent / "macos" / "palette.py")
+    try:
+        palette = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(palette)
+        got = palette.theme()
+    except (OSError, ImportError, AttributeError):
+        return {}
+    return {k: v.lstrip("#") for k, v in got.items()}
 
 
 def windows_colors() -> dict:
@@ -404,15 +426,50 @@ def _win_fonts() -> set[str]:
     return out
 
 
+def _macos_fonts() -> set[str]:
+    """Installed font family names on macOS via CoreText (no fc-list required)."""
+    if sys.platform != "darwin":
+        return set()
+    import ctypes
+    try:
+        ct = ctypes.CDLL("/System/Library/Frameworks/CoreText.framework/CoreText")
+        cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+        ct.CTFontManagerCopyAvailableFontFamilyNames.argtypes = ()
+        ct.CTFontManagerCopyAvailableFontFamilyNames.restype = ctypes.c_void_p
+        cf.CFArrayGetCount.argtypes = (ctypes.c_void_p,)
+        cf.CFArrayGetCount.restype = ctypes.c_long
+        cf.CFArrayGetValueAtIndex.argtypes = (ctypes.c_void_p, ctypes.c_long)
+        cf.CFArrayGetValueAtIndex.restype = ctypes.c_void_p
+        cf.CFStringGetCString.argtypes = (ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_uint32)
+        cf.CFStringGetCString.restype = ctypes.c_bool
+        cf.CFRelease.argtypes = (ctypes.c_void_p,)
+        cf.CFRelease.restype = None
+        arr = ct.CTFontManagerCopyAvailableFontFamilyNames()
+        if not arr:
+            return set()
+        out: set[str] = set()
+        try:
+            buf = ctypes.create_string_buffer(512)
+            for i in range(cf.CFArrayGetCount(arr)):
+                s = cf.CFArrayGetValueAtIndex(arr, i)
+                if s and cf.CFStringGetCString(s, buf, len(buf), 0x08000100):
+                    out.add(buf.value.decode("utf-8", "replace"))
+        finally:
+            cf.CFRelease(arr)
+        return out
+    except OSError:
+        return set()
+
+
 def installed_fonts() -> set[str]:
     """Font families installed on this machine: fc-list where available,
-    falling back to the Windows Fonts registry when fc-list is absent."""
+    falling back to CoreText on macOS or the Fonts registry on Windows."""
     try:
         have = {f.strip() for f in subprocess.run(["fc-list", ":", "family"], capture_output=True, text=True,
                                                   timeout=10).stdout.replace(",", "\n").splitlines() if f.strip()}
     except (OSError, subprocess.SubprocessError):
         have = set()
-    return have or _win_fonts()
+    return have or _macos_fonts() or _win_fonts()
 
 
 def own_cuts() -> bool:

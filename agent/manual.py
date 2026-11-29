@@ -48,13 +48,16 @@ def keys(config_home: Path | None = None) -> dict[str, list[str]]:
         mine = json.loads(path.read_text()) if path.exists() else {}
         # node needs none of the XDG folders, and a version manager's shim
         # can fail when they point somewhere else (a test's state folder).
-        d = keys_guide.read(mine, env={k: v for k, v in os.environ.items() if not k.startswith("XDG_")})
+        # On a Mac the page has a Mac's keys, said in a Mac's words (Cmd+[,
+        # Ctrl+Opt+=): the manual tells the agent those.
+        d = keys_guide.read(mine, env={k: v for k, v in os.environ.items() if not k.startswith("XDG_")},
+                            platform="osx" if sys.platform == "darwin" else None)
     except Exception:  # noqa: BLE001 — a manual without keys still answers, and says where they are
         return {}
     out = {a["id"]: a["keys"] for a in d["actions"]}
     for (aid, *_), h in zip(hyprkeys.ACTIONS, d["hypr"]):
-        # Windows calls Super its own key's name, and says it first
-        # (windows/winkeys.py keeps them there).
+        # Windows and macOS name the system modifier in their own words, first.
+        # On a Mac they come in its words already (Shortcuts.js show).
         out["sys:" + aid] = [win_first(k) for k in h["keys"]] if os.name == "nt" else h["keys"]
     return out
 
@@ -64,20 +67,28 @@ def win_first(key: str) -> str:
     return "Win+" + key.replace("Super+", "", 1) if "Super+" in key else key
 
 
-SYSTEM = "windows" if os.name == "nt" else "omarchy"
-OS_WORDS = re.compile(r"\{os:([^{}|]*)\|([^{}|]*)\}")
+SYSTEM = "windows" if os.name == "nt" else "macos" if sys.platform == "darwin" else "omarchy"
+OS_WORDS = re.compile(r"\{os:([^{}|]*)\|([^{}|]*)(?:\|([^{}|]*))?\}")
 
 
 def render(text: str, k: dict[str, list[str]], system: str = SYSTEM) -> str:
     """The manual as this student reads it: their keys, and the words for
-    the system it runs on ({os:Omarchy's|Windows'})."""
+    the system it runs on ({os:Omarchy's|Windows'|macOS'})."""
     def one(m):
         ks = k.get(m.group(1))
         if not ks:
-            return "(its key: see the keys list)" if k else "(a key: see the keys list, Ctrl+/)"
+            return "(its key: see the keys list)" if k else f"(a key: see the keys list, {'Cmd' if system == 'macos' else 'Ctrl'}+/)"
         return " or ".join(f"`` {x} ``" if "`" in x else f"`{x}`" for x in ks[:2])
+
+    def pick_os(m):
+        if system == "windows":
+            return m.group(2)
+        if system == "macos":
+            return m.group(3) if m.group(3) is not None else m.group(2)
+        return m.group(1)
+
     text = re.sub(r"<!--.*?-->\n*", "", text, flags=re.S)
-    text = OS_WORDS.sub(lambda m: m.group(2) if system == "windows" else m.group(1), text)
+    text = OS_WORDS.sub(pick_os, text)
     return re.sub(r"\{key:([\w:]+)\}", one, text)
 
 

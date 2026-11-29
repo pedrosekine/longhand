@@ -131,10 +131,11 @@ Item {
   id: root
 
   property string omarchyPath: Quickshell.env("OMARCHY_PATH")
-  // On Windows the host stands in for the shell (windows/): what the page
-  // says of the system, it says in Windows' words there.
+  // On Windows and macOS the host stands in for the shell: what the page
+  // says of the system, it says in that system's words there.
   readonly property bool onWindows: Sc.onWindows
-  readonly property string themeName: onWindows ? "Windows colours" : "Omarchy theme"
+  readonly property bool onMac: Sc.onMac
+  readonly property string themeName: onWindows ? "Windows colours" : onMac ? "macOS colours" : "Omarchy theme"
   property var shell: null
   property var manifest: null
 
@@ -3114,10 +3115,10 @@ Item {
     root.used("edit-menu", "note")
     var sel = editor.hasSelection(), ro = editor.readOnly
     editMenu.openAt(editor, x, y, [
-      { text: "Cut", key: "Ctrl+X", enabled: sel && !ro, run: function () { editor.editAct(Qt.Key_X) } },
-      { text: "Copy", key: "Ctrl+C", enabled: sel, run: function () { editor.editAct(Qt.Key_C) } },
-      { text: "Paste", key: "Ctrl+V", enabled: !ro && editor.pasteText() !== "", run: function () { editor.editAct(Qt.Key_V) } },
-      { text: "Select more", key: "Ctrl+A", run: function () { editor.editAct(Qt.Key_A) } }
+      { text: "Cut", key: Sc.show("Ctrl+X"), enabled: sel && !ro, run: function () { editor.editAct(Qt.Key_X) } },
+      { text: "Copy", key: Sc.show("Ctrl+C"), enabled: sel, run: function () { editor.editAct(Qt.Key_C) } },
+      { text: "Paste", key: Sc.show("Ctrl+V"), enabled: !ro && editor.pasteText() !== "", run: function () { editor.editAct(Qt.Key_V) } },
+      { text: "Select more", key: Sc.show("Ctrl+A"), run: function () { editor.editAct(Qt.Key_A) } }
     ])
   }
   function copyChatSelection(event, box) {
@@ -3818,6 +3819,7 @@ Item {
   function anywhereKey(event) {
     if (root.editMenuKey(event)) return true
     root.keysTook(event)   // every pane's keys come through here first
+    if (Sc.hit(event, "closeWindow")) { root.putAway(); return true }
     if (Sc.hit(event, "zoomIn")) { root.zoomBy(1); return true }
     if (Sc.hit(event, "zoomOut")) { root.zoomBy(-1); return true }
     if (Sc.hit(event, "zoomReset")) { root.setZoom(1); return true }
@@ -4112,7 +4114,7 @@ Item {
   // (cursor:hide_on_key_press), so a warp there was seen as the pointer
   // jumping by itself. Settings → The pointer still turns it on.
   readonly property string pointerMode: ["panes", "every", "off"].indexOf(root.settingsData.pointer) >= 0 ? root.settingsData.pointer
-    : root.onWindows ? "off" : "panes"
+    : (root.onWindows || root.onMac) ? "off" : "panes"
   property var marks: ({})          // pane -> the item selected in it, as rows say (`selected`)
   property real handMovedAt: 0      // the student's own pointer, last moved
   property real warpedAt: 0
@@ -4168,7 +4170,15 @@ Item {
   function ctrlKey(id) {
     root.keysVersion
     var ks = Sc.keysOf(id)
-    for (var i = 0; i < ks.length; i++) if (ks[i].indexOf("Ctrl+") === 0) return Sc.show(ks[i]).substring(5)
+    for (var i = 0; i < ks.length; i++) if (ks[i].indexOf("Ctrl+") === 0) {
+      // The rest after Ctrl (Cmd on a Mac), in the system's words: with
+      // modifiers of its own, shown as they are (Ctrl+Cmd+F leaves Ctrl+F);
+      // a key alone, as it shows after the modifier (L, +).
+      var rest = ks[i].substring(5)
+      if (rest.split("+").length > 1 && rest.indexOf("Plus") < 0) return Sc.show(rest)
+      var shown = Sc.show(ks[i])
+      return shown.substring(shown.indexOf("+") + 1)
+    }
     return ""
   }
   // What Ctrl does here that no badge shows, most used first.
@@ -4447,6 +4457,16 @@ Item {
     root.close()
     if (root.shell && typeof root.shell.hide === "function")
       root.shell.hide((root.manifest && root.manifest.id) || "longhand.page")
+  }
+
+  // Cmd+W on a Mac (Shortcuts.js closeWindow): the overlay goes, or the
+  // window does, as its close button closes it; Longhand stays running.
+  function putAway() {
+    if (root.overlayOpen) { root.dismiss(); return }
+    if (!root.windowOpen) return
+    root.stopListening()
+    root.flush()
+    root.windowOpen = false
   }
 
   function raiseWindow() {
@@ -6371,6 +6391,7 @@ Item {
     if (row.kind === "fixed") {
       root.keysNote = row.where === Sc.systemName
         ? (Sc.onWindows ? "Windows' key, not the page's: the row above lets the page keep it"
+           : Sc.onMac ? "macOS's key, not the page's: the row above lets the page keep it"
            : "Hyprland's key, not the page's: the row above lets the page keep it, or change it in your Hyprland bindings (~/.config/hypr/bindings.lua)")
         : "The text field's own key: it stays, so writing works the same everywhere"
       return
@@ -9952,7 +9973,14 @@ Item {
     var gone = out.cancelled || [], back = out.restored || [], moved = out.renumbered || []
     // Ctrl+Z is offered only when this page's own edit took every line away.
     var here = gone.length > 0 && gone.every(function (c) { return !!root.goneHere[String(c.id)] })
-    root.goneHere = ({})
+    // Only what this check answered for is let go: a check already running
+    // when the page took a line away reads the note from before, and once
+    // cleared everything, so the check after it, which found the line
+    // gone, no longer knew the page had taken it and offered no Ctrl+Z
+    // (2026-11-28, the Mac's slower start of a Python).
+    var left = Object.assign({}, root.goneHere)
+    gone.concat(back).forEach(function (c) { delete left[String(c.id)] })
+    root.goneHere = left
     var undo = here ? " · " + root.keyName("undo") + " brings it back" : ""
     if (moved.length === 1) root.showHint("“" + moved[0].title + "” and “" + moved[0].kept + "” had one number from two machines: each has its own now")
     else if (moved.length > 1) root.showHint(moved.length + " deadlines had another's number from another machine: each has its own now")
@@ -11495,7 +11523,7 @@ Item {
     // Hyprland tiles it; Windows opens it at this size the first time,
     // wide enough for the note and one pane beside it (2026-11-27: at 680
     // the chat opened over a note at its floor).
-    implicitWidth: Style.space(root.onWindows ? 1100 : 680)
+    implicitWidth: Style.space((root.onWindows || root.onMac) ? 1100 : 680)
     implicitHeight: Style.space(900)
     minimumSize: Qt.size(Style.space(360), Style.space(300))
     onVisibleChanged: {

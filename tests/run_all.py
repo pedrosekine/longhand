@@ -47,6 +47,7 @@ TESTS = ROOT / "tests"
 QMLTEST = "/usr/lib/qt6/bin/qmltestrunner"
 LAST_FAILED = TESTS / ".last-failed"
 WINDOWS = os.name == "nt"
+MACOS = sys.platform == "darwin"
 
 # Files that test what Windows does not have, each with the reason. They are
 # named and passed over there; everywhere else this is not read.
@@ -56,6 +57,23 @@ NOT_ON_WINDOWS: dict[str, str] = {
     "test_popup.py": "the bar's popup, drawn by quickshell on a running Hyprland",
     "test_theme_icon.py": "tools/theme_icon.py tints the launcher's icon for an Omarchy theme",
 }
+
+NOT_ON_MACOS: dict[str, str] = {
+    "test_hyprkeys.py": "hyprkeys.py keeps Hyprland's keys for the page",
+    "test_migrate.py": "tools/migrate-to-longhand moves an omarchy-student install",
+    "test_popup.py": "the bar's popup, drawn by quickshell on a running Hyprland",
+    "test_theme_icon.py": "tools/theme_icon.py tints the launcher's icon for an Omarchy theme",
+}
+
+
+def macos_env() -> dict:
+    """Put Longhand's venv bin first on PATH so `#!/usr/bin/env python3` finds
+    Python 3.11+ (macOS's /usr/bin/python3 is 3.9) and `pomo` finds cli/pomo.py."""
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+    front = [str(pathlib.Path(sys.executable).parent)]
+    cur = [p for p in env.get("PATH", "").split(os.pathsep) if p]
+    env["PATH"] = os.pathsep.join(front + [p for p in cur if p not in front])
+    return env
 
 
 def windows_env() -> dict:
@@ -92,24 +110,24 @@ def short(path: pathlib.Path) -> str:
 
 def jobs() -> list[tuple[str, list[str], dict | None, int]]:
     """Every test the runner knows: (file, command, env, timeout)."""
-    env = windows_env() if WINDOWS else None
+    env = windows_env() if WINDOWS else macos_env() if MACOS else None
     # The port test runs the bash pomo 190 times; under Git's bash on Windows,
     # beside the other files, that is slow going.
     slow = {"test_pomo_port.py": 1800} if WINDOWS else {}
     out = [(f.name, [sys.executable, str(f)], env, slow.get(f.name, 600)) for f in sorted(TESTS.glob("test_*.py"))]
     qml_env = dict(env or os.environ, QT_QPA_PLATFORM="offscreen")
     # Qt from PySide6 brings no qmltestrunner: Qt Quick Test, from Python.
-    runner = [sys.executable, str(TESTS / "windows" / "qmltest.py")] if WINDOWS else [QMLTEST]
+    runner = [sys.executable, str(TESTS / "windows" / "qmltest.py")] if (WINDOWS or MACOS or not os.path.isfile(QMLTEST)) else [QMLTEST]
     out += [(f.name, [*runner, "-input", str(f)], qml_env, 600) for f in sorted(TESTS.glob("tst_*.qml"))]
     return out
 
 
 def page_job(overlay: bool) -> tuple[str, list[str], dict | None, int]:
     args = ["--overlay"] if overlay else []
-    env = windows_env() if WINDOWS else None
-    # Over the Windows host the page starts a Python for nearly everything
+    env = windows_env() if WINDOWS else macos_env() if MACOS else None
+    # Over the Windows/macOS host the page starts a Python for nearly everything
     # it asks, each slower to start than on Linux: a run takes longer there.
-    return ("page/run.py", [sys.executable, str(TESTS / "page" / "run.py"), *args], env, 2400 if WINDOWS else 900)
+    return ("page/run.py", [sys.executable, str(TESTS / "page" / "run.py"), *args], env, 2400 if (WINDOWS or MACOS) else 900)
 
 
 def run(job) -> tuple[str, bool, float, str]:
@@ -199,6 +217,11 @@ def main() -> int:
             if j[0] in NOT_ON_WINDOWS:
                 print(f"skip {j[0]}: {NOT_ON_WINDOWS[j[0]]}", flush=True)
         known = [j for j in known if j[0] not in NOT_ON_WINDOWS]
+    elif MACOS:
+        for j in known:
+            if j[0] in NOT_ON_MACOS:
+                print(f"skip {j[0]}: {NOT_ON_MACOS[j[0]]}", flush=True)
+        known = [j for j in known if j[0] not in NOT_ON_MACOS]
 
     together = [j for j in known if j[0] not in SERIAL]
     alone = [j for j in known if j[0] in SERIAL]

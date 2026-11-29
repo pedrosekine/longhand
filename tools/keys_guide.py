@@ -30,11 +30,14 @@ import hyprkeys  # noqa: E402
 JS = """
 const fs = require('fs');
 const src = fs.readFileSync(process.argv[1], 'utf8').replace('.pragma library', '');
-const m = {};
-new Function('m', src + `
-  m.groups = groups; m.places = places; m.actions = actions; m.fixed = fixed;
-  m.load = load; m.keysOf = keysOf; m.show = show; m.canonical = canonical; m.isChanged = isChanged;`)(m);
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+const m = {};
+// Qt.platform.os as the page would have it: "osx" gives a Mac's keys in a
+// Mac's words (Shortcuts.js macDefaults); none, the keys as on Omarchy.
+new Function('m', 'Qt', src + `
+  m.groups = groups; m.places = places; m.actions = actions; m.fixed = fixed;
+  m.load = load; m.keysOf = keysOf; m.show = show; m.canonical = canonical; m.isChanged = isChanged;`)(
+  m, input.os ? { platform: { os: input.os } } : undefined);
 if (input.mine) m.load(input.mine);
 process.stdout.write(JSON.stringify({
   groups: m.groups,
@@ -49,16 +52,22 @@ process.stdout.write(JSON.stringify({
 
 def system_keys():
     """The six keys from anywhere, as this machine keeps them, in hyprkeys.py's
-    words: Hyprland's, or on Windows the host's (the same six, in the same
+    words: Hyprland's, or on Windows/macOS the host's (the same six, in the same
     order)."""
     if os.name == "nt":
         sys.path.insert(0, str(ROOT / "windows"))
         import winkeys
         return winkeys.state()
+    if sys.platform == "darwin":
+        sys.path.insert(0, str(ROOT / "macos"))
+        import mackeys
+        return mackeys.state()
     return hyprkeys.state()
 
 
-def read(mine=None, env=None):
+def read(mine=None, env=None, platform=None):
+    """The keys, from Shortcuts.js: as on Omarchy, or with `platform` (Qt's
+    word for the system: "osx", "windows") as the page has them there."""
     if mine is None:
         hypr = [{"does": does, "keys": [hyprkeys.from_hypr(key)], "changed": False} for _id, does, _cmd, key in hyprkeys.ACTIONS]
     else:
@@ -66,7 +75,7 @@ def read(mine=None, env=None):
         # them, bindings.lua before) — on Windows, as Windows keeps them for
         # Longhand (windows/winkeys.py). Only read, never written.
         hypr = [{"does": a["does"], "keys": a["keys"], "changed": a["keys"] != a["own"]} for a in system_keys()["actions"]]
-    out = subprocess.run(["node", "-e", JS, str(SHORTCUTS)], input=json.dumps({"mine": mine, "hypr": hypr}),
+    out = subprocess.run(["node", "-e", JS, str(SHORTCUTS)], input=json.dumps({"mine": mine, "hypr": hypr, "os": platform}),
                          capture_output=True, text=True, check=True, env=env)
     return json.loads(out.stdout)
 

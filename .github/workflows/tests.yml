@@ -1,15 +1,15 @@
 # The offscreen suite on every push to main and every pull request
-# (README → Tests): on Arch, which is what Omarchy is, and on Windows, for
-# the host that stands in for omarchy-shell there.
+# (README → Tests): on Arch, which is what Omarchy is, and on Windows and
+# macOS, for the host that stands in for omarchy-shell there.
 #
 # Not run here, for want of a desktop: `test_popup` (the bar's popup, drawn
 # by quickshell under the installed shell on a running Hyprland), and the
 # live page test in Quickshell (`--page`, a Hyprland of its own nested in a
 # session). Those stay with a machine that has one:
 # `python3 tests/run_all.py --page`. The same live page test does run here
-# on Windows, over the Windows host (`tests/page/run.py --host qt`,
-# offscreen): the page's own logic, driven over IPC, on Windows' processes,
-# files and paths.
+# on Windows and macOS, over the host (`tests/page/run.py --host qt`,
+# offscreen): the page's own logic, driven over IPC, on those systems'
+# processes, files and paths.
 name: tests
 
 on:
@@ -168,5 +168,49 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: page-log
+          path: ${{ runner.temp }}/page.log
+          if-no-files-found: ignore
+
+  macos:
+    # As windows: the offscreen suite and the live page test, side by side,
+    # over the same Qt host (windows/) with macOS's own parts (macos/). The
+    # suite runs the QML tests in the Mac's keys (Qt.platform.os "osx") and
+    # test_macos_shell's AppKit checks in the runner's own desktop session.
+    name: macOS (${{ matrix.part }})
+    runs-on: macos-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [suite, page]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      # As macos/README.md installs it: a Python of Longhand's own with
+      # PySide6 and the launchers; gitleaks and poppler as the agent's
+      # extras, node for the halves written twice. pandoc and xelatex are
+      # left out, as on Arch: test_export says so and passes over the PDF.
+      - name: Longhand's Python and the tools the suite calls
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --quiet -e macos
+          brew install gitleaks poppler node
+          command -v gitleaks && command -v pdftotext && command -v node
+      - name: The suite
+        if: matrix.part == 'suite'
+        run: .venv/bin/python tests/run_all.py
+      - name: The page, live, over the macOS host
+        if: matrix.part == 'page'
+        env:
+          PAGE_LOG: ${{ runner.temp }}/page.log
+          LONGHAND_HOST_TRACE: "1"
+        run: .venv/bin/python -u tests/page/run.py --host qt
+      - name: What the page said, when it failed
+        if: failure() && matrix.part == 'page'
+        uses: actions/upload-artifact@v4
+        with:
+          name: page-log-macos
           path: ${{ runner.temp }}/page.log
           if-no-files-found: ignore

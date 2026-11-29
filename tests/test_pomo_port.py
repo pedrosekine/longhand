@@ -297,8 +297,12 @@ FILES = ("state.json", "deadlines.tsv", "deadlines.seq", "pomo.log")
 
 def commands_agree():
     bash = find("bash")
+    sed = find("sed")
     if not bash or not all(find(t) for t in ("sed", "awk", "sort")):
         print("skip the commands: no bash and its tools here to run cli/pomo")
+        return
+    if subprocess.run([sed, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+        print("skip the commands: cli/pomo needs GNU sed (BSD sed here; macOS runs cli/pomo.py)")
         return
     folder = pathlib.Path(tempfile.mkdtemp(prefix="pomo-port-"))
     try:

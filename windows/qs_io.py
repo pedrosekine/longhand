@@ -27,11 +27,13 @@ QML_IMPORT_NAME = "Quickshell.Io"
 QML_IMPORT_MAJOR_VERSION = 1
 
 REPO = Path(__file__).resolve().parent.parent
+MACOS = sys.platform == "darwin"
+MACOS_DIR = REPO / "macos"
 
 # What `tools/install` links into ~/.local/bin on Linux: here, by name.
 SCRIPTS = {
-    # The timer and the deadline store: bash on Omarchy, its Python twin here.
-    "pomo": REPO / "cli" / ("pomo.py" if os.name == "nt" else "pomo"),
+    # The timer and the deadline store: bash on Omarchy, its Python twin on Windows & macOS.
+    "pomo": REPO / "cli" / ("pomo.py" if (os.name == "nt" or MACOS) else "pomo"),
     "longhand-agent": REPO / "agent" / "longhand-agent",
     "longhand-check": REPO / "cli" / "longhand-check",
     "longhand-read": REPO / "cli" / "longhand-read",
@@ -108,8 +110,29 @@ def python() -> str:
 
 
 def resolve(argv: list[str]) -> tuple[str, list[str]]:
-    """The program Windows can start for a command written for Linux."""
+    """The program this host can start for a command written for Linux."""
     head, rest = argv[0], argv[1:]
+    if MACOS:
+        if head in ("python3", "python"):
+            if REWRITE_HYPRKEYS and rest and rest[0].replace("\\", "/").endswith("/plugin-page/hyprkeys.py"):
+                return sys.executable, [str(MACOS_DIR / "mackeys.py"), *rest[1:]]
+            return sys.executable, rest
+        if head == "sh" and len(rest) >= 3 and rest[0] == "-c" and "pw-play" in rest[1] and "paplay" in rest[1]:
+            return sys.executable, [str(MACOS_DIR / "play_sound.py"), rest[2]]
+        if head in SCRIPTS:
+            return sys.executable, [str(SCRIPTS[head]), *rest]
+        path = Path(head)
+        if not path.is_file() and path.name in SCRIPTS and path.parent.name == "bin":
+            return sys.executable, [str(SCRIPTS[path.name]), *rest]
+        if path.is_file():
+            try:
+                with open(path, "rb") as f:
+                    first = f.readline(200).decode("utf-8", "replace")
+            except OSError:
+                first = ""
+            if (first.startswith("#!") and "python" in first) or path.suffix.lower() == ".py":
+                return sys.executable, [str(path), *rest]
+        return head, rest
     if os.name != "nt":
         return head, rest
     if head in ("python3", "python"):
@@ -244,6 +267,17 @@ def child_environment(extra: dict | None = None) -> QProcessEnvironment:
         if GIT_BIN:
             front.append(str(GIT_BIN))
         env.insert("PATH", os.pathsep.join(front) + os.pathsep + env.value("PATH", ""))
+    elif MACOS:
+        env.insert("PYTHONUTF8", "1")
+        env.insert("PYTHONIOENCODING", "utf-8")
+        cur = [p for p in env.value("PATH", "").split(os.pathsep) if p]
+        # Never prepend REPO/cli on macOS: REPO/cli/pomo is the Linux bash script.
+        # Keep the caller's PATH order (tests put their stub bindir first), and
+        # append venv/bin + Homebrew dirs when absent so GUI-launched runs find tools.
+        back = [str(Path(sys.executable).parent), str(Path.home() / ".local" / "bin"),
+                "/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/Library/TeX/texbin"]
+        merged = cur + [p for p in back if p not in cur and os.path.isdir(p)]
+        env.insert("PATH", os.pathsep.join(merged))
     for k, v in (extra or {}).items():
         if v is None:
             env.remove(str(k))
@@ -490,7 +524,7 @@ class Process(QObject):
         if not self._command:
             self.runningChanged.emit()
             return
-        if os.name == "nt" and self._command[0] in INSIDE:
+        if (os.name == "nt" or MACOS) and self._command[0] in INSIDE:
             self._answer(INSIDE[self._command[0]])
             return
         program, args = resolve(self._command)
@@ -810,7 +844,13 @@ class FileView(QObject):
         """(text, error): the file as it is, never translated."""
         if not self._path:
             return None, FileViewError.Enum.FileNotFound
-        if os.name == "nt" and self._path.replace("\\", "/").endswith(palette.SUFFIX) and not os.path.exists(self._path):
+        if (os.name == "nt" or MACOS) and self._path.replace("\\", "/").endswith(palette.SUFFIX) and not os.path.exists(self._path):
+            if MACOS:
+                import importlib.util
+                spec = importlib.util.spec_from_file_location("longhand_macos_palette", MACOS_DIR / "palette.py")
+                mp = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mp)
+                return mp.colors_toml(), FileViewError.Enum.Success
             return palette.colors_toml(), FileViewError.Enum.Success     # Windows' own palette, under the theme's name
         for wait in (0.01, 0.02, 0.05, None):
             try:
@@ -921,11 +961,10 @@ class FileView(QObject):
             self._watcher.fileChanged.connect(lambda where: self._changed(where))
             self._watcher.directoryChanged.connect(lambda where: self._changed(where))
         self._take_up()
-        if os.name == "nt":
-            # Windows' FindFirstChangeNotification can drop an os.replace that
-            # lands right after a sibling mkstemp while Qt re-arms the watch
-            # (2026-11-24: pomo wrote done to deadlines.tsv while FileView
-            # stayed deaf). A lightweight stat check catches any dropped event.
+        if os.name == "nt" or MACOS:
+            # Windows' FindFirstChangeNotification and macOS's kqueue can drop an
+            # atomic os.replace while Qt re-arms the watch. A lightweight stat
+            # check catches any dropped event.
             if self._poll is None:
                 self._poll = QTimer(self)
                 self._poll.setInterval(500)
