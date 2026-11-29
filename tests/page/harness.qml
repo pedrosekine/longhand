@@ -74,9 +74,14 @@ ShellRoot {
       return JSON.stringify({ visible: s.visible, step: s.step, pick: s.pick, found: s.found !== null, error: s.error, signing: s.signing,
                               view: page.settingsOpen ? page.settingsView : "", said: page.sayModel(),
                               titles: s.options.map(function (o) { return o.title }),
-                              current: s.options.map(function (o) { return !!o.current }) })
+                              details: s.options.map(function (o) { return o.detail }),
+                              current: s.options.map(function (o) { return !!o.current }),
+                              explain: s.explain, filter: s.filterText, looking: s.step === "models" && s.ocModels === null })
     }
     function modelKey(k: int): string { return String(page.modelItem.setupRef.key({ key: k })) }
+    // opencode's models (2026-11-29): the filter typed into, and a key in it.
+    function modelType(t: string): void { page.modelItem.setupRef.filterText = t }
+    function modelFilterKey(k: int): string { return String(page.modelItem.setupRef.filterKey({ key: k, text: "", modifiers: 0 })) }
     // The note
     function text(): string { return page.editorItem.text }
     // A line of the note holds the window's keys (whether or not the

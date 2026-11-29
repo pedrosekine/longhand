@@ -25,6 +25,12 @@ import "Shortcuts.js" as Sc
 // own keys reach the page (Page.qml, setupKey): a pane opened over a page
 // with no notes yet had nothing to show (2026-11-29, the onboarding pass).
 //
+// opencode signed in with no model of its own (its opencode.json names
+// none, as after `opencode auth login`): taking it asks which of its models
+// (`setup models`, the providers signed in, the one just signed in first),
+// in a list typing narrows. "" ran the agent definition's own model, maybe
+// on a provider with no key (2026-11-29). Esc goes back to the model question.
+//
 // On Omarchy one more question after the config is written, when nothing
 // opens the page from anywhere yet: Longhand's Hyprland keys, kept as the
 // keys sheet's last row keeps them (hyprkeys.py adopt). macOS and Windows
@@ -67,6 +73,9 @@ FocusScope {
   property var checked: null            // `setup check` of the path typed
   property bool checking: false
   property bool binding: false          // the keys' question answered: hyprkeys.py adopt runs
+  property var ocModels: null           // `setup models`: {models, providers}; null while it looks
+  property var ocBefore: []             // opencode's providers signed in before its sign-in ran
+  property alias filterText: filterField.text
   // Hyprland's keys are Longhand's to offer only on Omarchy.
   readonly property bool hyprHere: !page.onMac && !page.onWindows
   // A word the step says first: a sign-in stopped or failed, a path that
@@ -82,9 +91,9 @@ FocusScope {
     setup.step = setup.modelOnly ? "agent" : "notes"; setup.pick = 0; setup.notes = null; setup.vault = null
     setup.obsidianToo = false; setup.model = "none"; setup.error = ""; setup.matches = []
     setup.errorFrom = ""; setup.been = false; setup.checked = null; setup.checking = false; setup.hold = ""
-    setup.binding = false
+    setup.binding = false; setup.ocModels = null
   }
-  function focusKeys() { (setup.step === "path" ? pathField : keys).forceActiveFocus() }
+  function focusKeys() { (setup.step === "path" ? pathField : setup.step === "models" && filterField.visible ? filterField : keys).forceActiveFocus() }
 
   // The model in the config now, and its route: what Settings shows as
   // chosen. "" is opencode on its agent definition's own model.
@@ -168,6 +177,8 @@ FocusScope {
         var m = models[j]
         out.push({ key: "model", m: m, current: m.route === now, title: m.label + ", on " + m.plan,
                    detail: m.route === now ? "answering now" + (setup.current !== "" ? " (" + setup.current + ")" : "")
+                       + (m.needsModel ? "; Enter picks another of its models" : "")
+                     : m.needsModel ? "signed in; Enter picks which model"
                      : m.signedIn === false
                      ? (m.signIn === "terminal" ? "not signed in yet: Enter opens a terminal for `" + m.signInCommand + "`, where you pick your provider"
                         : (m.route === "codex" ? "not signed in for Longhand yet (Longhand keeps its own Codex sign-in, apart from yours)" : "not signed in yet")
@@ -178,6 +189,20 @@ FocusScope {
         ? { key: "none", current: now === "none", title: "No model",
             detail: now === "none" ? "the agent is off now; the page works without it" : "the page works without it; the agent is off until you choose one again" }
         : { key: "none", title: "Not now", detail: "the page works without it; the agent stays off until you choose one" })
+    } else if (setup.step === "models" && setup.ocModels) {
+      // Every word typed is in the id, in any order.
+      var ids = setup.ocModels.models
+      var words = setup.filterText.toLowerCase().split(/\s+/).filter(function (w) { return w !== "" })
+      if (ids.length === 0)
+        out.push({ key: "default", id: "", current: setup.modelOnly && setup.current === "", title: "Use opencode's own default",
+                   detail: "the model Longhand's agent names for opencode, whichever provider that is" })
+      for (var q = 0; q < ids.length; q++) {
+        var low = ids[q].toLowerCase()
+        if (words.every(function (w) { return low.indexOf(w) >= 0 })) {
+          var cur = setup.modelOnly && ids[q] === setup.current
+          out.push({ key: "ocmodel", id: ids[q], current: cur, title: ids[q], detail: cur ? "answering now" : "" })
+        }
+      }
     } else if (setup.step === "keys") {
       var alongside = setup.ownKey("alongside")
       out.push({ key: "keep", title: "Keep these keys",
@@ -192,6 +217,7 @@ FocusScope {
     : setup.step === "missing" ? "No folder there yet"
     : setup.step === "daily" ? "Obsidian's daily notes"
     : setup.step === "agent" ? "Which model answers in the margin?"
+    : setup.step === "models" ? "Which of opencode's models?"
     : setup.step === "keys" ? "Open Longhand from anywhere?"
     : setup.step === "writing" ? (setup.modelOnly ? "Changing the model…" : "Setting up…")
     : setup.step === "error" ? "That did not work" : ""
@@ -228,6 +254,14 @@ FocusScope {
           + "The page works without one; each installs with the line below, in a terminal, and R looks again."
         : "The agent answers in the margin when you ask, through a program you already use, on your own plan. Nothing else is sent anywhere.")
     }
+    if (setup.step === "models") {
+      var r = setup.ocModels
+      if (!r) return "Looking for the models opencode can run…"
+      if (r.models.length === 0) return "opencode lists no models for the providers you are signed in to."
+      if (setup.options.length === 0) return "No model's name has “" + setup.filterText.trim() + "” in it."
+      return (r.providers.length ? "Those of the providers you are signed in to (" + r.providers.join(", ") + "), "
+                                 : "All that opencode lists, ") + r.models.length + " in all. Typing narrows the list."
+    }
     if (setup.step === "keys") {
       if (setup.binding) return "Writing the keys, and reloading Hyprland…"
       var st = page.hyprKeys
@@ -242,6 +276,7 @@ FocusScope {
 
   function back() {
     if (setup.signing !== "") { setup.stopSignIn(); return }
+    if (setup.step === "models") { setup.backToAgent(); return }
     if (setup.modelOnly) {
       if (setup.step === "error") { setup.step = "agent"; setup.pick = 0 }
       else if (setup.step === "agent") page.closeModel()
@@ -292,12 +327,18 @@ FocusScope {
       setup.obsidianToo = o.key === "point"
       setup.step = "agent"
     } else if (setup.step === "agent") {
+      // opencode with no model of its own: which of its models, first.
+      if (o.key === "model" && o.m.needsModel) { setup.askModels([]); return }
       if (setup.modelOnly && o.current) { setup.done(); return }      // as it is: nothing to change
       if (o.key === "model" && o.m.signedIn === false && (o.m.signIn === "login" || o.m.signIn === "terminal")) {
         setup.signIn(o.m.route)
         return
       }
       setup.choose(o.key === "model" ? o.m.model : "none")
+      return
+    } else if (setup.step === "models") {
+      if (setup.modelOnly && o.current) { setup.done(); return }
+      setup.choose(o.id)                    // "": opencode's own default, the agent definition's model
       return
     } else if (setup.step === "path" && o.key === "pick") {
       setup.pickFolder()
@@ -346,11 +387,44 @@ FocusScope {
     else setup.write()
   }
 
+  // Which of opencode's models (`setup models`): the providers in `first`
+  // (just signed in) listed first. The filter starts empty, and has the
+  // keys once the list is there.
+  function askModels(first) {
+    setup.step = "models"
+    setup.pick = 0
+    setup.ocModels = null
+    filterField.text = ""
+    keys.forceActiveFocus()
+    if (modelsProc.running) return
+    modelsProc.command = [svc.runner, "setup", "models", "--route", "opencode"].concat(first.length ? ["--first", first.join(",")] : [])
+    modelsProc.running = true
+  }
+  function modelsFound(r) {
+    setup.ocModels = r && r.models ? r : { models: [], providers: [] }
+    if (setup.step !== "models") return
+    setup.pick = 0
+    // From Settings: the model answering now picked, when it is listed.
+    for (var i = 0; i < setup.options.length; i++) if (setup.options[i].current) { setup.pick = i; break }
+    Qt.callLater(setup.focusKeys)
+  }
+  // Esc from opencode's models: the model question, opencode's row picked.
+  function backToAgent() {
+    setup.step = "agent"
+    setup.pick = 0
+    for (var i = 0; i < setup.options.length; i++)
+      if (setup.options[i].key === "model" && setup.options[i].m.route === "opencode") { setup.pick = i; break }
+    keys.forceActiveFocus()
+  }
+
   // A model program's sign-in (`setup login`): Codex and Claude Code in the
   // browser, opencode in a terminal; then what is there is found again, and
-  // the model taken if it is now signed in.
+  // the model taken if it is now signed in (opencode's: which of its
+  // models, the provider just signed in first).
   function signIn(route) {
     setup.hold = ""
+    var was = setup.found ? setup.found.models.filter(function (m) { return m.route === route })[0] : null
+    setup.ocBefore = was && was.providers ? was.providers : []
     loginProc.stopped = false
     loginProc.lastLine = ""
     loginProc.url = ""
@@ -454,12 +528,31 @@ FocusScope {
     return false
   }
 
+  // The models' filter: the list's keys are the sheet's, the rest type.
+  function filterKey(event) {
+    if (setup.modelOnly ? page.anywhereKey(event) : page.setupKey(event)) return true
+    var k = event.key
+    if (k === Qt.Key_Up || k === Qt.Key_Down || k === Qt.Key_PageUp || k === Qt.Key_PageDown || k === Qt.Key_Home
+        || k === Qt.Key_End || k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Escape || k === Qt.Key_Tab
+        || k === Qt.Key_Backtab)
+      return setup.key(event)
+    return false
+  }
+
   function key(event) {
     if (setup.signing !== "" && event.key === Qt.Key_Escape) { setup.stopSignIn(); return true }
     if (setup.step === "writing" || setup.signing !== "" || setup.checking || setup.binding) return event.key === Qt.Key_Escape
     var n = setup.options.length
     if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab) { if (n) setup.pick = (setup.pick + 1) % n; return true }
     if (event.key === Qt.Key_Up || event.key === Qt.Key_Backtab) { if (n) setup.pick = (setup.pick + n - 1) % n; return true }
+    // opencode's models can be a hundred: a page of them at a time, or the ends.
+    if (setup.step === "models" && n) {
+      var pageRows = Math.max(1, Math.floor(flick.height / Math.max(1, page.sp(36))))
+      if (event.key === Qt.Key_PageDown) { setup.pick = Math.min(n - 1, setup.pick + pageRows); return true }
+      if (event.key === Qt.Key_PageUp) { setup.pick = Math.max(0, setup.pick - pageRows); return true }
+      if (event.key === Qt.Key_Home) { setup.pick = 0; return true }
+      if (event.key === Qt.Key_End) { setup.pick = n - 1; return true }
+    }
     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
       if (setup.step === "error") {
         if (setup.errorFrom === "detect") { setup.step = setup.modelOnly ? "agent" : "notes"; setup.pick = 0; setup.detect() }
@@ -491,7 +584,13 @@ FocusScope {
         if (setup.step === "agent" && setup.signing === "" && loginProc.route !== "") {
           var ms = setup.found.models
           for (var i = 0; i < ms.length; i++)
-            if (ms[i].route === loginProc.route && ms[i].signedIn) { loginProc.route = ""; setup.choose(ms[i].model); return }
+            if (ms[i].route === loginProc.route && ms[i].signedIn) {
+              loginProc.route = ""
+              if (ms[i].needsModel)
+                setup.askModels((ms[i].providers || []).filter(function (p) { return setup.ocBefore.indexOf(p) < 0 }))
+              else setup.choose(ms[i].model)
+              return
+            }
           loginProc.route = ""
         }
         // From Settings: the row of the model answering now picked.
@@ -537,6 +636,18 @@ FocusScope {
       }
       setup.detect()
     }
+  }
+
+  Process {
+    id: modelsProc
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var r = null
+        try { r = JSON.parse(text) } catch (e) { r = null }
+        setup.modelsFound(r)
+      }
+    }
+    onExited: function (code) { if (code !== 0) setup.modelsFound(null) }
   }
 
   Process {
@@ -723,6 +834,22 @@ FocusScope {
         font.pixelSize: page.fs(Style.font.caption)
       }
 
+      // opencode's models, narrowed by what is typed; ↑↓ Enter are the list's.
+      TextField {
+        FieldMenu { page: setup.page; field: parent }
+        id: filterField
+        visible: setup.step === "models" && !!setup.ocModels && setup.ocModels.models.length > 0
+        width: parent.width
+        placeholderText: "part of a model's name"
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.body)
+        foreground: page.foreground
+        onTextChanged: if (setup.step === "models") { setup.pick = 0; flick.contentY = 0 }
+        Keys.priority: Keys.BeforeItem
+        Keys.onPressed: function (event) { if (setup.filterKey(event)) event.accepted = true }
+      }
+
       Item { width: 1; height: page.sp(4) }
 
       Repeater {
@@ -768,6 +895,7 @@ FocusScope {
               font.pixelSize: page.fs(Style.font.body)
             }
             Text {
+              visible: text !== ""             // opencode's models: a line each
               width: parent.width
               textFormat: Text.PlainText
               wrapMode: Text.WordWrap
@@ -826,6 +954,8 @@ FocusScope {
           : setup.signing !== "" ? "Esc stops waiting"
           : setup.step === "writing" || setup.binding ? ""
           : setup.step === "keys" ? "↑↓ choose · Enter takes it · Esc not now"
+          : setup.step === "models" ? (filterField.visible ? "↑↓ choose · type to narrow · Enter takes it · Esc back"
+                                       : setup.ocModels ? "Enter takes it · Esc back" : "Esc back")
           : "↑↓ choose · Enter takes it" + (setup.step === "notes" || setup.step === "agent" ? " · R looks again" : "")
             + (setup.step === "notes" ? (page.overlayOpen ? " · Esc closes" : "") : " · Esc back")
         color: page.faint

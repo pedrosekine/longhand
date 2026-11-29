@@ -127,7 +127,8 @@ The details:
   [opencode](https://opencode.ai) with one model key, Claude Code signed in
   to your own Claude plan, or the Codex CLI signed in to your own ChatGPT
   plan (below). One not signed in yet signs in from the page: Codex and
-  Claude Code in the browser, opencode in a terminal it opens. Not now is
+  Claude Code in the browser, opencode in a terminal it opens; an opencode
+  whose own config names no model is asked which of its models. Not now is
   never for good: Settings → The agent → the model asks again (and changes
   only `model`, a copy kept as `config.json.bak`).
 - **Your vault's daily notes** are kept as Obsidian has them, except daily

@@ -7082,6 +7082,13 @@ def cmd_setup(args) -> int:
     if args.what == "pick":
         print(json.dumps({"path": firstrun.pick_folder()}))
         return 0
+    if args.what == "models":
+        # Only opencode's: Claude Code and Codex are named by the route.
+        if (args.route or "opencode") != "opencode":
+            raise Fail("setup models lists opencode's models only (--route opencode)")
+        first = [p.strip() for p in args.first.split(",") if p.strip()]
+        print(json.dumps(firstrun.opencode_models(first=first)))
+        return 0
     if args.what == "login":
         route = args.route or "codex"
         m = next((m for m in firstrun.find_models() if m["route"] == route), None)
@@ -7279,7 +7286,7 @@ def main(argv: list[str]) -> int:
     p.add_argument("--tag", required=True)
     p.add_argument("--name", default="", help="its name; the tag when left out")
     p = sub.add_parser("setup", help="the first run: detect, write the config, sign in; the model changed later")
-    p.add_argument("what", choices=("detect", "check", "write", "login", "model", "complete", "pick"))
+    p.add_argument("what", choices=("detect", "check", "write", "login", "model", "models", "complete", "pick"))
     p.add_argument("--vault", default="")
     p.add_argument("--create", action="store_true", help="make the notes folder")
     p.add_argument("--daily-dir", default="")
@@ -7287,7 +7294,8 @@ def main(argv: list[str]) -> int:
     p.add_argument("--template", default="")
     p.add_argument("--model", default=None, help='a model as the config names one; "none": the agent off')
     p.add_argument("--obsidian", action="store_true", help="point Obsidian's daily notes there too")
-    p.add_argument("--route", default="", choices=("", "codex", "claude", "opencode"), help="login: whose sign-in (codex when left out)")
+    p.add_argument("--route", default="", choices=("", "codex", "claude", "opencode"), help="login: whose sign-in (codex when left out); models: opencode")
+    p.add_argument("--first", default="", help="models: providers to list first, comma-separated (the ones just signed in)")
     p.add_argument("--path", default="", help="complete: the path as typed")
     p = sub.add_parser("stats")
     p.add_argument("--days", default="14")
