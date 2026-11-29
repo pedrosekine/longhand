@@ -4466,6 +4466,14 @@ def checks() -> int:
         p.call("summon", json.dumps({"open": (elsewhere / "photo.jpg").as_posix()}))
         check(p.wait(lambda: "not a PDF or a note" in p.call("hint")) and fl()["filePath"] == (elsewhere / "Draft.md").as_posix(),
               f"…anything else is not opened, and that is said ({p.call('hint')!r})")
+        # Put away, the paper in the middle is let go of (2026-11-29: its
+        # document and pictures stayed loaded until the page opened again).
+        p.call("summon", json.dumps({"shape": "alongside", "open": str(course / "Reading.pdf")}))
+        check(p.wait(lambda: pd()["shown"] and pd()["ready"]), f"…(the PDF open again) ({pd()})")
+        p.call("closeAll")
+        check(p.wait(lambda: json.loads(p.call("pane"))["pdf"] == "" and not pd()["shown"]),
+              f"a PDF put away with the page is let go of ({json.loads(p.call('pane'))['pdf']!r})")
+        p.open_fresh()
         p.call("openFile", "Studies/Course A/Reading.pdf", "false")
         check(p.wait(lambda: pd()["shown"] and pd()["ready"] and pd()["pages"] == 1 and pd()["label"] == "Reading"),
               f"a PDF opens in the note's place, read and named ({pd()})")
@@ -5220,7 +5228,12 @@ def checks() -> int:
             d = pd()
             seen.append((round(d["x"], 1), round(d["centredX"], 1), d["at"]["page"], d["at"]["frac"]))
         check(p.wait(lambda: pd()["at"]["page"] == 1 and pd()["at"]["frac"] < 0.02), f"End: the last page's top ({pd()['at']})")
-        check(any(pg == 0 and fr > 0.05 for _, _, pg, fr in seen), f"…glided to, not jumped ({seen[:8]})")
+        # …and with the shell's Reduce Motion on (Hyprland's animations off,
+        # as on this test's own desktop) it is a jump, as every glide is then.
+        if p.call("reduceMotion") == "true":
+            check(not any(pg == 0 and fr > 0.05 for _, _, pg, fr in seen[1:]), f"…jumped, motion reduced ({seen[:8]})")
+        else:
+            check(any(pg == 0 and fr > 0.05 for _, _, pg, fr in seen), f"…glided to, not jumped ({seen[:8]})")
         check(all(abs(x - c) < 2 for x, c, _, _ in seen), f"…the page centred all the way ({seen[:8]})")
         p.call("pdfKey", KEY_HOME, 0)
         p.wait(lambda: pd()["at"]["page"] == 0 and pd()["at"]["frac"] < 0.02)

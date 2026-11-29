@@ -430,6 +430,8 @@ Item {
   property bool windowOpen: false
   readonly property bool opened: overlayOpen          // what the shell's toggle asks
   readonly property bool showing: overlayOpen || windowOpen
+  // The window in full screen (a Mac's Window menu says Exit, not Enter).
+  readonly property bool windowFullScreen: windowOpen && win.visibility === Window.FullScreen
   readonly property bool alongside: !overlayOpen      // where the sheet is drawn
   // The window in front, with the keys (read through the content's
   // attached Window, as `content` does: Quickshell's FloatingWindow has no
@@ -3827,6 +3829,15 @@ Item {
       root.ctrlLetGo()
       root.flushUsage()
       if (root.countKeys()) root.writeTaught()
+    }
+    // Put away, the paper in the middle is let go of: its place kept, its
+    // document and its pages' pictures unloaded (PdfPane's loader), not
+    // held until the page opens again — which starts on the note anyway
+    // (open, `fresh`). 2026-11-29: a PDF put away with the page kept
+    // Longhand at its PDF-open size.
+    if (!root.showing && root.pdfRel !== "") {
+      pdfPane.keep()
+      root.pdfRel = ""
     }
   }
 
@@ -11794,7 +11805,7 @@ Item {
       // Recentring for a pane slides, quickly. The width snaps: text
       // reflowing every frame reads as shaking. While the pane's edge is
       // dragged the note follows the hand directly, with no lag behind it.
-      Behavior on x { enabled: root.paneLive <= 0; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+      Behavior on x { enabled: root.paneLive <= 0; NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
       height: root.alongside ? content.height : content.height - root.sheetMargin * 2
       radius: root.alongside ? 0 : root.overlayRadius
       color: root.sheetColor

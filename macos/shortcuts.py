@@ -451,10 +451,8 @@ def write_app_bundle() -> Path:
         "CFBundleIconFile": "longhand.icns",
         "NSHighResolutionCapable": True,
         "LSMinimumSystemVersion": "13.0",
-        # No App Nap: with every window put away its timers would be put
-        # off, and the menu bar's minutes and the session's bell come late
-        # (cocoa.stay_awake says the same at start).
-        "NSAppSleepDisabled": True,
+        # No NSAppSleepDisabled: macOS may nap Longhand while no timer
+        # session runs; one running keeps it awake (cocoa.stay_awake).
         # The venv this app was made from: `longhand` from that venv goes
         # through the app (longhand_launch.through_app).
         "LonghandVenv": sys.prefix,
@@ -537,6 +535,9 @@ def set_autostart(on: bool) -> None:
         "EnvironmentVariables": env,
         "StandardOutPath": str(logs / "longhand.log"),
         "StandardErrorPath": str(logs / "longhand.log"),
+        # Whose it is, for System Settings → General → Login Items &
+        # Extensions: Longhand, with its icon, not an unnamed item to allow.
+        "AssociatedBundleIdentifiers": [BUNDLE_ID],
     }
     tmp = plist.with_name(plist.name + ".tmp")
     tmp.write_bytes(plistlib.dumps(data))

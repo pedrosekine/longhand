@@ -211,6 +211,8 @@ ShellRoot {
     }
     function mentionPick(i: int, shift: bool): void { page.mentionFocus = i; page.acceptMention(shift) }
     function hint(): string { return page.hint }
+    // The shell's Reduce Motion (Omarchy's: Hyprland's animations off, as on the test's own desktop).
+    function reduceMotion(): bool { return Commons.Style.reduceMotion === true }
     function clearHint(): void { page.hint = "" }
     // Hover hints (docs/hints.md): the hand on the mouse, and a click's key named.
     function handOn(): bool { return page.handOn }

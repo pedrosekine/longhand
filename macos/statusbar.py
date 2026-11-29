@@ -151,7 +151,7 @@ class Items:
                 if symbol:
                     image = m(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(
                         cocoa._cls(b"NSImage"), sel(b"imageWithSystemSymbolName:accessibilityDescription:"),
-                        cocoa._nsstring(symbol), cocoa._nsstring(which))
+                        cocoa._nsstring(symbol), cocoa._nsstring(NAMES.get(which, which)))
                     if image:
                         m(None, ctypes.c_bool)(image, sel(b"setTemplate:"), True)
                 m(None, ctypes.c_void_p)(button, sel(b"setImage:"), image or None)
@@ -161,6 +161,10 @@ class Items:
                 m(None, ctypes.c_bool)(button, sel(b"setAppearsDisabled:"), bool(faded))
             if tip != before[4]:
                 m(None, ctypes.c_void_p)(button, sel(b"setToolTip:"), cocoa._nsstring(tip) if tip else None)
+                # What VoiceOver says of it: what it says now, as the tip
+                # does ("Longhand timer · Focus 24:59"), not the symbol's name.
+                m(None, ctypes.c_void_p)(button, sel(b"setAccessibilityLabel:"),
+                                         cocoa._nsstring(tip or NAMES.get(which, which)))
             self.shown[which] = now
             return True
         except Exception as e:  # noqa: BLE001 — the menu bar must not take Longhand down
@@ -189,6 +193,13 @@ class Items:
         return m(ctypes.c_void_p)(text, sel(b"autorelease"))
 
     # ------------------------------------------------------------ where
+    def highlight(self, which: str, on: bool) -> None:
+        """Drawn pressed while its card is open, as a menu bar item is while
+        its own menu or popover is."""
+        button = self.buttons.get(which)
+        if button:
+            cocoa._msg(None, ctypes.c_bool)(button, cocoa._sel(b"highlight:"), bool(on))
+
     def visible(self, which: str) -> bool:
         """False once the person has Cmd-dragged it out of the menu bar."""
         item = self.items.get(which)
@@ -231,6 +242,35 @@ class Items:
 
 
 _TARGETS: dict[int, Items] = {}
+NAMES = {"timer": "Longhand timer", "deadlines": "Longhand deadlines"}
+SEAL = "longhand.seal"
+
+
+def name_seal() -> bool:
+    """The seal is Qt's tray icon, whose NSStatusItem macOS names itself
+    ("Item-2": by the order the items were made), and keeps its place in
+    the menu bar under that name: a Longhand that made them in another
+    order put it elsewhere. Named here, as the two items above are. True
+    once named (or already); False where there is none yet."""
+    if sys.platform != "darwin" or cocoa._load() is None:
+        return False
+    m, sel = cocoa._msg, cocoa._sel
+    try:
+        wins = m(ctypes.c_void_p)(cocoa._ns_app(), sel(b"windows"))
+        for i in range(m(ctypes.c_ulong)(wins, sel(b"count")) if wins else 0):
+            w = m(ctypes.c_void_p, ctypes.c_ulong)(wins, sel(b"objectAtIndex:"), i)
+            if not cocoa._responds(w, b"statusItem"):
+                continue
+            item = m(ctypes.c_void_p)(w, sel(b"statusItem"))
+            name = cocoa.text(m(ctypes.c_void_p)(item, sel(b"autosaveName"))) if item else ""
+            if item and name == SEAL:
+                return True
+            if item and not name.startswith("longhand."):
+                m(None, ctypes.c_void_p)(item, sel(b"setAutosaveName:"), cocoa._nsstring(SEAL))
+                return True
+    except Exception as e:  # noqa: BLE001
+        print(f"longhand: the seal's name in the menu bar: {e!r}", file=sys.stderr)
+    return False
 
 
 def _clicked(target, _cmd, sender):
