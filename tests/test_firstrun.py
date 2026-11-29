@@ -278,7 +278,13 @@ def main() -> int:
     # --- the system's folder picker
     check(firstrun.pick_command("linux") == [], "Linux: no picker, the path is typed")
     mac = firstrun.pick_command("macos")
-    check(mac[0] == "osascript" and "choose folder" in mac[-1], f"a Mac: choose folder ({mac})")
+    said_mac = "\n".join(mac[2::2])
+    check(mac[0] == "osascript" and set(mac[1::2]) == {"-e"} and "NSOpenPanel" in said_mac
+          and "setCanChooseDirectories:true" in said_mac and f"setLevel:{firstrun.MAC_PICK_LEVEL}" in said_mac,
+          f"a Mac: Finder's open panel, for a folder, above the overlay ({said_mac})")
+    sys.path.insert(0, str(ROOT / "macos"))
+    import cocoa
+    check(firstrun.MAC_PICK_LEVEL > cocoa.NSPopUpMenuWindowLevel, "…a level above the overlay's (cocoa.configure_overlay)")
     win = firstrun.pick_command("windows", {"PATH": str(tmp / "empty")})
     check(win[0] == "powershell.exe" and "-STA" in win and "FolderBrowserDialog" in win[-1] and "TopMost = $true" in win[-1],
           f"Windows: its folder dialog, owned by a form on top ({win[:3]})")
