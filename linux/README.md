@@ -33,9 +33,11 @@ tools/install
 
 Without uv, a `python3.11` or newer with its venv module will do
 (`sudo apt install python3-venv` on Debian and Ubuntu). The install makes
-the repo's `.venv`, installs `windows/` into it (Qt comes with it, about
-200 MB the first time), then `longhand install`, the doctor, and the page.
-It ends saying how to open Longhand again and how to bind its keys.
+the repo's `.venv`, installs `windows/` into it (Qt comes with it: about
+700 MB on disk, a few minutes the first time; with uv when it is there,
+faster than pip), then `longhand install`, the doctor, and the page. It
+ends saying how to open Longhand again and how to bind its keys
+(`longhand toggle` by name when your PATH finds it).
 
 What `longhand install` writes, all of it yours (nothing for all users):
 

@@ -227,6 +227,15 @@ def main() -> int:
     closing = ld.how_to_open(longhand, "gnome")
     check("app menu" in closing and "AppIndicator" in closing and "Super+Alt+=" in closing, "the install's last lines on GNOME")
     check("Custom Shortcuts" not in ld.how_to_open(longhand, "gnome", bound=True), "…with the shortcuts written, no how-to")
+    # Said once, in the block's shape: one lead-in (the audit saw two), and
+    # `longhand` by name where the person's PATH finds it.
+    lines = ld.how_to_open(longhand, "", by_name=True).splitlines()
+    check(lines[0].startswith("Open it: the app menu") and lines[1].startswith("From anywhere: two keys, once bound in")
+          and sum(1 for line in lines if "keyboard settings" in line) == 1
+          and any(line.split()[:3] == ["Super+Alt+=", "longhand", "toggle"] for line in lines)
+          and str(longhand) not in "\n".join(lines),
+          f"…on another desktop, `longhand toggle` by name, said once ({lines})")
+    check(f"{longhand} toggle" in ld.how_to_open(longhand, "", by_name=False), "…and the venv's by its full path where it is not found by name")
     for env, want in (({"XDG_CURRENT_DESKTOP": "ubuntu:GNOME"}, "gnome"), ({"XDG_CURRENT_DESKTOP": "KDE"}, "kde"),
                       ({"XDG_CURRENT_DESKTOP": "sway"}, "sway"), ({"XDG_CURRENT_DESKTOP": "", "SWAYSOCK": "/x"}, "sway"),
                       ({"XDG_CURRENT_DESKTOP": "XFCE"}, "")):
@@ -327,18 +336,26 @@ def main() -> int:
     class Args:
         vault, no_open, no_autostart, no_path = "", True, False, False
     out = io.StringIO()
+    os.environ["LONGHAND_PATH_BEFORE"] = str(empty)        # a terminal whose PATH does not find `longhand`
     try:
         with contextlib.redirect_stdout(out):
             code = install.linux(Args())
     finally:
         sys.executable = real_exe
+        os.environ.pop("LONGHAND_PATH_BEFORE", None)
     said = out.getvalue()
     check(code == 0 and any(c[1:] == ["-m", "pip", "install", "--quiet", "-e", str(ROOT / "windows")] for c in calls),
           f"tools/install: `pip install -e windows` into Longhand's venv ({[c[1:4] for c in calls]})")
-    check(ld.ours(ld.entry_path()) and ld.autostart() == f"{longhand} --tray" and any(c[-1].endswith("tools/doctor") for c in calls),
-          "…the app menu's entry and the session's start written, the doctor run")
-    check("Longhand from now on: the app menu" in said and f"{longhand} toggle" in said and "[y/N]" not in said,
-          f"…and it ends saying how to open it and bind its keys, asking nothing off a terminal ({said.strip().splitlines()[-1]})")
+    check(ld.ours(ld.entry_path()) and ld.autostart() == f"{longhand} --tray"
+          and any(c[1:] == [str(ROOT / "tools" / "doctor"), "--summary"] for c in calls),
+          "…the app menu's entry and the session's start written, the doctor's summary run")
+    last = said.strip().splitlines()
+    check(last[0].startswith("fetching Qt (PySide6) into ") and "about 700 MB on disk" in last[0]
+          or importlib.util.find_spec("PySide6") is not None,
+          f"…Qt's size said as it is on disk, before pip's quiet minutes ({last[:1]})")
+    check("Longhand is installed, from this copy." in last and "Open it: the app menu" in said and f"{longhand} toggle" in said
+          and last[-1].startswith("Update: longhand update · Remove: longhand uninstall") and "[y/N]" not in said,
+          f"…and it ends on the block: how to open it and bind its keys, asking nothing off a terminal ({last[-1]})")
     ld.uninstall(out=io.StringIO(), scripts=scripts)
 
     print("PASS" if failures == 0 else f"{failures} FAILED")

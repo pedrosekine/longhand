@@ -37,12 +37,12 @@ anywhere, Ctrl+Opt+\ as a window.
 
 ```bash
 tools/install --vault ~/path/to/your-vault   # the config written without asking
-tools/install --tools                        # also installs optional tools via Homebrew
+tools/install --tools                        # also installs optional tools via Homebrew (later: longhand tools)
 ```
 
 `tools/install` sets up `.venv` with uv's own Python (`--python-preference
 only-managed`, so not Homebrew's even when it is there), installs `macos/`
-(Qt comes with it, about 200 MB the first time), makes Longhand.app, its
+(Qt comes with it, about 700 MB on disk the first time), makes Longhand.app, its
 LaunchAgent and the `~/.local/bin` links, and runs the doctor. A `.venv`
 made from a framework build (Homebrew's or python.org's Python) is made
 again with uv's, saying so. uv just installed and not on PATH yet is found

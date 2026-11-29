@@ -61,7 +61,7 @@ Win+Alt+= opens the page from anywhere, Win+Alt+\ as a window.
 
 ```powershell
 py -3.13 tools\install --vault C:/Users/you/your-vault   # the config written without asking
-py -3.13 tools\install --tools                          # …and with winget, the optional tools it finds missing
+py -3.13 tools\install --tools                          # …and with winget, the optional tools it finds missing (later: longhand tools)
 ```
 
 Python 3.11 or newer, python.org's or winget's: the install refuses an
@@ -74,7 +74,7 @@ Git is installed, a script with a bash shebang still runs under its bash.
 `tools/install` makes the repo's `.venv` (or uses the virtual environment
 it runs in; a `.venv` made by a Python older than 3.11 is made again),
 installs Longhand into it (`pip install -e windows`: Qt comes with it,
-about 200 MB the first time), writes a config only with `--vault` (else
+about 700 MB on disk the first time), writes a config only with `--vault` (else
 the page asks the first time it opens), puts the commands on your PATH,
 puts Longhand in the Start menu and starts it with the session (`longhand
 install`; `--no-path` and `--no-autostart` leave those out), runs
@@ -85,7 +85,9 @@ the Start menu, Longhand has no console: what it says goes to
 `~/.local/state/longhand/host.log`, and a page that does not load says so
 in a message box naming that file.
 
-`--tools` installs with winget what the doctor found missing. winget
+`--tools` (or `longhand tools`, any time after) installs with winget what
+the doctor found missing; an xpdf `pdftotext` (Git for Windows') is one of
+them, poppler's to be put first on PATH. winget
 writes a program's folder into the registry's PATH only, so before
 starting MiKTeX's `initexmf` (below) the install takes the registry's PATH
 again, and looks in MiKTeX's own folders

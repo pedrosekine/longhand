@@ -27,7 +27,12 @@ and Windows), in a git checkout:
   4. Starts Longhand again where it was running (in the menu bar or the
      tray). On Omarchy nothing is restarted: the shell picks up a plugin
      changed in its folder by itself, and the page reloads.
-  5. Says the commits, old → new.
+  5. Says the commits, old → new, or that it was the newest already, and
+     then only what the install ended with: the doctor's rows that do not
+     pass, and its last block (how to open Longhand, its keys). The
+     install's whole output is kept in the state folder's update.log, and
+     said whole when it fails. Until 2026-11-29 an update printed the whole
+     install again, 34 lines, "up to date" twice among them.
 In a copy the one-line install made (a RELEASE file at its top, no .git;
 install.sh, install.ps1, 2026-11-29), the installer that came with the copy
 fetches the newest release and puts it in this one's place, the copy's
@@ -54,7 +59,13 @@ and the page put outside the checkout, and only what is Longhand's:
     writes them, on every system).
 With a terminal it asks once (y/N; `--yes` does not ask). Every uninstall
 then says what it leaves (`left_behind`): the notes, the config, the state
-folder, Longhand's Python, the checkout (or the release copy).
+folder, Longhand's Python, the checkout (or the release copy), the copies
+of shell.json kept before each change. A release copy is said with its
+size (its .venv, Qt and all, is about 700 MB), and the line that removes it
+(`rm -rf …`, on Windows `Remove-Item …`); from a terminal, on macOS and
+Linux, it asks whether to remove it now (y/N, No unless y; `--yes` never
+removes it, nor ever the notes or the config). Until 2026-11-29 the copy
+and app.old stayed with no size said and no command given.
 """
 from __future__ import annotations
 
@@ -63,6 +74,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -237,15 +249,6 @@ def start_again(say) -> None:
         say(f"Longhand did not start again ({e}): open it as you always do")
 
 
-def _passed_through(stream):
-    """A stream a child can write to directly, else None (the child's own)."""
-    try:
-        stream.fileno()
-        return stream
-    except (AttributeError, OSError, ValueError):
-        return None
-
-
 def powershell() -> str:
     """Windows PowerShell, which every Windows has."""
     found = shutil.which("powershell")
@@ -261,6 +264,54 @@ def start_window(argv: list[str], env: dict, cwd: pathlib.Path) -> None:
     its folder `cwd`, since Windows will not move the folder a program is in."""
     flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     subprocess.Popen(argv, env=env, cwd=str(cwd), creationflags=flags, close_fds=True)
+
+
+def run_install(argv: list[str], env: dict | None = None) -> tuple[int, str]:
+    """The install run again, what it says kept (an update says only its
+    end, `install_end`, unless it fails) and written to the state folder's
+    update.log."""
+    try:
+        r = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        code, said = r.returncode, (r.stdout or "") + (r.stderr or "")
+    except OSError as e:
+        code, said = 1, f"longhand update: {argv[0]} did not start ({e.strerror or e})\n"
+    try:
+        log = state_home() / "longhand" / "update.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(said, encoding="utf-8")
+    except OSError:
+        pass
+    return code, said
+
+
+def install_end(said: str) -> list[str]:
+    """What an update says of the install it ran: the doctor's rows that do
+    not pass (its summary, tools/doctor --summary), then the block the
+    install ends with (tools/install's done_block). [] when either is not
+    there: the whole output is said then."""
+    lines = said.rstrip("\n").splitlines()
+    doctor = [i for i, line in enumerate(lines) if line.startswith("longhand doctor: ")]
+    done = [i for i, line in enumerate(lines) if line.startswith("Longhand ") and " is installed" in line]
+    if not doctor or not done or done[-1] < doctor[-1]:
+        return []
+    problems = [line for line in lines[doctor[-1]:done[-1]] if line.startswith(("WARN", "FAIL"))]
+    return problems + [""] + lines[done[-1]:]
+
+
+def say_install(say, code: int, said: str) -> None:
+    """The install's end, or all of it when it failed."""
+    end = install_end(said) if code == 0 else []
+    if end:
+        for line in end:
+            say(line)
+        return
+    if said.strip():
+        say("")
+        say(said.rstrip("\n"))
+    if code != 0:
+        log = state_home() / "longhand" / "update.log"
+        say(f"the install did not end well: what it said is above (and in {log})")
 
 
 def update_release(say, out) -> int:
@@ -287,26 +338,22 @@ def update_release(say, out) -> int:
         return 0
     if running:
         say("quit the Longhand running: it starts again once updated")
-    print_to = _passed_through(out or sys.stdout)
-    try:
-        code = subprocess.run(["sh", str(ROOT / "install.sh"), "--no-open", *kept_choices()], env=env,
-                              stdin=subprocess.DEVNULL, stdout=print_to, stderr=print_to).returncode
-    except OSError as e:
-        say(f"longhand update: sh did not start ({e.strerror or e})")
-        code = 1
-    if running:
-        start_again(say)
-    elif not hosted() and code == 0:
-        say("the page reloads by itself: Omarchy's shell picks up the plugins changed in its folder (nothing restarted)")
+    code, said = run_install(["sh", str(ROOT / "install.sh"), "--no-open", *kept_choices()], env)
     new = release_tag() or "?"
     if old != new:
-        say(f"\nLonghand updated: {old} → {new} (the copy before it: {ROOT}.old)")
+        home = str(pathlib.Path.home())
+        before = str(ROOT) + ".old"
+        say(f"Longhand updated: {old} → {new} (the copy before it: "
+            f"{'~' + before[len(home):] if not WINDOWS and before.startswith(home + os.sep) else before})")
+        if not hosted() and code == 0:
+            say("the page reloads by itself: Omarchy's shell picks up the plugins changed in its folder (nothing restarted)")
     elif code == 0:
-        say(f"\nLonghand was up to date ({new}); the install ran again all the same")
+        say(f"Longhand is already the newest ({new})")
     else:
-        say(f"\nLonghand is as it was ({old})")
-    if code != 0:
-        say("the install did not end well: what it said is above")
+        say(f"Longhand is as it was ({old})")
+    if running:
+        start_again(say)
+    say_install(say, code, said)
     return code
 
 
@@ -330,20 +377,17 @@ def update(out=None) -> int:
     running = hosted() and quit_running()
     if running:
         say("quit the Longhand running: it starts again once updated")
-    print_to = _passed_through(out or sys.stdout)
-    code = subprocess.run([console_python(), str(ROOT / "tools" / "install"), "--no-open", *kept_choices()],
-                          stdin=subprocess.DEVNULL, stdout=print_to, stderr=print_to).returncode
-    if running:
-        start_again(say)
-    elif not hosted():
-        say("the page reloads by itself: Omarchy's shell picks up the plugins changed in its folder (nothing restarted)")
+    code, said = run_install([console_python(), str(ROOT / "tools" / "install"), "--no-open", *kept_choices()])
     if old == new:
-        say(f"\nLonghand was up to date ({new}); the install ran again all the same")
+        say(f"Longhand is already the newest ({new})")
     else:
         count = git("rev-list", "--count", f"{old}..{new}").stdout.strip() or "?"
-        say(f"\nLonghand updated: {old} → {new} ({count} commit{'' if count == '1' else 's'})")
-    if code != 0:
-        say("the install did not end well: what it said is above (the doctor's last)")
+        say(f"Longhand updated: {old} → {new} ({count} commit{'' if count == '1' else 's'})")
+        if not hosted() and code == 0:
+            say("the page reloads by itself: Omarchy's shell picks up the plugins changed in its folder (nothing restarted)")
+    if running:
+        start_again(say)
+    say_install(say, code, said)
     return code
 
 
@@ -360,27 +404,91 @@ def left_behind() -> list[str]:
         vault = str(json.loads((config / "config.json").read_text(encoding="utf-8")).get("vault") or "")
     except (OSError, ValueError, AttributeError):
         pass
+    python = pathlib.Path(sys.prefix)
+    in_copy = release_copy() and (python == ROOT or ROOT in python.parents)     # said with the copy, and its size
+    backups = sorted((config_home() / "omarchy").glob("shell.json.bak-longhand-*"))
     lines = [f"  your notes: {os.path.expanduser(vault)}" if vault else "",
              f"  the config: {config}" if config.exists() else "",
              f"  Longhand's state (the agent's runs, the timer, logs): {state}" if state.exists() else "",
-             f"  Longhand's Python: {pathlib.Path(sys.prefix)}" if sys.prefix != getattr(sys, "base_prefix", sys.prefix) else "",
-             code_left()]
+             f"  Longhand's Python: {python}" if sys.prefix != getattr(sys, "base_prefix", sys.prefix) and not in_copy else "",
+             code_left(),
+             (f"  the copies of shell.json kept before each change: {backups[0].parent / 'shell.json.bak-longhand-*'}"
+              f" ({len(backups)})") if backups else ""]
     return [line for line in lines if line]
+
+
+def release_copies() -> list[pathlib.Path]:
+    """The copies of Longhand the one-line install made: this one, and the
+    one before it (app.old); none in a git checkout."""
+    if not release_copy():
+        return []
+    before = ROOT.with_name(ROOT.name + ".old")
+    return [ROOT] + ([before] if before.is_dir() else [])
+
+
+def size(path: pathlib.Path) -> int:
+    """The bytes under `path`, links not followed."""
+    total = 0
+    for folder, _, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(folder, name)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def megabytes(n: int) -> str:
+    return "under 1 MB" if n < 1_000_000 else f"{n / 1_000_000:,.0f} MB"
 
 
 def code_left() -> str:
     """Longhand's own code: a git checkout, or the copy the one-line install
-    made (and the one before it, kept by the last update)."""
-    if not release_copy():
+    made (and the one before it, kept by the last update), with its size:
+    its .venv, Qt and all, is most of it."""
+    copies = release_copies()
+    if not copies:
         return f"  the code: {ROOT}"
-    before = ROOT.with_name(ROOT.name + ".old")
-    return f"  the copy of Longhand in {ROOT}" + (f" (and the one before it, {before})" if before.is_dir() else "")
+
+    def said(path: pathlib.Path) -> str:
+        python = ", Qt and its Python in it" if (path / ".venv").is_dir() else ""
+        return f"{path} ({megabytes(size(path))}{python})"
+    return f"  the copy of Longhand in {said(copies[0])}" + (f", and the one before it, {said(copies[1])}"
+                                                           if len(copies) > 1 else "")
 
 
-def say_left_behind(say) -> None:
+def remove_line(copies: list[pathlib.Path]) -> str:
+    """The line that removes the copies, as this system's shell takes it."""
+    if WINDOWS:
+        return "Remove-Item -Recurse -Force " + ", ".join(f"'{p}'" for p in copies)
+    return "rm -rf " + " ".join(shlex.quote(str(p)) for p in copies)
+
+
+def say_left_behind(say, lines: list[str] | None = None, ask: bool = True) -> None:
+    """What uninstall leaves, then for a release copy the line that removes
+    it, or from a terminal (not on Windows, where this Python runs from the
+    copy) the question whether to remove it now: No unless y. The notes
+    and the config are never removed."""
     say("left as they are (delete them yourself to remove everything):")
-    for line in left_behind():
+    for line in (left_behind() if lines is None else lines):
         say(line)
+    copies = release_copies()
+    if not copies:
+        return
+    if WINDOWS:
+        say(f"to remove the copy of Longhand too, once this has ended (in PowerShell):\n  {remove_line(copies)}")
+        return
+    if ask and sys.stdin is not None and sys.stdin.isatty():
+        try:
+            answer = input(f"Remove the copy of Longhand too ({megabytes(sum(size(p) for p in copies))})? "
+                           "Your notes and settings stay. [y/N] ")
+        except EOFError:
+            answer = ""
+        if answer.strip().lower() in ("y", "yes"):
+            for path in copies:
+                remove(path, say)
+            return
+    say(f"to remove the copy of Longhand too:  {remove_line(copies)}")
 
 
 def remove_agent_definitions(say) -> None:
@@ -551,5 +659,5 @@ def uninstall(yes: bool = False, out=None) -> int:
     remove_agent_definitions(say)
 
     say("Longhand is off this computer.")
-    say_left_behind(say)
+    say_left_behind(say, ask=not yes)
     return code

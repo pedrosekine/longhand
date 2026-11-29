@@ -527,10 +527,18 @@ def main() -> int:
         colors = state / "omarchy" / "current" / "theme" / "colors.toml"
         colors.parent.mkdir(parents=True)
         colors.write_text('background = "#101010"\nforeground = "#eeeeee"\naccent = "#ff8800"\n')
-        saved = theme_icon.COLORS, theme_icon.OUT, theme_icon.install_hook
+        saved = theme_icon.COLORS, theme_icon.OUT, theme_icon.install_hook, install.theme_hook_path
         hooked = []
         theme_icon.COLORS, theme_icon.OUT = colors, state / "longhand" / "icon"
-        theme_icon.install_hook = lambda: hooked.append(1) or 0
+        hook = tmp / "hooks" / "theme-set.d" / "longhand-icon"
+        install.theme_hook_path = lambda: hook
+
+        def install_hook(quiet=False):         # as `omarchy hook install` does: the hook, in its folder
+            hooked.append(1)
+            hook.parent.mkdir(parents=True, exist_ok=True)
+            hook.write_text(theme_icon.HOOK.format(script=pathlib.Path(theme_icon.__file__).resolve()))
+            return 0
+        theme_icon.install_hook = install_hook
         entry = tmp / "apps" / "longhand.desktop"
         out = io.StringIO()
         try:
@@ -541,11 +549,16 @@ def main() -> int:
                 theme_icon.COLORS = tmp / "no-theme" / "colors.toml"
                 install.launcher_entry(entry)
         finally:
-            theme_icon.COLORS, theme_icon.OUT, theme_icon.install_hook = saved
+            theme_icon.COLORS, theme_icon.OUT, theme_icon.install_hook, install.theme_hook_path = saved
         icons = list((state / "longhand" / "icon").glob("longhand-*.svg"))
         check(not entry.is_symlink() and len(icons) == 1 and f"Icon={icons[0]}" in entry.read_text() and entry.read_text() == first,
               f"the launcher's entry in the theme's colours, kept so on a second run and with no theme to read ({out.getvalue()[-200:]!r})")
-        check(len(hooked) == (2 if install.shutil.which("omarchy") else 0), f"…the theme-set hook installed where omarchy is ({hooked})")
+        check(len(hooked) == (1 if install.shutil.which("omarchy") else 0),
+              f"…the theme-set hook installed where omarchy is, and only once: not again while it is there ({hooked})")
+        said = out.getvalue().splitlines()
+        check(said == [f"launcher → {install.tilde(entry)} (its icon in the theme's colours"
+                       + (", again on each theme change)" if hooked else ")")],
+              f"…said in one line, the first time only ({said})")
         plain = tmp / "apps2" / "longhand.desktop"
         theme_icon.COLORS = tmp / "no-theme" / "colors.toml"
         try:
@@ -557,6 +570,24 @@ def main() -> int:
               "…and with no theme, a link to the repo's")
     check("Spotlight" in _with_platform(install, "mac") and "Start menu" in _with_platform(install, "win")
           and "app launcher" in _with_platform(install, "omarchy"), "every install ends saying how to open Longhand again")
+    # The block every install ends with, the same shape on every system.
+    for which in ("mac", "win", "omarchy"):
+        lines = install.done_block(_with_platform(install, which)).splitlines()
+        check(len(lines) >= 4 and lines[0] in ("Longhand is installed, from this copy.", f"Longhand {install.release_tag()} is installed.")
+              and lines[1].startswith("Open it: ") and lines[2].startswith("From anywhere: ")
+              and lines[-1].startswith("Update: longhand update · Remove: longhand uninstall"),
+              f"{which}: the last block, which Longhand, how to open it, its keys, update and remove ({lines})")
+    saved_path = os.environ.get("LONGHAND_PATH_BEFORE")
+    os.environ["LONGHAND_PATH_BEFORE"] = str(tmp / "no-such-folder")
+    try:
+        check(install.done_block("Open it: x\nFrom anywhere: y").endswith("(`longhand` by name once ~/.local/bin is on your PATH)")
+              if not WINDOWS else "open a new terminal" in install.done_block("x"),
+              "…and when the terminal it ran in does not find `longhand` by name, it says so")
+    finally:
+        if saved_path is None:
+            os.environ.pop("LONGHAND_PATH_BEFORE", None)
+        else:
+            os.environ["LONGHAND_PATH_BEFORE"] = saved_path
     said = "ok   vault  x\n\nfeatures you can add (…):\n  + pandoc                 not installed: PDF export\n  + xelatex                not installed: PDF export\n"
     check(install.missing_tools(said) == ["pandoc", "xelatex"], f"the doctor's features read back ({install.missing_tools(said)})")
 

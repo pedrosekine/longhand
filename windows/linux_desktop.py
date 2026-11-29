@@ -188,26 +188,37 @@ def ours(path: Path) -> bool:
         return False
 
 
-def place_icon(say) -> None:
+def tilde(path) -> str:
+    """A path under the home said from ~, as a person types it."""
+    text, home = str(path), str(Path.home())
+    return "~" + text[len(home):] if len(home) > 1 and text.startswith(home + "/") else text
+
+
+def place_icon(say) -> bool:
+    """The icon linked where the icon theme looks; whether it changed (said
+    with the app menu's entry, not on a line of its own)."""
     dst = icon_path()
     if dst.is_symlink() and dst.resolve() == ICON.resolve():
-        return
+        return False
     if dst.exists() and not dst.is_symlink():
-        say(f"icon → {dst} is there already (left as it is)")
-        return
+        say(f"icon → {tilde(dst)} is there already (left as it is)")
+        return False
     dst.parent.mkdir(parents=True, exist_ok=True)
     if dst.is_symlink():
         dst.unlink()
     dst.symlink_to(ICON)
-    say(f"icon → {dst}")
+    return True
 
 
-def set_autostart(on: bool, longhand: Path) -> None:
+def set_autostart(on: bool, longhand: Path) -> bool:
+    """Whether the session's start changed."""
     path = autostart_path()
     if on:
-        write_text(path, entry_text(longhand, "--tray", autostart=True))
-    elif ours(path):
+        return write_text(path, entry_text(longhand, "--tray", autostart=True))
+    if ours(path):
         path.unlink()
+        return True
+    return False
 
 
 def autostart() -> str:
@@ -224,17 +235,19 @@ def autostart() -> str:
 
 # ------------------------------------------------------------ commands
 
-def place_commands(scripts: Path, say) -> bool:
+def place_commands(scripts: Path, say, path_note: bool = True) -> bool:
     """A link in bin_dir() to each command `pip install -e windows` made in
-    `scripts`. One there that is not a link (a program of the person's) is
-    left, and said."""
+    `scripts`, said in one line naming those linked now. One there that is
+    not a link (a program of the person's) is left, and said. `path_note`:
+    say when bin_dir() is not on PATH (tools/install says it in its last
+    block instead)."""
     folder = bin_dir()
     unmade = [name for name in COMMANDS if not (scripts / name).is_file()]
     if unmade:
         say(f"longhand: no {', '.join(unmade)} in {scripts}: `pip install -e windows` (from the repo) makes "
             f"{'it' if len(unmade) == 1 else 'them'}, then `longhand install` again")
     folder.mkdir(parents=True, exist_ok=True)
-    placed, kept = [], []
+    placed, made, kept = [], [], []
     for name in COMMANDS:
         if name in unmade:
             continue
@@ -249,12 +262,16 @@ def place_commands(scripts: Path, say) -> bool:
             dst.unlink()                         # a link elsewhere: an older checkout's, Omarchy's
         dst.symlink_to(src)
         placed.append(name)
-    if placed:
-        say(f"commands → {folder} ({', '.join(placed)})")
+        made.append(name)
+    if made:
+        say(f"commands → {tilde(folder)} ({', '.join(made)})")
     for path in kept:
         say(f"longhand: {path} is a file of its own, not a link: left as it is")
-    path_entries = [os.path.normpath(os.path.expanduser(p)) for p in os.environ.get("PATH", "").split(":") if p]
-    if placed and os.path.normpath(str(folder)) not in path_entries:
+    # The PATH the person's terminal has: install.sh puts uv's folder
+    # (~/.local/bin) first and passes the one before (LONGHAND_PATH_BEFORE).
+    before = os.environ.get("LONGHAND_PATH_BEFORE") or os.environ.get("PATH", "")
+    path_entries = [os.path.normpath(os.path.expanduser(p)) for p in before.split(":") if p]
+    if path_note and placed and os.path.normpath(str(folder)) not in path_entries:
         say(f'note: {folder} is not on your PATH: add  export PATH="$HOME/.local/bin:$PATH"  to ~/.profile')
     return not unmade and not kept
 
@@ -296,30 +313,32 @@ def desktop() -> str:
     return ""
 
 
-def command(longhand: Path, args: str) -> str:
+def command(longhand: Path | str, args: str) -> str:
     return f"{shlex.quote(str(longhand))} {args}"
 
 
-def keys_help(where: str, longhand: Path) -> list[str]:
-    """How to bind the two keys on `where` (desktop()), as lines to print."""
+def keys_help(where: str, longhand: Path | str) -> list[str]:
+    """How to bind the two keys on `where` (desktop()), as lines to print:
+    the first says where, the rest what. `longhand` is the command as the
+    binding names it: `longhand` by name, or the venv's by its full path."""
     cmds = [(does, sheet, command(longhand, args)) for _, does, args, sheet, *_ in KEYS]
+    wide = max(len(cmd) for _, _, cmd in cmds)
     if where == "gnome":
-        lines = ["GNOME: Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts → +, one for each:"]
-        return lines + [f"  {sheet:13s} {cmd}   ({does})" for does, sheet, cmd in cmds]
+        lines = ["GNOME's Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts (+ for each):"]
+        return lines + [f"  {sheet:13s} {cmd:{wide}s}   ({does})" for does, sheet, cmd in cmds]
     if where == "kde":
-        lines = ["KDE: System Settings → Keyboard → Shortcuts → Add New → Command or Script…, one for each"
-                 " (Super is Meta there):"]
-        return lines + [f"  {sheet.replace('Super', 'Meta'):13s} {cmd}   ({does})" for does, sheet, cmd in cmds]
+        lines = ["KDE's System Settings → Keyboard → Shortcuts → Add New → Command or Script… (Super is Meta there):"]
+        return lines + [f"  {sheet.replace('Super', 'Meta'):13s} {cmd:{wide}s}   ({does})" for does, sheet, cmd in cmds]
     if where == "sway":
-        lines = ["Sway: in ~/.config/sway/config, then reload (Super+Shift+C):"]
+        lines = ["~/.config/sway/config (then reload: Super+Shift+C):"]
         lines += [f"  bindsym {k[5]} exec {command(longhand, k[2])}" for k in KEYS]
         return lines + [f"  exec {command(longhand, '--tray')}        # Longhand by the tray at login"]
     if where == "hyprland":
-        lines = ["Hyprland: in ~/.config/hypr/hyprland.conf:"]
+        lines = ["~/.config/hypr/hyprland.conf:"]
         lines += [f"  bind = {k[6]}, exec, {command(longhand, k[2])}" for k in KEYS]
         return lines + [f"  exec-once = {command(longhand, '--tray')}"]
-    lines = ["Your desktop's keyboard settings bind a key to a command; the two Longhand has elsewhere:"]
-    return lines + [f"  {sheet:13s} {cmd}   ({does})" for does, sheet, cmd in cmds]
+    lines = ["your desktop's keyboard settings, each key to its command:"]
+    return lines + [f"  {sheet:13s} {cmd:{wide}s}   ({does})" for does, sheet, cmd in cmds]
 
 
 def gsettings() -> str:
@@ -498,7 +517,8 @@ def left_behind(scripts: Path) -> list[str]:
     return [line for line in lines if line]
 
 
-def install(with_autostart: bool = True, out=None, with_path: bool = True, scripts: Path | None = None) -> int:
+def install(with_autostart: bool = True, out=None, with_path: bool = True, scripts: Path | None = None,
+            path_note: bool = True) -> int:
     say = (lambda line: print(line, file=out or sys.stdout, flush=True))
     if not sys.platform.startswith("linux"):
         say("longhand install (this one) is for Linux without Omarchy")
@@ -510,19 +530,22 @@ def install(with_autostart: bool = True, out=None, with_path: bool = True, scrip
         return 1
     placed = True
     if with_path:
-        placed = place_commands(scripts, say)
+        placed = place_commands(scripts, say, path_note=path_note)
     else:
         remove_commands(scripts, say)
-        say(f"commands → not linked (--no-path): they are in {scripts}")
-    place_icon(say)
-    write_text(entry_path(), entry_text(longhand))         # the menus watch the folder: seen at once
-    say(f"app menu → {entry_path()}")
-    set_autostart(with_autostart, longhand)
-    say(f"with the session → {autostart_path()}" if with_autostart else "with the session → not started (--no-autostart)")
+        say(f"commands → not linked (--no-path): they are in {tilde(scripts)}")
+    # One line for the entry, its icon and the session's start, and only
+    # when one of them changed (2026-11-29: four lines on every run).
+    icon = place_icon(say)
+    entry = write_text(entry_path(), entry_text(longhand))         # the menus watch the folder: seen at once
+    started = set_autostart(with_autostart, longhand)
+    if entry or icon or started:
+        say(f"app menu → {tilde(entry_path())}" + (", started with the session" if with_autostart
+                                                    else ", not started with the session (--no-autostart)"))
     return 0 if placed else 1
 
 
-def uninstall(out=None, scripts: Path | None = None) -> int:
+def uninstall(out=None, scripts: Path | None = None, ask: bool = True) -> int:
     say = (lambda line: print(line, file=out or sys.stdout, flush=True))
     if not sys.platform.startswith("linux"):
         say("longhand uninstall (this one) is for Linux without Omarchy")
@@ -549,24 +572,32 @@ def uninstall(out=None, scripts: Path | None = None) -> int:
     upkeep = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(upkeep)
     upkeep.remove_agent_definitions(say)
-    say("left as they are (delete them yourself to remove everything):")
-    for line in left_behind(scripts):
-        say(line)
+    # A copy the one-line install made holds the venv: said as one, with
+    # its size and the line that removes it (upkeep.say_left_behind).
+    lines = left_behind(scripts)
+    if upkeep.release_copy():
+        lines = [line for line in lines if not line.startswith(("  Longhand's Python:", "  the code:"))]
+        lines.append(upkeep.code_left())
+    upkeep.say_left_behind(say, lines, ask=ask)
     return 0
 
 
-def how_to_open(longhand: Path, where: str | None = None, bound: bool = False) -> str:
-    """The last lines of an install on such a desktop; `bound`: GNOME's
-    two shortcuts are written already (gnome_bind)."""
+def how_to_open(longhand: Path, where: str | None = None, bound: bool = False, by_name: bool = False) -> str:
+    """The middle of the block an install on such a desktop ends with
+    (tools/install's done_block): how to open Longhand, and its keys from
+    anywhere, said once (2026-11-29: two lead-ins, then the .venv's full
+    path twice). `bound`: GNOME's two shortcuts are written already
+    (gnome_bind); `by_name`: the person's PATH finds `longhand`, so a key
+    binds `longhand toggle` rather than the venv's by its full path."""
     where = desktop() if where is None else where
-    tray = ("its icons by the clock where GNOME shows them (with the AppIndicator extension, "
-            "which Ubuntu's GNOME has on)" if where == "gnome" else "its icons in the tray, where the desktop has one")
-    lines = [f"Longhand from now on: the app menu (\"Longhand\"), {tray}, or `longhand` in a terminal."]
+    tray = ("its icon by the clock where GNOME shows it (the AppIndicator extension, "
+            "which Ubuntu's GNOME has on)" if where == "gnome" else "its icon in the tray, where the desktop has one")
+    lines = [f"Open it: the app menu (\"Longhand\"), {tray}, or `longhand` in a terminal"]
     keys = ", ".join(f"{k[3]} {k[1]}" for k in KEYS)
     if bound:
-        return "\n".join(lines + [f"From anywhere (GNOME's custom shortcuts): {keys}."])
-    lines.append(f"Keys from anywhere are your desktop's to give ({keys}, as elsewhere):")
-    return "\n".join(lines + keys_help(where, longhand))
+        return "\n".join(lines + [f"From anywhere: {keys} (GNOME's custom shortcuts)"])
+    first, *rest = keys_help(where, "longhand" if by_name else longhand)
+    return "\n".join(lines + [f"From anywhere: two keys, once bound in {first}", *rest])
 
 
 def main(argv: list[str]) -> int:

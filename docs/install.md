@@ -494,6 +494,116 @@ signed in to, so the agent's first answer could fail or go elsewhere.
   in to one provider in its own `XDG_DATA_HOME`, with no model of its own;
   the list, the filter, Home/End, Esc, then the model picked in the config.
 
+## Built: an install you can read (2026-11-29)
+
+An audit ran every install as a newcomer would, each in a home of its
+own, and read what it printed. The Omarchy one line printed 41 lines: a
+`linked <path> → <path>` line for each of eight links, `same
+longhand.page (91 files)` for each plugin (which reads as "nothing
+happened" on a fresh install), the launcher entry "linked" then "wrote",
+the theme-set hook "installed" on every run, fifteen of the doctor's `ok`
+rows with full paths, and how to open Longhand last, in three lines that
+ran into each other. Run again it said 31, and `longhand update` 34, "up
+to date" twice among them. Now:
+
+- **The doctor's summary** (`tools/doctor --summary`, what every install
+  runs): "longhand doctor: all 16 checks pass" (or "15 of 16 checks
+  pass"), then only the rows that warn or fail, each with its fix, then
+  one line for the features that can be added and the command that adds
+  them: on Arch (Omarchy) `sudo pacman -S --needed …` with the packages
+  for what is missing, on Debian and Ubuntu `apt`, on Fedora `dnf`; on
+  macOS and Windows `longhand tools`. Plain `tools/doctor` and `longhand
+  doctor` list every row, as before. The exit code is the same.
+- **Said once.** macOS and Windows listed the optional tools twice (the
+  doctor's "features you can add", then the install's "not installed, and
+  optional"), and named `tools/install --tools`, a path a one-line install
+  does not have. The install's list is gone; `longhand tools` (the host's
+  command, `tools/install --tools-only`) installs them, from a clone or a
+  release copy alike; `--tools` at install still does. An xpdf
+  `pdftotext` (Git for Windows' carries one) is a feature to add
+  (poppler's), not a WARN for everyone with Git.
+- **A line per step, only when it changed something**: "commands →
+  ~/.local/bin (pomo, …)", "launcher → … (its icon in the theme's colours,
+  again on each theme change)", "plugins → ~/.config/omarchy/plugins (page,
+  timer, deadlines)" (`tools/install-plugins --brief`; run by itself it
+  says each plugin as before, and an install that differs from the repo
+  is said loud either way), "shell.json → the page at the bar's right; …"
+  with the copy it kept. The theme-set hook is installed only when it is
+  not there as it should be. Paths under the home are said from `~`. On
+  another Linux desktop the commands, the app menu's entry (its icon and
+  the session's start with it) likewise.
+- **One block at the end**, the same shape on every system:
+  ```
+  Longhand v0.1.0 is installed.
+  Open it: the app launcher (Super+Alt+Space, "Longhand"), or the page's seal in the bar
+  From anywhere: Super+Alt+= the page, Super+Alt+\ as a window, once the page's first run binds them (or Ctrl+/ in the page)
+  Update: longhand update · Remove: longhand uninstall
+  ```
+  The tag is the copy's `RELEASE` ("installed, from this copy" in a
+  clone). On Omarchy, keys the page keeps already (its `longhand.lua`) are
+  said as they are. On another Linux desktop, how to bind the two keys is
+  said once, under one lead-in, with `longhand toggle` by name when the
+  person's PATH finds it (the audit saw two lead-ins and the venv's full
+  path twice). When the terminal the install ran in does not find
+  `longhand` by name, the last line says so: install.sh passes the PATH it
+  started with (`LONGHAND_PATH_BEFORE`), since it puts uv's folder first.
+- **uv's installer**, when uv is not here, printed its own PATH advice and
+  a WARN that uv was "shadowed", and wrote `~/.profile`, `~/.zshrc` (made
+  when absent) and fish's `conf.d`, none of it said. It now runs with
+  `UV_NO_MODIFY_PATH=1`, `UV_PRINT_QUIET=1` and `UV_INSTALL_DIR` (read in
+  astral's `install.sh` and `install.ps1` of 2026-11-29), its output kept
+  in a file and shown only when it fails, and the install says one line:
+  "uv installed in ~/.local/bin, for Longhand; your shell's settings left
+  as they are". Longhand finds uv by its path already. `uv python install`
+  and `uv venv` run `--quiet`.
+- **Qt's size**: "about 200 MB" was 681 MB of venv, 109 MB of uv's Python
+  and 261 MB of uv's cache. It says "about 700 MB on disk, a few minutes
+  the first time", and nothing when Qt is there. With uv here, `uv pip
+  install` comes first (it was pip when the venv had one). install.ps1
+  says "unpacking..." before Expand-Archive's quiet quarter-minute.
+- **`longhand update`** runs the install with its output kept
+  (`~/.local/state/longhand/update.log`) and says what changed ("Longhand
+  updated: v0.1.0 → v0.1.1", or "Longhand is already the newest
+  (v0.1.0)"), "the page reloads by itself" only when something changed,
+  the doctor's rows that do not pass, and the block. When the install
+  fails, all of it is said.
+- **`longhand uninstall`** on a release copy says the copy and `app.old`
+  with their sizes (the copy with Qt about 700 MB), the line that removes
+  them (`rm -rf …`; on Windows `Remove-Item -Recurse -Force …`, to run once
+  it has ended), and from a terminal on macOS and Linux asks whether to
+  remove them now (No unless y; `--yes` never does, nor ever the notes or
+  the config). The copies of `shell.json` it kept are said too.
+
+Lines printed, before → after (each in a home of its own, from this
+tree's `install.sh` with a tarball of it as the release):
+
+| run | before | after |
+|---|---|---|
+| Omarchy, the one line, fresh | 41 | 15 |
+| Omarchy, the one line again | 31 | 10 |
+| `longhand update`, the newest already | 34 | 6 |
+| `longhand update` to a new release | 33 | 7 |
+| another Linux desktop (Qt), uv here | 45 | 18 |
+| another Linux desktop (Qt), uv installed first | 57 | 20 |
+| `longhand uninstall --yes` (Omarchy) | 18 | 20, with sizes and the line that removes the copies |
+
+Tests: `tests/test_doctor.py` (the summary's first line and its counts,
+only what does not pass, the exit code kept, the features' line with
+pacman's packages, an xpdf `pdftotext` a feature to add),
+`tests/test_install.py` (one line for the commands and for the plugins,
+the summary, the block, nothing said when run again, the hook installed
+once; the update's what-changed, its block once, the log kept),
+`tests/test_one_line.py` (the release named at the end; the update's few
+lines; astral's installer played by the stand-in `curl`, run with
+`UV_NO_MODIFY_PATH`, quiet, into `~/.local/bin`, its chatter kept out, no
+shell's settings written, and its failure shown; uninstall's sizes, its
+`rm -rf` line, the y/N), `tests/test_firstrun.py` (the block's shape on
+each system, the hook not installed again), `tests/test_linux_desktop.py`
+(the keys said once, by name).
+
+Not yet: the macOS and Windows transcripts were read in CI's logs only;
+the block's wording there is untested by a person.
+
 ## Built: the first day with a model (2026-11-29)
 
 An audit of a newcomer's first day, in a sandbox with fake models, found
@@ -544,24 +654,6 @@ the agent's first hours read as broken or as someone else's setup.
   its turn, the plain words for each route's failures, and "nothing to
   add".
 
-## Making a release
-
-The one line and `longhand update` take the newest GitHub release, so a
-release is what reaches people:
-
-1. Bump `version` in `windows/pyproject.toml` and `macos/pyproject.toml`
-   (the same `X.Y.Z`), commit, and merge to `main`.
-2. Tag `main` and publish the release, its notes from the merged PRs:
-   ```bash
-   git tag vX.Y.Z origin/main && git push origin vX.Y.Z
-   gh release create vX.Y.Z --generate-notes
-   ```
-3. That is all: GitHub serves the tag's source (`archive/refs/tags/vX.Y.Z.tar.gz`,
-   `.zip`), `releases/latest` names it, and every one-line install takes it
-   on its next run or `longhand update`. A tag without a published release
-   is not taken (`releases/latest` counts only published ones, not drafts
-   or pre-releases).
-
 ## Built: the folder picker, looked at (2026-11-29)
 
 No one could sit at a Mac or a Windows PC to see the picker come up, so CI
@@ -603,6 +695,24 @@ does it, on the desktop GitHub's macOS and Windows machines have:
   and `picker-windows` (`picker-powershell.png`, `picker-pwsh.png`), on
   every run of the `page` jobs, whatever it found: the Actions run's page,
   Artifacts.
+
+## Making a release
+
+The one line and `longhand update` take the newest GitHub release, so a
+release is what reaches people:
+
+1. Bump `version` in `windows/pyproject.toml` and `macos/pyproject.toml`
+   (the same `X.Y.Z`), commit, and merge to `main`.
+2. Tag `main` and publish the release, its notes from the merged PRs:
+   ```bash
+   git tag vX.Y.Z origin/main && git push origin vX.Y.Z
+   gh release create vX.Y.Z --generate-notes
+   ```
+3. That is all: GitHub serves the tag's source (`archive/refs/tags/vX.Y.Z.tar.gz`,
+   `.zip`), `releases/latest` names it, and every one-line install takes it
+   on its next run or `longhand update`. A tag without a published release
+   is not taken (`releases/latest` counts only published ones, not drafts
+   or pre-releases).
 
 ## Next
 

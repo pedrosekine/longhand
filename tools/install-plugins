@@ -11,6 +11,13 @@ repo, file by file.
 Run: tools/install-plugins             copy, and say whether each install matches
      tools/install-plugins --restart   …then restart the shell (`omarchy restart shell`)
      tools/install-plugins --to DIR    into DIR instead of the shell's folder (the tests)
+     tools/install-plugins --brief     one line, and only when a file changed (tools/install's)
+
+`--brief` (2026-11-29): tools/install said "same  longhand.page (91
+files)" for each plugin on every run, which read as "nothing happened"
+on a fresh install. Now one line names the plugins a file of which was
+new or changed, and nothing is said when none was; an install that does
+not match the repo after the copy is still said, loud, plugin by plugin.
 """
 import argparse
 import filecmp
@@ -31,6 +38,8 @@ SHARED = {
     "plugin-deadline": ["plugin-page/Store.js"],     # the deadline store, as the plugins read it
 }
 SKIP = shutil.ignore_patterns("__pycache__", "*.pyc")
+# The plugins as a person knows them, for --brief.
+NAMES = {"longhand.page": "page", "longhand.pomo": "timer", "longhand.deadline": "deadlines"}
 
 
 def wanted(folder: str) -> dict:
@@ -45,17 +54,33 @@ def wanted(folder: str) -> dict:
     return out
 
 
-def install(dest: pathlib.Path) -> bool:
+def differing(folder: str, to: pathlib.Path) -> list[str]:
+    """The files of an install of `folder` in `to` that are not the repo's."""
+    return [k for k, v in sorted(wanted(folder).items()) if not (to / k).is_file() or not filecmp.cmp(v, to / k, shallow=False)]
+
+
+def tilde(path: pathlib.Path) -> str:
+    home = str(pathlib.Path.home())
+    return "~" + str(path)[len(home):] if str(path).startswith(home + "/") else str(path)
+
+
+def install(dest: pathlib.Path, brief: bool = False) -> bool:
     ok = True
+    changed = []
     for folder, pid in PLUGINS.items():
         to = dest / pid
+        if differing(folder, to):
+            changed.append(NAMES.get(pid, pid))
         shutil.copytree(ROOT / folder, to, dirs_exist_ok=True, ignore=SKIP)
         for rel in SHARED.get(folder, []):
             shutil.copy2(ROOT / rel, to / pathlib.Path(rel).name)
         files = wanted(folder)
-        differ = [k for k, v in sorted(files.items()) if not (to / k).is_file() or not filecmp.cmp(v, to / k, shallow=False)]
-        print(f"{'same' if not differ else 'DIFFERS'}  {pid}  ({len(files)} files)" + (f": {', '.join(differ)}" if differ else ""))
+        differ = differing(folder, to)
+        if differ or not brief:
+            print(f"{'same' if not differ else 'DIFFERS'}  {pid}  ({len(files)} files)" + (f": {', '.join(differ)}" if differ else ""))
         ok = ok and not differ
+    if brief and changed:
+        print(f"plugins → {tilde(dest)} ({', '.join(changed)})")
     return ok
 
 
@@ -63,11 +88,12 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--to", type=pathlib.Path, help="install here instead of ~/.config/omarchy/plugins")
     ap.add_argument("--restart", action="store_true", help="restart the shell afterwards")
+    ap.add_argument("--brief", action="store_true", help="one line, only when something changed (tools/install)")
     a = ap.parse_args()
     home = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config")
     dest = a.to or home / "omarchy" / "plugins"
     dest.mkdir(parents=True, exist_ok=True)
-    ok = install(dest)
+    ok = install(dest, brief=a.brief)
     if ok and a.restart:
         subprocess.run(["omarchy", "restart", "shell"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         print("restarted the shell")
