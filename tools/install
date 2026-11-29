@@ -361,8 +361,8 @@ def how_to_open_again() -> str:
         return ("Longhand from now on: Longhand in ~/Applications (Spotlight finds it), and in the menu bar.\n"
                 "From anywhere: Ctrl+Opt+= the page over everything, Ctrl+Opt+\\ as a window.")
     return ("Longhand from now on: the app launcher (Super+Alt+Space, \"Longhand\"), or the page's seal in the bar.\n"
-            "Its keys are not bound yet: in the page, Ctrl+/ lists them, and its row \"Let the page keep these\n"
-            "keys\" binds them in Hyprland.")
+            "From anywhere: Super+Alt+= the page, Super+Alt+\\ as a window, once bound: the first run offers them,\n"
+            "and later Ctrl+/ in the page, its last row \"Let the page keep these keys\".")
 
 
 def shell_missing() -> bool:
