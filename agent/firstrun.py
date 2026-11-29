@@ -642,22 +642,46 @@ def complete(typed: str, env: dict | None = None, platform: str | None = None, l
 # ----------------------------------------------------------------- a folder, picked
 
 PICK_PROMPT = "Where are your notes?"
+MAC_PICK_LEVEL = 102          # one above the overlay's (macos/cocoa.py, NSPopUpMenuWindowLevel)
 
 
 def pick_command(platform: str | None = None, env: dict | None = None) -> list[str]:
     """The system's own folder picker, run as a program of its own: a Mac's
-    `choose folder`, Windows' folder dialog through PowerShell (PowerShell 7
+    open panel (osascript), Windows' folder dialog through PowerShell (PowerShell 7
     when it is there, whose dialog is Explorer's; owned by a form kept on
     top, so it is not behind Longhand's overlay). [] where there is none:
     on Linux the path is typed. A program rather than Qt Quick's
     FolderDialog, whose module stopped the page on both systems' hosts
-    (2026-11-29, CI)."""
+    (2026-11-29, CI). LONGHAND_PICK_SHELL names the PowerShell to run
+    (tests/picker_check.py looks at both)."""
     env = dict(os.environ if env is None else env)
     platform = platform or _platform()
     if platform == "macos":
-        return ["osascript", "-e", f'POSIX path of (choose folder with prompt "{PICK_PROMPT}")']
+        # Not `choose folder`: its panel is at the modal panels' level (8),
+        # under the overlay's (NSPopUpMenuWindowLevel, 101), so it came up
+        # behind it (tests/picker_check.py, CI, 2026-11-29). The same
+        # Finder panel, NSOpenPanel, lifted one level above the overlay:
+        # runModal puts a level set before it back to 8, so a timer in the
+        # modal run loop sets it once the panel is up, and again while it
+        # is (CI saw the level set first undone).
+        lines = ['use framework "AppKit"', "use scripting additions",
+                 "property p : missing value",
+                 "on lift:t", f"p's setLevel:{MAC_PICK_LEVEL}", "end lift:",
+                 "set a to current application's NSApplication's sharedApplication()",
+                 "a's setActivationPolicy:1",                      # accessory: windows, no Dock icon
+                 "set p to current application's NSOpenPanel's openPanel()",
+                 "p's setCanChooseFiles:false", "p's setCanChooseDirectories:true",
+                 "p's setCanCreateDirectories:true", f'p\'s setMessage:"{PICK_PROMPT}"',
+                 "set t to current application's NSTimer's timerWithTimeInterval:0.2 target:me "
+                 'selector:"lift:" userInfo:(missing value) repeats:true',
+                 "current application's NSRunLoop's mainRunLoop()'s addTimer:t "
+                 "forMode:(current application's NSModalPanelRunLoopMode)",
+                 "a's activateIgnoringOtherApps:true",
+                 'if (p\'s runModal()) as integer is not 1 then error "User canceled." number -128',
+                 "return (p's |URL|()'s |path|()) as text"]
+        return ["osascript"] + [x for line in lines for x in ("-e", line)]
     if platform == "windows":
-        exe = shutil.which("pwsh", path=env.get("PATH")) or "powershell.exe"
+        exe = env.get("LONGHAND_PICK_SHELL") or shutil.which("pwsh", path=env.get("PATH")) or "powershell.exe"
         script = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
                   "Add-Type -AssemblyName System.Windows.Forms; "
                   "$o = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }; "
