@@ -43,6 +43,11 @@ Longhand running quit and install.ps1 started from a temporary copy in a
 PowerShell window of its own, which goes on once this ends. Then the
 releases, old → new.
 
+`longhand update --from-app` is the same update chosen in the page or the
+menu (2026-11-29): in a process of its own, its words in update-app.log
+and its end in update-result.json, which the page reads ("from the app",
+below).
+
 `longhand uninstall` on Linux (macOS and Windows have theirs in
 macos/shortcuts.py and windows/shortcuts.py) takes away what tools/install
 and the page put outside the checkout, and only what is Longhand's:
@@ -79,6 +84,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WINDOWS = os.name == "nt"
@@ -232,17 +238,20 @@ def quit_running() -> bool:
     return False
 
 
-def start_again(say) -> None:
-    """Longhand again, in the menu bar or the tray, as it starts with the session."""
+def start_again(say, page: bool = False) -> None:
+    """Longhand again, in the menu bar or the tray, as it starts with the
+    session; `page`: with its window open, for an update the person chose
+    in the page (app_update), so they see it is back, and what is new."""
     scripts = pathlib.Path(sys.executable).parent
     exe = scripts / ("longhand.exe" if WINDOWS else "longhand")
+    argv = [str(exe)] if page else [str(exe), "--tray"]
     try:
         if WINDOWS:
             flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-            subprocess.Popen([str(exe), "--tray"], creationflags=flags, stdin=subprocess.DEVNULL,
+            subprocess.Popen(argv, creationflags=flags, stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         else:
-            subprocess.Popen([str(exe), "--tray"], start_new_session=True, stdin=subprocess.DEVNULL,
+            subprocess.Popen(argv, start_new_session=True, stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         say("Longhand started again" + (" (by the clock)" if WINDOWS else " (in the menu bar)" if MACOS else " (in the tray)"))
     except OSError as e:
@@ -314,9 +323,10 @@ def say_install(say, code: int, said: str) -> None:
         say(f"the install did not end well: what it said is above (and in {log})")
 
 
-def update_release(say, out) -> int:
+def update_release(say, out, ended=None) -> int:
     """`longhand update` in a release copy (module docstring): the installer
-    that came with it, LONGHAND_HOME this copy."""
+    that came with it, LONGHAND_HOME this copy. `ended(code, old, new)`
+    before Longhand is started again (app_update's result)."""
     old = release_tag() or "?"
     env = dict(os.environ, LONGHAND_HOME=str(ROOT), LONGHAND_UPDATE="1")
     running = hosted() and quit_running()
@@ -335,6 +345,8 @@ def update_release(say, out) -> int:
         say(f"Longhand {old}: the update goes on in a PowerShell window of its own, once this ends (Windows "
             "will not replace Longhand's folder while a program in it runs). It says the release it moved to"
             + (", and starts Longhand again." if running else "."))
+        if ended:
+            ended(0, old, "")
         return 0
     if running:
         say("quit the Longhand running: it starts again once updated")
@@ -351,19 +363,26 @@ def update_release(say, out) -> int:
         say(f"Longhand is already the newest ({new})")
     else:
         say(f"Longhand is as it was ({old})")
+    if ended:
+        ended(code, old, new)
     if running:
-        start_again(say)
+        start_again(say, page=ended is not None)
     say_install(say, code, said)
     return code
 
 
-def update(out=None) -> int:
+def update(out=None, ended=None) -> int:
+    """`longhand update` (module docstring). `ended(code, old, new)` is
+    told how it ended before a Longhand quit for it is started again: the
+    update chosen in the page (app_update) keeps its result there."""
     say = _say(out)
     if release_copy():
-        return update_release(say, out)
+        return update_release(say, out, ended)
     problem = why_not_update()
     if problem:
         say(f"longhand update: {problem}. Nothing changed.")
+        if ended:
+            ended(1, head(), head())
         return 1
     old = head()
     upstream = git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").stdout.strip()
@@ -372,6 +391,8 @@ def update(out=None) -> int:
     if r.returncode != 0:
         say(f"longhand update: git pull --ff-only failed, nothing changed:\n{(r.stderr or r.stdout).strip()}\n"
             f"(when the branch and {upstream} have each moved on, merge or rebase by hand, then `longhand update`)")
+        if ended:
+            ended(1, old, old)
         return 1
     new = head()
     running = hosted() and quit_running()
@@ -385,9 +406,146 @@ def update(out=None) -> int:
         say(f"Longhand updated: {old} → {new} ({count} commit{'' if count == '1' else 's'})")
         if not hosted() and code == 0:
             say("the page reloads by itself: Omarchy's shell picks up the plugins changed in its folder (nothing restarted)")
+    if ended:
+        ended(code, old, new)
     if running:
-        start_again(say)
+        start_again(say, page=ended is not None)
     say_install(say, code, said)
+    return code
+
+
+# ------------------------------------------------------------ from the app
+
+
+# The update chosen in the page or the menu (2026-11-29: "update" in the
+# line under the date, What's new, the menu's "Update to …"). It is
+# `longhand update`, the same on every system, in a process of its own
+# that outlives the Longhand it quits: a session of its own (on Windows,
+# detached), so neither Longhand quitting nor Omarchy's shell reloading
+# the page takes it along. What it says goes to the state folder's
+# update-app.log (the install's whole output after it), and how it ended
+# to update-result.json, written before Longhand is started again; the
+# page reads it, and an update that did not end well is said there with
+# the log's path. A Longhand quit for it comes back with its window open
+# (start_again's `page`), where what is new is shown.
+APP_LOG = "update-app.log"
+LOCK = "update.lock"
+LOCK_STALE = 30 * 60        # seconds: a lock older than this is a run that died
+spawn = subprocess.Popen    # a seam for the tests
+
+
+def app_folder() -> pathlib.Path:
+    return state_home() / "longhand"
+
+
+def write_result(data: dict) -> None:
+    path = app_folder() / "update-result.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def update_running() -> bool:
+    """Another update from the app on its way (its lock, not too old)."""
+    try:
+        return time.time() - (app_folder() / LOCK).stat().st_mtime < LOCK_STALE
+    except OSError:
+        return False
+
+
+def start_app_update(out=None) -> int:
+    """`longhand update --from-app`: app_update started in a process of its
+    own, and at once {"started": true} said as JSON for the page (or
+    {"error": why})."""
+    say = _say(out)
+    if update_running():
+        say(json.dumps({"error": "an update is on its way already"}))
+        return 1
+    folder = app_folder()
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / LOCK).write_text(f"{os.getpid()}\n", encoding="utf-8")
+        (folder / "update-result.json").unlink(missing_ok=True)      # a run before's end is not this one's
+    except OSError as e:
+        say(json.dumps({"error": f"the state folder could not be written ({e.strerror or e})"}))
+        return 1
+    argv = [console_python(), str(ROOT / "tools" / "upkeep.py"), "app-update"]
+    kw: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL,
+                "cwd": str(folder), "close_fds": True}
+    breakaway = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
+    if WINDOWS:
+        kw["creationflags"] = (getattr(subprocess, "DETACHED_PROCESS", 0)
+                               | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | breakaway)
+    else:
+        kw["start_new_session"] = True
+    try:
+        try:
+            spawn(argv, **kw)
+        except OSError:
+            if not (WINDOWS and breakaway):
+                raise
+            kw["creationflags"] &= ~breakaway          # a job that refuses breakaway: detached all the same
+            spawn(argv, **kw)
+    except OSError as e:
+        (folder / LOCK).unlink(missing_ok=True)
+        say(json.dumps({"error": f"the update did not start ({e.strerror or e})"}))
+        return 1
+    say(json.dumps({"started": True, "log": str(folder / APP_LOG)}))
+    return 0
+
+
+def app_update() -> int:
+    """The update itself, in the process start_app_update made: what it
+    says to update-app.log, how it ended to update-result.json."""
+    folder = app_folder()
+    folder.mkdir(parents=True, exist_ok=True)
+    log = folder / APP_LOG
+    begun = time.time()
+    code = 1
+    told: list[bool] = []
+    try:
+        with open(log, "w", encoding="utf-8", buffering=1) as f:
+            heard: list[str] = []
+
+            class Out:
+                def write(self, text: str) -> None:
+                    f.write(text)
+                    heard.append(text)
+
+                def flush(self) -> None:
+                    f.flush()
+
+            def ended(code: int, old: str, new: str) -> None:
+                told.append(True)
+                lines = "".join(heard).splitlines()
+                why = next((line[len("longhand update: "):] for line in lines if line.startswith("longhand update: ")), "")
+                if code != 0 and not why:
+                    why = "the install did not end well"
+                try:
+                    write_result({"ok": code == 0, "from": old, "to": new, "why": why[:400],
+                                  "log": str(log), "at": time.time()})
+                except OSError:
+                    pass
+
+            f.write(f"longhand update, chosen in the page, {datetime.datetime.now():%Y-%m-%d %H:%M}\n")
+            try:
+                code = update(out=Out(), ended=ended)
+            except Exception as e:  # noqa: BLE001 — said, and the page told
+                import traceback
+                f.write(traceback.format_exc())
+                if not told:
+                    heard.append(f"longhand update: it stopped on an error ({type(e).__name__}: {e})\n")
+                    ended(1, "", "")
+                code = 1
+            whole = folder / "update.log"
+            try:
+                if whole.stat().st_mtime >= begun - 1:
+                    f.write("\n— what the install said, whole —\n" + whole.read_text(encoding="utf-8", errors="replace"))
+            except OSError:
+                pass
+    finally:
+        (folder / LOCK).unlink(missing_ok=True)
     return code
 
 
@@ -690,3 +848,11 @@ def uninstall(yes: bool = False, out=None) -> int:
     say("Longhand is off this computer.")
     say_left_behind(say, ask=not yes)
     return code
+
+
+if __name__ == "__main__":
+    # `python tools/upkeep.py app-update`: start_app_update's process.
+    if sys.argv[1:] == ["app-update"]:
+        sys.exit(app_update())
+    print("upkeep: run by `longhand update` and `longhand uninstall`", file=sys.stderr)
+    sys.exit(2)
