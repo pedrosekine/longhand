@@ -737,6 +737,43 @@ def local_path(p: str) -> str:
     return p
 
 
+class _Poll:
+    """The one timer that looks again at every watched file (FileView, on
+    Windows and macOS), once a second: what a watch dropped is caught a
+    moment late, and an idle Longhand is woken once, not once per file."""
+
+    def __init__(self):
+        self.views: list = []
+        self.timer = None
+
+    def add(self, view) -> None:
+        if view not in self.views:
+            self.views.append(view)
+            view.destroyed.connect(lambda *_: self.discard(view))
+        if self.timer is None:
+            self.timer = QTimer()
+            self.timer.setInterval(1000)
+            self.timer.timeout.connect(self.tick)
+        if not self.timer.isActive():
+            self.timer.start()
+
+    def discard(self, view) -> None:
+        if view in self.views:
+            self.views.remove(view)
+        if not self.views and self.timer is not None:
+            self.timer.stop()
+
+    def tick(self) -> None:
+        for view in list(self.views):
+            try:
+                view._changed(view._path)
+            except RuntimeError:        # its C++ half already gone
+                self.discard(view)
+
+
+_POLL = _Poll()
+
+
 @QmlElement
 class FileView(QObject):
     pathChanged = Signal()
@@ -769,7 +806,6 @@ class FileView(QObject):
         self._sig = None         # the file's (mtime, size) when last read or written here
         self._posted = False
         self._watcher = None
-        self._poll = None
 
     # --- properties
     def _get_path(self):
@@ -956,8 +992,7 @@ class FileView(QObject):
             if old:
                 self._watcher.removePaths(old)
         if not (self._watch and self._path):
-            if self._poll is not None:
-                self._poll.stop()
+            _POLL.discard(self)
             return
         if self._watcher is None:
             self._watcher = QFileSystemWatcher(self)
@@ -968,13 +1003,10 @@ class FileView(QObject):
         if os.name == "nt" or MACOS:
             # Windows' FindFirstChangeNotification and macOS's kqueue can drop an
             # atomic os.replace while Qt re-arms the watch. A lightweight stat
-            # check catches any dropped event.
-            if self._poll is None:
-                self._poll = QTimer(self)
-                self._poll.setInterval(500)
-                self._poll.timeout.connect(lambda: self._changed(self._path))
-            if not self._poll.isActive():
-                self._poll.start()
+            # check catches any dropped event: one timer for every file
+            # watched (`_POLL`), not one each (2026-11-29: seventeen timers
+            # at 500 ms woke Longhand 34 times a second with nothing open).
+            _POLL.add(self)
 
     def _take_up(self):
         """Watch the file, and its folder for the day it is made or replaced.

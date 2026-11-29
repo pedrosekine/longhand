@@ -20,7 +20,7 @@ BorderSurface {
   visible: page.centerView === "settings" && page.settingsView === "checkin"
   x: page.wideX
   // Making room for the sidebar slides, as Settings' main sheet does.
-  Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+  Behavior on x { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
   y: page.alongside ? 0 : page.sheetMargin
   width: page.wideWidth
   height: page.alongside ? content.height : content.height - page.sheetMargin * 2

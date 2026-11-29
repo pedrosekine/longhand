@@ -101,11 +101,15 @@ Item {
 
   // The shell has had the page loaded long before anyone summons it; here a
   // summon waits until the page has read its config (or found there is none).
+  // Kept in order, all of them (2026-11-29: one slot, and a file opened
+  // with "Open With" as Longhand started — its FileOpen and the start's own
+  // summon both before the config — was put by the summon in its place, so
+  // today's note opened instead of the file).
   property bool configRead: false
-  property var waiting: null
+  property var waiting: []
 
   function open(payload) {
-    if (!host.configRead) { host.waiting = payload; return }
+    if (!host.configRead) { host.waiting = host.waiting.concat([payload]); return }
     page.open(payload)
   }
   // As shell.qml: summon opens, toggle opens or hides the overlay.
@@ -119,7 +123,9 @@ Item {
   function ready() {
     if (host.configRead) return
     host.configRead = true
-    if (host.waiting !== null) { var p = host.waiting; host.waiting = null; host.open(p) }
+    var asked = host.waiting
+    host.waiting = []
+    for (var i = 0; i < asked.length; i++) host.open(asked[i])
   }
   Connections {
     target: page.noteService
@@ -416,9 +422,18 @@ Item {
     if (!host.onMac || !hostResident) return
     if (Host.statusShow(which, v[0], v[1], v[2], v[3], v[4])) host.ownItems = true
   }
+  // A session running keeps Longhand from napping, so its minutes and its
+  // bell are on time; with none, a Mac may nap it (cocoa.stay_awake).
+  readonly property bool awake: hostResident && host.pomo.live
+  onAwakeChanged: Host.stayAwake(host.awake)
+  // Drawn pressed while its card is open, as a Mac's menu bar item is.
+  Connections { target: pomoPanel; function onOpenedChanged() { if (host.ownItems) Host.statusHighlight("timer", pomoPanel.opened) } }
+  Connections { target: deadlinePanel; function onOpenedChanged() { if (host.ownItems) Host.statusHighlight("deadlines", deadlinePanel.opened) } }
+  // The seal's place kept under its own name, once Qt has made its item.
+  Timer { interval: 600; running: host.onMac && hostResident; onTriggered: Host.statusNameSeal() }
   onTimerItemChanged: host.showItem("timer", host.timerItem)
   onDeadlineItemChanged: host.showItem("deadlines", host.deadlineItem)
-  Component.onCompleted: { host.showItem("timer", host.timerItem); host.showItem("deadlines", host.deadlineItem) }
+  Component.onCompleted: { host.showItem("timer", host.timerItem); host.showItem("deadlines", host.deadlineItem); Host.stayAwake(host.awake) }
   // The ones the person took out of the menu bar, looked at as the seal's menu opens.
   property var hiddenItems: []
   function lookHidden() {
@@ -447,10 +462,20 @@ Item {
     var a = Sc.byId[id]
     return a && a.keys.length > 0 ? a.keys[0].replace(/Super/g, "Meta") : ""
   }
-  function pageKey(id) {
-    var k = host.keyOf(id)
+  // An action's first key that holds a modifier: a menu's key is never a
+  // bare one (find's next match is Enter first, then Cmd+G).
+  function macKey(id) {
+    page.keysVersion
+    var a = Sc.byId[id]
+    var ks = a ? a.keys.filter(function (k) { return k.indexOf("+") > 0 && !/^Shift\+[^+]+$/.test(k) }) : []
+    return ks.length > 0 ? ks[0].replace(/Super/g, "Meta") : ""
+  }
+  function pageKey(id, modified) {
+    var k = modified ? host.macKey(id) : host.keyOf(id)
     if (k === "") return
-    if (page.windowOpen && !page.overlayOpen && Host.sendKey(k)) return
+    // Pressed where the page is showing, the window or the overlay (the
+    // overlay up, the window was opened instead, under it, 2026-11-29).
+    if (page.showing && Host.sendKey(k)) return
     pressLater.key = k
     host.pinned()
     pressLater.restart()
@@ -464,16 +489,22 @@ Item {
         Platform.MenuItem { text: "Today's Note"; shortcut: host.keyOf("today"); onTriggered: host.pageKey("today") }
         Platform.MenuItem { text: "Quick Overlay"; onTriggered: host.toggle("{}") }
         Platform.MenuItem { text: "Dashboard"; shortcut: host.keyOf("dashGo"); onTriggered: host.pageKey("dashGo") }
+        // The switcher: a project, a note, a paper, a view, by its name.
+        Platform.MenuItem { text: "Open…"; shortcut: host.keyOf("switcher"); onTriggered: host.pageKey("switcher") }
         Platform.MenuSeparator {}
-        Platform.MenuItem { text: "Close Window"; shortcut: host.keyOf("closeWindow"); onTriggered: page.putAway() }
+        Platform.MenuItem { text: "Export as PDF…"; shortcut: host.keyOf("exportPdf"); enabled: page.showing
+                            onTriggered: host.pageKey("exportPdf") }
+        Platform.MenuSeparator {}
+        Platform.MenuItem { text: "Close Window"; shortcut: host.keyOf("closeWindow"); enabled: page.showing
+                            onTriggered: page.putAway() }
         // The app menu's Settings…, where a Mac app keeps it (Qt moves it there).
         Platform.MenuItem { text: "Settings…"; role: Platform.MenuItem.PreferencesRole; shortcut: host.keyOf("settings")
                             onTriggered: host.pageKey("settings") }
       }
       Platform.Menu {
         title: "Edit"
-        Platform.MenuItem { text: "Undo"; shortcut: StandardKey.Undo; onTriggered: Host.sendKey("Ctrl+Z") }
-        Platform.MenuItem { text: "Redo"; shortcut: StandardKey.Redo; onTriggered: Host.sendKey("Ctrl+Shift+Z") }
+        Platform.MenuItem { text: "Undo"; shortcut: StandardKey.Undo; enabled: page.showing; onTriggered: Host.sendKey("Ctrl+Z") }
+        Platform.MenuItem { text: "Redo"; shortcut: StandardKey.Redo; enabled: page.showing; onTriggered: Host.sendKey("Ctrl+Shift+Z") }
         Platform.MenuSeparator {}
         Platform.MenuItem { text: "Cut"; shortcut: StandardKey.Cut; onTriggered: Host.sendKey("Ctrl+X") }
         Platform.MenuItem { text: "Copy"; shortcut: StandardKey.Copy; onTriggered: Host.sendKey("Ctrl+C") }
@@ -481,6 +512,11 @@ Item {
         Platform.MenuItem { text: "Select All"; shortcut: StandardKey.SelectAll; onTriggered: Host.sendKey("Ctrl+A") }
         Platform.MenuSeparator {}
         Platform.MenuItem { text: "Find"; shortcut: host.keyOf("find"); onTriggered: host.pageKey("find") }
+        // As in every Mac app; they answer while find is open.
+        Platform.MenuItem { text: "Find Next"; shortcut: host.macKey("findNext"); enabled: page.showing
+                            onTriggered: host.pageKey("findNext", true) }
+        Platform.MenuItem { text: "Find Previous"; shortcut: host.macKey("findPrev"); enabled: page.showing
+                            onTriggered: host.pageKey("findPrev", true) }
       }
       Platform.Menu {
         title: "View"
@@ -493,8 +529,8 @@ Item {
         Platform.MenuItem { text: "Minimize"; shortcut: "Ctrl+M"; enabled: page.windowOpen && !page.overlayOpen; onTriggered: page.minimizeWindow() }
         Platform.MenuItem { text: "Zoom"; enabled: page.windowOpen && !page.overlayOpen; onTriggered: page.zoomWindow() }
         Platform.MenuSeparator {}
-        Platform.MenuItem { text: "Enter Full Screen"; shortcut: host.keyOf("pin"); enabled: page.windowOpen && !page.overlayOpen
-                            onTriggered: host.pageKey("pin") }
+        Platform.MenuItem { text: page.windowFullScreen ? "Exit Full Screen" : "Enter Full Screen"; shortcut: host.keyOf("pin")
+                            enabled: page.windowOpen && !page.overlayOpen; onTriggered: host.pageKey("pin") }
       }
       Platform.Menu {
         title: "Help"

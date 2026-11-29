@@ -287,6 +287,28 @@ class Host(QObject):
         p = QCursor.pos()
         return {"x": p.x() - 12, "y": 0, "width": 24, "height": 24}
 
+    @Slot(bool)
+    def stayAwake(self, on):
+        """No App Nap while a timer session runs (cocoa.stay_awake)."""
+        cocoa = _cocoa()
+        if cocoa:
+            cocoa.stay_awake(on)
+
+    @Slot(str, bool)
+    def statusHighlight(self, which, on):
+        """The item drawn pressed while its card is open."""
+        items = _status()
+        if items is not None and items.items.get(which):
+            items.highlight(which, on)
+
+    @Slot(result=bool)
+    def statusNameSeal(self):
+        """The seal's place in the menu bar kept under a name of its own."""
+        if not MACOS or _status() is None:
+            return False
+        import statusbar
+        return statusbar.name_seal()
+
     @Slot(str, result=bool)
     def statusVisible(self, which):
         """False once the person has Cmd-dragged the item out of the menu bar."""
@@ -311,8 +333,10 @@ class Host(QObject):
         if window is None:
             # Longhand in front with none of its windows given the keys yet
             # (a menu chosen just as the page's window opens): the page's.
-            shown = [w for w in QGuiApplication.allWindows() if w.isVisible() and w.title()
-                     and not (w.flags() & Qt.WindowType.Tool) == Qt.WindowType.Tool]
+            # The overlay first when it is up (the window behind it then
+            # only says "on the overlay"); never a card under the menu bar.
+            shown = [w for w in QGuiApplication.allWindows() if w.isVisible() and not w.property("popupCard")]
+            shown.sort(key=lambda w: (w.flags() & Qt.WindowType.Tool) != Qt.WindowType.Tool)
             window = shown[0] if shown else None
         seq = QKeySequence(sequence)
         if window is None or seq.isEmpty():

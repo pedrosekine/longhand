@@ -132,17 +132,23 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
   item's own (the seal opens today's note, the other two their popups, each
   under its own item); the right button or Control-click opens its menu.
   Cmd-drag moves them, and takes the timer or the deadlines out of a
-  crowded menu bar (a MacBook's notch); the seal's menu puts one back. The
-  seal is a template image, drawn by macOS in the menu bar's ink over any
-  wallpaper.
+  crowded menu bar (a MacBook's notch); the seal's menu puts one back. All
+  three keep their places across starts under names of their own
+  (`longhand.timer`, `longhand.deadlines`, `longhand.seal`). An item is drawn
+  pressed while its card is open, and VoiceOver reads what it says
+  ("Longhand timer · Focus 24:59"). The seal is a template image, drawn by
+  macOS in the menu bar's ink over any wallpaper.
 - **The menus**: Longhand has a Mac's menus: File (Today's Note, Quick
-  Overlay, Dashboard, Close Window), Edit (Undo … Select All, Find; macOS
-  adds Dictation and Emoji & Symbols), View (Zoom In, Zoom Out, Actual
-  Size), Window (Minimize, Zoom, Enter Full Screen), Help (Longhand Keys),
+  Overlay, Dashboard, Open… — the switcher —, Export as PDF…, Close Window),
+  Edit (Undo … Select All, Find, Find Next, Find Previous; macOS adds
+  Dictation and Emoji & Symbols), View (Zoom In, Zoom Out, Actual Size),
+  Window (Minimize, Zoom, Enter or Exit Full Screen), Help (Longhand Keys),
   and Settings… (`Cmd+,`) in the app menu. Each says the page's own key,
   as the keys sheet has it (moved there, it moves in the menu), and chosen,
-  presses that key in the page (`Host.sendKey`), so it does what the key
-  does where you are; with the page put away, it opens it first.
+  presses that key in the page (`Host.sendKey`) — in the overlay when it is
+  up —, so it does what the key does where you are; with the page put away,
+  it opens it first, and what needs the page open (Close Window, Undo,
+  Export) is off.
 - **Who has the keys**: a popup or the overlay, opened from the menu bar or
   by its key over another app, brings Longhand forward (only Longhand, not
   all its windows, so no Space switch) and, put away with nothing else of
@@ -158,9 +164,11 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
   (`CanJoinAllSpaces | FullScreenAuxiliary`), and stays when another app
   comes to the front, until it is put away (AppKit hides a Qt tool window
   then; it is told not to).
-- **No App Nap**: Longhand keeps macOS from napping it (`cocoa.stay_awake`,
-  `NSAppSleepDisabled`), so with every window put away the menu bar's minutes
-  and the session's bell still come on time.
+- **App Nap while idle**: while a timer session runs, Longhand keeps macOS
+  from napping it (`cocoa.stay_awake`), so with every window put away the
+  session's minutes and its bell still come on time. With none running,
+  macOS may nap it as any idle app (its timers are put off; a deadline's
+  `25m` may be a moment late, and a key, a click or a window shown wakes it).
 - **Longhand.app is Longhand**: the app's executable is its own copy of
   the venv's Python (`longhand install` copies it in and signs the bundle
   ad hoc as `org.longhand.app`), so the Dock, Activity Monitor, Cmd+Tab and
@@ -188,7 +196,8 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
   (Info.plist's `CFBundleDocumentTypes`, as a viewer, never their default
   app; Qt's app delegate hands it over as a FileOpen event,
   `longhand_host.files_given`). In the vault it opens as its files do;
-  outside it, a PDF unmarked and a note read only. `longhand summon
+  outside it, a PDF unmarked and a note read only. Opened so with Longhand
+  not running, it starts on that file, not on today's note. `longhand summon
   '{"open":"/path/to/file.pdf"}'` does the same from a terminal.
 - **Downloads**: macOS asks once whether Longhand may read Downloads, where
   the agent finds course documents and papers to file (Info.plist says
@@ -222,7 +231,8 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
   Settings' "hear it" plays in a Focus too.
 - **Quitting**: `Cmd+Q`, the menu's Quit, logging out, and SIGTERM
   (`launchctl bootout`, `kill`) all save what is typed first.
-- **At login**: what the LaunchAgent's Longhand says goes to
+- **At login**: System Settings → General → Login Items names it Longhand,
+  with its icon (`AssociatedBundleIdentifiers`). What the LaunchAgent's Longhand says goes to
   `~/Library/Logs/Longhand/longhand.log`. `longhand install` run again waits
   for the Longhand it stops to finish saving before it starts the new one;
   `longhand uninstall` quits the running one first.
@@ -250,10 +260,12 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
   the page's repeating and long animations stand still (the "thinking"
   pulse, the sparks on an answered block's bar, the find caret's blink, a
   tick's pop), and its quiet greys are held to 7:1 instead of 4.5:1.
-- **Idle**: with only the menu bar, Longhand wakes for nothing: SIGTERM is
-  heard through a socket Qt watches (`signal.set_wakeup_fd`), and a new
-  keyboard layout through macOS's input-source notification, not by
-  polling (5 wakeups a second before, 0 after, measured with `top`).
+- **Idle**: with only the menu bar, Longhand wakes for little: SIGTERM is
+  heard through a socket Qt watches (`signal.set_wakeup_fd`), a new
+  keyboard layout through macOS's input-source notification, and the files
+  it watches are looked at again by one timer a second, not one each
+  (`qs_io._POLL`). Put away, a PDF in the middle is let go of (its document
+  and pictures unloaded, its place kept).
 - **Colours & PDF export**: Follows macOS light/dark appearance and Accent
   colour live (`macos/palette.py`); PDF export (`Cmd+Shift+E`) discovers
   installed fonts via CoreText without needing `fc-list`.

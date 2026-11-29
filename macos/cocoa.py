@@ -19,8 +19,8 @@ What this does for Longhand on macOS:
   by a global hotkey, menu bar item, or a second `longhand` invocation, and
   `yield_focus` hands the keys back to the app that had them when the
   overlay or a popup goes away with nothing else of Longhand's showing.
-- `stay_awake`: keeps App Nap off, so the timer's minutes and its bell come
-  on time with every window put away.
+- `stay_awake`: keeps App Nap off while a timer session runs, so its
+  minutes and its bell come on time with every window put away.
 """
 from __future__ import annotations
 
@@ -299,16 +299,27 @@ def yield_focus() -> bool:
 _activity = [0]
 
 
-def stay_awake() -> bool:
-    """App Nap off for as long as Longhand runs. With every window put away
-    macOS may nap an app, and a napping app's timers are put off: the menu
-    bar's minutes lag and the session's bell comes late. An activity begun
-    with NSProcessInfo keeps it awake (letting the Mac itself sleep when
-    idle); Info.plist's NSAppSleepDisabled says the same for Longhand.app,
-    and this covers a Longhand run any other way."""
-    if sys.platform != "darwin" or _load() is None or _activity[0]:
-        return bool(_activity[0])
+def stay_awake(on: bool = True) -> bool:
+    """App Nap off while `on`: while a timer session runs (Main.qml). Napping,
+    an app's timers are put off, and the session's minutes in the menu bar
+    would lag and its bell come late; an activity begun with NSProcessInfo
+    keeps it awake (letting the Mac itself sleep when idle). With no session
+    running Longhand may nap, as an idle app does (2026-11-29: it was kept
+    awake from its start, and its timers ticked every second all day): a
+    deadline's "25m" may then be a moment late, and a key, a click or a
+    window shown wakes it at once. Returns whether it is held now."""
+    if sys.platform != "darwin" or _load() is None:
+        return False
     try:
+        if not on:
+            if _activity[0]:
+                info = _msg(ctypes.c_void_p)(_cls(b"NSProcessInfo"), _sel(b"processInfo"))
+                _msg(None, ctypes.c_void_p)(info, _sel(b"endActivity:"), _activity[0])
+                _msg(None)(_activity[0], _sel(b"release"))
+                _activity[0] = 0
+            return False
+        if _activity[0]:
+            return True
         ctypes.CDLL("/System/Library/Frameworks/Foundation.framework/Foundation")
         info = _msg(ctypes.c_void_p)(_cls(b"NSProcessInfo"), _sel(b"processInfo"))
         if not info:
@@ -316,7 +327,7 @@ def stay_awake() -> bool:
         # NSActivityUserInitiatedAllowingIdleSystemSleep
         options = 0x00FFFFFF & ~(1 << 20)
         token = _msg(ctypes.c_void_p, ctypes.c_ulonglong, ctypes.c_void_p)(
-            info, _sel(b"beginActivityWithOptions:reason:"), options, _nsstring("Longhand's timer and deadlines"))
+            info, _sel(b"beginActivityWithOptions:reason:"), options, _nsstring("Longhand's timer"))
         if token:
             _activity[0] = int(_msg(ctypes.c_void_p)(token, _sel(b"retain")) or 0)
         return bool(_activity[0])

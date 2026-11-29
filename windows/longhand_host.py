@@ -441,8 +441,6 @@ def main() -> int:
         return 0
     if asked == {"do": "quit"}:
         return 0                                # none was running
-    if MACOS:
-        cocoa.stay_awake()                     # no App Nap: the timer's minutes and bell on time
 
     import host_api                            # registers LonghandHost
     import qs_io  # noqa: F401                  (registers Quickshell.Io)

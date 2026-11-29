@@ -250,7 +250,7 @@ def main() -> int:
     res = bundle / "Contents" / "Resources"
     env = info.get("LSEnvironment") or {}
     check(info.get("LonghandVenv") == sys.prefix, "shortcuts: Info.plist names the venv it was made from")
-    check(info.get("NSAppSleepDisabled") is True, "shortcuts: Info.plist keeps App Nap off")
+    check("NSAppSleepDisabled" not in info, "shortcuts: Info.plist lets macOS nap it while no session runs")
     check("Downloads" in info.get("NSDownloadsFolderUsageDescription", "")
           and "Documents" in info.get("NSDocumentsFolderUsageDescription", ""),
           "shortcuts: Info.plist says why it asks for Downloads and Documents")
@@ -311,6 +311,8 @@ def main() -> int:
     log_file = tmp / "Logs" / "Longhand" / "longhand.log"
     check(agent.get("StandardErrorPath") == str(log_file) and agent.get("StandardOutPath") == str(log_file)
           and log_file.parent.is_dir(), f"shortcuts: at login what it says goes to a log ({agent.get('StandardErrorPath')})")
+    check(agent.get("AssociatedBundleIdentifiers") == ["org.longhand.app"],
+          "shortcuts: Login Items names it Longhand (AssociatedBundleIdentifiers)")
     if not mac_shortcuts.framework_build():
         check(agent["ProgramArguments"] == [str(exe_file)] and agent["EnvironmentVariables"].get("LONGHAND_ARGS") == '["--tray"]',
               f"shortcuts: at login it is the app itself ({agent['ProgramArguments']})")
@@ -463,6 +465,14 @@ def main() -> int:
         check(said(root, 'macGlyphs("Ctrl+Opt+\\\\")') == "⌃⌥\\" and said(root, 'macGlyphs("Ctrl+Opt+Shift+P")') == "⌃⌥⇧P"
               and said(root, 'macGlyphs("Ctrl+Cmd+Left")') == "⌃⌘←",
               f"Main.qml: a key in a Mac's glyphs ({said(root, 'macGlyphs(\"Ctrl+Opt+Shift+P\")')})")
+        # Find's next and previous in the Edit menu: their modified keys, not Enter.
+        check(said(root, 'macKey("findNext")') == "Ctrl+G" and said(root, 'macKey("findPrev")') == "Ctrl+Shift+G",
+              f"Main.qml: Find Next is Cmd+G ({said(root, 'macKey(\"findNext\")')})")
+        # What is asked before the config is read is kept, every one, in
+        # order (a file opened with "Open With" as Longhand starts).
+        check(said(root, 'configRead = false, waiting = [], open("{\\"open\\":\\"/x.pdf\\"}"), open("{}"), waiting.length') == 2,
+              f"Main.qml: two asked before the config, two kept ({said(root, 'JSON.stringify(waiting)')})")
+        said(root, "waiting = [], configRead = true")
         # Reduce Motion and Increase Contrast, as the person set them, reach the shell's Style.
         check(said(root, "typeof Commons.Style.reduceMotion === 'boolean' && typeof Commons.Style.increaseContrast === 'boolean'"),
               "Main.qml: Style says Reduce Motion and Increase Contrast")
@@ -752,12 +762,15 @@ def main() -> int:
         check(rows and rows[0][0] == level and "Keychain" in rows[0][2], f"doctor: agy's sign-in in the Keychain ({rows})")
     os.environ.pop("LONGHAND_KEYCHAIN_FOUND", None)
 
-    # No App Nap, and no keys handed back to an app Longhand never took them from.
+    # No App Nap while a session runs, and back to nappable once it stops;
+    # no keys handed back to an app Longhand never took them from.
     awake = (f"import sys; sys.path.insert(0, {str(ROOT / 'macos')!r}); import cocoa; "
-             "print(cocoa.stay_awake(), cocoa.stay_awake(), cocoa.yield_focus())")
+             "print(cocoa.stay_awake(True), cocoa.stay_awake(True), cocoa.stay_awake(False), cocoa._activity[0], "
+             "cocoa.stay_awake(True), cocoa.yield_focus())")
     r = subprocess.run([sys.executable, "-c", awake], cwd=str(tmp), capture_output=True, text=True, timeout=60,
                        env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
-    check(r.stdout.split() == ["True", "True", "False"], f"cocoa: stay_awake holds an activity ({r.stdout.strip()} {r.stderr[-200:]})")
+    check(r.stdout.split() == ["True", "True", "False", "0", "True", "False"],
+          f"cocoa: stay_awake holds an activity, and lets it go ({r.stdout.strip()} {r.stderr[-200:]})")
 
     # ------------------------------------------------------------ SIGTERM
     # `launchctl bootout` and `kill` say SIGTERM: Longhand quits as Cmd+Q

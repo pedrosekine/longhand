@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Pdf
 import QtQuick.Shapes
+import qs.Commons
 import "PdfPlaces.js" as Places
 
 // A PDF's pages, one under the next: Longhand's own view (2026-11-22,
@@ -186,7 +187,8 @@ Item {
     glide.stop()
     flick.cancelFlick()
   }
-  NumberAnimation { id: glide; target: flick; property: "contentY"; duration: 400; easing.type: Easing.OutQuart }
+  // With Reduce Motion (Style.duration) it is a jump.
+  NumberAnimation { id: glide; target: flick; property: "contentY"; duration: Style.duration(400); easing.type: Easing.OutQuart }
 
   // ------------------------------------------------------------ size
 

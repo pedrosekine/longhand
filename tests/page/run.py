@@ -4466,6 +4466,14 @@ def checks() -> int:
         p.call("summon", json.dumps({"open": (elsewhere / "photo.jpg").as_posix()}))
         check(p.wait(lambda: "not a PDF or a note" in p.call("hint")) and fl()["filePath"] == (elsewhere / "Draft.md").as_posix(),
               f"…anything else is not opened, and that is said ({p.call('hint')!r})")
+        # Put away, the paper in the middle is let go of (2026-11-29: its
+        # document and pictures stayed loaded until the page opened again).
+        p.call("summon", json.dumps({"shape": "alongside", "open": str(course / "Reading.pdf")}))
+        check(p.wait(lambda: pd()["shown"] and pd()["ready"]), f"…(the PDF open again) ({pd()})")
+        p.call("closeAll")
+        check(p.wait(lambda: json.loads(p.call("pane"))["pdf"] == "" and not pd()["shown"]),
+              f"a PDF put away with the page is let go of ({json.loads(p.call('pane'))['pdf']!r})")
+        p.open_fresh()
         p.call("openFile", "Studies/Course A/Reading.pdf", "false")
         check(p.wait(lambda: pd()["shown"] and pd()["ready"] and pd()["pages"] == 1 and pd()["label"] == "Reading"),
               f"a PDF opens in the note's place, read and named ({pd()})")

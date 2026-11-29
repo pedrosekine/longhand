@@ -58,7 +58,7 @@ BorderSurface {
 
   // A space slides in from the side it was called from, as Zen's do.
   property real spaceShift: 0
-  NumberAnimation { id: spaceSlide; target: sidebar; property: "spaceShift"; to: 0; duration: 220; easing.type: Easing.OutCubic }
+  NumberAnimation { id: spaceSlide; target: sidebar; property: "spaceShift"; to: 0; duration: Style.duration(220); easing.type: Easing.OutCubic }
   Connections {
     target: page
     function onSidebarSpaceChanged() {
