@@ -3,6 +3,7 @@ import QtQuick.Controls as QC
 import qs.Commons
 import qs.Ui
 import "Switch.js" as Switch
+import "Shortcuts.js" as Sc
 
 // The switcher (Ctrl+O; docs/keys-proposal.md's "find anything", built for
 // projects first on 2026-11-17, plan.md item 19): "#th" Enter reaches
@@ -99,7 +100,7 @@ Rectangle {
               ? (modelData.next ? page.sessionLabel(modelData.next) : "")
               : (modelData.sub || "")
             readonly property string rightText: kind === "project"
-              ? (matchRow.place >= 0 && matchRow.place < 9 ? "Alt+" + (matchRow.place + 1) : "")
+              ? (matchRow.place >= 0 && matchRow.place < 9 ? (page.keysVersion, Sc.projectKeyLabel(matchRow.place + 1)) : "")
               : (modelData.hint || "")
             // A key on the right is a key; a file's kind (note, day, pdf) is not one.
             readonly property bool rightIsKind: kind === "file" || kind === "hit"

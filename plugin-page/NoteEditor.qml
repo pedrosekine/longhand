@@ -1581,7 +1581,7 @@ Item {
     // writes nothing (2026-11-27: a letter typed let go of it).
     var writes = k === Qt.Key_Backspace || k === Qt.Key_Delete || k === Qt.Key_Return || k === Qt.Key_Enter
       || k === Qt.Key_Tab || k === Qt.Key_Backtab || (only && k === Qt.Key_V)
-      || (event.text !== "" && (!ctrl && !alt || ctrl && alt) && event.text.charCodeAt(0) >= 32)
+      || (event.text !== "" && Sc.types(event) && event.text.charCodeAt(0) >= 32)
     if (ed.readOnly && writes) return true
     if (only && k === Qt.Key_V) {
       var pasted = ed.pasteText().replace(/\r/g, "")
@@ -1603,8 +1603,9 @@ Item {
     }
     if (k === Qt.Key_Tab && !ctrl && !alt) { ed.indentSpan(false); return true }
     if (k === Qt.Key_Backtab) { ed.indentSpan(true); return true }
-    // AltGr on Windows arrives as Ctrl+Alt with its letter (2026-11-25).
-    if (event.text !== "" && (!ctrl && !alt || ctrl && alt) && event.text.charCodeAt(0) >= 32) {
+    // AltGr on Windows arrives as Ctrl+Alt with its letter (2026-11-25),
+    // and a Mac types with Option (2026-11-29): Sc.types.
+    if (event.text !== "" && Sc.types(event) && event.text.charCodeAt(0) >= 32) {
       var a = ed.selStart, b = ed.selEnd
       ed.snapshot(true)
       ed.clearSelection()
@@ -2138,6 +2139,10 @@ Item {
   function key(event, item) {
     if (ed.firstKey && ed.firstKey(event)) { event.accepted = true; return }
     var ev = Sc.macText(event)
+    // Cmd+⌫ / Cmd+Del on a Mac: the line's part before (after) the cursor,
+    // as it shows (a wrapped line's own part). At its edge, the plain key's
+    // own: the line joined to the next or the one before.
+    if (ev.lineDelete && ed.deleteToEdge(item, ev.key === Qt.Key_Delete)) { event.accepted = true; return }
     ed.rowKey(ev, item, event)
     if (ev === event) return
     // Home and End the note leaves to the field; the field was pressed
@@ -2147,6 +2152,28 @@ Item {
       ev.accepted = true
     }
     if (ev.accepted) event.accepted = true
+  }
+
+  // The words from the cursor to its line's start (or end), as it shows,
+  // taken out (a Mac's Cmd+⌫ and Cmd+Del). False when there are none: the
+  // cursor at that edge already, or words selected (the key's own then).
+  function deleteToEdge(item, end) {
+    var f = item.field
+    if (f.selectedText !== "") return false
+    var i = item.index
+    var r = ed.rows[i]
+    var col = f.cursorPosition
+    var c = f.cursorRectangle
+    var edge = ed.restCol(i, f.positionAt(end ? f.width + 1000 : -1000, c.y + c.height / 2), 0)
+    var a = end ? col : edge, b = end ? edge : col
+    if (a >= b) return false
+    if (ed.readOnly) return true
+    var span = Emph.collapse(r.body, a, b)
+    var base = r.start + r.prefixLen
+    ed.snapshot(true, { kind: "del", a: base + span.a, b: base + span.b, to: base + span.a })
+    ed.replace(base + span.a, base + span.b, "")
+    ed.placeCursor(true)
+    return true
   }
 
   // The cursor to its line's start or end, as it shows (a wrapped line's

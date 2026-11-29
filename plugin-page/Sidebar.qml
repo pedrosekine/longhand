@@ -289,9 +289,9 @@ BorderSurface {
         }
         anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText
-        text: winIcons !== "" ? "\ue721" : "\uf002"
+        text: winIcons !== "" ? "\ue721" : Sc.onMac ? "\u2315" : "\uf002"
         color: box.typing ? page.foreground : page.faint
-        font.family: winIcons !== "" ? winIcons : Style.font.family
+        font.family: winIcons !== "" ? winIcons : Sc.onMac ? "Apple Symbols" : Style.font.family
         font.pixelSize: Math.round(page.fs(Style.font.caption) * 0.95)
       }
       Text {
@@ -726,7 +726,7 @@ BorderSurface {
           // Its key from anywhere, Alt and its place, shown by Hold Ctrl.
           KeyBadge {
             host: page
-            fixedKey: projCell.index < 9 ? "Alt+" + (projCell.index + 1) : ""
+            fixedKey: projCell.index < 9 ? (page.keysVersion, Sc.projectKeyLabel(projCell.index + 1)) : ""
             anchors.right: parent.right
             anchors.rightMargin: page.sp(2)
             anchors.top: parent.top
@@ -737,7 +737,7 @@ BorderSurface {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.leftMargin: page.sp(4)
-            // Clear of Alt+digit, drawn over the row's corner while Ctrl is held.
+            // Clear of its project key (Alt+digit), drawn over the row's corner while Ctrl is held.
             anchors.rightMargin: page.ctrlShown && projCell.index < 9 ? page.sp(44) : page.sp(8)
             anchors.verticalCenter: parent.verticalCenter
             Text {
@@ -770,7 +770,7 @@ BorderSurface {
             Tip {
               host: page
               shown: parent.containsMouse
-              text: page.tips([["Its notes", "listOpen"], ["Shift-click: a new section for it", "listClass"], ["Ctrl-click: put its #tag at the cursor", "listTag"]])
+              text: page.tips([["Its notes", "listOpen"], ["Shift-click: a new section for it", "listClass"], [(Sc.onMac ? "Cmd" : "Ctrl") + "-click: put its #tag at the cursor", "listTag"]])
             }
             onClicked: function (mouse) {
               if (mouse.modifiers & Qt.ControlModifier) page.insertTag(modelData)
@@ -1037,17 +1037,21 @@ BorderSurface {
       // The icons are a Nerd Font's, which the shell's face is on Omarchy.
       // Windows has no Nerd Font (the shell's face there is Cascadia Mono,
       // and the four came out as empty boxes), and has the same pictures in
-      // its own icon face (`win`), as the find box's magnifier does.
+      // its own icon face (`win`), as the find box's magnifier does. Nor
+      // has a Mac, nor an icon face for text (2026-11-29: four boxes again):
+      // there the four are plain symbols in Apple Symbols, which every Mac
+      // has, drawn as text in the text's colour (`mac`), never as emoji.
+      readonly property string macIcons: "Apple Symbols"
       readonly property string winIcons: {
         var f = Qt.fontFamilies()
         return f.indexOf("Segoe Fluent Icons") >= 0 ? "Segoe Fluent Icons"
           : f.indexOf("Segoe MDL2 Assets") >= 0 ? "Segoe MDL2 Assets" : ""
       }
       Repeater {
-        model: [{ icon: "\udb80\udcf6", win: "\ue8bf", act: "today", tip: "Today's note" },
-                { icon: "\udb81\udd6e", win: "\uf246", act: "dashGo", tip: "The dashboard: every open task and deadline" },
-                { icon: "\udb80\udf0c", win: "\ue765", act: "keys", tip: "Every key the page answers to, and moving one" },
-                { icon: "\udb81\udc93", win: "\ue713", act: "settings", tip: "Settings: your calendars, the agent, sound" }]
+        model: [{ icon: "\udb80\udcf6", win: "\ue8bf", mac: "\u2302", act: "today", tip: "Today's note" },
+                { icon: "\udb81\udd6e", win: "\uf246", mac: "\u229e", act: "dashGo", tip: "The dashboard: every open task and deadline" },
+                { icon: "\udb80\udf0c", win: "\ue765", mac: "\u2328", act: "keys", tip: "Every key the page answers to, and moving one" },
+                { icon: "\udb81\udc93", win: "\ue713", mac: "\u2699", act: "settings", tip: "Settings: your calendars, the agent, sound" }]
         Rectangle {
           id: footButton
           required property var modelData
@@ -1065,9 +1069,9 @@ BorderSurface {
             id: footWord
             anchors.centerIn: parent
             textFormat: Text.PlainText
-            text: footButtons.winIcons !== "" ? modelData.win : modelData.icon
+            text: footButtons.winIcons !== "" ? modelData.win : Sc.onMac ? modelData.mac : modelData.icon
             color: footArea.containsMouse && page.handOn ? page.accent : footButton.open ? page.foreground : page.dim
-            font.family: footButtons.winIcons !== "" ? footButtons.winIcons : Style.font.family
+            font.family: footButtons.winIcons !== "" ? footButtons.winIcons : Sc.onMac ? footButtons.macIcons : Style.font.family
             font.pixelSize: Math.round(page.fs(Style.font.bodySmall) * 1.15)
             Behavior on color { ColorAnimation { duration: 180 } }
           }

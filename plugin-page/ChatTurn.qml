@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import "Chat.js" as Chat
+import "Shortcuts.js" as Sc
 
 // One turn of a conversation, as the agent's panes draw it (2026-10-25):
 // the student's words in a bubble at the right, the agent's across the
@@ -49,7 +50,7 @@ Item {
     var has = said.selectedText !== ""
     turn.page.used("edit-menu", "chat")
     turn.page.editMenuAt(said, x, y, [
-      { text: "Copy", key: "Ctrl+C", enabled: has, run: function () { said.copy() } },
+      { text: "Copy", key: Sc.show("Ctrl+C"), enabled: has, run: function () { said.copy() } },
       turn.answerable ? { text: "Reply to these words", key: turn.page.keyName("chatAnswer"), enabled: has,
                           run: function () { turn.answerSelection() } } : null,
       { text: "Select all", key: "", run: function () { said.selectAll() } }

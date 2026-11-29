@@ -1442,6 +1442,23 @@ after")
       keyClick(Qt.Key_Down, Qt.ControlModifier | Qt.ShiftModifier)  // Cmd+Shift+↓: selected to the note's end
       verify(ed.spanning)
       compare(ed.selEnd, ed.text.length)
+      // Cmd+⌫ takes the line before the cursor, Cmd+Del the line after it
+      // (2026-11-29), as every Mac text does.
+      start("\none two three\nnext", 2)
+      ed.setCursor(ed.rows[1].start + 7, true)
+      keyClick(Qt.Key_Backspace, Qt.ControlModifier)
+      compare(ed.text, "\n three\nnext")
+      ed.setCursor(ed.rows[1].start + 1, true)
+      keyClick(Qt.Key_Delete, Qt.ControlModifier)
+      compare(ed.text, "\n \nnext")
+      // Option types on a Mac: over lines selected, what it types is put
+      // in their place, as a plain letter is.
+      start("\nalpha\nbeta\nnext", 2)
+      ed.setCursor(ed.rows[1].start + 2, true)
+      keyClick(Qt.Key_Down, Qt.ShiftModifier)
+      verify(ed.spanning)
+      keyClick("#", Qt.AltModifier)
+      compare(ed.text, "\nal#ta\nnext")
     }
 
     function test_ctrl_shift_end_still_reaches_the_note_end() {

@@ -256,6 +256,14 @@ def layout() -> str:
     return ""
 
 
+# The numeric keypad's keys (kVK_ANSI_Keypad*): left out of the scan. They
+# type + * / - . = and the digits with no Shift, so the bare pass found the
+# keypad's + before the main row's Shift+= (2026-11-29), and a key moved to
+# Ctrl+Opt++ was registered on a keypad a MacBook does not have.
+KEYPAD = frozenset({0x41, 0x43, 0x45, 0x47, 0x4B, 0x4C, 0x4E, 0x51, 0x52, 0x53, 0x54, 0x55,
+                    0x56, 0x57, 0x58, 0x59, 0x5B, 0x5C})
+
+
 def _scan_active_layout() -> dict[str, tuple[int, int]]:
     """Map characters to (extra_carbon_mods, virtual_keycode) on the active layout."""
     carbon, cf = _load_carbon()
@@ -284,6 +292,8 @@ def _scan_active_layout() -> dict[str, tuple[int, int]]:
             (SHIFT_KEY | OPT_KEY, ((SHIFT_KEY | OPT_KEY) >> 8) & 0xFF),
         ):
             for vk in range(128):
+                if vk in KEYPAD:
+                    continue
                 dead = ctypes.c_uint32(0)
                 chars = (ctypes.c_uint16 * 4)()
                 length = ctypes.c_ulong(0)

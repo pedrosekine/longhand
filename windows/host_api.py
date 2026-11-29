@@ -111,10 +111,12 @@ def write_once(path: Path, text: str) -> bool:
 def themed_icon(background: str, foreground: str, accent: str) -> str:
     import hashlib
     if MACOS:
-        # macOS menu bar: the canonical A2 seal silhouette without a tile, in
-        # the menu bar's foreground ink (docs/brand/README.md).
-        fg = hexed(foreground)
-        svg = (REPO / "launcher" / "longhand-mark.svg").read_text(encoding="utf-8").replace("currentColor", fg)
+        # macOS menu bar: the canonical A2 seal silhouette without a tile
+        # (docs/brand/README.md), as a template image (windows/Main.qml,
+        # icon.mask): macOS draws it in the menu bar's own ink, which follows
+        # the wallpaper behind the bar, not the app's light or dark. Only
+        # its shape counts, so it is drawn black.
+        svg = (REPO / "launcher" / "longhand-mark.svg").read_text(encoding="utf-8").replace("currentColor", "#000000")
     else:
         import importlib.util
         spec = importlib.util.spec_from_file_location("longhand_theme_icon", REPO / "tools" / "theme_icon.py")
@@ -156,6 +158,13 @@ def tray_glyph(text: str, role: str, background: str, foreground: str, accent: s
         ink = ti.colours({"background": bg, "foreground": fg, "accent": hexed(accent)})[1]
     else:
         ink = {"muted": hexed(muted), "urgent": hexed(urgent)}.get(role, fg)
+    # On a Mac a template image (as the seal's, above): the menu bar's ink,
+    # so only the shape and how solid it is count. A faint one is half
+    # there; the rest are whole ("!" says late, the digits the time).
+    opacity = ""
+    if MACOS:
+        ink = "#000000"
+        opacity = ' fill-opacity="0.5"' if role == "muted" else ""
     size = {1: 27, 2: 23}.get(len(text), 16)
     # One family: Qt draws the SVG and reads a CSS list as one name it cannot find.
     font = ".AppleSystemUIFont" if MACOS else "Segoe UI"
@@ -163,7 +172,7 @@ def tray_glyph(text: str, role: str, background: str, foreground: str, accent: s
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">'
            f'{tile}'
            f'<text x="16" y="{16 + size * 0.36:.1f}" text-anchor="middle" font-family="{font}" '
-           f'font-weight="700" font-size="{size}" fill="{ink}">{html.escape(text)}</text></svg>')
+           f'font-weight="700" font-size="{size}" fill="{ink}"{opacity}>{html.escape(text)}</text></svg>')
     out = state_dir() / "icon" / "tray"
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"glyph-{hashlib.sha256(svg.encode()).hexdigest()[:10]}.svg"
@@ -208,6 +217,15 @@ class Host(QObject):
             # which Windows and Qt both take.
             return Path.home().as_posix()
         return ""
+
+    @Slot(result=bool)
+    def controlHeld(self):
+        """Whether the Control key is down now (Qt's Meta on a Mac): a
+        Control-click on a menu bar item is a Mac's right click, and macOS
+        tells Qt only that the item was clicked (windows/Main.qml, trayMenu)."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QGuiApplication
+        return bool(QGuiApplication.queryKeyboardModifiers() & Qt.KeyboardModifier.MetaModifier)
 
     @Slot(result="QVariant")
     def workArea(self):

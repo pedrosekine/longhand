@@ -317,12 +317,13 @@ def install_brew_tools(packages: list[str], need_xelatex: bool) -> None:
         print("\nHomebrew is not installed (https://brew.sh); install optional tools with:")
         print(f"  brew install {' '.join(packages)}")
         if need_xelatex:
-            print("  brew install --cask basictex   # for xelatex (PDF export)")
+            print("  brew install --cask basictex   # for xelatex (PDF export); longhand-doctor then names the LaTeX packages to add")
         return
     print(f"\nbrew install {' '.join(packages)}")
     run([brew, "install", *packages], check=False)
     if need_xelatex:
         print("\nfor PDF export (xelatex):  brew install --cask basictex")
+        print("  then longhand-doctor names the LaTeX packages BasicTeX lacks (sudo tlmgr install …)")
 
 
 def macos(args) -> int:
@@ -396,7 +397,7 @@ def macos(args) -> int:
         if packages:
             print(f"  brew install {' '.join(packages)}")
         if need_xelatex:
-            print("  brew install --cask basictex   # for xelatex (PDF export)")
+            print("  brew install --cask basictex   # for xelatex (PDF export); longhand-doctor then names the LaTeX packages to add")
     return r.returncode
 
 

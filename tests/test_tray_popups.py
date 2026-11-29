@@ -1,4 +1,4 @@
-"""The bar's two popups on Windows: plugin/Panel.qml and
+"""The bar's two popups on Windows and macOS: plugin/Panel.qml and
 plugin-deadline/Panel.qml, loaded as they are over stand-ins for the shell's
 panel pieces (windows/shim/qs/Ui/), opened by the clock. The host is started
 on a throwaway vault and drives them itself (windows/popup_check.py); this
@@ -28,8 +28,8 @@ def check(cond, what):
 
 
 def main() -> int:
-    if os.name != "nt":
-        print("skip: the popups by the clock are Windows' (on Omarchy the shell's bar opens them)")
+    if os.name != "nt" and sys.platform != "darwin":
+        print("skip: the popups by the clock are Windows' and macOS's (on Omarchy the shell's bar opens them)")
         return 0
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="tray-popups-test-"))
     out = tmp / "popups.json"

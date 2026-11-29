@@ -61,16 +61,28 @@ its own, so on a Mac the page's own actions have the Mac's keys instead (`macDef
 | The block's start / end | `Ctrl+↑/↓` | `Cmd+Opt+↑/↓` | `Cmd+↑/↓` is the note's start and end |
 | The note's start / end | `Ctrl+Home/End` | `Cmd+↑/↓` · `Cmd+Home/End` | as in every Mac text |
 | Put the page away | — | `Cmd+W` | as a Mac app closes its window |
+| The sidebar's first… ninth project | `Alt+1…9` | `Ctrl+1…9` | `Opt+digit` types (`#`, `[`, `]`, `|`, `{`, `}` on many layouts) |
+| The agent's pane: reading ↔ discussing | `Alt+Z` | `Cmd+Opt+Z` | `Opt+Z` types Ω |
+| The day before / after | `Alt+[` / `Alt+]` | `Cmd+Opt+[` / `Cmd+Opt+]` | `Opt+[` types “ |
+| The agent's answer helpful / not | `Alt+=` / `Alt+-` | `Cmd+Opt+=` / `Cmd+Opt+-` | `Opt+=` types ≠ |
 
 In the note, text moves as it does everywhere on a Mac: `Opt+←/→` a word
 (to the word's end going right), `Cmd+←/→` the line's start and end,
 `Cmd+Shift+↑/↓` selecting to the note's start and end, `Opt+⌫` a word back
-(`Shortcuts.js` `macText`, read by `NoteEditor.key`). `Opt+↑/↓` still move
-the line, as in VS Code on a Mac.
+(`Shortcuts.js` `macText`, read by `NoteEditor.key`), `Cmd+⌫` to the line's
+start and `Cmd+Del` (`Fn+Cmd+⌫`) to its end. `Opt+↑/↓` still move the line,
+as in VS Code on a Mac.
+
+Option types on a Mac: `Opt+3` is `#` on a British keyboard, `Opt+5…9` are
+`[ ] | { }` and `Opt+L` is `@` on a German one. So no page key that works
+where you type is an Option key (the table above), the keys sheet refuses
+one there, and what Option types goes into the note, find and the
+dashboard's search like any letter (`Shortcuts.js` `types`).
 
 The keys sheet refuses keys macOS keeps for itself (`Cmd+H`, `Cmd+Q`,
-`Cmd+M`, ``Cmd+` ``, `Cmd+Tab`, `Cmd+Space`, `F11`, and a few more:
-`macOwn`).
+`Cmd+M`, ``Cmd+` ``, `Cmd+Tab`, `Cmd+Space`, `Cmd+Shift+Q`, `F11`, and a few
+more: `macOwn`). Its search takes keys in the Mac's words: `ctrl+opt+=`
+finds what is shown `Ctrl+Opt+=`, `cmd+opt+z` what is shown `Cmd+Opt+Z`.
 
 From anywhere on macOS (registered via Carbon `RegisterEventHotKey` — **no
 Accessibility or Input Monitoring permission required**):
@@ -92,8 +104,13 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
 ## Menu bar, windows, and notifications
 
 - **Menu bar**: Three status items — the canonical A2 seal (`launcher/longhand-mark.svg`),
-  the live Pomodoro countdown, and the next deadline — with popups opening at
-  the top-right under the menu bar.
+  the live Pomodoro countdown, and the next deadline. A click is the item's
+  own (the seal opens today's note, the other two their popups, each under
+  its own item); the right button or Control-click opens its menu. Qt would
+  open the menu on any click if it were handed to macOS, so it is not
+  (`windows/Main.qml`, `trayMenu`). The pictures are template images, drawn
+  by macOS in the menu bar's ink over any wallpaper; a paused timer is half
+  there.
 - **Window title bar**: `macos/cocoa.py` blends the `NSWindow` title bar into
   the page's paper colour (and private paper) with matching `Aqua` / `DarkAqua`
   appearance, keeping macOS traffic lights, dragging, resizing, and green
@@ -101,7 +118,15 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
 - **Quick overlay**: Floats above fullscreen apps and joins all Spaces
   (`CanJoinAllSpaces | FullScreenAuxiliary`).
 - **Sounds & Focus**: Plays at 0.6 volume via macOS's built-in `afplay`,
-  staying quiet when Focus / Do Not Disturb is active.
+  staying quiet when Focus / Do Not Disturb is active (read from
+  `~/Library/DoNotDisturb/DB/Assertions.json`).
+- **Quitting**: `Cmd+Q`, the menu's Quit, logging out, and SIGTERM
+  (`launchctl bootout`, `kill`) all save what is typed first.
+- **PATH**: `longhand install` asks your login shell for its PATH once and
+  gives it to `Longhand.app` and the LaunchAgent, so a `claude`, `codex` or
+  `opencode` installed through nvm, fnm, volta, mise, bun or npm's prefix is
+  found when Longhand starts from the Dock or at login. Install again after
+  moving one.
 - **Notifications**: `pomo` hands them to the running Longhand over its
   Unix domain socket (`/tmp/longhand-<uid>-<hash>.sock`, the same one a
   second `longhand` uses), which posts them with `osascript`, as `pomo` does
@@ -122,6 +147,7 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
 ```bash
 brew install gitleaks poppler node pandoc tesseract qpdf
 brew install --cask basictex   # xelatex for PDF export
+longhand-doctor                # names the LaTeX packages BasicTeX lacks, with the tlmgr line to add them
 ```
 
 ## Tests

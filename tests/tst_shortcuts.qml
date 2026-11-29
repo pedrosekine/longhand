@@ -48,7 +48,9 @@ TestCase {
     // Opt+← is a word on a Mac: the panes are Cmd+Opt+← there (macDefaults).
     compare(Sc.hit(ev(Qt.Key_Left, Qt.AltModifier), "paneLeft"), Qt.platform.os !== "osx")
     compare(Sc.hit(ev(Qt.Key_Left, Qt.ControlModifier | Qt.AltModifier), "paneLeft"), Qt.platform.os === "osx")
-    verify(Sc.hit(ev(Qt.Key_BracketLeft, Qt.AltModifier), "dayPrev"))
+    // Opt+[ types “ on a Mac: the day before is Cmd+Opt+[ there.
+    compare(Sc.hit(ev(Qt.Key_BracketLeft, Qt.AltModifier), "dayPrev"), Qt.platform.os !== "osx")
+    compare(Sc.hit(ev(Qt.Key_BracketLeft, Qt.ControlModifier | Qt.AltModifier), "dayPrev"), Qt.platform.os === "osx")
   }
 
   function test_spellings() {
@@ -202,6 +204,12 @@ TestCase {
     compare(said(Qt.Key_Left, 0), "same")
     compare(said(Qt.Key_Up, Qt.AltModifier), "same")
     compare(said(Qt.Key_B, Qt.ControlModifier), "same")
+    // Cmd+⌫ and Cmd+Del: the plain keys, told to take the line's part.
+    compare(said(Qt.Key_Backspace, Qt.ControlModifier), "Backspace")
+    compare(said(Qt.Key_Delete, Qt.ControlModifier), "Del")
+    verify(Sc.macText(ev(Qt.Key_Backspace, Qt.ControlModifier), true).lineDelete)
+    verify(!Sc.macText(ev(Qt.Key_Backspace, Qt.AltModifier), true).lineDelete)
+    compare(said(Qt.Key_Backspace, Qt.ControlModifier | Qt.ShiftModifier), "same")
     var e = ev(Qt.Key_Left, Qt.AltModifier)
     compare(Sc.macText(e, false), e, "not on a Mac: the event itself")
     // A Mac's text keys are the text field's own there: no action takes them.
@@ -210,6 +218,63 @@ TestCase {
       verify(!Sc.check("bold", "Alt+Backspace").ok)
       compare(Sc.show("Ctrl+Alt+Left"), "Cmd+Opt+←")
     }
+  }
+
+  // What types (2026-11-29): Option with a character on a Mac (# on a
+  // British keyboard, [ ] { } | @ on a German one), AltGr (Ctrl+Alt) with
+  // one elsewhere. Cmd and Control never type.
+  function test_what_types() {
+    function k(key, mods, text) { return { key: key, modifiers: mods || 0, text: text || "" } }
+    verify(Sc.types(k(Qt.Key_A, 0, "a"), true))
+    verify(Sc.types(k(Qt.Key_A, 0, "a"), false))
+    verify(Sc.types(k(Qt.Key_3, Qt.AltModifier, "#"), true))
+    verify(Sc.types(k(Qt.Key_5, Qt.AltModifier | Qt.ShiftModifier, "["), true))
+    verify(!Sc.types(k(Qt.Key_3, Qt.AltModifier, "#"), false))
+    verify(Sc.types(k(Qt.Key_Q, Qt.ControlModifier | Qt.AltModifier, "@"), false))
+    verify(!Sc.types(k(Qt.Key_Q, Qt.ControlModifier | Qt.AltModifier, "@"), true))
+    verify(!Sc.types(k(Qt.Key_C, Qt.ControlModifier, "c"), true))
+    verify(!Sc.types(k(Qt.Key_A, Qt.MetaModifier, "a"), true))
+    verify(!Sc.types(k(Qt.Key_Left, Qt.AltModifier, ""), true))
+    // On a Mac no default the page reads before the note is on a key
+    // Option types with (projectKey, paneFlip, the day's keys…).
+    if (Qt.platform.os === "osx") {
+      for (var a = 0; a < Sc.actions.length; a++) {
+        var act = Sc.actions[a]
+        var typed = act.places.some(function (p) { return p === "any" || Sc.typing[p] })
+        if (!typed) continue
+        for (var j = 0; j < act.keys.length; j++) {
+          var parts = act.keys[j].split("+")
+          var mods = parts.slice(0, -1).filter(function (m) { return m !== "Shift" })
+          var last = parts[parts.length - 1]
+          verify(!(mods.length === 1 && mods[0] === "Alt" && (last.length === 1 || last === "Plus" || last === "Space")),
+                 act.id + " " + act.keys[j] + " is typed by Option on a Mac")
+        }
+      }
+      verify(!Sc.check("bold", "Alt+B").ok)
+      verify(Sc.check("bold", "Alt+B").reason.indexOf("would be typed") >= 0)
+      verify(Sc.check("listPage", "Alt+P").ok)            // a list: nothing is typed there
+      compare(Sc.projectKeyLabel(3), "Ctrl+3")
+      verify(Sc.hit(ev(Qt.Key_3, Qt.MetaModifier), "projectKey"))
+      verify(!Sc.hit(ev(Qt.Key_3, Qt.AltModifier), "projectKey"))
+    } else compare(Sc.projectKeyLabel(3), "Alt+3")
+    Sc.assign("projectKey", "Ctrl+Alt+5")
+    compare(Sc.projectKeyLabel(7), Sc.show("Ctrl+Alt+7"))
+    Sc.clear("projectKey")
+    compare(Sc.projectKeyLabel(7), "")
+  }
+
+  // On a Mac the sheet's search takes a key in the Mac's words, as `show`
+  // says them: "ctrl" is the Control key, "cmd" Qt's Ctrl.
+  function test_search_in_the_systems_words() {
+    if (Qt.platform.os !== "osx") {
+      compare(Sc.typedKey("ctrl+alt+p"), "Ctrl+Alt+P")
+      return
+    }
+    compare(Sc.typedKey("cmd+opt+p"), "Ctrl+Alt+P")
+    compare(Sc.typedKey("ctrl+opt+="), "Alt+Super+=")
+    compare(Sc.typedKey("ctrl+cmd+f"), "Ctrl+Super+F")
+    verify(Sc.rows("ctrl+cmd+f").some(function (r) { return r.id === "pin" }))
+    verify(Sc.rows("ctrl+3").some(function (r) { return r.id === "projectKey" }))
   }
 
   function test_moving_a_key() {
@@ -325,8 +390,10 @@ TestCase {
   // Reaching a project from the keyboard (plan.md item 19, 2026-11-17).
   function test_reaching_a_project() {
     verify(Sc.hit(ev(Qt.Key_O, Qt.ControlModifier), "switcher"))
-    verify(Sc.hit(ev(Qt.Key_7, Qt.AltModifier), "projectKey"))
-    verify(!Sc.hit(ev(Qt.Key_0, Qt.AltModifier), "projectKey"))
+    // Alt+digit; on a Mac the Control key and the digit (Opt+7 types |).
+    var projMod = Qt.platform.os === "osx" ? Qt.MetaModifier : Qt.AltModifier
+    verify(Sc.hit(ev(Qt.Key_7, projMod), "projectKey"))
+    verify(!Sc.hit(ev(Qt.Key_0, projMod), "projectKey"))
     verify(Sc.hit(ev(Qt.Key_Backtab, Qt.ShiftModifier), "calProjects"))
     verify(Sc.hit(ev(Qt.Key_Backtab, Qt.ShiftModifier), "listPrev"))
     verify(!Sc.hit(ev(Qt.Key_Backtab, Qt.ShiftModifier), "listBack"))
@@ -348,10 +415,10 @@ TestCase {
     var prow = Sc.rows("first second project").filter(function (r) { return r.id === "projectKey" })[0]
     var onMac = Qt.platform.os === "osx"
     compare(prow.keys.join(","), onMac ? "Cmd+Opt+1…9" : "Ctrl+Alt+1…9")
-    compare(prow.own.join(","), onMac ? "Opt+1…9" : "Alt+1…9")
-    verify(Sc.rows("ctrl+alt+7").some(function (r) { return r.id === "projectKey" }))
+    compare(prow.own.join(","), onMac ? "Ctrl+1…9" : "Alt+1…9")
+    verify(Sc.rows(onMac ? "cmd+opt+7" : "ctrl+alt+7").some(function (r) { return r.id === "projectKey" }))
     Sc.reset("projectKey")
-    compare(Sc.rows("first second project").filter(function (r) { return r.id === "projectKey" })[0].keys.join(","), onMac ? "Opt+1…9" : "Alt+1…9")
+    compare(Sc.rows("first second project").filter(function (r) { return r.id === "projectKey" })[0].keys.join(","), onMac ? "Ctrl+1…9" : "Alt+1…9")
   }
 
   function test_clear_count_and_search() {

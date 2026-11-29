@@ -63,6 +63,17 @@ def main() -> int:
     check(parsed_de == (mackeys.CTRL_KEY | mackeys.OPT_KEY | mackeys.SHIFT_KEY, 0x1D),
           f"mackeys: German layout '=' adds Shift and uses key 0 (got {parsed_de})")
 
+    # The keypad is left out of the scan: its + is typed with no Shift, and
+    # was found before the main row's Shift+= (2026-11-29).
+    real = mackeys._scan_active_layout()
+    if real:
+        check(all(vk not in mackeys.KEYPAD for _, vk in real.values()),
+              "mackeys: the active layout's map names no keypad key")
+        check("+" not in real or real["+"][1] not in mackeys.KEYPAD,
+              f"mackeys: + is the main row's ({real.get('+')})")
+    else:
+        print("skip the active layout: no Carbon layout here")
+
     # State, set, move-conflict, and persistence in macos-keys.json.
     st0 = mackeys.state()
     check(st0["owned"] and st0["wired"] and len(st0["actions"]) == 6, "mackeys: state lists all 6 actions as owned")
@@ -159,6 +170,9 @@ def main() -> int:
 
     # ------------------------------------------------------------ shortcuts (.app, .icns, LaunchAgent, bin links)
     import shortcuts as mac_shortcuts
+    # The login shell's PATH reaches the app and the LaunchAgent (nvm's
+    # node, bun's, …); here a stand-in, never the person's own shell.
+    os.environ["LONGHAND_LOGIN_PATH"] = "/opt/fake-nvm/bin:/usr/bin:relative/skipped"
     os.environ["LONGHAND_APPS_DIR"] = str(tmp / "Applications")
     os.environ["LONGHAND_LAUNCH_AGENTS"] = str(tmp / "LaunchAgents")
     os.environ["LONGHAND_BIN"] = str(tmp / "local-bin")
@@ -176,6 +190,25 @@ def main() -> int:
     check(exe_file.is_file() and os.access(exe_file, os.X_OK), "shortcuts: app launcher executable created")
     agent_plist = tmp / "LaunchAgents" / "org.longhand.agent.plist"
     check(agent_plist.is_file() and "--tray" in mac_shortcuts.autostart(), "shortcuts: LaunchAgent plist starts --tray")
+    agent_path = plistlib.loads(agent_plist.read_bytes())["EnvironmentVariables"]["PATH"].split(":")
+    check("/opt/fake-nvm/bin" in agent_path and agent_path.index("/opt/fake-nvm/bin") < agent_path.index("/usr/bin"),
+          f"shortcuts: the login shell's PATH is the LaunchAgent's, before the system's ({agent_path})")
+    check("/opt/fake-nvm/bin" in exe_file.read_text(encoding="utf-8"), "shortcuts: and the app's launcher's")
+    # The shell asked as it is: a login shell, its PATH read from its own line.
+    fake_shell = tmp / "fake-shell"
+    fake_shell.write_text("#!/bin/sh\necho 'welcome!'\nprintf '\\n__LONGHAND_PATH__%s\\n' '/a/b:/c:rel'\n", encoding="utf-8")
+    fake_shell.chmod(0o755)
+    saved = {k: os.environ.get(k) for k in ("LONGHAND_LOGIN_PATH", "SHELL")}
+    os.environ.pop("LONGHAND_LOGIN_PATH")
+    os.environ["SHELL"] = str(fake_shell)
+    mac_shortcuts._shell_path.cache_clear()
+    check(mac_shortcuts.login_path() == ["/a/b", "/c"], f"shortcuts: login_path reads the shell's PATH ({mac_shortcuts.login_path()})")
+    mac_shortcuts._shell_path.cache_clear()
+    for k, v in saved.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
     check((tmp / "local-bin" / "longhand").is_symlink() and (tmp / "local-bin" / "pomo").is_symlink(),
           "shortcuts: CLI commands linked into bin_dir")
 
@@ -207,12 +240,17 @@ def main() -> int:
 
     seal_url = host_api.themed_icon("#1e1e1e", "#f5f5f7", "#409cff")
     seal_svg = pathlib.Path(QUrl(seal_url).toLocalFile()).read_text(encoding="utf-8")
-    check("a2-open-cuts" in seal_svg and "#f5f5f7" in seal_svg,
-          "host_api: macOS menu bar seal uses canonical a2-open-cuts mark in foreground ink")
+    check("a2-open-cuts" in seal_svg and "#000000" in seal_svg and "#f5f5f7" not in seal_svg,
+          "host_api: macOS menu bar seal is the a2-open-cuts mark, drawn black for a template image")
     glyph_url = host_api.tray_glyph("25", "accent", "#1e1e1e", "#f5f5f7", "#409cff", "#98989d", "#ff6961")
     glyph_svg = pathlib.Path(QUrl(glyph_url).toLocalFile()).read_text(encoding="utf-8")
     check("<rect " not in glyph_svg and "25" in glyph_svg,
           "host_api: macOS menu bar glyph renders transparent (no tile box)")
+    check('fill="#000000"' in glyph_svg and "fill-opacity" not in glyph_svg,
+          "host_api: a running timer's glyph is a solid template")
+    faint = pathlib.Path(QUrl(host_api.tray_glyph("25", "muted", "#1e1e1e", "#f5f5f7", "#409cff", "#98989d", "#ff6961"))
+                         .toLocalFile()).read_text(encoding="utf-8")
+    check('fill-opacity="0.5"' in faint, "host_api: a paused one is half there")
 
     class Shared(QQmlAbstractUrlInterceptor):
         def intercept(self, url, kind):
@@ -232,6 +270,21 @@ def main() -> int:
     ctx.setContextProperty("hostKeepAlive", True)
     engine.load(QUrl.fromLocalFile(str(ROOT / "windows" / "Main.qml")))
     check(bool(engine.rootObjects()), f"Main.qml loads cleanly on macOS (warnings={warnings})")
+    # The menu bar items: no menu handed to macOS (it would open on a left
+    # click, over the card), template pictures.
+    if engine.rootObjects():
+        from PySide6.QtCore import QObject
+        root = engine.rootObjects()[0]
+        trays = [o for o in root.findChildren(QObject) if "SystemTrayIcon" in o.metaObject().className()]
+        check(len(trays) == 3, f"Main.qml: three menu bar items ({len(trays)})")
+        from PySide6.QtQml import QQmlExpression
+
+        def said(obj, js):
+            value, bad = QQmlExpression(engine.contextForObject(obj) or engine.rootContext(), obj, js).evaluate()
+            return None if bad else value
+        check([said(t, "menu === null") for t in trays] == [True] * 3,
+              "Main.qml: no menu handed to a menu bar item on macOS")
+        check([said(t, "icon.mask") for t in trays] == [True] * 3, "Main.qml: menu bar pictures are template images")
     del engine
 
     # ------------------------------------------------------------ one Longhand
@@ -308,6 +361,27 @@ def main() -> int:
                        env={**os.environ, "QT_QPA_PLATFORM": "offscreen"}, timeout=60)
     check(r.stdout.strip() == "[('Pomodoro', 'Break over')]",
           f"say: a notification goes to macOS, not to the tray ({r.stdout.strip()} {r.stderr.strip()[-200:]})")
+
+    # ------------------------------------------------------------ SIGTERM
+    # `launchctl bootout` and `kill` say SIGTERM: Longhand quits as Cmd+Q
+    # does, through aboutToQuit, where what is typed is saved (2026-11-29).
+    term = (
+        "import os, signal, sys\n"
+        f"sys.path.insert(0, {str(ROOT / 'windows')!r})\n"
+        "from PySide6.QtGui import QGuiApplication\n"
+        "from PySide6.QtCore import QTimer\n"
+        "app = QGuiApplication([])\n"
+        "import longhand_host\n"
+        "held = longhand_host.quit_on_term(app)\n"
+        "app.aboutToQuit.connect(lambda: print('saved', flush=True))\n"
+        "QTimer.singleShot(300, lambda: os.kill(os.getpid(), signal.SIGTERM))\n"
+        "QTimer.singleShot(5000, lambda: (print('ignored', flush=True), app.exit(3)))\n"
+        "sys.exit(app.exec())\n"
+    )
+    r = subprocess.run([sys.executable, "-c", term], cwd=str(tmp), capture_output=True, text=True,
+                       env={**os.environ, "QT_QPA_PLATFORM": "offscreen"}, timeout=60)
+    check(r.returncode == 0 and r.stdout.split() == ["saved"],
+          f"SIGTERM: Longhand quits through aboutToQuit ({r.returncode} {r.stdout.split()} {r.stderr.strip()[-200:]})")
 
     # ------------------------------------------------------------ the app's name
     # Longhand runs as the venv's Python: without cocoa.name_app the app
