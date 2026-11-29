@@ -25,6 +25,7 @@ Pure functions and one class; the check (`cli/longhand-check`) runs it.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -40,6 +41,49 @@ def host_name() -> str:
     """This machine's name for its log: LONGHAND_HOST, else its host name."""
     name = os.environ.get("LONGHAND_HOST") or socket.gethostname() or "here"
     return re.sub(r"[^\w.-]", "_", name)
+
+
+def log_host(folder: Path, marker: Path, seeded: bool, host: str, dry: bool = False) -> str:
+    """The name this machine's log goes by in `folder`, kept in `marker`.
+    Its host name, unless the machine takes part for the first time and a
+    log of that name is there already: a machine set up afresh under its
+    old name (the Mac, 2026-11-28). Writing on in its old self's log, its
+    own new deadlines and its old self's were one machine's to the logs,
+    and two different deadlines it and its old self gave one number were
+    folded into one, never seen as a clash. It gets a log of its own."""
+    try:
+        name = marker.read_text(encoding="utf-8").strip()
+    except OSError:
+        name = ""
+    if re.fullmatch(r"[\w.-]+", name or ""):
+        return name
+    name = host
+    if not seeded and (folder / f"{host}.jsonl").exists():
+        n = 2
+        while (folder / f"{host}-{n}.jsonl").exists():
+            n += 1
+        name = f"{host}-{n}"
+    if not dry:
+        with contextlib.suppress(OSError):
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text(name + "\n", encoding="utf-8")
+    return name
+
+
+def append_jsonl(path: Path, records: list[dict]) -> None:
+    """Records onto the end of this machine's log, one line each. A last
+    line left without its end (a write cut off: power, a full disk) is
+    ended first, so the new records are not glued onto it and lost with it
+    — every reader skips a line that is not whole JSON."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with open(path, "rb") as f:
+            f.seek(-1, os.SEEK_END)
+            cut = f.read(1) != b"\n"
+    except OSError:
+        cut = False                               # not there yet, or empty
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(("\n" if cut else "") + "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records))
 
 
 def record_of(d: dict) -> dict:
@@ -83,11 +127,16 @@ def merge(events: list[dict]) -> dict[int, dict]:
 
 
 def _same(a: dict, b: dict) -> bool:
-    """Two births of one number describe the same deadline: the same words,
-    or the same line."""
+    """Two births of one number describe the same deadline: the same line,
+    or the same words in the same project. Words alone were not enough
+    (2026-11-30): "Assignment 1" of two courses, numbered alike on two
+    machines, were folded into one. A line moved to another day keeps its
+    words and its project, so it is still the same."""
     if (a.get("link") or "") and a.get("link") == b.get("link"):
         return True
-    return str(a.get("title") or "").strip().casefold() == str(b.get("title") or "").strip().casefold()
+    if str(a.get("title") or "").strip().casefold() != str(b.get("title") or "").strip().casefold():
+        return False
+    return not ("project" in a and "project" in b) or (a.get("project") or "") == (b.get("project") or "")
 
 
 def clashes(events: list[dict]) -> list[dict]:
@@ -143,11 +192,24 @@ def clashes(events: list[dict]) -> list[dict]:
 
 
 def kept(events: list[dict], clash: dict) -> dict:
-    """The deadline that keeps the number, as its own machines said it before
-    the other one's values could reach them."""
+    """The deadline that keeps the number, as its own machines say it, less
+    what they took from the other one: from the time the other one's values
+    could reach them, a field that only repeats the moving deadline's value
+    was folded in, and is left out. Everything else they did since stands
+    (2026-11-30: a tick and a grade given on the keeping machine after that
+    time were undone on every machine by the renumbering)."""
     hosts = set(clash["keep"]["hosts"])
-    own = [ev for ev in events if str(ev.get("host") or "") in hosts and _int(ev.get("id")) == clash["id"]
-           and float(ev.get("at") or 0) < clash["move"]["after"]]
+    after, theirs = clash["move"]["after"], clash["move"]["rec"]
+    own = []
+    for ev in events:
+        if str(ev.get("host") or "") not in hosts or _int(ev.get("id")) != clash["id"]:
+            continue
+        if float(ev.get("at") or 0) < after:
+            own.append(ev)
+            continue
+        sets = {f: v for f, v in (ev.get("set") or {}).items() if f in FIELDS and (f not in theirs or v != theirs[f])}
+        if sets:
+            own.append(dict(ev, set=sets))
     rec = merge(own).get(clash["id"], {})
     return {f: rec[f] for f in FIELDS if f in rec}
 
@@ -166,22 +228,22 @@ def whole(rec: dict) -> bool:
 class Logs:
     def __init__(self, folder: Path, state: Path, host: str | None = None, dry: bool = False):
         self.folder = folder
-        self.host = host or host_name()
         self.base_path = state / "deadlines.synced.json"
         self.dry = dry
         self.pending: list[dict] = []
         try:
-            self.base = {int(k): v for k, v in json.loads(self.base_path.read_text()).items()}
+            self.base = {int(k): v for k, v in json.loads(self.base_path.read_text(encoding="utf-8")).items()}
             self.seeded = True
         except (OSError, ValueError, AttributeError):
             self.base, self.seeded = {}, False
+        self.host = log_host(folder, state / "deadlines.host", self.seeded, host or host_name(), dry)
 
     # ---------------------------------------------------------------- reading
     def events(self) -> list[dict]:
         out = []
         for f in sorted(self.folder.glob("*.jsonl")) if self.folder.is_dir() else []:
             try:
-                lines = f.read_text(errors="replace").splitlines()
+                lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
             except OSError:
                 continue
             for line in lines:
@@ -194,10 +256,12 @@ class Logs:
         return out + self.pending
 
     # ---------------------------------------------------------------- writing
-    def note_changes(self, items: list[dict], now: float) -> int:
+    def note_changes(self, items: list[dict], now: float, weak: set[int] | frozenset = frozenset()) -> int:
         """What changed here since this machine last agreed with the logs,
         field by field, into its own log. The first time: the whole store,
-        as a seed (at 0, weaker than any change). Returns how many events."""
+        as a seed (at 0, weaker than any change). `weak`: deadlines new here
+        that another machine made (adopted from a line), written down as
+        seeds too. Returns how many events."""
         at = now if self.seeded else 0.0
         here = {int(d["id"]): record_of(d) for d in items}
         evs = []
@@ -208,7 +272,7 @@ class Logs:
             else:
                 changed = {f: rec[f] for f in FIELDS if was.get(f) != rec[f]}
             if changed:
-                evs.append({"at": at, "host": self.host, "id": i, "set": changed})
+                evs.append({"at": 0.0 if i in weak and was is None else at, "host": self.host, "id": i, "set": changed})
         for i, was in self.base.items():
             if i not in here and not was.get("removed"):
                 evs.append({"at": at, "host": self.host, "id": i, "set": {"removed": True}})
@@ -227,10 +291,7 @@ class Logs:
         self.pending += evs
         if self.dry:
             return
-        self.folder.mkdir(parents=True, exist_ok=True)
-        with open(self.folder / f"{self.host}.jsonl", "a") as f:
-            for ev in evs:
-                f.write(json.dumps(ev, ensure_ascii=False) + "\n")
+        append_jsonl(self.folder / f"{self.host}.jsonl", evs)
         self.pending = []
 
     def save(self) -> None:
@@ -238,7 +299,7 @@ class Logs:
             return
         self.base_path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=".deadlines.synced.", dir=self.base_path.parent)
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump({str(k): v for k, v in sorted(self.base.items())}, f, ensure_ascii=False)
         os.replace(tmp, self.base_path)
 

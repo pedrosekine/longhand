@@ -119,16 +119,18 @@ def _fields(x: dict) -> dict:
 class Logs:
     def __init__(self, folder: Path, state: Path, host: str | None = None):
         self.folder = folder
-        self.host = host or dsync.host_name()
-        self.slot = slot(self.host)
         self.base_path = state / "proposals.synced.json"
         try:
-            b = json.loads(self.base_path.read_text())
+            b = json.loads(self.base_path.read_text(encoding="utf-8"))
             self.base = {int(k): v for k, v in b["items"].items()}
             self.base_turns = set(b.get("turns") or [])
             self.seeded = True
         except (OSError, ValueError, KeyError, AttributeError, TypeError):
             self.base, self.base_turns, self.seeded = {}, set(), False
+        # Set up afresh under an old name: a log of its own (dsync.log_host),
+        # so its items are renumbered past its old self's on joining.
+        self.host = dsync.log_host(folder, state / "proposals.host", self.seeded, host or dsync.host_name())
+        self.slot = slot(self.host)
 
     def events(self, mine: bool = True) -> list[dict]:
         out = []
@@ -136,7 +138,7 @@ class Logs:
             if not mine and f.stem == self.host:
                 continue
             try:
-                lines = f.read_text(errors="replace").splitlines()
+                lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
             except OSError:
                 continue
             for line in lines:
@@ -151,10 +153,7 @@ class Logs:
     def _append(self, evs: list[dict]) -> None:
         if not evs:
             return
-        self.folder.mkdir(parents=True, exist_ok=True)
-        with open(self.folder / f"{self.host}.jsonl", "a") as f:
-            for ev in evs:
-                f.write(json.dumps(ev, ensure_ascii=False) + "\n")
+        dsync.append_jsonl(self.folder / f"{self.host}.jsonl", evs)
 
     # ------------------------------------------------------------- joining
     def renumber(self, ledger: dict) -> dict[int, int]:
@@ -251,7 +250,7 @@ class Logs:
     def save(self) -> None:
         self.base_path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=".proposals.synced.", dir=self.base_path.parent)
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump({"items": {str(k): v for k, v in sorted(self.base.items())},
                        "turns": sorted(self.base_turns)}, f, ensure_ascii=False)
         os.replace(tmp, self.base_path)

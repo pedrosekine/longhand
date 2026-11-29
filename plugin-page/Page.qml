@@ -10363,9 +10363,26 @@ Item {
 
   function scheduleCheck() { checkTimer.restart() }
 
+  // What another machine changed comes through the vault (the deadline and
+  // proposal logs, other days' notes) while the page stays open: a window
+  // on a Mac or Windows is kept for days, and until 2026-11-30 it only
+  // looked again when a note was loaded or edited, so a deadline made on
+  // xmg never showed on the Mac. Now also when the window comes to the
+  // front and every few minutes while the page is showing — at most once
+  // a half-minute, and never over a check already under way.
+  property double checkedAt: 0
+  function lookAgain() {
+    if (!svc.ready || !root.dayNote || Date.now() - root.checkedAt < 30000) return
+    root.startCheck()
+    if (root.dashOpen) { root.refreshTasks(); root.refreshProposals() }
+  }
+  onWindowActiveChanged: if (root.windowActive) root.lookAgain()
+  Timer { interval: 300000; repeat: true; running: root.showing; onTriggered: root.lookAgain() }
+
   function startCheck() {
     checkTimer.stop()
     if (!root.dayNote) return
+    root.checkedAt = Date.now()
     root.checkWanted = true
     root.flush()
     root.runCheck()

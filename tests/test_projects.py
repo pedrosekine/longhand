@@ -252,6 +252,10 @@ def project_page() -> None:
         "  title = {Identifying {Stress} in Cycling},\n  year = {2026},\n}\n")
     (daily / f"{d1.isoformat()}.md").write_text((daily / f"{d1.isoformat()}.md").read_text().replace(
         "Sketched the method chapter.", "Sketched the method chapter.\nShould RQ3 ask what explains the disagreements?"))
+    # Worked on in the week asked about: the week of yesterday, which on a
+    # Monday is last week, so a file written just now would fall outside it.
+    noon = dt.datetime.combine(d1, dt.time(12)).timestamp()
+    os.utime(cur / "README.md", (noon, noon))
     r = subprocess.run([sys.executable, str(AGENT), "week", "--tag", "thesis", "--date", d1.isoformat()],
                        capture_output=True, text=True, env=env)
     w = r.stdout
