@@ -206,6 +206,18 @@ def main() -> int:
           f"a folder by its path: its own settings, Longhand's template with a model, the effort kept ({cfg['daily']})")
     cfg = firstrun.write(tmp / "c3" / "config.json", str(top), {}, "prov/m-1")
     check("variant" not in cfg, "an opencode model gets no effort from here")
+    # The author's own defaults never reach a newcomer (2026-11-29): the
+    # languages are the system's, and no folder is read as an inbox.
+    check(cfg["inbox"] == "", f"no inbox until one is chosen ({cfg['inbox']!r})")
+    for env, want in (({"LANG": "de_DE.UTF-8"}, ["German", "English"]), ({"LC_ALL": "pt_BR.UTF-8", "LANG": "en_US"}, ["Portuguese", "English"]),
+                      ({"LANGUAGE": "fr:en", "LANG": "de_DE"}, ["French", "English"]), ({"LANG": "en_GB.UTF-8"}, ["English"]),
+                      ({"LANG": "xx_YY.UTF-8"}, ["English"])):
+        got = firstrun.first_languages(env, "linux")
+        check(got == want, f"languages from the system's: {env} → {got}")
+    check(firstrun.make_config(str(top), {}, "none", {"LANG": "es_ES.UTF-8"})["languages"] == ["Spanish", "English"],
+          "…written into the first config")
+    check(firstrun.system_language({}, "windows") in ("", *firstrun.LANGUAGES) and firstrun.LANGUAGES.get("de") == "German",
+          "…and a system with no locale variable asks its own setting, or says nothing")
     new = tmp / "Fresh" / "Notes"
     cfg = firstrun.write(tmp / "c4" / "config.json", str(new), {}, "none", create=True)
     check(new.is_dir() and cfg["daily"]["dir"] == "Daily" and cfg["daily"]["template"] == "", "a new folder made, no template without a model")

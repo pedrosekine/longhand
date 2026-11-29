@@ -114,6 +114,20 @@ function failure(said) {
   return warn.replace(/^warning:\s*/, "").substring(0, 120)
 }
 
+// The runner's word that an ask came back with nothing (`quiet: …` on
+// stderr, longhand-agent's cmd_run): the page says so rather than nothing.
+function quiet(said) {
+  return String(said || "").split("\n").some(function (l) { return /^quiet:\s*/i.test(l.trim()) })
+}
+
+// A block never answered whose last word is a failure (a failed ask, or a
+// chat on it that failed): its gutter mark says so, in the urgent colour.
+function failed(rec) {
+  if (!rec || rec.state === "reply" || rec.reply || !rec.chat || rec.chat.length === 0) return false
+  var last = rec.chat[rec.chat.length - 1]
+  return last.role === "agent" && !!last.error
+}
+
 // A fallback warning printed to stderr when a pass succeeded on fallbackModel.
 function fallback(said) {
   var lines = String(said || "").split("\n")

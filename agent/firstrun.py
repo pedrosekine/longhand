@@ -388,12 +388,74 @@ def detect(env: dict | None = None, platform: str | None = None) -> dict:
 
 # ----------------------------------------------------------------- write
 
-def make_config(vault: str, daily: dict, model: str) -> dict:
+# The system's language, by its code, as the agent names languages
+# (`languages` in the config). One the table does not know is left out.
+LANGUAGES = {"en": "English", "de": "German", "pt": "Portuguese", "es": "Spanish", "fr": "French", "it": "Italian",
+             "nl": "Dutch", "sv": "Swedish", "da": "Danish", "nb": "Norwegian", "nn": "Norwegian", "no": "Norwegian",
+             "fi": "Finnish", "pl": "Polish", "cs": "Czech", "tr": "Turkish", "el": "Greek", "ru": "Russian",
+             "uk": "Ukrainian", "ja": "Japanese", "zh": "Chinese", "ko": "Korean", "ca": "Catalan", "ro": "Romanian",
+             "hu": "Hungarian"}
+
+
+def system_language(env: dict | None = None, platform: str | None = None) -> str:
+    """The code of the language the system speaks ("de"), or "" when it
+    cannot be told: the locale's variables on Linux and in a Mac's
+    terminal, else the system's own setting (Windows' UI language, a Mac's
+    AppleLocale), else Python's locale."""
+    env = os.environ if env is None else env
+    platform = platform or _platform()
+    said = ""
+    for k in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
+        v = (env.get(k) or "").split(":")[0].strip()
+        if v and v not in ("C", "POSIX") and not v.startswith(("C.", "POSIX.")):
+            said = v
+            break
+    if not said and platform == "windows":
+        try:
+            import ctypes
+            import locale
+            said = locale.windows_locale.get(ctypes.windll.kernel32.GetUserDefaultUILanguage(), "")
+        except (AttributeError, OSError, ImportError):
+            said = ""
+    if not said and platform == "macos":
+        try:
+            said = subprocess.run(["defaults", "read", "-g", "AppleLocale"], capture_output=True, text=True,
+                                  timeout=3, stdin=subprocess.DEVNULL).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            said = ""
+    if not said:
+        try:
+            import locale
+            said = locale.getlocale()[0] or ""
+        except (ValueError, TypeError):
+            said = ""
+    m = re.match(r"[A-Za-z]{2,3}(?![A-Za-z])", said)
+    if m:
+        return m.group(0).lower()
+    # Windows' locale names a language by its English name ("German_Germany").
+    word = re.split(r"[_ (.-]", said, maxsplit=1)[0].lower() if said else ""
+    return next((code for code, name in LANGUAGES.items() if name.lower() == word), "")
+
+
+def first_languages(env: dict | None = None, platform: str | None = None) -> list[str]:
+    """The `languages` a first config starts with: the system's language,
+    with English beside it (notes are often half in English), else English
+    alone — never the author's own four (2026-11-29: a newcomer's agent was
+    told they use German, Portuguese and Spanish)."""
+    name = LANGUAGES.get(system_language(env, platform), "")
+    return [name, "English"] if name and name != "English" else ["English"]
+
+
+def make_config(vault: str, daily: dict, model: str, env: dict | None = None) -> dict:
     """config.example.json with the answers: the vault, its daily notes,
     and the model ("none": the agent stays off until one is chosen).
     Longhand's own template goes in only with a model, since its first line
-    points at the agent's replies."""
+    points at the agent's replies. The person's own languages (the
+    system's), and no inbox: the Downloads folder is read only once they
+    choose it (2026-11-29)."""
     cfg = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    cfg["languages"] = first_languages(env)
+    cfg["inbox"] = ""
     cfg["vault"] = Path(os.path.expanduser(vault)).resolve().as_posix()
     template = daily.get("template") or ("" if model == "none" else TEMPLATE)
     cfg["daily"] = {"dir": daily.get("dir") or DAILY_DEFAULT, "format": daily.get("format") or FORMAT_DEFAULT,
