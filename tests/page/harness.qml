@@ -50,6 +50,12 @@ ShellRoot {
                               titles: s.options.map(function (o) { return o.title }) })
     }
     function setupKey(k: int): string { return String(page.setupItem.key({ key: k })) }
+    // A key as the sheet's own keys take it on a first run: the window's few first, then the sheet's.
+    function setupPageKey(k: int, mods: int): string {
+      var ev = { key: k, text: "", modifiers: mods }
+      return String(page.setupKey(ev) || page.setupItem.key(ev))
+    }
+    function setupTypePath(t: string): void { page.setupItem.typePath(t) }   // typed, then Enter
     // The path's field: typed into, and a key in it (Tab completes).
     function setupPath(): string { return JSON.stringify({ text: page.setupItem.pathText, matches: page.setupItem.matches }) }
     function setupType(t: string): void { page.setupItem.pathText = t }

@@ -3691,6 +3691,33 @@ Item {
     agent.reload()
     svc.openToday()
     Qt.callLater(editor.focusNote)
+    // The one thing worth knowing on the first page, said once in the
+    // status line, gone with the next word: the keys are shown on the
+    // things they act on while Ctrl is held (KeyBadge.qml).
+    root.showHint("ready · hold " + (root.onMac ? "⌘" : "Ctrl") + " to see the keys, " + root.keyName("keys") + " for all of them")
+  }
+  // While the first run asks (SetupSheet.qml), only the window's keys reach
+  // the page: no pane opens over a page with no notes yet (2026-11-29:
+  // Ctrl+1, Ctrl+, and the rest did), and the header's seal and date are
+  // no doors.
+  function setupKey(event) {
+    if (root.editMenuKey(event)) return true
+    root.keysTook(event)
+    if (Sc.hit(event, "closeWindow")) { root.putAway(); return true }
+    if (root.onMac && Sc.fromEvent(event) === "Ctrl+M") { root.minimizeWindow(); return true }
+    if (Sc.hit(event, "zoomIn")) { root.zoomBy(1); return true }
+    if (Sc.hit(event, "zoomOut")) { root.zoomBy(-1); return true }
+    if (Sc.hit(event, "zoomReset")) { root.setZoom(1); return true }
+    if (Sc.hit(event, "pin")) { root.togglePin(); return true }
+    return false
+  }
+  // No model chosen (the first run's "not now"): not a private note, which
+  // is what the page said of it until 2026-11-29.
+  readonly property bool agentOffNow: svc.configured && !svc.agentModel
+  function agentOffWhy(what) {
+    if (root.agentOffNow)
+      return "the agent is off: no model chosen yet · Settings (" + root.keyName("settings") + ") → the model"
+    return "private: the agent sees nothing of this " + (what || "note")
   }
   // No config yet is not a problem: the setup sheet asks instead.
   readonly property string problem: svc.needsSetup ? "" : svc.configError || svc.error
@@ -4149,7 +4176,7 @@ Item {
       else root.openRoom("", true)
     } else if (root.centerView === "note" && root.dayNote && !root.pdfShown) {
       if (root.currentHash === "") root.showHint("no block under the cursor")
-      else if (!root.agentOn) root.showHint("private: the agent sees nothing of this note")
+      else if (!root.agentOn) root.showHint(root.agentOffWhy("note"))
       else if (root.blockPrivate(root.currentHash)) root.showHint("private: the agent sees nothing of this block")
       else root.openBlockChat("pane")
     } else root.showHint(root.dayNote ? "nothing here has a chat of its own" : "a note from Files has one chat: its own")
@@ -4705,7 +4732,7 @@ Item {
   function sendCurrent() {
     if (!root.dayNote) return
     if (root.currentHash === "") { root.showHint("no block under the cursor"); return }
-    if (!root.agentOn) { root.showHint("private: the agent sees nothing of this note"); return }
+    if (!root.agentOn) { root.showHint(root.agentOffWhy("note")); return }
     if (root.blockPrivate(root.currentHash)) { root.showHint("private: the agent sees nothing of this block"); return }
     if (Queue.answered(root.currentRecord)) { root.openBlockChat("reopen"); return }
     if (root.currentTrigger === "") { root.openBlockChat("open"); return }
@@ -10150,6 +10177,7 @@ Item {
   // The seal in the header, clicked: counted apart from the key, so the
   // stats can say whether the mark is found.
   function sealClicked() {
+    if (svc.needsSetup) return
     root.used("seal")
     root.toggleDay("")
   }
@@ -10157,6 +10185,7 @@ Item {
   // The date, at the left, is the door to the left sidebar (2026-10-21):
   // a click lands on the side where the thing appears.
   function dateClicked() {
+    if (svc.needsSetup) return
     root.used("date")
     // The date clicked asks for the calendar, not the row the keys were on.
     root.sideLast = null
@@ -10469,7 +10498,7 @@ Item {
     var msg = root.composed("margin", raw)
     if (msg === "" || root.currentHash === "") return
     // Not sent, and not cleared: a private note's chat would wait forever.
-    if (!root.agentOn) { root.showHint("private: the agent sees nothing of this note"); return }
+    if (!root.agentOn) { root.showHint(root.agentOffWhy("note")); return }
     var savedReplies = root.marginReplies.slice()
     var savedRefs = root.marginRefs.slice()
     var mentions = margin.chatFieldRef.liveMentions.slice()
@@ -11889,6 +11918,7 @@ Item {
           // agent answered or that something waits (docs/brand/README.md).
           LogoMark {
             id: seal
+            visible: !svc.needsSetup
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: dateText.verticalCenter
             width: Math.round(dateText.implicitHeight * 1.05)
@@ -11916,6 +11946,7 @@ Item {
             host: root
             act: "day"
             words: "agent"
+            place: !svc.needsSetup
             anchors.top: seal.bottom
             anchors.topMargin: root.sp(6)
             anchors.horizontalCenter: seal.horizontalCenter
@@ -11942,6 +11973,7 @@ Item {
               host: root
               act: "sidebar"
               words: "sidebar"
+              place: !svc.needsSetup
               anchors.top: parent.bottom
               anchors.topMargin: root.sp(6)
               anchors.horizontalCenter: parent.horizontalCenter

@@ -7073,6 +7073,9 @@ def cmd_setup(args) -> int:
     if args.what == "detect":
         print(json.dumps(firstrun.detect()))
         return 0
+    if args.what == "check":
+        print(json.dumps(firstrun.check_folder(args.vault)))
+        return 0
     if args.what == "complete":
         print(json.dumps(firstrun.complete(args.path)))
         return 0
@@ -7276,7 +7279,7 @@ def main(argv: list[str]) -> int:
     p.add_argument("--tag", required=True)
     p.add_argument("--name", default="", help="its name; the tag when left out")
     p = sub.add_parser("setup", help="the first run: detect, write the config, sign in; the model changed later")
-    p.add_argument("what", choices=("detect", "write", "login", "model", "complete", "pick"))
+    p.add_argument("what", choices=("detect", "check", "write", "login", "model", "complete", "pick"))
     p.add_argument("--vault", default="")
     p.add_argument("--create", action="store_true", help="make the notes folder")
     p.add_argument("--daily-dir", default="")
@@ -7299,8 +7302,8 @@ def main(argv: list[str]) -> int:
             winproc.listen_for_stop(lambda: _on_stop(signal.SIGTERM, None))
     try:
         if args.cmd == "setup":
-            if args.what == "write" and not args.vault:
-                raise Fail("setup write needs --vault")
+            if args.what in ("write", "check") and not args.vault:
+                raise Fail(f"setup {args.what} needs --vault")
             return cmd_setup(args)
         cfg = load_config()
         if cfg.get("model") == "none" and args.cmd in MODEL_COMMANDS:

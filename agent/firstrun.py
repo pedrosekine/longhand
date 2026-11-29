@@ -16,6 +16,9 @@ in a vault is changed unless the person said so (`obsidian`).
   login    a model program's sign-in: Codex's into Longhand's own Codex
            folder, Claude Code's in the browser, opencode's in a terminal
            (it asks which provider, so it cannot run unseen).
+  check    a folder typed by its path, looked at before anything is
+           written: there or not (and whether it can be made), an Obsidian
+           vault and its daily notes, and whether Longhand wrote in it before.
   complete the folders a typed path could go on to (Tab in the path).
   pick     the system's own folder picker, on a Mac and on Windows.
 """
@@ -25,6 +28,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -123,8 +127,47 @@ def find_vaults(env: dict | None = None, platform: str | None = None) -> list[di
             seen.add(key)
             obs = obsidian_daily(p)
             out.append({"path": p.as_posix(), "name": p.name, "open": bool(v.get("open")),
-                        "ts": int(v.get("ts") or 0), "obsidian": obs, "daily": daily_plan(obs)})
+                        "ts": int(v.get("ts") or 0), "obsidian": obs, "daily": daily_plan(obs),
+                        "longhand": been_here(p)})
     out.sort(key=lambda v: (not v["open"], -v["ts"]))
+    return out
+
+
+def been_here(folder: Path) -> bool:
+    """Whether Longhand has written in this folder before: its agent's
+    folder is there (a vault synced from another computer, or a second
+    install). What is there is kept; the page says so."""
+    return (folder / "agents" / "longhand").is_dir()
+
+
+def check_folder(path: str) -> dict:
+    """A folder given by its path, looked at before anything is written:
+    there or not (and then whether it can be made), a folder or a file,
+    an Obsidian vault and its daily notes as Longhand would keep them, and
+    whether Longhand has been there before. Nothing is changed."""
+    p = Path(os.path.expanduser(path.strip()))
+    out = {"path": p.as_posix(), "exists": p.exists(), "isDir": p.is_dir(), "obsidian": False,
+           "daily": None, "obsidianDaily": None, "longhand": False, "canMake": False}
+    if not p.is_absolute():
+        out["problem"] = "the whole path, from the top (" + ("C:/…" if _platform() == "windows" else "~/… or /…") + ")"
+        return out
+    if p.exists() and not p.is_dir():
+        out["problem"] = "that is a file, not a folder"
+        return out
+    if not p.exists():
+        # Made only when asked; it can be when the nearest folder above it is.
+        up = p.parent
+        while not up.exists() and up != up.parent:
+            up = up.parent
+        out["canMake"] = up.is_dir() and os.access(up, os.W_OK)
+        if not out["canMake"]:
+            out["problem"] = f"no folder there, and none can be made in {up.as_posix()}"
+        return out
+    out["obsidian"] = (p / ".obsidian").is_dir()
+    obs = obsidian_daily(p)
+    out["obsidianDaily"] = obs
+    out["daily"] = daily_plan(obs)
+    out["longhand"] = been_here(p)
     return out
 
 
@@ -139,11 +182,38 @@ def new_folder(env: dict | None = None) -> str:
 
 # ----------------------------------------------------------------- models
 
-def _which(name: str, env: dict) -> str:
+def program_dirs(env: dict, platform: str | None = None) -> list[Path]:
+    """Where a model program can be that the PATH Longhand was started with
+    may not name: a Mac app or a login item gets launchd's short PATH, and
+    a program installed after Longhand is missing from the PATH it took at
+    install. npm's global folder on each system, the installers' own
+    folders, Homebrew's on a Mac, and the version managers' (nvm's newest
+    node first, Volta, mise, asdf)."""
+    platform = platform or _platform()
     home = _home(env)
-    extra = os.pathsep.join(str(d) for d in (home / ".local" / "bin", home / ".claude" / "local",
-                                             home / ".opencode" / "bin", home / ".bun" / "bin"))
+    dirs = [home / ".local" / "bin", home / ".claude" / "local", home / ".opencode" / "bin", home / ".bun" / "bin",
+            home / ".npm-global" / "bin", home / ".volta" / "bin", home / ".local" / "share" / "mise" / "shims",
+            home / ".asdf" / "shims"]
+    dirs += sorted((home / ".nvm" / "versions" / "node").glob("*/bin"), key=lambda d: _version(d.parent.name), reverse=True)
+    if platform == "windows":
+        appdata = Path(env.get("APPDATA") or home / "AppData" / "Roaming")
+        local = Path(env.get("LOCALAPPDATA") or home / "AppData" / "Local")
+        dirs += [appdata / "npm", local / "Programs" / "opencode"]
+    elif platform == "macos":
+        dirs += [Path("/opt/homebrew/bin"), Path("/usr/local/bin")]
+    else:
+        dirs += [home / ".linuxbrew" / "bin"]
+    return dirs
+
+
+def _version(name: str) -> tuple:
+    return tuple(int(n) for n in re.findall(r"\d+", name)[:3])
+
+
+def _which(name: str, env: dict, platform: str | None = None) -> str:
+    extra = os.pathsep.join(str(d) for d in program_dirs(env, platform))
     return shutil.which(name, path=(env.get("PATH") or "") + os.pathsep + extra) or ""
+
 
 
 def _mac_keychain(service: str) -> bool | None:
@@ -186,7 +256,7 @@ def find_models(env: dict | None = None, platform: str | None = None, state: Pat
     home = _home(env)
     state = state or Path(env.get("XDG_STATE_HOME") or home / ".local" / "state") / "longhand"
     out = []
-    claude = _which("claude", env)
+    claude = _which("claude", env, platform)
     if claude:
         if env.get("ANTHROPIC_API_KEY"):
             signed = True
@@ -197,13 +267,13 @@ def find_models(env: dict | None = None, platform: str | None = None, state: Pat
         out.append({"route": "claude", "label": "Claude Code", "plan": "your Claude plan", "path": claude,
                     "model": CLAUDE_MODEL, "signedIn": signed,
                     "signIn": "login"})
-    codex = _which("codex", env)
+    codex = _which("codex", env, platform)
     if codex:
         model = _toml_model(home / ".codex" / "config.toml") or CODEX_MODEL
         out.append({"route": "codex", "label": "Codex", "plan": "your ChatGPT plan", "path": codex,
                     "model": f"codex/{model}", "signedIn": (state / "codex" / "auth.json").is_file(),
                     "signIn": "login"})
-    opencode = _which("opencode", env)
+    opencode = _which("opencode", env, platform)
     if opencode:
         data = Path(env.get("XDG_DATA_HOME") or home / ".local" / "share") / "opencode" / "auth.json"
         try:
@@ -294,13 +364,27 @@ def login_codex(home: Path, codex: str = "codex") -> int:
     """`codex login` into Longhand's own Codex folder: it opens the browser
     and waits for the sign-in."""
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return subprocess.call([codex, "login"], env=dict(os.environ, CODEX_HOME=str(home)), stdin=subprocess.DEVNULL)
+    return _stoppable([codex, "login"], dict(os.environ, CODEX_HOME=str(home)))
 
 
 def login_claude(claude: str = "claude") -> int:
     """`claude auth login`: it opens the browser, and the sign-in comes back
     to it on localhost, so nothing has to be typed where it runs."""
-    return subprocess.call([claude, "auth", "login"], stdin=subprocess.DEVNULL)
+    return _stoppable([claude, "auth", "login"], None)
+
+
+def _stoppable(cmd: list[str], env: dict | None) -> int:
+    """A sign-in that waits on the browser, stopped with this process (the
+    page's Esc): the program goes too, or it kept its localhost port and
+    refused the next sign-in, unseen."""
+    p = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL)
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, lambda *_: p.terminate())
+    try:
+        return p.wait()
+    finally:
+        if p.poll() is None:
+            p.terminate()
 
 
 # ----------------------------------------------------------------- the model, later

@@ -1,4 +1,4 @@
-"""Health check (`tools/doctor`): reports missing config/vault as failures and
+"""Health check (`tools/doctor`): no config yet is a fresh install (the page asks), a missing vault a failure, and
 a healthy throwaway setup as ok; names the program each configured model
 route starts (Antigravity's is `agy`), and whether it can run: opencode's
 agents installed where it reads them, Codex's sign-in in Longhand's own
@@ -75,9 +75,10 @@ def main() -> int:
     )
     base_env.pop("LONGHAND_CONFIG", None)
 
-    # 1. Missing config.json → fails with actionable message.
+    # 1. No config.json yet → not a fault: the page's first run asks for it.
     r1 = subprocess.run([sys.executable, str(DOCTOR)], env=base_env, capture_output=True, text=True)
-    check(r1.returncode == 1 and "FAIL config.json" in r1.stdout, f"missing config fails cleanly ({r1.returncode})")
+    check("FAIL config.json" not in r1.stdout and "not set up yet" in r1.stdout,
+          f"no config yet is a fresh install, not a failure ({r1.stdout.splitlines()[:1]})")
 
     # 2. Config pointing at non-existent vault → fails on vault.
     cfg_path = cfg_dir / "longhand" / "config.json"

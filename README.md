@@ -58,12 +58,15 @@ asks before changing Obsidian's setting to match. A model program not
 signed in yet signs in from the page: Codex and Claude Code in the browser,
 opencode in a terminal it opens. Another folder's path completes with Tab;
 on a Mac and on Windows, Finder's or Explorer's own picker is beside it
-(Ctrl+B). Not now is never for good: Settings → The agent → the model asks
+(Ctrl+B). A path typed is looked at first: one that is not there is
+offered to be made, and a vault Longhand wrote in before (synced from
+another computer) is kept as it is. Not now is never for good: Settings → The agent → the model asks
 the same question again and changes only `model` in `config.json` (a copy
 kept as `config.json.bak`). `tools/install --vault
 PATH` writes the same config without asking (the first model found signed
 in, else none); `--no-open` leaves the page closed. A config that is there
-is never written over.
+is never written over, and no config yet is a fresh install to the doctor,
+not a failure.
 
 Upgrading from **omarchy-student** (Longhand's name until 2026-10-16): run
 `tools/migrate-to-longhand` to see what it would move, then

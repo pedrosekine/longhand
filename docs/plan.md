@@ -1265,7 +1265,13 @@ Small, when passing by:
     the first run checked on Windows and macOS in CI (it passed as it was);
     Claude Code and opencode signed in from the page (the browser; a
     terminal for opencode's provider picker); Tab completing a typed path,
-    and the system's folder picker on a Mac and Windows. *Next:* a one-line
+    and the system's folder picker on a Mac and Windows. Then the
+    onboarding pass (same day): a fresh install passes its doctor; on a
+    first run the page's keys stay out of the sheet; a typed path is looked
+    at first (and offered to be made); a sign-in stopped stops its program
+    and one that fails says why; R looks again; the sheet scrolls; "no
+    model" is no longer said as "private"; macOS asks about notifications
+    after the first run. *Next:* a one-line
     install for each system, with releases from tags and `longhand update`;
     a fresh install in CI; then signed downloads.
 

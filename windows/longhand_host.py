@@ -265,8 +265,29 @@ def ask_mac(opened):
     un = mac_module("usernotify")
     if un.available():
         un.on_open(opener.clicked.emit)
-        un.authorize()
+        # Not over the first run: macOS's question came up before the page
+        # had asked where the notes are (2026-11-29). Asked once a config
+        # is there, which the first run writes; until then a look every
+        # two seconds, no more.
+        if config_file().is_file():
+            un.authorize()
+        else:
+            from PySide6.QtCore import QTimer
+            wait = QTimer(opener)
+            wait.setInterval(2000)
+
+            def look():
+                if config_file().is_file():
+                    wait.stop()
+                    un.authorize()
+            wait.timeout.connect(look)
+            wait.start()
     return opener
+
+
+def config_file() -> Path:
+    """The config the page reads (Service.qml's configPath)."""
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "longhand" / "config.json"
 
 
 def files_given(app, act):
