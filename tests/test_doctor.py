@@ -197,9 +197,18 @@ def main() -> int:
         plist = tmp / "apps" / "Longhand.app" / "Contents" / "Info.plist"
         plist.parent.mkdir(parents=True)
         plist.write_text("")
+        # A script starting the venv's Python (the app before 2026-11-29):
+        # the Dock says Python, notifications come from Script Editor.
+        exe = plist.parent / "MacOS" / "Longhand"
+        exe.parent.mkdir(parents=True)
+        exe.write_text("#!/bin/sh\nexec python\n")
+        r6 = subprocess.run([sys.executable, str(DOCTOR)], env=base_env, capture_output=True, text=True)
+        check(any(l.startswith("WARN") and "Applications" in l and "Script Editor" in l for l in r6.stdout.splitlines()),
+              "macOS: an app that starts the venv's Python is named, to install again")
+        exe.write_bytes(b"\xcf\xfa\xed\xfe")               # a Mach-O: its own Python
         r7 = subprocess.run([sys.executable, str(DOCTOR)], env=base_env, capture_output=True, text=True)
         check(any(l.startswith("ok") and "Applications" in l for l in r7.stdout.splitlines()),
-              "macOS: …and an app bundle there is ok")
+              "macOS: …and an app that is its own Python is ok")
         print("PASS" if failures == 0 else f"{failures} FAILED")
         return 1 if failures else 0
 
