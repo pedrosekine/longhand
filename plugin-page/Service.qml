@@ -28,6 +28,12 @@ Item {
   readonly property string pageCodeFont: (config && config.codeFont) || ""
   readonly property bool configured: !!(config && config.vault && config.daily && config.daily.dir)
   property string configError: ""
+  // No config yet: the first run (SetupSheet.qml) asks where the notes are
+  // and writes one; an invalid config is an error to fix instead.
+  property bool needsSetup: false
+  // `"model": "none"` is the first run's "not now": the page works, the
+  // agent is not offered, and the runner refuses its passes.
+  readonly property bool agentModel: configured && String(config.model) !== "none"
   property string toolWarning: ""
 
   // The note currently loaded. `text` mirrors disk after load and after
@@ -324,6 +330,7 @@ Item {
     watchChanges: true
     printErrors: false
     onLoaded: {
+      root.needsSetup = false
       try {
         root.config = JSON.parse(text())
         root.configError = root.configured ? "" : "config.json needs vault and daily.dir"
@@ -336,9 +343,14 @@ Item {
     onLoadFailed: function (err) {
       root.config = ({})
       root.configError = "No config at " + root.configPath
+      root.needsSetup = true
     }
     onFileChanged: reload()
   }
+
+  // The first run wrote the config: a file that was not there is not
+  // watched, so it is read again by hand.
+  function reloadConfig() { configFile.reload() }
 
   readonly property string pageFsPy: Links.fromFileUrl(Qt.resolvedUrl("page_fs.py").toString())
 

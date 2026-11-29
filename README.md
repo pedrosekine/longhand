@@ -25,8 +25,9 @@ when you ask.
 | **`pomo`** (`cli/pomo`) | The timer and deadline store behind it all, scriptable from a terminal or Hyprland bindings. |
 
 Status: in daily use by its author through the semester; installable by
-others, though setup is still manual. Design notes in `docs/diary.md`, the
-build log in `docs/plan.md`.
+others with one command from the repo, and the page asks the rest the first
+time it opens (`docs/install.md`: what is next, a one-line install and
+downloads). Design notes in `docs/diary.md`, the build log in `docs/plan.md`.
 
 Logo placement, exports, and theme integration: read the
 [logo source of truth](docs/brand/README.md). It identifies the active A2 seal,
@@ -34,18 +35,29 @@ canonical assets, and historical studies.
 
 ## Install
 
-Needs Omarchy (for `omarchy-shell`) and a way to reach a model: either
-[opencode](https://opencode.ai) with one model key, Claude Code signed in
-to your own Claude plan, or the Codex CLI signed in to your own ChatGPT plan
-(below).
+Needs Omarchy (for `omarchy-shell`). For the agent, a way to reach a
+model: [opencode](https://opencode.ai) with one model key, Claude Code
+signed in to your own Claude plan, or the Codex CLI signed in to your own
+ChatGPT plan (below). The page works without one.
 
 ```bash
-tools/install --restart   # symlinks CLIs, scaffolds config.json + launcher, installs plugins, runs `longhand-agent install` & `tools/doctor`
-                          # (--vault PATH writes the vault into a config it makes; Windows: windows/README.md; macOS: macos/README.md)
-# then edit "vault" in ~/.config/longhand/config.json if newly created, and add
-# {"id":"longhand.page"}, {"id":"longhand.pomo"}, {"id":"longhand.deadline"} to plugins[] in ~/.config/omarchy/shell.json
-tools/doctor              # verify config, vault, CLIs, model programs, plugins, and optional tools (pandoc/xelatex/poppler/gitleaks/OCR)
+tools/install --restart   # links the CLIs, the launcher, installs the plugins and switches them on in shell.json, runs the doctor, opens the page
+                          # (Windows: windows/README.md; macOS: macos/README.md)
+tools/doctor              # verify config, vault, CLIs, model programs, plugins; optional tools listed as features you can add
 ```
+
+The first time it opens, the page asks two things (`SetupSheet.qml`,
+`docs/install.md`): where your notes are (an Obsidian vault it found, a new
+folder at `~/Longhand`, or another folder) and which model answers in the
+margin (a program it found installed, or not now). It writes
+`~/.config/longhand/config.json` from your answers and opens today's note;
+nothing to edit by hand. Your vault's daily-note settings in Obsidian are
+kept, except daily notes at the vault's top (Longhand keeps them in
+`Daily/`) and a date format with words in it (`YYYY-MM-DD`); it says so and
+asks before changing Obsidian's setting to match. `tools/install --vault
+PATH` writes the same config without asking (the first model found signed
+in, else none); `--no-open` leaves the page closed. A config that is there
+is never written over.
 
 Upgrading from **omarchy-student** (Longhand's name until 2026-10-16): run
 `tools/migrate-to-longhand` to see what it would move, then

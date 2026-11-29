@@ -81,6 +81,7 @@ import manual  # noqa: E402
 import search as searchlib  # noqa: E402
 import timetable  # noqa: E402
 import task as tasklib  # noqa: E402
+import firstrun  # noqa: E402
 import projects as projlib  # noqa: E402
 import names as namelib  # noqa: E402
 import export as exportlib  # noqa: E402
@@ -7060,6 +7061,41 @@ def cmd_install(cfg: dict, args) -> int:
     print(f"agent definition → {dst}\nagent folder → {paths.agent_dir}\ndaily folder → {paths.daily_dir}{tpl_note}\npayload log → {paths.payloads}")
     return 2 if held else 0
 
+# What runs a model: refused while the config says "none" (the first run's
+# "not now"); the page does not offer them then either.
+MODEL_COMMANDS = ("run", "chat", "day", "note", "talk", "plan", "review")
+
+
+def cmd_setup(args) -> int:
+    """The first run (agent/firstrun.py): what is on the machine, the
+    config written from the answers, Codex's sign-in. Runs with no config,
+    which is the point."""
+    if args.what == "detect":
+        print(json.dumps(firstrun.detect()))
+        return 0
+    if args.what == "login":
+        codex = next((m["path"] for m in firstrun.find_models() if m["route"] == "codex"), "")
+        if not codex:
+            raise Fail("Codex is not installed")
+        return firstrun.login_codex(STATE_HOME / "codex", codex)
+    daily = {"dir": args.daily_dir, "format": args.format, "template": args.template}
+    try:
+        cfg = firstrun.write(CONFIG_PATH, args.vault, daily, args.model, create=args.create, obsidian=args.obsidian)
+    except (OSError, ValueError) as e:
+        raise Fail(str(e))
+    # The folders and the agent's definitions, as `install` makes them; what
+    # it says goes to stderr, so stdout is the one line of JSON the page reads.
+    # With no model, only the daily folder: nothing of the agent's goes into
+    # a vault the agent has no part in yet.
+    if cfg["model"] == "none":
+        (Path(cfg["vault"]) / cfg["daily"]["dir"]).mkdir(parents=True, exist_ok=True)
+    else:
+        import contextlib
+        with contextlib.redirect_stdout(sys.stderr):
+            cmd_install(load_config(), argparse.Namespace(force=False))
+    print(json.dumps({"config": str(CONFIG_PATH), "vault": cfg["vault"], "daily": cfg["daily"], "model": cfg["model"]}))
+    return 0
+
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="longhand-agent")
@@ -7210,6 +7246,15 @@ def main(argv: list[str]) -> int:
     p = sub.add_parser("project")
     p.add_argument("--tag", required=True)
     p.add_argument("--name", default="", help="its name; the tag when left out")
+    p = sub.add_parser("setup", help="the first run: detect, write the config, sign in")
+    p.add_argument("what", choices=("detect", "write", "login"))
+    p.add_argument("--vault", default="")
+    p.add_argument("--create", action="store_true", help="make the notes folder")
+    p.add_argument("--daily-dir", default="")
+    p.add_argument("--format", default="")
+    p.add_argument("--template", default="")
+    p.add_argument("--model", default="none", help='a model as the config names one; "none": the agent off')
+    p.add_argument("--obsidian", action="store_true", help="point Obsidian's daily notes there too")
     p = sub.add_parser("stats")
     p.add_argument("--days", default="14")
     p.add_argument("--since", default="", help="YYYY-MM-DD; overrides --days")
@@ -7222,7 +7267,13 @@ def main(argv: list[str]) -> int:
         if WINDOWS:
             winproc.listen_for_stop(lambda: _on_stop(signal.SIGTERM, None))
     try:
+        if args.cmd == "setup":
+            if args.what == "write" and not args.vault:
+                raise Fail("setup write needs --vault")
+            return cmd_setup(args)
         cfg = load_config()
+        if cfg.get("model") == "none" and args.cmd in MODEL_COMMANDS:
+            raise Fail("no model chosen yet: the agent is off")
         doc_folders(cfg)
         if args.cmd != "eval":
             cfg = routed(cfg)                         # a model passed over runs as the fallback

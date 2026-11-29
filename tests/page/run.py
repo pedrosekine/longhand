@@ -320,7 +320,10 @@ def check(cond, what):
 
 
 class Page:
-    def __init__(self, fake_home=False, host=None):
+    def __init__(self, fake_home=False, host=None, configured=True):
+        # configured=False: no config.json, as on a first run (the setup
+        # sheet), with a home of its own holding Obsidian's list of vaults.
+        fake_home = fake_home or not configured
         self.host = host or HOST
         self.qt = self.host == "qt"
         self._sock = None
@@ -413,6 +416,7 @@ esac
 """)
             self.runner.chmod(0o755)
 
+        self.cfg_file = cfg / "longhand" / "config.json"
         (cfg / "longhand" / "config.json").write_text(json.dumps({
             "vault": self.vault.as_posix(), "daily": {"dir": "Daily", "format": "YYYY.MM.DD"}, "horizon": "2000-01-01",
             # The stub by its path, not its name: on Windows a name is looked
@@ -459,6 +463,8 @@ esac
             self.env["HOME"] = self.home.as_posix()
             if os.name == "nt":
                 self.env["USERPROFILE"] = str(self.home)     # what Path.home() and Qt read there
+        if not configured:
+            self.first_run_home()
         self._log = open(os.environ["PAGE_LOG"], "w") if os.environ.get("PAGE_LOG") else None
         log = self._log if self._log is not None else subprocess.DEVNULL
         if self.qt:
@@ -516,6 +522,27 @@ esac
             # when a run goes wrong.
             self.proc = subprocess.Popen(["quickshell", "-p", str(self.shell)], env=self.env, stdout=log, stderr=log)
             self.wait(lambda: self.call("state").startswith("{"), 10)
+
+    def first_run_home(self) -> None:
+        """No config, and in the page's own home: one Obsidian vault, its
+        daily notes at its top (Obsidian's default), listed where Obsidian
+        lists vaults on this system; the runner where tools/install links it
+        (on Windows and macOS the host finds it by name)."""
+        self.cfg_file.unlink()
+        self.notes = self.tmp / "Notes"
+        (self.notes / ".obsidian").mkdir(parents=True)
+        if os.name == "nt":
+            self.env["APPDATA"] = str(self.home / "AppData" / "Roaming")
+            reg = self.home / "AppData" / "Roaming" / "obsidian"
+        elif sys.platform == "darwin":
+            reg = self.home / "Library" / "Application Support" / "obsidian"
+        else:
+            reg = pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "obsidian"
+        reg.mkdir(parents=True)
+        (reg / "obsidian.json").write_text(json.dumps({"vaults": {"a1": {"path": str(self.notes), "ts": 1, "open": True}}}))
+        if os.name != "nt" and sys.platform != "darwin":
+            (self.home / ".local" / "bin").mkdir(parents=True, exist_ok=True)
+            (self.home / ".local" / "bin" / "longhand-agent").symlink_to(ROOT / "agent" / "longhand-agent")
 
     def call(self, fn, *args):
         if self.qt and MAC_KEYS and (fn.endswith("Key") or fn.startswith("key")):
@@ -707,6 +734,40 @@ def delta_e(a: str, b: str) -> float:
     return sum((p[i] - q[i]) ** 2 for i in range(3)) ** 0.5
 
 
+def first_run() -> None:
+    """No config yet (2026-11-29): the page asks where the notes are and
+    which model answers, by keys alone, writes the config, and opens today's
+    note. Obsidian's vault is offered first; its daily notes at its top are
+    not Longhand's, so it says so and asks about Obsidian's setting."""
+    p = Page(configured=False)
+    try:
+        st = lambda: json.loads(p.call("setupState"))  # noqa: E731
+        enter, down, up = 0x01000004, 0x01000015, 0x01000013
+        p.call("summon", "{}")
+        check(p.wait(lambda: st()["visible"] and st()["found"], 15), f"no config: the setup sheet, with what it found ({st()})")
+        s = st()
+        check(s["step"] == "notes" and s["titles"][0] == "Your Obsidian vault “Notes”" and "A new notes folder" in s["titles"],
+              f"…Obsidian's vault first, a new folder offered too ({s['titles']})")
+        p.call("setupKey", enter)
+        check(st()["step"] == "daily", f"…daily notes at the vault's top: asked about Obsidian's setting ({st()})")
+        p.call("setupKey", down)
+        p.call("setupKey", enter)                       # leave Obsidian as it is
+        s = st()
+        check(s["step"] == "agent" and s["titles"][-1] == "Not now", f"…then the model, with not now last ({s['titles']})")
+        p.call("setupKey", up)                          # from the first, up is the last: not now
+        p.call("setupKey", enter)
+        check(p.wait(lambda: p.cfg_file.is_file(), 15), "…Enter writes the config")
+        cfg = json.loads(p.cfg_file.read_text()) if p.cfg_file.is_file() else {}
+        check(cfg.get("vault") == p.notes.resolve().as_posix() and cfg.get("daily", {}).get("dir") == "Daily"
+              and cfg.get("model") == "none" and not (p.notes / ".obsidian" / "daily-notes.json").exists(),
+              f"…the vault, Daily/, no model, Obsidian's settings untouched ({cfg})")
+        check(p.wait(lambda: json.loads(p.call("state"))["ready"] and not st()["visible"], 15),
+              "…and today's note is open, ready to write")
+        check(not (p.notes / "agents").exists(), "…with no model, nothing of the agent's in the vault")
+    finally:
+        p.close()
+
+
 def theme_switch() -> None:
     """Replay `omarchy theme set` the way it runs: the new theme is staged,
     the old folder removed, the new one moved in, then the colours pushed
@@ -803,6 +864,7 @@ def main() -> int:
     if HOST == "qt":
         if args.smoke:
             theme_switch()
+            first_run()
             print("PASS" if failures == 0 else f"{failures} FAILED")
             return 1 if failures else 0
         return checks()
@@ -813,6 +875,7 @@ def main() -> int:
     with desktop.Private():
         if args.smoke:
             theme_switch()
+            first_run()
             print("PASS" if failures == 0 else f"{failures} FAILED")
             return 1 if failures else 0
         return checks()
@@ -820,6 +883,7 @@ def main() -> int:
 
 def checks() -> int:
     theme_switch()
+    first_run()
     p = Page()
     try:
         # 0. The first open after the shell starts asks the note for the keys

@@ -1,0 +1,289 @@
+"""Longhand's first run: where the notes are and which model answers.
+
+`longhand-agent setup` (docs/install.md). The page asks it what is already
+on the machine (`detect`), shows that as two questions, and has it write the
+config (`write`); nobody edits JSON. Nothing here calls a model, and nothing
+in a vault is changed unless the person said so (`obsidian`).
+
+  detect   the Obsidian vaults Obsidian itself lists, each with its daily-note
+           settings and what Longhand can keep of them; the model programs
+           installed, and whether each is signed in where that can be told
+           without a run; the folder a new vault would go in.
+  write    config.json from config.example.json with the answers in it,
+           never over one that is there; a new notes folder made when asked.
+  login    Codex's sign-in, into Longhand's own Codex folder.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+EXAMPLE = ROOT / "config.example.json"
+TEMPLATE = "agents/longhand/templates/daily"    # Longhand's own daily template (`longhand-agent install` writes it)
+DAILY_DEFAULT = "Daily"
+FORMAT_DEFAULT = "YYYY-MM-DD"
+# A date format Longhand reads and writes on every side (the page's
+# momentToQt, the runner's moment_to_strftime): these tokens, and between
+# them only what a file name takes as it is.
+FORMAT_OK = re.compile(r"^(?:YYYY|YY|MM|DD|[-_. ])+$")
+# A Codex model when the person's own Codex names none (Longhand runs Codex
+# with --ignore-user-config, so a name has to be in the config).
+CODEX_MODEL = "gpt-6.2-sol"
+CLAUDE_MODEL = "claude-code/sonnet"
+
+
+def _home(env: dict) -> Path:
+    return Path(env.get("HOME") or env.get("USERPROFILE") or Path.home())
+
+
+def _platform() -> str:
+    return "windows" if os.name == "nt" else "macos" if sys.platform == "darwin" else "linux"
+
+
+# ----------------------------------------------------------------- vaults
+
+def obsidian_registries(env: dict | None = None, platform: str | None = None) -> list[Path]:
+    """Where Obsidian keeps its list of vaults (obsidian.json), first found
+    first: the app's own folder on each system, and Flatpak's and Snap's."""
+    env = dict(os.environ if env is None else env)
+    platform = platform or _platform()
+    home = _home(env)
+    if platform == "windows":
+        base = Path(env.get("APPDATA") or home / "AppData" / "Roaming")
+        return [base / "obsidian" / "obsidian.json"]
+    if platform == "macos":
+        return [home / "Library" / "Application Support" / "obsidian" / "obsidian.json"]
+    xdg = Path(env.get("XDG_CONFIG_HOME") or home / ".config")
+    return [xdg / "obsidian" / "obsidian.json",
+            home / ".var" / "app" / "md.obsidian.Obsidian" / "config" / "obsidian" / "obsidian.json",
+            home / "snap" / "obsidian" / "current" / ".config" / "obsidian" / "obsidian.json"]
+
+
+def obsidian_daily(vault: Path) -> dict:
+    """The vault's daily-note settings as Obsidian has them: its own
+    defaults (the vault's top, YYYY-MM-DD, no template) when the core
+    plugin was never set."""
+    try:
+        raw = json.loads((vault / ".obsidian" / "daily-notes.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raw = {}
+    raw = raw if isinstance(raw, dict) else {}
+    return {"folder": str(raw.get("folder") or "").strip("/"),
+            "format": str(raw.get("format") or FORMAT_DEFAULT),
+            "template": str(raw.get("template") or "").strip("/").removesuffix(".md")}
+
+
+def daily_plan(obs: dict) -> dict:
+    """What Longhand keeps of Obsidian's daily-note settings, and why not
+    the rest. Daily notes at the vault's top cannot be Longhand's: nothing
+    may be written under the daily folder, and the agent's own files are in
+    the vault (Daily/ instead). A format with words or folders in it is not
+    one Longhand reads (YYYY-MM-DD instead)."""
+    plan = {"dir": obs["folder"], "format": obs["format"], "template": obs["template"], "changed": []}
+    if not plan["dir"]:
+        plan["dir"] = DAILY_DEFAULT
+        plan["changed"].append("folder")
+    if not FORMAT_OK.match(plan["format"]):
+        plan["format"] = FORMAT_DEFAULT
+        plan["changed"].append("format")
+    return plan
+
+
+def find_vaults(env: dict | None = None, platform: str | None = None) -> list[dict]:
+    """Obsidian's vaults that are still there, the open one first, then the
+    most recently used."""
+    seen, out = set(), []
+    for reg in obsidian_registries(env, platform):
+        try:
+            data = json.loads(reg.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        vaults = data.get("vaults") if isinstance(data, dict) else None
+        for v in (vaults or {}).values():
+            if not isinstance(v, dict) or not v.get("path"):
+                continue
+            p = Path(str(v["path"]))
+            key = os.path.normcase(str(p))
+            if key in seen or not p.is_dir():
+                continue
+            seen.add(key)
+            obs = obsidian_daily(p)
+            out.append({"path": p.as_posix(), "name": p.name, "open": bool(v.get("open")),
+                        "ts": int(v.get("ts") or 0), "obsidian": obs, "daily": daily_plan(obs)})
+    out.sort(key=lambda v: (not v["open"], -v["ts"]))
+    return out
+
+
+def new_folder(env: dict | None = None) -> str:
+    """Where a new notes folder goes: ~/Longhand, or the next free name."""
+    home = _home(dict(os.environ if env is None else env))
+    p, n = home / "Longhand", 2
+    while p.exists() and any(p.iterdir()):
+        p, n = home / f"Longhand {n}", n + 1
+    return p.as_posix()
+
+
+# ----------------------------------------------------------------- models
+
+def _which(name: str, env: dict) -> str:
+    home = _home(env)
+    extra = os.pathsep.join(str(d) for d in (home / ".local" / "bin", home / ".claude" / "local",
+                                             home / ".opencode" / "bin", home / ".bun" / "bin"))
+    return shutil.which(name, path=(env.get("PATH") or "") + os.pathsep + extra) or ""
+
+
+def _mac_keychain(service: str) -> bool | None:
+    try:
+        r = subprocess.run(["security", "find-generic-password", "-s", service],
+                           capture_output=True, timeout=10, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.returncode == 0
+
+
+def _toml_model(path: Path) -> str:
+    try:
+        m = re.search(r'^\s*model\s*=\s*"([^"]+)"', path.read_text(encoding="utf-8"), re.M)
+    except OSError:
+        return ""
+    return m.group(1) if m else ""
+
+
+def _opencode_model(env: dict) -> str:
+    cfg = Path(env.get("XDG_CONFIG_HOME") or _home(env) / ".config") / "opencode"
+    for name in ("opencode.json", "opencode.jsonc"):
+        try:
+            text = (cfg / name).read_text(encoding="utf-8")
+        except OSError:
+            continue
+        m = re.search(r'^\s{0,4}"model"\s*:\s*"([^"]+)"', text, re.M)
+        if m:
+            return m.group(1)
+    return ""
+
+
+def find_models(env: dict | None = None, platform: str | None = None, state: Path | None = None) -> list[dict]:
+    """Each model program Longhand can run, when installed: its route, the
+    model the config would name, and whether it is signed in (None: cannot
+    be told without a run). Antigravity is left out on purpose: Google has
+    not said scripted use is allowed."""
+    env = dict(os.environ if env is None else env)
+    platform = platform or _platform()
+    home = _home(env)
+    state = state or Path(env.get("XDG_STATE_HOME") or home / ".local" / "state") / "longhand"
+    out = []
+    claude = _which("claude", env)
+    if claude:
+        if env.get("ANTHROPIC_API_KEY"):
+            signed = True
+        elif platform == "macos":
+            signed = _mac_keychain("Claude Code-credentials")
+        else:
+            signed = (Path(env.get("CLAUDE_CONFIG_DIR") or home / ".claude") / ".credentials.json").is_file()
+        out.append({"route": "claude", "label": "Claude Code", "plan": "your Claude plan", "path": claude,
+                    "model": CLAUDE_MODEL, "signedIn": signed,
+                    "signIn": "run `claude` once in a terminal and sign in"})
+    codex = _which("codex", env)
+    if codex:
+        model = _toml_model(home / ".codex" / "config.toml") or CODEX_MODEL
+        out.append({"route": "codex", "label": "Codex", "plan": "your ChatGPT plan", "path": codex,
+                    "model": f"codex/{model}", "signedIn": (state / "codex" / "auth.json").is_file(),
+                    "signIn": "login"})
+    opencode = _which("opencode", env)
+    if opencode:
+        data = Path(env.get("XDG_DATA_HOME") or home / ".local" / "share") / "opencode" / "auth.json"
+        try:
+            signed = bool(json.loads(data.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            signed = False
+        model = _opencode_model(env)
+        out.append({"route": "opencode", "label": "opencode", "plan": "your own model key", "path": opencode,
+                    "model": model, "signedIn": signed or bool(model),
+                    "signIn": "run `opencode auth login` once in a terminal"})
+    return out
+
+
+def detect(env: dict | None = None, platform: str | None = None) -> dict:
+    return {"vaults": find_vaults(env, platform), "newFolder": new_folder(env), "models": find_models(env, platform),
+            "platform": platform or _platform()}
+
+
+# ----------------------------------------------------------------- write
+
+def make_config(vault: str, daily: dict, model: str) -> dict:
+    """config.example.json with the answers: the vault, its daily notes,
+    and the model ("none": the agent stays off until one is chosen).
+    Longhand's own template goes in only with a model, since its first line
+    points at the agent's replies."""
+    cfg = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    cfg["vault"] = Path(os.path.expanduser(vault)).resolve().as_posix()
+    template = daily.get("template") or ("" if model == "none" else TEMPLATE)
+    cfg["daily"] = {"dir": daily.get("dir") or DAILY_DEFAULT, "format": daily.get("format") or FORMAT_DEFAULT,
+                    "template": template}
+    cfg["model"] = model
+    # The effort is a word Claude Code and Codex both know; an opencode
+    # model names its own variants (or none), so it gets none from here.
+    if not model.startswith(("claude-code/", "codex/")) or "#" in model:
+        cfg.pop("variant", None)
+    return cfg
+
+
+def write(cfg_path: Path, vault: str, daily: dict, model: str, create: bool = False,
+          obsidian: bool = False) -> dict:
+    """Write the config, never over one that is there. `create` makes the
+    notes folder; `obsidian` points Obsidian's daily notes where Longhand's
+    go, with the old settings kept beside them."""
+    if cfg_path.exists():
+        raise FileExistsError(f"{cfg_path} is there already")
+    vp = Path(os.path.expanduser(vault))
+    if create:
+        vp.mkdir(parents=True, exist_ok=True)
+    if not vp.is_dir():
+        raise FileNotFoundError(f"no folder at {vp}")
+    # A folder given by its path, not picked from Obsidian's list: its own
+    # daily-note settings, as far as Longhand can keep them.
+    if not daily.get("dir"):
+        plan = daily_plan(obsidian_daily(vp))
+        daily = {k: plan[k] for k in ("dir", "format", "template")}
+    if daily.get("format") and not FORMAT_OK.match(daily["format"]):
+        raise ValueError(f"Longhand does not read the date format {daily['format']!r}")
+    cfg = make_config(vault, daily, model)
+    if obsidian:
+        point_obsidian(vp, cfg["daily"])
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = cfg_path.with_name(cfg_path.name + ".tmp")
+    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, cfg_path)
+    return cfg
+
+
+def point_obsidian(vault: Path, daily: dict) -> None:
+    """Obsidian's daily-notes settings set to Longhand's folder and format,
+    the file as it was kept as daily-notes.json.bak (once)."""
+    f = vault / ".obsidian" / "daily-notes.json"
+    try:
+        old = json.loads(f.read_text(encoding="utf-8"))
+        old = old if isinstance(old, dict) else {}
+        bak = f.with_name("daily-notes.json.bak")
+        if not bak.exists():
+            shutil.copy2(f, bak)
+    except (OSError, ValueError):
+        old = {}
+    f.parent.mkdir(parents=True, exist_ok=True)
+    new = {**old, "folder": daily["dir"], "format": daily["format"]}
+    if daily.get("template"):
+        new["template"] = daily["template"]
+    f.write_text(json.dumps(new, indent=2) + "\n", encoding="utf-8")
+
+
+def login_codex(home: Path, codex: str = "codex") -> int:
+    """`codex login` into Longhand's own Codex folder: it opens the browser
+    and waits for the sign-in."""
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return subprocess.call([codex, "login"], env=dict(os.environ, CODEX_HOME=str(home)), stdin=subprocess.DEVNULL)

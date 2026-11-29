@@ -4,11 +4,16 @@
 Idempotent setup, on Omarchy:
   1. Symlinks CLI helpers into ~/.local/bin (pomo, longhand-agent,
      longhand-check, longhand-read, longhand-doctor).
-  2. Copies config.example.json to ~/.config/longhand/config.json if absent.
+  2. With --vault, writes ~/.config/longhand/config.json if absent (its daily
+     notes as Obsidian has them, the first model found signed in). Without
+     it, nothing: the page asks the first time it opens (SetupSheet.qml).
   3. Installs desktop entry & icon for the app launcher.
-  4. Runs tools/install-plugins (passing --restart if requested).
+  4. Runs tools/install-plugins (passing --restart if requested), and
+     switches the three plugins on in ~/.config/omarchy/shell.json (a copy
+     of it kept first).
   5. Runs `longhand-agent install` if config.json points at an existing vault.
   6. Runs tools/doctor to verify the installation.
+  7. Opens the page, when run from a terminal (`--no-open` leaves it).
 
 On Windows (`python tools\\install`), the same steps as Windows has them:
   1. A Python of Longhand's own (the repo's .venv, made if absent; or the
@@ -146,22 +151,84 @@ def link(src: pathlib.Path, dst: pathlib.Path) -> None:
 
 
 def scaffold_config(cfg_path: pathlib.Path, vault: str) -> None:
-    """config.example.json, if there is no config; with the vault given."""
+    """With a vault given, the config the first run would write
+    (agent/firstrun.py): its daily notes as Obsidian has them, the first
+    model found signed in, else none. Without one, nothing: the page asks
+    where the notes are the first time it opens."""
     if cfg_path.exists():
         if vault:
             print(f"{cfg_path} is there already: \"vault\" left as it is")
         return
-    cfg_path.parent.mkdir(parents=True, exist_ok=True)
-    if vault:
-        cfg = json.loads((ROOT / "config.example.json").read_text(encoding="utf-8"))
-        # Written with "/": the page and the agent read a path that way on
-        # every system (windows/README.md, "Your own vault").
-        cfg["vault"] = pathlib.Path(os.path.expanduser(vault)).resolve().as_posix()
-        cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        print(f"created {cfg_path}, the vault {cfg['vault']}")
-    else:
-        shutil.copy2(ROOT / "config.example.json", cfg_path)
-        print(f"created {cfg_path} — edit \"vault\" to point at your Obsidian folder")
+    if not vault:
+        print("no config yet: Longhand asks where your notes are the first time it opens")
+        return
+    sys.path.insert(0, str(ROOT / "agent"))
+    import firstrun
+    model = next((m["model"] for m in firstrun.find_models() if m["signedIn"] is not False and m["model"]), "none")
+    try:
+        cfg = firstrun.write(cfg_path, vault, {}, model, create=True)
+    except (OSError, ValueError) as e:
+        print(f"no config written: {e}")
+        return
+    print(f"created {cfg_path}: the vault {cfg['vault']}, daily notes in {cfg['daily']['dir']}/, "
+          + ("no model yet (the agent is off)" if model == "none" else f"the model {model}"))
+
+
+def missing_tools(doctor_out: str) -> list[str]:
+    """What the doctor lists under "features you can add" (tools/doctor)."""
+    return [line.split()[1] for line in doctor_out.splitlines() if line.startswith("  + ")]
+
+
+def register_plugins(xdg_cfg: pathlib.Path) -> None:
+    """Longhand's three plugins switched on in Omarchy's shell.json: each one
+    neither in plugins[] nor standing in the bar goes into plugins[], with
+    the file as it was kept beside it first."""
+    shell_json = xdg_cfg / "omarchy" / "shell.json"
+    try:
+        sh = json.loads(shell_json.read_text())
+    except FileNotFoundError:
+        print(f"no {shell_json}: switch the plugins on in Omarchy's shell settings")
+        return
+    except (OSError, ValueError) as e:
+        print(f"{shell_json} could not be read ({e}): the plugins are not switched on")
+        return
+    plugins = sh.get("plugins")
+    if not isinstance(plugins, list):
+        plugins = []
+    ids = {p.get("id") for p in plugins if isinstance(p, dict)}
+    layout = (sh.get("bar") or {}).get("layout") or {}
+    for side in (layout.values() if isinstance(layout, dict) else []):
+        ids |= {w.get("id") for w in (side if isinstance(side, list) else []) if isinstance(w, dict)}
+    add = [pid for pid in ("longhand.page", "longhand.pomo", "longhand.deadline") if pid not in ids]
+    if not add:
+        return
+    import datetime
+    backup = shell_json.with_name(f"shell.json.bak-longhand-{datetime.datetime.now():%Y%m%d-%H%M%S}")
+    shutil.copy2(shell_json, backup)
+    sh["plugins"] = plugins + [{"id": pid} for pid in add]
+    tmp = shell_json.with_name("shell.json.tmp")
+    tmp.write_text(json.dumps(sh, indent=2, ensure_ascii=False) + "\n")
+    os.replace(tmp, shell_json)
+    print(f"switched on in {shell_json}: {', '.join(add)} (the file as it was: {backup.name})")
+
+
+def open_page(cmd: list[str], tries: int = 10) -> None:
+    """The page, for the person who just installed it: a moment's retries,
+    since a shell just restarted takes a moment to load its plugins."""
+    import time
+    for _ in range(tries):
+        try:
+            if subprocess.run(cmd, capture_output=True, timeout=10).returncode == 0:
+                return
+        except (OSError, subprocess.SubprocessError):
+            break
+        time.sleep(1)
+    print("open Longhand from the app launcher")
+
+
+def want_open(args) -> bool:
+    """Run by a person in a terminal, not by a test or a script."""
+    return not args.no_open and sys.stdin is not None and sys.stdin.isatty()
 
 
 def agent_install(cfg_path: pathlib.Path, python: str, env: dict | None = None) -> None:
@@ -169,7 +236,9 @@ def agent_install(cfg_path: pathlib.Path, python: str, env: dict | None = None) 
     try:
         cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
         vault = pathlib.Path(os.path.expanduser(str(cfg.get("vault") or "")))
-        if vault.is_dir():
+        if cfg.get("model") == "none":
+            pass            # no model: nothing of the agent's in the vault yet
+        elif vault.is_dir():
             subprocess.run([python, str(ROOT / "agent" / "longhand-agent"), "install"], check=False, env=env)
         else:
             print(f"the vault in {cfg_path} is not there yet: `longhand-agent install` once it is")
@@ -205,6 +274,7 @@ def omarchy(args) -> int:
     cmd = [sys.executable, str(ROOT / "tools" / "install-plugins")]
     if args.restart:
         cmd.append("--restart")
+    register_plugins(xdg_cfg)
     subprocess.run(cmd, check=True)
 
     # 5. Scaffold vault & agent prompts if vault already exists
@@ -213,6 +283,10 @@ def omarchy(args) -> int:
     # 6. Health check
     print("\n--- longhand doctor ---")
     r = subprocess.run([sys.executable, str(ROOT / "tools" / "doctor")])
+
+    # 7. The page
+    if want_open(args):
+        open_page(["omarchy-shell", "shell", "summon", "longhand.page", '{"shape":"alongside"}'])
     return r.returncode
 
 
@@ -267,8 +341,7 @@ def windows(args) -> int:
     r = subprocess.run([sys.executable, str(ROOT / "tools" / "doctor")], env=env, capture_output=True,
                        text=True, encoding="utf-8", errors="replace")
     print(r.stdout, end="")
-    missing = [line.split()[1].split(":", 1)[1] for line in r.stdout.splitlines()
-               if line.startswith("WARN") and line.split()[1].startswith("optional:")]
+    missing = missing_tools(r.stdout)
     if not shutil.which("node", path=env["PATH"]):
         missing.append("node")
     packages = list(dict.fromkeys(WINGET[m] for m in missing if m in WINGET))
@@ -281,6 +354,11 @@ def windows(args) -> int:
             print(f"  winget install {p}")
     if unsaid:
         print(f"no winget package brings {', '.join(unsaid)} (reading a scanned PDF): see their own sites")
+    if want_open(args):
+        try:
+            subprocess.Popen([str(scripts / "longhand.exe")], creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+        except OSError:
+            print("open Longhand from the Start menu")
     return r.returncode
 
 
@@ -400,8 +478,7 @@ def macos(args) -> int:
     r = subprocess.run([sys.executable, str(ROOT / "tools" / "doctor")], env=env, capture_output=True,
                        text=True, encoding="utf-8", errors="replace")
     print(r.stdout, end="")
-    missing = [line.split()[1].split(":", 1)[1] for line in r.stdout.splitlines()
-               if line.startswith("WARN") and line.split()[1].startswith("optional:")]
+    missing = missing_tools(r.stdout)
     if not shutil.which("node", path=env["PATH"]):
         missing.append("node")
     packages = list(dict.fromkeys(BREW[m] for m in missing if m in BREW))
@@ -414,12 +491,15 @@ def macos(args) -> int:
             print(f"  brew install {' '.join(packages)}")
         if need_xelatex:
             print("  brew install --cask basictex   # for xelatex (PDF export); longhand-doctor then names the LaTeX packages to add")
+    if want_open(args):
+        subprocess.run(["open", str(shortcuts.app_path())], check=False)
     return r.returncode
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--vault", default="", help="the vault folder, written into a config this makes")
+    ap.add_argument("--no-open", action="store_true", help="not open the page at the end")
     if WINDOWS or MACOS:
         ap.add_argument("--no-autostart", action="store_true", help="not started with the session")
         ap.add_argument("--no-path", action="store_true",
