@@ -56,7 +56,8 @@ longhand timer                               # timer popup under the menu bar
 longhand deadlines                           # deadlines popup under the menu bar
 longhand quit                                # save and quit Longhand
 longhand install [--no-autostart] [--no-path]
-longhand uninstall
+longhand update                              # git pull, the install again, Longhand quit and started again
+longhand uninstall                           # says what it leaves: the notes, the config, the state, .venv, the repo
 longhand-doctor                              # check config, vault, CLIs, models (and agy's sign-in in the Keychain), app bundle, optional tools
 ```
 
@@ -194,8 +195,9 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
   the venv's Python (`longhand install` copies it in and signs the bundle
   ad hoc as `org.longhand.app`), so the Dock, Activity Monitor, Cmd+Tab and
   System Settings all see Longhand with its icon, not Python. It reads the
-  venv's packages and the repo's code where they are: a `git pull` is still
-  the update. The LaunchAgent starts the app itself, and `longhand` in a
+  venv's packages and the repo's code where they are: `longhand update`
+  pulls the code and installs again (a dependency changed, the app made
+  again), quitting the Longhand running first and starting it after. The LaunchAgent starts the app itself, and `longhand` in a
   Terminal opens it as the Dock does, through LaunchServices (`open -n -a
   Longhand.app`, the arguments and the PATH given with `--env`;
   `longhand_launch.through_app`), and the Terminal gets its prompt back: the

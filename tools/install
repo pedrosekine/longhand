@@ -3,7 +3,8 @@
 
 Idempotent setup, on Omarchy:
   1. Symlinks CLI helpers into ~/.local/bin (pomo, longhand-agent,
-     longhand-check, longhand-read, longhand-doctor).
+     longhand-check, longhand-read, longhand-doctor, and longhand:
+     `longhand update`, `longhand uninstall`, as on macOS and Windows).
   2. With --vault, writes ~/.config/longhand/config.json if absent (its daily
      notes as Obsidian has them, the first model found signed in). Without
      it, nothing: the page asks the first time it opens (SetupSheet.qml).
@@ -46,6 +47,9 @@ uv's own (`--python-preference only-managed`: Homebrew's is a framework
 build, which Longhand.app cannot make its own), and made again with uv when
 the one there is a framework build; then `longhand install` (Longhand.app in
 ~/Applications, started at login, the commands in ~/.local/bin).
+
+Run again, it changes nothing that is right already: `longhand update`
+(tools/upkeep.py) is a `git pull` and this again.
 
 `--vault PATH` writes the vault into a config this makes (never into one
 that is there). `--restart` is Omarchy's; elsewhere it is taken and does
@@ -386,6 +390,7 @@ def omarchy(args) -> int:
         ("longhand-check", "cli/longhand-check"),
         ("longhand-read", "cli/longhand-read"),
         ("longhand-doctor", "tools/doctor"),
+        ("longhand", "cli/longhand"),        # update, uninstall (tools/upkeep.py)
     ):
         link(ROOT / rel, bindir / dst_name)
 

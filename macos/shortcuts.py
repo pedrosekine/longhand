@@ -20,6 +20,12 @@ plugins. On macOS `longhand install` sets up the user-level equivalents
   `longhand-check`, `longhand-read`, `longhand-doctor`, `longhand`) in
   Longhand's venv (`--no-path` skips or removes them).
 
+`longhand uninstall` quits the Longhand running and takes the three away,
+with the agent's definitions in opencode's folder, and says what it leaves
+(the notes, the config, the state folder, Longhand's Python, the code), as
+Windows and Omarchy do (tools/upkeep.py, 2026-11-29). `longhand update` is
+a `git pull` and the install again (upkeep.update).
+
 Paths can be redirected for tests: LONGHAND_APPS_DIR, LONGHAND_LAUNCH_AGENTS,
 LONGHAND_BIN.
 """
@@ -665,7 +671,20 @@ def uninstall(out=None) -> int:
         shutil.rmtree(bundle)
         say(f"removed {bundle}")
     remove_commands(say)
+    # The agent's definitions, and what is left said, as on Windows and
+    # Omarchy (tools/upkeep.py, 2026-11-29).
+    upkeep = _upkeep()
+    upkeep.remove_agent_definitions(say)
+    upkeep.say_left_behind(say)
     return 0
+
+
+def _upkeep():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("longhand_upkeep", REPO / "tools" / "upkeep.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def quit_running(wait: float = 5.0) -> bool:

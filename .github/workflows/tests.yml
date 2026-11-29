@@ -10,6 +10,14 @@
 # on Windows and macOS, over the host (`tests/page/run.py --host qt`,
 # offscreen): the page's own logic, driven over IPC, on those systems'
 # processes, files and paths.
+#
+# And a fresh install on each system, as a newcomer runs it (README →
+# Install, docs/install.md): `tools/install --no-open` from a clone of this
+# tree in a home of its own, the doctor, then `longhand update` (a commit
+# pushed to a bare remote made in the job, so there is one to pull) and
+# `longhand uninstall --yes`, checking what it leaves. On Arch a step after
+# the suite; on Windows and macOS a part of its own beside the others
+# (`install`).
 name: tests
 
 on:
@@ -51,6 +59,37 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           names=$(python3 tests/run_all.py --list | awk '{print $1}' | grep -vxE 'popup|page' | sort -u)
           python3 tests/run_all.py $names
+      # No omarchy-shell in a container: LONGHAND_SKIP_SHELL_CHECK, and the
+      # shell's settings file made, so the plugins are switched on as on
+      # Omarchy. The clones are made before HOME moves (safe.directory is in
+      # the job's git config, above).
+      - name: A fresh install, update and uninstall
+        shell: bash
+        env:
+          LANG: C.UTF-8
+          LONGHAND_SKIP_SHELL_CHECK: "1"
+        run: |
+          set -euo pipefail
+          t="$RUNNER_TEMP/fresh"
+          git -C "$GITHUB_WORKSPACE" branch -f ci-install HEAD
+          git clone -q --bare "$GITHUB_WORKSPACE" "$t/remote.git"
+          git clone -q --branch ci-install "$t/remote.git" "$t/longhand"
+          git clone -q --branch ci-install "$t/remote.git" "$t/elsewhere"
+          export HOME="$t/home"
+          mkdir -p "$HOME/.config/omarchy"
+          echo '{"plugins":[],"bar":{"layout":{"left":[],"centerEnd":[],"right":[]}}}' > "$HOME/.config/omarchy/shell.json"
+          python3 "$t/longhand/tools/install" --no-open --vault "$t/notes" < /dev/null
+          "$HOME/.local/bin/longhand-doctor"
+          git -C "$t/elsewhere" -c user.name=ci -c user.email=ci@example.invalid commit -q --allow-empty -m "a commit to update to"
+          git -C "$t/elsewhere" push -q origin ci-install
+          "$HOME/.local/bin/longhand" update < /dev/null | tee "$t/update.log"
+          grep -q "Longhand updated: .* (1 commit)" "$t/update.log"
+          "$HOME/.local/bin/longhand" uninstall --yes < /dev/null | tee "$t/uninstall.log"
+          test -f "$HOME/.config/longhand/config.json" && test -d "$t/notes" && test -d "$t/longhand"
+          test ! -e "$HOME/.local/bin/longhand" && test ! -e "$HOME/.local/bin/pomo"
+          test ! -e "$HOME/.config/omarchy/plugins/longhand.page" && test ! -e "$HOME/.local/share/applications/longhand.desktop"
+          ! grep -q longhand "$HOME/.config/omarchy/shell.json"
+          grep -q "left as they are" "$t/uninstall.log"
 
   windows:
     # Two halves side by side on the same setup: the offscreen suite, and
@@ -61,7 +100,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [suite, page]
+        part: [suite, page, install]
     steps:
       - uses: actions/checkout@v4
       # The Windows host lives in windows/ and tests/windows/. A tree from
@@ -92,7 +131,7 @@ jobs:
       # from the tools' own releases, and the step fails here, by name, if
       # gitleaks or poppler's pdftotext is still missing.
       - name: Longhand's Python and the tools the suite calls
-        if: steps.host.outputs.here == 'true'
+        if: steps.host.outputs.here == 'true' && matrix.part != 'install'
         shell: pwsh
         run: |
           python -m venv .venv
@@ -163,6 +202,47 @@ jobs:
           PAGE_LOG: ${{ runner.temp }}\page.log
           LONGHAND_HOST_TRACE: "1"
         run: .venv\Scripts\python -X utf8 -u tests\page\run.py --host qt
+      # A home of its own (USERPROFILE, Python's home on Windows; APPDATA,
+      # the Start menu's), and the registry's Run and PATH under a key of
+      # the job's (windows/shortcuts.py), so the runner's own are not read.
+      # The host's `update` and `uninstall` are run by the .venv's console
+      # Python: longhand.exe is a program with no console, whose output a
+      # job would not see.
+      - name: A fresh install, update and uninstall
+        if: steps.host.outputs.here == 'true' && matrix.part == 'install'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $t = Join-Path $env:RUNNER_TEMP 'fresh'
+          git -C $env:GITHUB_WORKSPACE branch -f ci-install HEAD
+          git clone -q --bare $env:GITHUB_WORKSPACE "$t\remote.git"
+          git clone -q --branch ci-install "$t\remote.git" "$t\longhand"
+          git clone -q --branch ci-install "$t\remote.git" "$t\elsewhere"
+          $env:USERPROFILE = "$t\home"
+          $env:APPDATA = "$t\home\AppData\Roaming"
+          $env:LOCALAPPDATA = "$t\home\AppData\Local"
+          $env:LONGHAND_RUN_KEY = 'Software\LonghandCI\Run'
+          $env:LONGHAND_ENV_KEY = 'Software\LonghandCI\Environment'
+          New-Item -ItemType Directory -Force -Path $env:APPDATA, $env:LOCALAPPDATA | Out-Null
+          python "$t\longhand\tools\install" --no-open --vault "$t\notes"
+          & "$t\home\.local\bin\longhand-doctor.exe"
+          git -C "$t\elsewhere" -c user.name=ci -c user.email=ci@example.invalid commit -q --allow-empty -m 'a commit to update to'
+          git -C "$t\elsewhere" push -q origin ci-install
+          $py = "$t\longhand\.venv\Scripts\python.exe"
+          $hostpy = "$t\longhand\windows\longhand_host.py"
+          $said = & $py -X utf8 $hostpy update | Out-String
+          Write-Output $said
+          if ($said -notmatch 'Longhand updated: .* \(1 commit\)') { throw 'update did not say old -> new' }
+          $said = & $py -X utf8 $hostpy uninstall --yes | Out-String
+          Write-Output $said
+          if ($said -notmatch 'left as they are') { throw 'uninstall did not say what it leaves' }
+          foreach ($kept in "$t\home\.config\longhand\config.json", "$t\notes", "$t\longhand") {
+            if (-not (Test-Path $kept)) { throw "uninstall took $kept" }
+          }
+          foreach ($gone in "$t\home\.local\bin\longhand.exe", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Longhand.lnk") {
+            if (Test-Path $gone) { throw "uninstall left $gone" }
+          }
       - name: What the page said, when it failed
         if: failure() && matrix.part == 'page'
         uses: actions/upload-artifact@v4
@@ -182,7 +262,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [suite, page]
+        part: [suite, page, install]
     steps:
       - uses: actions/checkout@v4
       # As macos/README.md and tools/install set it up: uv's standalone Python
@@ -192,6 +272,7 @@ jobs:
       # and xelatex are left out, as on Arch: test_export says so and passes
       # over the PDF.
       - name: Longhand's Python and the tools the suite calls
+        if: matrix.part != 'install'
         run: |
           brew install uv gitleaks poppler node
           uv venv --python 3.13 --python-preference only-managed .venv
@@ -206,6 +287,32 @@ jobs:
           PAGE_LOG: ${{ runner.temp }}/page.log
           LONGHAND_HOST_TRACE: "1"
         run: .venv/bin/python -u tests/page/run.py --host qt
+      # uv only, as README → Install has a newcomer get it; the rest is the
+      # install's. A home of its own, Longhand.app in its ~/Applications, the
+      # LaunchAgent written there and not loaded (LONGHAND_LAUNCH_AGENTS), so
+      # no Longhand starts in the runner's session.
+      - name: A fresh install, update and uninstall
+        if: matrix.part == 'install'
+        run: |
+          set -euo pipefail
+          brew install uv
+          t="$RUNNER_TEMP/fresh"
+          git -C "$GITHUB_WORKSPACE" branch -f ci-install HEAD
+          git clone -q --bare "$GITHUB_WORKSPACE" "$t/remote.git"
+          git clone -q --branch ci-install "$t/remote.git" "$t/longhand"
+          git clone -q --branch ci-install "$t/remote.git" "$t/elsewhere"
+          export HOME="$t/home" LONGHAND_LAUNCH_AGENTS="$t/home/Library/LaunchAgents"
+          mkdir -p "$HOME"
+          "$t/longhand/tools/install" --no-open --vault "$t/notes" < /dev/null
+          "$HOME/.local/bin/longhand-doctor"
+          git -C "$t/elsewhere" -c user.name=ci -c user.email=ci@example.invalid commit -q --allow-empty -m "a commit to update to"
+          git -C "$t/elsewhere" push -q origin ci-install
+          "$HOME/.local/bin/longhand" update < /dev/null | tee "$t/update.log"
+          grep -q "Longhand updated: .* (1 commit)" "$t/update.log"
+          "$HOME/.local/bin/longhand" uninstall --yes < /dev/null | tee "$t/uninstall.log"
+          test -f "$HOME/.config/longhand/config.json" && test -d "$t/notes" && test -d "$t/longhand"
+          test ! -e "$HOME/.local/bin/longhand" && test ! -e "$HOME/Applications/Longhand.app"
+          grep -q "left as they are" "$t/uninstall.log"
       - name: What the page said, when it failed
         if: failure() && matrix.part == 'page'
         uses: actions/upload-artifact@v4
