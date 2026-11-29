@@ -1250,6 +1250,18 @@ Small, when passing by:
     should and only then (the evals, then the usage log's
     `history-more` and the answers' "looked back" lines).
 
+27. **Installing, for anyone** (2026-11-29, the student: "is there an
+    installer so it is super easy to get it running?"). The assessment and
+    the plan are in `docs/install.md`. *Built:* the first run: the page asks
+    where the notes are (Obsidian's own list of vaults, a new folder, or a
+    path) and which model answers (Claude Code, Codex or opencode, or not
+    now), and writes the config (`longhand-agent setup`, `SetupSheet.qml`);
+    `"model": "none"` keeps the agent off; `tools/install` switches the
+    plugins on in `shell.json` and opens the page; the doctor lists optional
+    tools as features to add. *Next:* choosing a model later from Settings;
+    a one-line install for each system, with releases from tags and
+    `longhand update`; a fresh install in CI; then signed downloads.
+
 - ~~**Tag suggestions while typing**~~ *done 2026-10-18*: `#` and a letter
   offer the tags that exist — the projects', then those written in the
   notes, most used first (`Tags.js`) — in the `@` list; never for a lone

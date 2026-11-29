@@ -27,6 +27,10 @@ INSTALL = (
     "`pip install -e windows` (from the repo, into Longhand's Python)" if WINDOWS
     else "tools/install"
 )
+# How the features the doctor lists last get installed.
+INSTALL_TOOLS = ("`python tools\\install --tools` installs them with winget" if WINDOWS
+                 else "`tools/install --tools` installs them with Homebrew" if MACOS
+                 else "your package manager has them: pandoc, texlive, poppler, gitleaks, tesseract, qpdf")
 PLUGINS = ("longhand.page", "longhand.pomo", "longhand.deadline")
 
 # A model route: its prefix, the config key that can name its program, and
@@ -147,9 +151,13 @@ def diagnose() -> tuple[list[tuple[str, str, str]], bool]:
     # 4. The model programs: each route the config names (the model, its
     # fallback, the plan's), by the program the agent starts for it.
     seen: set[str] = set()
+    if str((cfg or {}).get("model") or "") == "none":
+        # The first run's "not now" (agent/firstrun.py): the page works, the
+        # agent stays off until a model is chosen.
+        rows.append(("ok", "model", "none chosen yet: the agent is off"))
     for key in ("model", "fallbackModel", "planModel"):
         model = str((cfg or {}).get(key) or "")
-        if key != "model" and not model:
+        if key != "model" and not model or model == "none":
             continue
         _, cfg_key, program = next(r for r in ROUTES if model.startswith(r[0]))
         if program in seen:
@@ -181,7 +189,7 @@ def diagnose() -> tuple[list[tuple[str, str, str]], bool]:
     ):
         found = _bin_found(opt)
         if not found:
-            rows.append(("warn", f"optional:{opt}", f"not installed (optional, used for {why})"))
+            rows.append(("add", f"optional:{opt}", f"not installed: {why}"))
         elif opt == "pdftotext" and not _is_poppler(found):
             rows.append(("warn", f"optional:{opt}", f"{found} is xpdf's, not poppler's: put poppler's first on PATH"))
         else:
@@ -438,9 +446,16 @@ def _launch_agent_loaded(label: str) -> bool | None:
 
 def main() -> int:
     rows, ok = diagnose()
-    marks = {"ok": "ok  ", "warn": "WARN", "fail": "FAIL"}
-    for st, label, detail in rows:
+    marks = {"ok": "ok  ", "warn": "WARN", "fail": "FAIL", "add": "  + "}
+    # What is missing but only adds a feature comes last, under its own
+    # heading: a working install should not read as a broken one.
+    for st, label, detail in [r for r in rows if r[0] != "add"]:
         print(f"{marks[st]} {label:22s} {detail}")
+    extra = [r for r in rows if r[0] == "add"]
+    if extra:
+        print(f"\nfeatures you can add ({INSTALL_TOOLS}):")
+        for st, label, detail in extra:
+            print(f"{marks[st]} {label.removeprefix('optional:'):22s} {detail}")
     return 0 if ok else 1
 
 

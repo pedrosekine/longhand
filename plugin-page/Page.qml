@@ -143,6 +143,7 @@ Item {
 
   // Handles for a test harness driving the page over IPC.
   readonly property alias editorItem: editor
+  readonly property alias setupItem: setupSheet   // the first run (tests/page)
 
   // The vault's notes and pictures, as paths (Links.js): read when a note
   // first needs them — a picture or a link in it — and read again on a
@@ -1236,7 +1237,7 @@ Item {
   // Which day is in the sheet, and whether the agent can work on it: the
   // runner reads only names in the vault's own format.
   readonly property bool agentDay: {
-    if (svc.noteDate === "" || !svc.configured) return false
+    if (svc.noteDate === "" || !svc.configured || !svc.agentModel) return false
     var p = Days.parse(svc.noteDate, svc.dailyFormat())
     return !!p && p.configured
   }
@@ -2466,7 +2467,7 @@ Item {
   readonly property string roomHash: root.noteRoom ? "note:" + root.roomRel : "day"
   readonly property bool dayThinking: (root.runningHash === root.roomHash && !root.runAnswered)
     || root.queued.some(function (q) { return q.hash === root.roomHash })
-  readonly property bool dayCanSend: root.noteRoom ? root.paneHeld !== "" || root.noteAskable : svc.isToday && root.agentDay && !root.beforeHorizon
+  readonly property bool dayCanSend: !svc.agentModel ? false : root.noteRoom ? root.paneHeld !== "" || root.noteAskable : svc.isToday && root.agentDay && !root.beforeHorizon
   readonly property bool dayShown: root.dayOpen && !root.marginOpen && !root.talkOpen && !root.keysOpen && !root.settingsOpen
   readonly property bool dayBesideNote: root.dayShown && !root.dashOpen
   readonly property bool dayBesideDash: root.dayShown && root.dashOpen
@@ -3675,7 +3676,22 @@ Item {
   }
   readonly property bool replyWaiting: root.hasUnreadInNote()
 
-  readonly property string problem: svc.configError || svc.error
+  // The first run wrote the config (SetupSheet.qml): once it is read —
+  // which can be before or after the sheet says it is done — the page opens
+  // as it does from nothing, on today's note.
+  property bool setupPending: false
+  onSetupPendingChanged: root.afterSetup()
+  function afterSetup() {
+    if (!root.setupPending || !svc.configured) return
+    root.setupPending = false
+    root.refreshProjects()
+    root.loadHorizon()
+    agent.reload()
+    svc.openToday()
+    Qt.callLater(editor.focusNote)
+  }
+  // No config yet is not a problem: the setup sheet asks instead.
+  readonly property string problem: svc.needsSetup ? "" : svc.configError || svc.error
 
   // `{"shape":"alongside"}` asks for the window: it takes the sheet back
   // from the overlay if that is up. Anything else brings the overlay up,
@@ -3735,7 +3751,7 @@ Item {
       // calendars the opening fetches, so it plans around today's copy.
       root.afterFetch(function () { root.runPlan(false) })
       // The agent's weekly review, when a week has passed since the last.
-      if (!reviewProc.running && svc.configured) {
+      if (!reviewProc.running && svc.agentModel) {
         reviewProc.command = [svc.runner, "review", "--if-due"]
         reviewProc.running = true
       }
@@ -7779,7 +7795,7 @@ Item {
   property bool planAgain: false     // "plan now" asked while a plan was running
   property string planError: ""      // why the last plan could not be made, in words
   function runPlan(force) {
-    if (!svc.configured) return
+    if (!svc.configured || !svc.agentModel) return
     // Asked for while the day's own plan is still running: runs right after
     // it, rather than being lost.
     if (planProc.running) { if (force) root.planAgain = true; return }
@@ -10497,6 +10513,7 @@ Item {
 
   Service {
     id: svc
+    onConfiguredChanged: root.afterSetup()
     // Another note in the sheet: the whole of it (a project's part is
     // asked for again by openSection, once it has loaded).
     onFilePathChanged: editor.focusTag = ""
@@ -12481,6 +12498,20 @@ Item {
               font.pixelSize: root.fs(Style.font.caption)
             }
           }
+        }
+
+        // The first run: no config yet, so where the notes are and which
+        // model answers, asked in the note's place (SetupSheet.qml).
+        SetupSheet {
+          id: setupSheet
+          page: root
+          svc: svc
+          anchors.top: searchBar.bottom
+          anchors.topMargin: root.sp(24)
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.bottom: parent.bottom
+          onDone: root.setupPending = true
         }
 
         // Export as a PDF, in the note's place too (ExportSheet.qml).

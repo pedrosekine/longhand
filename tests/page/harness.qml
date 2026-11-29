@@ -42,6 +42,14 @@ ShellRoot {
     function toggle(payload: string): void { if (page.opened) fakeShell.hide("longhand.page"); else page.open(payload) }
     function closeAll(): void { page.windowOpen = false; page.close() }
     function state(): string { return JSON.stringify({ overlay: page.overlayOpen, window: page.windowOpen, active: page.windowActive, ready: page.editorItem.enabled }) }
+    // The first run (SetupSheet.qml): where it is, and a key to it.
+    function setupState(): string {
+      var s = page.setupItem
+      return JSON.stringify({ visible: s.visible, step: s.step, pick: s.pick, found: s.found !== null, error: s.error,
+                              svc: { configured: s.svc.configured, needsSetup: s.svc.needsSetup, ready: s.svc.ready, note: s.svc.notePath, err: s.svc.configError + s.svc.error },
+                              titles: s.options.map(function (o) { return o.title }) })
+    }
+    function setupKey(k: int): string { return String(page.setupItem.key({ key: k })) }
     // The note
     function text(): string { return page.editorItem.text }
     // A line of the note holds the window's keys (whether or not the
