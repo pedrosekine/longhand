@@ -211,8 +211,9 @@ it. What was broken, and what changed:
   about 200 MB): a few minutes the first time"), pip kept quiet; output
   line-buffered, so a piped install reads in order.
 - **Every install ends saying how to open Longhand again**: Omarchy's app
-  launcher and the page's seal in the bar (the page's keys are not bound
-  yet: Ctrl+/ → "Let the page keep these keys"); a Mac's `~/Applications`,
+  launcher and the page's seal in the bar, and Super+Alt+= and
+  Super+Alt+\ once bound (the first run offers them; later, Ctrl+/ → "Let
+  the page keep these keys"); a Mac's `~/Applications`,
   the menu bar, Ctrl+Opt+= and Ctrl+Opt+\; Windows' Start menu, the tray
   (and where Windows hides it), Win+Alt+= and Win+Alt+\.
 - Tests: `tests/test_firstrun.py` (the bar's layout, the BOM, no Omarchy,
@@ -220,6 +221,95 @@ it. What was broken, and what changed:
   without a config, a widget not in the bar), `tests/test_start_menu.py`
   on Windows (a running copy uninstalled, what is left said). The
   macOS and Windows install paths themselves run only in CI.
+
+## Built: the first five minutes (2026-11-29)
+
+After the two questions, the newcomer knows what to do next:
+
+- **No model program installed** used to say "install one" and not how.
+  Under the model's question, each program not found has the one line that
+  installs it on this system, for a terminal: Claude Code's own installer
+  (`curl … install.sh | bash`, `irm … install.ps1 | iex` on Windows), Codex
+  by npm everywhere, opencode's installer (npm's `opencode-ai` on Windows).
+  Then R looks again.
+- **Codex signed in already** still reads "not signed in for Longhand yet":
+  the row now says why (Longhand keeps its own Codex sign-in, apart from
+  yours).
+- **The keys that open Longhand from anywhere**, on Omarchy, were bound only
+  by the keys sheet's last row, which nobody found. When nothing opens the
+  page yet (`hyprkeys.py state`) and there is a `bindings.lua`, the sheet
+  asks one more question after the config is written: "Open Longhand from
+  anywhere?" Enter keeps the keys (`hyprkeys.py adopt`, as the keys sheet
+  does: `longhand.lua`, one line in `bindings.lua`, a copy kept first); Not
+  now or Esc leaves them for the keys sheet. Not asked on macOS and
+  Windows, which register theirs with the install.
+- **The first note says what to do**, faintly, where the empty note is:
+  write anything, it is saved as you type; with a model, Ctrl+Enter on a
+  line asks the agent, and it can say how anything in Longhand works; the
+  keys that open the page from anywhere, as the system has them (or where
+  to give them); on Windows, that the tray may hide Longhand's icons under
+  its ^. Only after the first run, only on today's empty note, and gone for
+  good with the first thing typed (`welcome` in `page.json`, never in the
+  vault or the note's text). The status line keeps its one passing word
+  about holding Ctrl: a rotation of hints there would be a tour, and the
+  note's words wait to be read and go with the hand (docs/hints.md).
+- Tests: the live page's `first_run` keeps the keys through the fake
+  `hyprctl` and reads `longhand.lua` and `bindings.lua` back, then checks
+  the welcome is there, kept in `page.json`, and gone with the first key.
+
+## Built: update, uninstall and a fresh install in CI (2026-11-29)
+
+- **`longhand update`, the same on every system** (`tools/upkeep.py`).
+  Until now nothing updated Longhand as a whole: on Omarchy the commands
+  are links into the checkout but the plugins are copies, so a `git pull`
+  left the page as it was; on macOS and Windows a Longhand running kept the
+  old code, and a dependency changed needed `pip install` again. It
+  refuses, saying what to do, a checkout with changes of the person's own
+  (commit or stash them), on no branch, or on a branch that follows no
+  remote one; then `git pull --ff-only`; on macOS and Windows it quits the
+  Longhand running; then `tools/install --no-open` again, which is
+  idempotent (the plugins copied, the links, `pip install -e` quietly,
+  `longhand-agent install` when the config has a model, which refreshes
+  the agent's definitions and still holds back a changed prompt that has
+  not passed its eval cases; the person's `--no-autostart` and
+  `--no-path` kept); then Longhand started again in the menu bar or the
+  tray. On Omarchy nothing is restarted: the shell picks up a plugin
+  changed in its folder, and the page reloads by itself. It ends with the
+  doctor (the install's last step) and the commits, old → new.
+- **A `longhand` command on Omarchy** (`cli/longhand`, linked with the
+  others), so the words are the same everywhere: `longhand` opens the
+  page, `longhand update`, `longhand uninstall`, `longhand doctor`.
+- **`longhand uninstall` on Linux**, which had none. It takes away only
+  what is Longhand's: the keys the page keeps in Hyprland
+  (`hyprkeys.py release`: `longhand.lua` deleted, the lines `adopt` added
+  to `bindings.lua` taken out and the person's own lines it commented out
+  put back, `bindings.lua` backed up first); the three plugins out of
+  `shell.json`'s `plugins[]` and `bar.layout` (the file as it was kept
+  beside it) and their folders; the launcher's entry when it is a link into
+  this checkout or the one `theme_icon.py` writes, the icon's link, the
+  themed icons and the theme-set hook; the links in `~/.local/bin` that
+  point into this checkout (a link into another checkout is left, and
+  said); and the agent's definitions in opencode's folder. From a terminal
+  it asks once (y/N; `--yes` does not ask).
+- **What every uninstall leaves, said in the same words** on all three
+  systems (`upkeep.left_behind`): the notes, the config, the state folder,
+  Longhand's Python, the repo. macOS's said nothing until now; macOS and
+  Windows also take the agent's definitions away now, as Linux does.
+- **A fresh install in CI on each system** (`.github/workflows/tests.yml`):
+  a clone of the tree, on a branch with a bare remote made in the job, is
+  installed in a home of its own (`tools/install --no-open --vault`), the
+  doctor run, then `longhand update` pulls a commit pushed to that remote
+  and `longhand uninstall --yes` runs, and the job checks what is gone and
+  what is left. Arch, with no `omarchy-shell` in the container
+  (`LONGHAND_SKIP_SHELL_CHECK=1`, a `shell.json` made), as a step after the
+  suite; Windows and macOS as a part of their own beside the suite and the
+  page (`install`). The macOS one gets only uv first, as a newcomer does.
+- Tests: `tests/test_install.py` on Linux, end to end in a home of the
+  test's own: a copy of the repo as it is made a checkout with its own
+  remote, a fresh install, the page keeping the keys, each refusal of
+  `update`, an update that brings a file to the installed page, an update
+  with nothing new, an uninstall that leaves `shell.json` and
+  `bindings.lua` as they were before, and a second one with nothing to do.
 
 ## Built: Longhand on other Linux desktops (2026-11-29)
 
@@ -292,25 +382,20 @@ PySide6 does not bring.
 
 1. **One line to paste**: `install.sh` and `install.ps1` that fetch uv (which
    brings Python), download a tagged release, run `tools/install`, and open
-   the page; `longhand update` and `longhand uninstall` on all three systems.
-   Releases from tags rather than `main`.
-2. **A fresh install in CI**, on each system: `tools/install --no-open` then
-   the doctor, which would have caught its exit 1.
-3. **Downloads** for people who never open a terminal: a signed `.dmg` and
+   the page. Releases from tags rather than `main`, and `longhand update`
+   then moving to the newest tag instead of pulling a branch.
+2. **Downloads** for people who never open a terminal: a signed `.dmg` and
    `.exe` that ship only the runtime (Python, Qt, a launcher), with
    Longhand's code fetched as a release, so an app change never rebuilds the
    signed installer. Hosted on GitHub Releases. Needs an Apple developer
    account (signing and notarization) and a Windows signing certificate.
-4. **opencode with no model of its own.** After `opencode auth login` the
+3. **opencode with no model of its own.** After `opencode auth login` the
    provider is there but `opencode.json` often names no model, and the
    sheet then writes `"model": ""`: the agent definition's own model
    (`opencode-go/…`), which may not be the provider signed in to. The sheet
    could offer that provider's models (`opencode models`, about 1.5 s).
-5. The folder picker is untested by hand on a Mac and Windows: CI checks
+4. The folder picker is untested by hand on a Mac and Windows: CI checks
    the command and what is done with its answer, not the dialog (it would
    wait for a click). Worth one look on each: that it comes up above the
    overlay. In Windows PowerShell 5.1, without PowerShell 7, the dialog is
    the older tree of folders.
-6. Omarchy: the page's Hyprland keys offered at install (a setup step), as
-   the global keys come with the install on macOS and Windows; until then
-   the install points at Ctrl+/ → "Let the page keep these keys".

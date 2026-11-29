@@ -32,6 +32,12 @@ prints the state as JSON on stdout:
   hyprkeys.py migrate      (student.lua → longhand.lua; every command does it first)
   hyprkeys.py adopt
   hyprkeys.py set <id> [--add] [--take] <key>...
+  hyprkeys.py release
+
+`release` undoes `adopt`, for `longhand uninstall` (2026-11-29): the lines
+it added to bindings.lua go, the student's own lines it commented out come
+back as they were, and longhand.lua is deleted; bindings.lua is backed up
+first, as adopt does.
 
 `set` with no key leaves the action without one. A key some other
 Hyprland bind has is not taken unless --take is given; the answer then
@@ -77,6 +83,10 @@ PATTERNS = {
 }
 
 REQUIRE = 'require("default.hypr.require_optional").module("hypr.longhand")'
+# What adopt writes above REQUIRE, and release takes away with it.
+ADOPTED = ("-- Longhand's keys (the page, the timer, the deadlines) live in\n"
+           "-- hypr/longhand.lua, written by the page's keys sheet (Ctrl+/). Delete this\n"
+           "-- line to drop them; the lines above that it moved stay commented out.\n")
 
 # ------------------------------------------------------------ keys
 
@@ -382,10 +392,7 @@ def adopt():
         lines[i] = "-- " + lines[i] + f"  -- moved to hypr/longhand.lua by the page, {stamp}"
     text = "\n".join(lines).rstrip("\n") + "\n"
     if not wired(text):
-        text += ("\n-- Longhand's keys (the page, the timer, the deadlines) live in\n"
-                 "-- hypr/longhand.lua, written by the page's keys sheet (Ctrl+/). Delete this\n"
-                 "-- line to drop them; the lines above that it moved stay commented out.\n"
-                 + REQUIRE + "\n")
+        text += "\n" + ADOPTED + REQUIRE + "\n"
     backup = bindings_path().with_name(f"bindings.lua.bak.{int(time.time())}")
     write(backup, b)
     errors = apply({bindings_path(): text, ours_path(): render(keys, {})})
@@ -418,6 +425,47 @@ def migrate():
     if errors:
         return "error: Hyprland refused the move to longhand.lua, nothing changed: " + errors[0]
     return f"the keys moved from {old_path().name} to {ours_path().name}"
+
+
+MOVED_LINE = re.compile(r"^-- (.*)  -- moved to hypr/longhand\.lua by the page, \d{4}-\d{2}-\d{2}$")
+
+
+def release():
+    """bindings.lua as it was before `adopt`, and longhand.lua gone. Returns
+    what it did, "" when the page kept no keys; an error is put back."""
+    b = read(bindings_path())
+    ours = read(ours_path())
+    if (b is None or not (wired(b) or any(MOVED_LINE.match(l) for l in b.splitlines()))) and ours is None:
+        return ""
+    changes = {ours_path(): None}
+    note = f"removed {ours_path()}" if ours is not None else ""
+    if b is not None:
+        text = b.replace("\n\n" + ADOPTED + REQUIRE + "\n", "\n").replace(ADOPTED + REQUIRE + "\n", "")
+        lines, back = [], 0
+        for line in text.splitlines():
+            m = MOVED_LINE.match(line)
+            if m:
+                lines.append(m.group(1))
+                back += 1
+            elif "hypr.longhand" in line and not line.lstrip().startswith("--"):
+                continue                        # the line that loads longhand.lua, however it was worded
+            else:
+                lines.append(line)
+        text = "\n".join(lines) + ("\n" if b.endswith("\n") else "")
+        if text != b:
+            backup = bindings_path().with_name(f"bindings.lua.bak.{int(time.time())}")
+            if backup.exists():                 # adopt's of this same second: kept too
+                backup = backup.with_name(backup.name + ".release")
+            write(backup, b)
+            changes[bindings_path()] = text
+            said = f"{bindings_path()} as it was before the page kept the keys"
+            if back:
+                said += f" ({back} line{'s' if back != 1 else ''} of yours back)"
+            note = (note + "; " if note else "") + said + f", the file as it was in {backup.name}"
+    errors = apply(changes)
+    if errors:
+        return "error: Hyprland refused it, nothing changed: " + errors[0]
+    return note
 
 
 def set_keys(aid, new, add=False, take=False):
@@ -467,6 +515,9 @@ def main(argv):
         out = state(moved)
     elif argv[0] == "adopt":
         out = adopt()
+    elif argv[0] == "release":
+        done = release()
+        out = state(error=done[len("error: "):]) if done.startswith("error: ") else state(done or "the page kept no keys")
     elif argv[0] == "set" and len(argv) >= 2:
         flags = {a for a in argv[2:] if a in ("--add", "--take")}
         out = set_keys(argv[1], [a for a in argv[2:] if a not in flags], "--add" in flags, "--take" in flags)

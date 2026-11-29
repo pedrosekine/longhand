@@ -541,6 +541,14 @@ def uninstall(out=None, scripts: Path | None = None) -> int:
     if gnome_unbind():
         say("removed Longhand's two GNOME shortcuts")
     remove_commands(scripts, say)
+    # What every system's uninstall takes away and says it leaves, in the
+    # same words (tools/upkeep.py, 2026-11-29): the agent's definitions
+    # go too, as on Omarchy, macOS and Windows.
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("longhand_upkeep", REPO / "tools" / "upkeep.py")
+    upkeep = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(upkeep)
+    upkeep.remove_agent_definitions(say)
     say("left as they are (delete them yourself to remove everything):")
     for line in left_behind(scripts):
         say(line)

@@ -118,7 +118,7 @@ The details:
   on another Linux desktop an app menu entry, each started with the
   session. Then the doctor (`tools/doctor`: config,
   vault, commands, model programs; optional tools listed as features you can
-  add) and the page. Run it again to update after a `git pull`.
+  add) and the page. Run again, it changes nothing that is right already.
 - `--vault PATH` writes the config without asking (the first model found
   signed in, else none); `--no-open` leaves the page closed; on macOS and
   Windows `--tools` installs the optional tools the doctor names
@@ -127,6 +127,18 @@ The details:
   [windows/README.md](windows/README.md), [linux/README.md](linux/README.md)
   (other Linux desktops: the tray, which stock GNOME shows only with an
   extension; the overlay, full screen there; the keys).
+
+**Updating and removing**, the same on every system. `longhand update`
+pulls the code (`git pull --ff-only`; it refuses, saying why, a checkout
+with changes of your own or on no branch), runs the install again (the
+plugins, the commands, the agent's definitions, `pip install` on macOS and
+Windows), starts a Longhand that was running again, and ends with the
+doctor and the commits it moved by. On Omarchy the page reloads by itself;
+nothing is restarted. `longhand uninstall` takes away what the install and
+the page put outside the repo (on Omarchy: the commands, the launcher
+entry, the plugins and their place in `shell.json`, the Hyprland keys the
+page kept, with your own lines put back) and says what it leaves: your
+notes, `~/.config/longhand`, `~/.local/state/longhand` and the repo.
 
 Upgrading from **omarchy-student** (Longhand's name until 2026-10-16):
 `tools/migrate-to-longhand` says what it would move, then
@@ -393,7 +405,9 @@ live page test runs after them, alone. Each file also runs alone
 
 On GitHub the offscreen suite runs on every push to `main` and every pull
 request (`.github/workflows/tests.yml`), in an Arch container, on
-Windows and on macOS. Two things are not run on Arch, for want of a desktop:
+Windows and on macOS, and on each a fresh install from a clone of the
+tree, in a home of its own, then `longhand update` and `longhand
+uninstall` (`tests/test_install.py` runs the same on Linux, offscreen). Two things are not run on Arch, for want of a desktop:
 `test_popup` and the live page test in Quickshell. Run those on a machine
 with Hyprland before a change to the bar's widgets or the page lands. The
 live page test does run on GitHub's Windows and macOS machines, over the

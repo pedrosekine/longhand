@@ -17,7 +17,8 @@ qs_io.py, qs_wayland.py).
     longhand install [--no-autostart] [--no-path]   in the Start menu, started with the session, and
                                   the commands on PATH in ~/.local/bin (shortcuts.py; on Linux
                                   without Omarchy, the app menu: linux_desktop.py)
-    longhand uninstall
+    longhand uninstall [--yes]    all of that taken away; says what it leaves (the notes, the config, the code)
+    longhand update               git pull, the install again, Longhand started again (tools/upkeep.py)
 
 One Longhand runs at a time: a second `longhand` tells the first what was
 asked and ends. From anywhere, Win+Alt+\\ is the window and Win+Alt+= the
@@ -419,7 +420,8 @@ def quit_on_term(app):
 def main() -> int:
     ap = argparse.ArgumentParser(prog="longhand", description=(
         "Longhand's page on macOS" if MACOS else "Longhand's page on Linux" if LINUX else "Longhand's page on Windows"))
-    ap.add_argument("command", nargs="?", choices=("summon", "toggle", "timer", "deadlines", "quit", "install", "uninstall"),
+    ap.add_argument("command", nargs="?", choices=("summon", "toggle", "timer", "deadlines", "quit", "install", "uninstall",
+                                                    "update"),
                     help=("what to ask of Longhand; timer, deadlines: the popup under the menu bar; "
                           "install: Longhand.app, Longhand started at login, the commands on PATH") if MACOS else
                          ("what to ask of Longhand; timer, deadlines: the popup by the clock; "
@@ -430,6 +432,8 @@ def main() -> int:
     ap.add_argument("--no-autostart", action="store_true", help="with install: not started with the session")
     ap.add_argument("--no-path", action="store_true",
                     help="with install: the commands not put on PATH (in ~/.local/bin), and taken off it")
+    ap.add_argument("--yes", action="store_true", help="with uninstall: not asked first (it asks nothing here; "
+                                                       "the same words as on Omarchy)")
     ap.add_argument("--sandbox", type=Path, help="use a throwaway vault, config and state in this folder")
     ap.add_argument("--check", type=Path, help="drive the page and write what happened to this JSON file")
     ap.add_argument("--shot", type=Path, help="with --check: save a picture of the window here")
@@ -437,6 +441,13 @@ def main() -> int:
                     help="with --check: drive the timer's and the deadlines' popups instead of the page (popup_check.py)")
     args = ap.parse_args()
 
+    if args.command == "update":
+        # The same on every system (2026-11-29): a git pull, the install
+        # again, the Longhand running quit and started again.
+        to_console()
+        sys.path.insert(0, str(REPO / "tools"))
+        import upkeep
+        return upkeep.update()
     if args.command in ("install", "uninstall"):
         if LINUX:
             import linux_desktop

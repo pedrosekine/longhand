@@ -88,15 +88,15 @@ def through_app() -> None:
     SIGHUP quit Longhand), and what macOS asks (Downloads, notifications)
     is asked for Longhand, not for the terminal. Info.plist's LSEnvironment
     starts its Python; the arguments come as LONGHAND_ARGS, with what the
-    terminal's environment says of Longhand (`open_argv`). Not for install
-    and uninstall, which rewrite the app, nor for a `--check` run. Returns
+    terminal's environment says of Longhand (`open_argv`). Not for install,
+    uninstall and update, which rewrite the app, nor for a `--check` run. Returns
     only when it does not go through the app.
     Called by longhand_host.main once the arguments are read (`--help` is
     answered before it) and no Longhand answered on the socket (`longhand quit`
     and a second `longhand` never start the app)."""
     if os.environ.get("LONGHAND_IN_APP") or os.environ.get("LONGHAND_NO_APP"):
         return
-    if any(a in ("install", "uninstall", "--check") for a in sys.argv[1:]):
+    if any(a in ("install", "uninstall", "update", "--check") for a in sys.argv[1:]):
         return
     import plistlib
     import subprocess
