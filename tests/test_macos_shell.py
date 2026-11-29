@@ -137,7 +137,28 @@ def main() -> int:
     rc = mac_sound.main(["--volume", "0.6", tick_wav.as_uri()])
     check(rc == 0 and play_log.read_text(encoding="utf-8").strip() == str(tick_wav),
           "play_sound: LONGHAND_PLAY_LOG captures file:// URL path")
+    play_log.unlink()
+    rc = mac_sound.main(["--volume", "0.6", "--force", str(tick_wav)])
+    check(rc == 0 and play_log.read_text(encoding="utf-8").strip() == str(tick_wav),
+          "play_sound: --force is an option, not the file")
     os.environ.pop("LONGHAND_PLAY_LOG", None)
+    # Asked for by hand (Settings' "hear it"), a sound plays in a Focus too;
+    # LONGHAND_SILENT still silences it.
+    dnd.write_text(json.dumps({"data": [{"storeAssertionRecords": [{"assertionDetails": {}}]}]}), encoding="utf-8")
+    heard_player = []
+    real_run = mac_sound.subprocess.run
+    mac_sound.subprocess.run = lambda argv, **kw: heard_player.append(argv) or subprocess.CompletedProcess(argv, 0)
+    try:
+        mac_sound.main([str(tick_wav)])
+        check(heard_player == [], "play_sound: a tick in a Focus is not played")
+        mac_sound.main(["--force", str(tick_wav)])
+        check(len(heard_player) == 1 and heard_player[0][-1] == str(tick_wav), "play_sound: --force plays in a Focus")
+        os.environ["LONGHAND_SILENT"] = "1"
+        mac_sound.main(["--force", str(tick_wav)])
+        check(len(heard_player) == 1, "play_sound: LONGHAND_SILENT silences even --force")
+    finally:
+        os.environ.pop("LONGHAND_SILENT", None)
+        mac_sound.subprocess.run = real_run
 
     # ------------------------------------------------------------ notify (Unix socket)
     import notify as mac_notify
@@ -216,9 +237,24 @@ def main() -> int:
         check(v.returncode == 0, f"shortcuts: the bundle is signed, and still is after a start ({v.stderr.strip()})")
         ident = subprocess.run(["codesign", "-dv", str(bundle)], capture_output=True, text=True).stderr
         check("Identifier=org.longhand.app" in ident, "shortcuts: signed as org.longhand.app")
+    check(info.get("NSAppSleepDisabled") is True, "shortcuts: Info.plist keeps App Nap off")
+    # The bell in the bundle rings at the 0.6 it rings at elsewhere (a
+    # notification's sound has no volume of its own).
+    import array
+    import wave
+
+    def peak(path):
+        with wave.open(str(path), "rb") as w:
+            return max(abs(v) for v in array.array("h", w.readframes(w.getnframes())))
+    loud, soft = peak(ROOT / "sounds" / "done.wav"), peak(res / "done.wav")
+    check(loud > 0 and abs(soft - int(loud * 0.6)) <= 1, f"shortcuts: the bundle's bell is at 0.6 ({soft} of {loud})")
+    check(not mac_shortcuts.app_python_gone(), "shortcuts: the app's Python is there")
     agent_plist = tmp / "LaunchAgents" / "org.longhand.agent.plist"
     check(agent_plist.is_file() and "--tray" in mac_shortcuts.autostart(), "shortcuts: LaunchAgent plist starts --tray")
     agent = plistlib.loads(agent_plist.read_bytes())
+    log_file = tmp / "Logs" / "Longhand" / "longhand.log"
+    check(agent.get("StandardErrorPath") == str(log_file) and agent.get("StandardOutPath") == str(log_file)
+          and log_file.parent.is_dir(), f"shortcuts: at login what it says goes to a log ({agent.get('StandardErrorPath')})")
     check(agent["ProgramArguments"] == [str(exe_file)] and agent["EnvironmentVariables"].get("LONGHAND_ARGS") == '["--tray"]',
           f"shortcuts: at login it is the app itself ({agent['ProgramArguments']})")
     agent_path = plistlib.loads(agent_plist.read_bytes())["EnvironmentVariables"]["PATH"].split(":")
@@ -227,7 +263,9 @@ def main() -> int:
     check("/opt/fake-nvm/bin" in env.get("PATH", ""), "shortcuts: and the app's (LSEnvironment)")
     # The shell asked as it is: a login shell, its PATH read from its own line.
     fake_shell = tmp / "fake-shell"
-    fake_shell.write_text("#!/bin/sh\necho 'welcome!'\nprintf '\\n__LONGHAND_PATH__%s\\n' '/a/b:/c:rel'\n", encoding="utf-8")
+    # It runs the line it is given (-l -i -c LINE), with a PATH of its own.
+    fake_shell.write_text("#!/bin/sh\necho 'welcome!'\nshift 3\nPATH='/a/b:/c:rel' exec /bin/sh -c \"$1\"\n",
+                          encoding="utf-8")
     fake_shell.chmod(0o755)
     saved = {k: os.environ.get(k) for k in ("LONGHAND_LOGIN_PATH", "SHELL")}
     os.environ.pop("LONGHAND_LOGIN_PATH")
@@ -243,9 +281,50 @@ def main() -> int:
     check((tmp / "local-bin" / "longhand").is_symlink() and (tmp / "local-bin" / "pomo").is_symlink(),
           "shortcuts: CLI commands linked into bin_dir")
 
+    # The app's Python upgraded away: the doctor says so.
+    moved = dict(info)
+    moved["LSEnvironment"] = {**env, "PYTHONHOME": str(tmp / "gone-python")}
+    plist_file.write_bytes(plistlib.dumps(moved))
+    check(mac_shortcuts.app_python_gone() == str(tmp / "gone-python"), "shortcuts: a Python gone from under the app is named")
+    plist_file.write_bytes(plistlib.dumps(info))
+
+    # Uninstall quits the Longhand running before it takes its app away.
+    asked_to_quit = []
+    quit_sock = mac_notify.instance_name()
+    if os.path.exists(quit_sock):
+        os.unlink(quit_sock)
+    qsrv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    qsrv.bind(quit_sock)
+    qsrv.listen(1)
+
+    def _quit_serve():
+        conn, _ = qsrv.accept()
+        with conn:
+            asked_to_quit.append(conn.recv(4096).decode("utf-8"))
+            asked_to_quit.append(bundle.exists())       # still there when it is told
+        qsrv.close()
+        os.unlink(quit_sock)                            # gone, as a Longhand that quit is
+    tq = threading.Thread(target=_quit_serve, daemon=True)
+    tq.start()
     rc_un = mac_shortcuts.uninstall()
+    tq.join(timeout=5)
     check(rc_un == 0 and not bundle.exists() and not agent_plist.exists() and not (tmp / "local-bin" / "longhand").exists(),
           "shortcuts: uninstall removes app bundle, LaunchAgent, and symlinks")
+    check(asked_to_quit[:1] and json.loads(asked_to_quit[0]) == {"do": "quit"} and asked_to_quit[1] is True,
+          f"shortcuts: uninstall quits the Longhand running first ({asked_to_quit})")
+
+    # A framework build (Homebrew's python@3.x, python.org's) is not copied
+    # into the app: its python3 starts Python.app, which macOS would see.
+    os.environ["LONGHAND_FRAMEWORK_PYTHON"] = "1"
+    os.environ["LONGHAND_APPS_DIR"] = str(tmp / "Applications-framework")
+    try:
+        mac_shortcuts.write_app_bundle()
+        fw_exe = tmp / "Applications-framework" / "Longhand.app" / "Contents" / "MacOS" / "Longhand"
+        check(fw_exe.read_bytes()[:2] == b"#!" and not mac_shortcuts.app_runs_own_python(),
+              "shortcuts: a framework Python leaves the app a script")
+    finally:
+        os.environ.pop("LONGHAND_FRAMEWORK_PYTHON", None)
+        os.environ["LONGHAND_APPS_DIR"] = str(tmp / "Applications")
 
     # ------------------------------------------------------------ qs_io & Main.qml
     import qs_io
@@ -253,8 +332,11 @@ def main() -> int:
     check(args[0].endswith("/macos/mackeys.py") and args[1:] == ["state"],
           f"qs_io: rewrites hyprkeys.py to macos/mackeys.py ({args})")
     prog, args = qs_io.resolve(["sh", "-c", "pw-play --volume=0.6 \"$0\" || paplay \"$0\"", str(tick_wav)])
-    check(args[0].endswith("/macos/play_sound.py") and args[1:] == [str(tick_wav)],
-          f"qs_io: rewrites pw-play sound line to macos/play_sound.py ({args})")
+    check(args[0].endswith("/macos/play_sound.py") and args[1:] == ["--force", str(tick_wav)],
+          f"qs_io: rewrites pw-play sound line to macos/play_sound.py, asked by hand: --force ({args})")
+    dnd_line = '[ "$(omarchy-shell notifications isDnd 2>/dev/null)" = on ] && exit 0; pw-play "$0" || paplay "$0"'
+    prog, args = qs_io.resolve(["sh", "-c", dnd_line, str(tick_wav)])
+    check(args[1:] == [str(tick_wav)], f"qs_io: a line that asks about Do Not Disturb is not forced ({args})")
     prog, args = qs_io.resolve(["pomo", "status"])
     check(args[0].endswith("/cli/pomo.py") and args[1:] == ["status"],
           f"qs_io: resolves pomo to cli/pomo.py ({args})")
@@ -369,6 +451,35 @@ def main() -> int:
     else:
         check(got == ["True", "True", "1"], f"cocoa.on_reopen: the Dock's click is heard once, Qt still answers ({got} {r.stderr.strip()[-200:]})")
 
+    # ------------------------------------------------------------ the windows' frames
+    # On real NSWindows, made and never shown: the overlay stays when
+    # another app comes to the front (AppKit hides a Qt tool window then),
+    # the page's title is not drawn over its paper, a card's shadow is
+    # drawn again for its new size.
+    frames = (
+        "import ctypes, sys, json\n"
+        f"sys.path.insert(0, {str(ROOT / 'macos')!r})\n"
+        "from PySide6.QtGui import QGuiApplication, QWindow\n"
+        "from PySide6.QtCore import Qt\n"
+        "app = QGuiApplication([])\n"
+        "import cocoa\n"
+        "if app.platformName() != 'cocoa':\n"
+        "    print('skip'); sys.exit(0)\n"
+        "m, sel = cocoa._msg, cocoa._sel\n"
+        "tool = QWindow(); tool.setFlags(Qt.Tool | Qt.FramelessWindowHint); tool.create()\n"
+        "page = QWindow(); page.create()\n"
+        "out = [cocoa.configure_overlay(tool), cocoa.configure_popup(tool), cocoa.paint_title_bar(page, '#f7f3ea', '#222222')]\n"
+        "out.append(bool(m(ctypes.c_bool)(cocoa.native_window(tool), sel(b'hidesOnDeactivate'))))\n"
+        "out.append(m(ctypes.c_long)(cocoa.native_window(page), sel(b'titleVisibility')))\n"
+        "print(json.dumps(out))\n"
+    )
+    r = subprocess.run([sys.executable, "-c", frames], cwd=str(tmp), capture_output=True, text=True, env=env, timeout=60)
+    if r.stdout.strip() == "skip":
+        print("skip the windows' frames: no cocoa platform here")
+    else:
+        check(r.stdout.strip() == "[true, true, true, false, 1]",
+              f"cocoa: the overlay stays, the title is not drawn ({r.stdout.strip()} {r.stderr.strip()[-200:]})")
+
     # ------------------------------------------------------------ a notification, said
     # Run as the venv's Python (no bundle, no notification centre), the
     # running Longhand says pomo's notifications by osascript, and rings
@@ -421,6 +532,89 @@ def main() -> int:
                 "print(usernotify.available())")
     r = subprocess.run([sys.executable, "-c", un_probe], capture_output=True, text=True, timeout=60)
     check(r.stdout.strip() == "False", f"usernotify: not available to the venv's Python ({r.stdout.strip()} {r.stderr[-200:]})")
+
+    # In front, a notification still rings (its sound in the options), and
+    # refused, no banner comes as Script Editor's: only the bell.
+    sys.path.insert(0, str(ROOT / "macos"))
+    import usernotify
+    check(usernotify.PRESENT & (1 << 1), "usernotify: shown in front with its sound")
+    refused_probe = (
+        "import sys, threading, types\n"
+        f"sys.path.insert(0, {str(ROOT / 'windows')!r})\n"
+        "import longhand_host\n"
+        "notify = longhand_host.mac_module('notify')\n"
+        "heard = []\n"
+        "notify.osascript_notify = lambda t, b: heard.append((t, b))\n"
+        "notify.ring = lambda s: heard.append(('ring', s))\n"
+        "un = types.SimpleNamespace(available=lambda: True,\n"
+        "    post=lambda t, b, sound='', otherwise=None, refused=None: (refused(), True)[1])\n"
+        "sys.modules['longhand_macos_usernotify'] = un\n"
+        "longhand_host.say(None, 'Pomodoro', 'Focus done', '/x/done.wav')\n"
+        "print(heard)\n"
+    )
+    r = subprocess.run([sys.executable, "-c", refused_probe], cwd=str(tmp), capture_output=True, text=True,
+                       env={**os.environ, "QT_QPA_PLATFORM": "offscreen"}, timeout=60)
+    check(r.stdout.strip() == "[('ring', '/x/done.wav')]",
+          f"say: notifications refused, the bell alone ({r.stdout.strip()} {r.stderr.strip()[-200:]})")
+
+    # A second `longhand` (or `longhand quit`) tells the running one over
+    # its socket before Qt makes an app of its own (a Dock icon).
+    told = []
+    if os.path.exists(sock_path):
+        os.unlink(sock_path)
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(sock_path)
+    srv.listen(1)
+
+    def _serve_told():
+        conn, _ = srv.accept()
+        with conn:
+            told.append(conn.recv(4096).decode("utf-8"))
+    t = threading.Thread(target=_serve_told, daemon=True)
+    t.start()
+    sys.path.insert(0, str(ROOT / "windows"))
+    import longhand_host
+    sent = longhand_host.tell_running_mac({"do": "quit"})
+    t.join(timeout=2)
+    srv.close()
+    os.unlink(sock_path)
+    check(sent and json.loads(told[0]) == {"do": "quit"}, f"longhand_host: told over the socket without Qt ({told})")
+    check(not longhand_host.tell_running_mac({"do": "quit"}), "longhand_host: none running, none told")
+    r = subprocess.run([sys.executable, str(ROOT / "windows" / "longhand_host.py"), "quit"], cwd=str(tmp),
+                       capture_output=True, text=True, timeout=60, env={**os.environ, "LONGHAND_NO_APP": "1"})
+    check(r.returncode == 0, f"longhand quit with none running ends at once ({r.returncode} {r.stderr[-200:]})")
+
+    # From a terminal into the app: the app's PATH first, then what the
+    # terminal has that it has not.
+    import longhand_launch
+    saved_path = os.environ.get("PATH", "")
+    os.environ["PATH"] = "/terminal/new:/usr/bin"
+    try:
+        merged = longhand_launch.app_environment({"PATH": "/venv/bin:/usr/bin", "LONGHAND_APP": "1"}, ["--tray"])
+    finally:
+        os.environ["PATH"] = saved_path
+    check(merged["PATH"] == "/venv/bin:/usr/bin:/terminal/new" and merged["LONGHAND_ARGS"] == '["--tray"]',
+          f"longhand_launch: one PATH, the app's first ({merged['PATH']})")
+
+    # The doctor finds Antigravity's sign-in in the login Keychain.
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader("longhand_doctor_probe", str(ROOT / "tools" / "doctor"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    doctor = importlib.util.module_from_spec(spec)
+    loader.exec_module(doctor)
+    for found, level in (("1", "ok"), ("0", "warn")):
+        os.environ["LONGHAND_KEYCHAIN_FOUND"] = found
+        rows = doctor._route_ready("agy", {})
+        check(rows and rows[0][0] == level and "Keychain" in rows[0][2], f"doctor: agy's sign-in in the Keychain ({rows})")
+    os.environ.pop("LONGHAND_KEYCHAIN_FOUND", None)
+
+    # No App Nap, and no keys handed back to an app Longhand never took them from.
+    awake = (f"import sys; sys.path.insert(0, {str(ROOT / 'macos')!r}); import cocoa; "
+             "print(cocoa.stay_awake(), cocoa.stay_awake(), cocoa.yield_focus())")
+    r = subprocess.run([sys.executable, "-c", awake], cwd=str(tmp), capture_output=True, text=True, timeout=60,
+                       env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
+    check(r.stdout.split() == ["True", "True", "False"], f"cocoa: stay_awake holds an activity ({r.stdout.strip()} {r.stderr[-200:]})")
 
     # ------------------------------------------------------------ SIGTERM
     # `launchctl bootout` and `kill` say SIGTERM: Longhand quits as Cmd+Q

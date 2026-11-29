@@ -16,7 +16,11 @@ What this does for Longhand on macOS:
 - `configure_popup`: floats the timer and deadline popups at menu-bar popup
   level on the active Space with macOS's native window shadow.
 - `activate_app`: activates Longhand above other applications when summoned
-  by a global hotkey, menu bar item, or a second `longhand` invocation.
+  by a global hotkey, menu bar item, or a second `longhand` invocation, and
+  `yield_focus` hands the keys back to the app that had them when the
+  overlay or a popup goes away with nothing else of Longhand's showing.
+- `stay_awake`: keeps App Nap off, so the timer's minutes and its bell come
+  on time with every window put away.
 """
 from __future__ import annotations
 
@@ -29,6 +33,8 @@ NSWindowCollectionBehaviorMoveToActiveSpace = 1 << 1
 NSWindowCollectionBehaviorTransient = 1 << 3
 NSWindowCollectionBehaviorIgnoresCycle = 1 << 6
 NSWindowCollectionBehaviorFullScreenAuxiliary = 1 << 8
+
+NSWindowTitleHidden = 1
 
 # NSWindowLevel constants
 NSStatusWindowLevel = 25
@@ -129,6 +135,10 @@ def paint_title_bar(window, ground: str, text: str = "") -> bool:
         if color:
             _msg(None, ctypes.c_void_p)(ns_win, _sel(b"setBackgroundColor:"), color)
         _msg(None, ctypes.c_bool)(ns_win, _sel(b"setTitlebarAppearsTransparent:"), True)
+        # The title stays the window's (Mission Control, the Window menu,
+        # Cmd+`), but is not drawn over the sheet: the page heads itself,
+        # and in the paper's colour the bar is the top of the page.
+        _msg(None, ctypes.c_long)(ns_win, _sel(b"setTitleVisibility:"), NSWindowTitleHidden)
 
         ns_app_cls = _cls(b"NSAppearance")
         name = _nsstring("NSAppearanceNameDarkAqua" if dark else "NSAppearanceNameAqua")
@@ -156,6 +166,12 @@ def configure_overlay(window) -> bool:
         _msg(None, ctypes.c_ulong)(ns_win, _sel(b"setCollectionBehavior:"), behavior)
         _msg(None, ctypes.c_long)(ns_win, _sel(b"setLevel:"), NSPopUpMenuWindowLevel)
         _msg(None, ctypes.c_bool)(ns_win, _sel(b"setHasShadow:"), False)
+        # Qt makes a Qt.Tool window an NSPanel that AppKit hides whenever
+        # Longhand stops being the app in front: Cmd+Tab away and the
+        # overlay was gone while the page still held it open, so its key
+        # had to be pressed twice to bring it back. It stays, as it does on
+        # Windows, until it is put away.
+        _msg(None, ctypes.c_bool)(ns_win, _sel(b"setHidesOnDeactivate:"), False)
         return True
     except Exception:  # noqa: BLE001
         return False
@@ -175,31 +191,135 @@ def configure_popup(window) -> bool:
         _msg(None, ctypes.c_ulong)(ns_win, _sel(b"setCollectionBehavior:"), behavior)
         _msg(None, ctypes.c_long)(ns_win, _sel(b"setLevel:"), NSStatusWindowLevel)
         _msg(None, ctypes.c_bool)(ns_win, _sel(b"setHasShadow:"), True)
+        # The shadow is drawn from the window's shape: a card grown or
+        # shrunk since (the timer's presets, a deadline opened) kept the old
+        # one. Asked again on each resize (KeyboardPanel.qml).
+        _msg(None)(ns_win, _sel(b"invalidateShadow"))
         return True
     except Exception:  # noqa: BLE001
         return False
 
 
-def activate_app() -> bool:
-    """Bring Longhand to the foreground above other macOS applications."""
+_previous = [0]          # the app that had the keys before Longhand took them (retained)
+
+
+def _ns_app() -> int:
+    cls = _cls(b"NSApplication")
+    return int(_msg(ctypes.c_void_p)(cls, _sel(b"sharedApplication")) or 0) if cls else 0
+
+
+def _on_screen() -> bool:
+    from PySide6.QtGui import QGuiApplication
+    return QGuiApplication.platformName() not in ("offscreen", "minimal")
+
+
+def activate_app(to_stay: bool = False) -> bool:
+    """Bring Longhand to the foreground above other macOS applications,
+    remembering which app was in front, for `yield_focus` — unless
+    `to_stay`: the page's window brought forward is where the person is
+    going, and nothing is given back when a card goes after it (the
+    overlay kept as the window, 2026-11-29).
+
+    Only Longhand comes forward, not all its windows: with all of them
+    (NSApplicationActivateAllWindows) the overlay or a popup opened over a
+    full-screen app took the person to the Space where the page's window
+    was."""
     if sys.platform != "darwin" or _load() is None:
         return False
     try:
-        from PySide6.QtGui import QGuiApplication
-        if QGuiApplication.platformName() in ("offscreen", "minimal"):
+        if not _on_screen():
             return False
+        ns_app = _ns_app()
+        active = bool(ns_app and _msg(ctypes.c_bool)(ns_app, _sel(b"isActive")))
+        if not active:
+            ws = _cls(b"NSWorkspace")
+            shared = _msg(ctypes.c_void_p)(ws, _sel(b"sharedWorkspace")) if ws else 0
+            front = _msg(ctypes.c_void_p)(shared, _sel(b"frontmostApplication")) if shared else 0
+            import os
+            if front and not to_stay and _msg(ctypes.c_int)(front, _sel(b"processIdentifier")) != os.getpid():
+                _forget_previous()
+                _previous[0] = int(_msg(ctypes.c_void_p)(front, _sel(b"retain")) or 0)
+        if to_stay:
+            _forget_previous()
         ra_cls = _cls(b"NSRunningApplication")
         if ra_cls:
             cur = _msg(ctypes.c_void_p)(ra_cls, _sel(b"currentApplication"))
             if cur:
-                # NSApplicationActivateAllWindows (1<<0) | NSApplicationActivateIgnoringOtherApps (1<<1)
-                _msg(ctypes.c_bool, ctypes.c_ulong)(cur, _sel(b"activateWithOptions:"), 3)
-        cls = _cls(b"NSApplication")
-        if cls:
-            ns_app = _msg(ctypes.c_void_p)(cls, _sel(b"sharedApplication"))
-            if ns_app:
-                _msg(None, ctypes.c_bool)(ns_app, _sel(b"activateIgnoringOtherApps:"), True)
+                # NSApplicationActivateIgnoringOtherApps (1<<1)
+                _msg(ctypes.c_bool, ctypes.c_ulong)(cur, _sel(b"activateWithOptions:"), 1 << 1)
+        if ns_app:
+            _msg(None, ctypes.c_bool)(ns_app, _sel(b"activateIgnoringOtherApps:"), True)
+            # macOS 14's cooperative activation: the two above are its
+            # deprecated forms, still heard; this is its own.
+            if _responds(ns_app, b"activate"):
+                _msg(None)(ns_app, _sel(b"activate"))
         return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _responds(obj: int, name: bytes) -> bool:
+    return bool(obj and _msg(ctypes.c_bool, ctypes.c_void_p)(obj, _sel(b"respondsToSelector:"), _sel(name)))
+
+
+def _forget_previous() -> None:
+    if _previous[0]:
+        _msg(None)(_previous[0], _sel(b"release"))
+        _previous[0] = 0
+
+
+def yield_focus() -> bool:
+    """The overlay or a popup went: the app that had the keys before
+    `activate_app` gets them back, as Spotlight gives them back, instead of
+    Longhand (or its page's window behind) staying in front. Not when the
+    person has gone to another app meanwhile (Longhand is not active any
+    more): that one keeps them; nor once the page's window was brought
+    forward (`activate_app(to_stay=True)`)."""
+    if sys.platform != "darwin" or _load() is None:
+        return False
+    try:
+        prev = _previous[0]
+        if not prev or not _on_screen():
+            return False
+        ns_app = _ns_app()
+        if not (ns_app and _msg(ctypes.c_bool)(ns_app, _sel(b"isActive"))):
+            _forget_previous()
+            return False
+        took = False
+        if not _msg(ctypes.c_bool)(prev, _sel(b"isTerminated")):
+            if _responds(ns_app, b"yieldActivationToApplication:"):     # macOS 14: the front is handed over
+                _msg(None, ctypes.c_void_p)(ns_app, _sel(b"yieldActivationToApplication:"), prev)
+            took = bool(_msg(ctypes.c_bool, ctypes.c_ulong)(prev, _sel(b"activateWithOptions:"), 0))
+        _forget_previous()
+        return took
+    except Exception:  # noqa: BLE001
+        return False
+
+
+_activity = [0]
+
+
+def stay_awake() -> bool:
+    """App Nap off for as long as Longhand runs. With every window put away
+    macOS may nap an app, and a napping app's timers are put off: the menu
+    bar's minutes lag and the session's bell comes late. An activity begun
+    with NSProcessInfo keeps it awake (letting the Mac itself sleep when
+    idle); Info.plist's NSAppSleepDisabled says the same for Longhand.app,
+    and this covers a Longhand run any other way."""
+    if sys.platform != "darwin" or _load() is None or _activity[0]:
+        return bool(_activity[0])
+    try:
+        ctypes.CDLL("/System/Library/Frameworks/Foundation.framework/Foundation")
+        info = _msg(ctypes.c_void_p)(_cls(b"NSProcessInfo"), _sel(b"processInfo"))
+        if not info:
+            return False
+        # NSActivityUserInitiatedAllowingIdleSystemSleep
+        options = 0x00FFFFFF & ~(1 << 20)
+        token = _msg(ctypes.c_void_p, ctypes.c_ulonglong, ctypes.c_void_p)(
+            info, _sel(b"beginActivityWithOptions:reason:"), options, _nsstring("Longhand's timer and deadlines"))
+        if token:
+            _activity[0] = int(_msg(ctypes.c_void_p)(token, _sel(b"retain")) or 0)
+        return bool(_activity[0])
     except Exception:  # noqa: BLE001
         return False
 

@@ -3820,6 +3820,7 @@ Item {
     if (root.editMenuKey(event)) return true
     root.keysTook(event)   // every pane's keys come through here first
     if (Sc.hit(event, "closeWindow")) { root.putAway(); return true }
+    if (root.onMac && Sc.fromEvent(event) === "Ctrl+M") { root.minimizeWindow(); return true }
     if (Sc.hit(event, "zoomIn")) { root.zoomBy(1); return true }
     if (Sc.hit(event, "zoomOut")) { root.zoomBy(-1); return true }
     if (Sc.hit(event, "zoomReset")) { root.setZoom(1); return true }
@@ -4461,12 +4462,37 @@ Item {
 
   // Cmd+W on a Mac (Shortcuts.js closeWindow): the overlay goes, or the
   // window does, as its close button closes it; Longhand stays running.
+  // Put away as close() puts the overlay away: the line left (a deadline
+  // typed on it is taken), the note and the paper's place kept, and the
+  // window's own place (FloatingWindow.keep). Full screen, it comes out of
+  // full screen first: a full-screen window hidden left its Space behind,
+  // black (2026-11-29).
   function putAway() {
     if (root.overlayOpen) { root.dismiss(); return }
     if (!root.windowOpen) return
     root.stopListening()
+    root.leftLine(root.lastLine)
     root.flush()
+    pdfPane.keep()
+    if (win.visibility === Window.FullScreen) {
+      win.visibility = Window.Windowed
+      awayAfterFullScreen.restart()
+      return
+    }
+    win.keep()
     root.windowOpen = false
+  }
+  // macOS takes most of a second to leave full screen (its animation).
+  Timer {
+    id: awayAfterFullScreen
+    interval: 800
+    onTriggered: if (root.windowOpen && !root.overlayOpen) { win.keep(); root.windowOpen = false }
+  }
+  // Cmd+M on a Mac: the window to the Dock, as every Mac app's Window menu
+  // has it (Longhand has no such menu: the page answers it here).
+  function minimizeWindow() {
+    if (root.overlayOpen || !root.windowOpen || win.visibility === Window.FullScreen) return
+    win.showMinimized()
   }
 
   function raiseWindow() {
@@ -6378,6 +6404,10 @@ Item {
     else if (seq === "Enter" || seq === "Shift+Enter") root.listenFor(row, seq === "Shift+Enter")
     else if (seq === "Del" && root.keysFieldAtEnd()) root.resetKey(row)
     else if (seq === "Shift+Del" && root.keysFieldAtEnd()) root.clearKey(row)
+    // A MacBook's delete key is Backspace (Del is Fn+⌫): with nothing typed
+    // to find, it resets and clears as Del does.
+    else if (root.onMac && seq === "Backspace" && keysSheet.keysFieldRef.text === "") root.resetKey(row)
+    else if (root.onMac && seq === "Shift+Backspace" && keysSheet.keysFieldRef.text === "") root.clearKey(row)
     else if (seq === "Ctrl+Z" && root.keysUndo.length > 0 && (keysSheet.keysFieldRef.text === "" || !keysSheet.keysFieldRef.canUndo)) root.undoKey()
     else return false                               // typing: it finds
     return true
@@ -11530,9 +11560,12 @@ Item {
     onVisibleChanged: {
       if (visible) Qt.callLater(root.focusPinned)
       else if (root.windowOpen) {
-        // Closed from the compositor.
+        // Closed from the compositor (a Mac's red button): put away as
+        // putAway puts it.
         root.stopListening()
+        root.leftLine(root.lastLine)
         root.flush()
+        pdfPane.keep()
         root.windowOpen = false
       }
     }

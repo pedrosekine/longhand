@@ -118,7 +118,11 @@ def resolve(argv: list[str]) -> tuple[str, list[str]]:
                 return sys.executable, [str(MACOS_DIR / "mackeys.py"), *rest[1:]]
             return sys.executable, rest
         if head == "sh" and len(rest) >= 3 and rest[0] == "-c" and "pw-play" in rest[1] and "paplay" in rest[1]:
-            return sys.executable, [str(MACOS_DIR / "play_sound.py"), rest[2]]
+            # A line that does not ask the shell about Do Not Disturb first
+            # is a sound asked for by hand (Settings' "hear it", Page.playTick):
+            # it plays in a Focus too.
+            forced = [] if "isDnd" in rest[1] else ["--force"]
+            return sys.executable, [str(MACOS_DIR / "play_sound.py"), *forced, rest[2]]
         if head in SCRIPTS:
             return sys.executable, [str(SCRIPTS[head]), *rest]
         path = Path(head)

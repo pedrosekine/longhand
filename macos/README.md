@@ -36,7 +36,7 @@ longhand deadlines                           # deadlines popup under the menu ba
 longhand quit                                # save and quit Longhand
 longhand install [--no-autostart] [--no-path]
 longhand uninstall
-longhand-doctor                              # check config, vault, CLIs, models, app bundle, optional tools
+longhand-doctor                              # check config, vault, CLIs, models (and agy's sign-in in the Keychain), app bundle, optional tools
 ```
 
 ## Shortcuts on macOS
@@ -71,7 +71,16 @@ In the note, text moves as it does everywhere on a Mac: `Opt+←/→` a word
 `Cmd+Shift+↑/↓` selecting to the note's start and end, `Opt+⌫` a word back
 (`Shortcuts.js` `macText`, read by `NoteEditor.key`), `Cmd+⌫` to the line's
 start and `Cmd+Del` (`Fn+Cmd+⌫`) to its end. `Opt+↑/↓` still move the line,
-as in VS Code on a Mac.
+as in VS Code on a Mac. The Control key's letters are Cocoa's own: `Ctrl+N`
+/ `Ctrl+P` a line down and up (across the note's lines), `Ctrl+F` / `Ctrl+B`
+a character, `Ctrl+A` / `Ctrl+E` the line's ends (with Shift, selecting),
+`Ctrl+H` / `Ctrl+D` a character back and on, `Ctrl+K` the rest of the line.
+
+`Cmd+W` puts the page away and `Cmd+M` puts its window in the Dock (out of
+full screen first, for `Cmd+W`). Where `Del` removes something (a deadline in
+its popup, a key in the keys sheet), a MacBook's `⌫` does too: in the keys
+sheet with nothing typed in its search, `⌫` resets a key and `Shift+⌫`
+clears it.
 
 Option types on a Mac: `Opt+3` is `#` on a British keyboard, `Opt+5…9` are
 `[ ] | { }` and `Opt+L` is `@` on a German one. So no page key that works
@@ -111,19 +120,33 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
   (`windows/Main.qml`, `trayMenu`). The pictures are template images, drawn
   by macOS in the menu bar's ink over any wallpaper; a paused timer is half
   there.
+- **Who has the keys**: a popup or the overlay, opened from the menu bar or
+  by its key over another app, brings Longhand forward (only Longhand, not
+  all its windows, so no Space switch) and, put away with nothing else of
+  Longhand's showing, gives the keys back to that app, as Spotlight does
+  (`cocoa.activate_app`, `cocoa.yield_focus`). The timer's two keys open
+  nothing and take nothing from the app being typed in.
 - **Window title bar**: `macos/cocoa.py` blends the `NSWindow` title bar into
   the page's paper colour (and private paper) with matching `Aqua` / `DarkAqua`
   appearance, keeping macOS traffic lights, dragging, resizing, and green
-  fullscreen/tiling.
+  fullscreen/tiling. The title itself is not drawn there (Mission Control
+  and Cmd+` still name the window).
 - **Quick overlay**: Floats above fullscreen apps and joins all Spaces
-  (`CanJoinAllSpaces | FullScreenAuxiliary`).
+  (`CanJoinAllSpaces | FullScreenAuxiliary`), and stays when another app
+  comes to the front, until it is put away (AppKit hides a Qt tool window
+  then; it is told not to).
+- **No App Nap**: Longhand keeps macOS from napping it (`cocoa.stay_awake`,
+  `NSAppSleepDisabled`), so with every window put away the menu bar's minutes
+  and the session's bell still come on time.
 - **Longhand.app is Longhand**: the app's executable is its own copy of
   the venv's Python (`longhand install` copies it in and signs the bundle
   ad hoc as `org.longhand.app`), so the Dock, Activity Monitor, Cmd+Tab and
   System Settings all see Longhand with its icon, not Python. It reads the
   venv's packages and the repo's code where they are: a `git pull` is still
   the update. The LaunchAgent starts the app itself, and `longhand` in a
-  Terminal hands over to it (`longhand_launch.through_app`), so there is one
+  Terminal hands over to it (`longhand_launch.through_app`; a Longhand
+  already running is told over its socket instead, and `longhand quit`
+  never starts one), so there is one
   Longhand however it is started. A Python that cannot be copied so (a
   framework build) gets the old app: a script starting the venv's Python.
 - **Notifications**: `pomo` hands them to the running Longhand over its
@@ -139,21 +162,37 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
   Longhand in a Focus to hear it there). Nothing else tells an app a Focus
   is on: Apple's Focus status API needs an entitlement only a paid
   developer account can sign, and the file macOS keeps it in is closed to
-  apps without Full Disk Access. Without notifications allowed, the bell
-  plays by `afplay` at 0.6 volume, quiet in a Focus turned on by hand when
-  that file can be read (one kept on a schedule is not counted: its hours
-  are not in the file). A ticked box's tick always plays: it answers your
-  own click, as other Mac apps' sounds do in a Focus.
+  apps without Full Disk Access. The bell in the app is made at 0.6 of its
+  loudness, as it rings elsewhere (a notification's sound has no volume of
+  its own), and rings while Longhand is the app in front too. Notifications
+  not yet answered for, the bell plays by `afplay` at 0.6 volume, quiet in a
+  Focus turned on by hand when that file can be read (one kept on a
+  schedule is not counted: its hours are not in the file); refused in
+  System Settings, only the bell rings, and no banner comes as Script
+  Editor's instead. A ticked box's tick is played the same way (in practice
+  always: Longhand cannot read the file without Full Disk Access);
+  Settings' "hear it" plays in a Focus too.
 - **Quitting**: `Cmd+Q`, the menu's Quit, logging out, and SIGTERM
   (`launchctl bootout`, `kill`) all save what is typed first.
+- **At login**: what the LaunchAgent's Longhand says goes to
+  `~/Library/Logs/Longhand/longhand.log`. `longhand install` run again waits
+  for the Longhand it stops to finish saving before it starts the new one;
+  `longhand uninstall` quits the running one first.
+- **Python**: `tools/install` makes `.venv` with `uv` (its Python can be
+  copied into the app). Homebrew's `python@3.x` and python.org's are
+  framework builds, which cannot: with one, the app is a script that starts
+  the venv's Python (the Dock says Python, notifications come from Script
+  Editor). `longhand-doctor` says which, and says when the Python the app was
+  made from has been upgraded or removed (install again).
 - **PATH**: `longhand install` asks your login shell for its PATH once and
   gives it to `Longhand.app` and the LaunchAgent, so a `claude`, `codex` or
   `opencode` installed through nvm, fnm, volta, mise, bun or npm's prefix is
   found when Longhand starts from the Dock or at login. Install again after
   moving one.
 - **The app's menu**: `Cmd+Q` quits Longhand (what is typed is saved first);
-  `Cmd+W` puts the page away and leaves it in the menu bar; a click on the
-  Dock's icon with nothing showing opens today's note.
+  `Cmd+W` puts the page away and leaves it in the menu bar; `Cmd+M` puts its
+  window in the Dock; a click on the Dock's icon with nothing showing opens
+  today's note.
 - **Colours & PDF export**: Follows macOS light/dark appearance and Accent
   colour live (`macos/palette.py`); PDF export (`Cmd+Shift+E`) discovers
   installed fonts via CoreText without needing `fc-list`.

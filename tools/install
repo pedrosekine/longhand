@@ -311,8 +311,21 @@ def _find_macos_python() -> str:
     return ""
 
 
+def _mac_tool(name: str) -> str:
+    """`name` on PATH, else where Homebrew puts it: /opt/homebrew on Apple
+    silicon, /usr/local on an Intel Mac (a PATH without it is a Terminal
+    whose shell has not run Homebrew's shellenv yet)."""
+    found = shutil.which(name)
+    if found:
+        return found
+    for folder in ("/opt/homebrew/bin", "/usr/local/bin"):
+        if os.path.isfile(os.path.join(folder, name)):
+            return os.path.join(folder, name)
+    return ""
+
+
 def install_brew_tools(packages: list[str], need_xelatex: bool) -> None:
-    brew = shutil.which("brew") or ("/opt/homebrew/bin/brew" if os.path.isfile("/opt/homebrew/bin/brew") else "")
+    brew = _mac_tool("brew")
     if not brew:
         print("\nHomebrew is not installed (https://brew.sh); install optional tools with:")
         print(f"  brew install {' '.join(packages)}")
@@ -332,22 +345,25 @@ def macos(args) -> int:
         venv = ROOT / ".venv"
         python = venv / "bin" / "python"
         if not python.is_file():
-            uv = shutil.which("uv") or ("/opt/homebrew/bin/uv" if os.path.isfile("/opt/homebrew/bin/uv") else "")
+            uv = _mac_tool("uv")
             if uv:
                 print(f"making {venv} with uv (Python 3.13)")
                 subprocess.run([uv, "venv", "--python", "3.13", str(venv)], check=True)
             else:
                 py = _find_macos_python()
                 if not py:
-                    print("Longhand on macOS needs Python 3.11+ (system python3 is 3.9). Install with:\n"
-                          "  brew install python@3.13   # or: brew install uv", file=sys.stderr)
+                    # uv's Python, not Homebrew's python@3.x: Homebrew's is a
+                    # framework build, which Longhand.app cannot make its own
+                    # (macos/shortcuts.py, own_python).
+                    print("Longhand on macOS needs Python 3.11+ (system python3 is 3.9). Install uv, which brings it:\n"
+                          "  brew install uv   # or: curl -LsSf https://astral.sh/uv/install.sh | sh", file=sys.stderr)
                     return 1
                 print(f"making {venv} with {py}")
                 subprocess.run([py, "-m", "venv", str(venv)], check=True)
         return subprocess.call([str(python), str(pathlib.Path(__file__).resolve()), *sys.argv[1:]])
 
     scripts = pathlib.Path(sys.executable).parent
-    uv = shutil.which("uv") or ("/opt/homebrew/bin/uv" if os.path.isfile("/opt/homebrew/bin/uv") else "")
+    uv = _mac_tool("uv")
     has_pip = subprocess.run([sys.executable, "-m", "pip", "--version"],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
     if has_pip:

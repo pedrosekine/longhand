@@ -36,7 +36,9 @@ Window {
   }
 
   onVisibleChanged: {
-    if (!visible) return
+    // Put away: the keys back to the app that had them, unless another
+    // Longhand window is showing (macOS; Host.yieldFocus).
+    if (!visible) { Qt.callLater(Host.yieldFocus); return }
     var s = panel.screenNamed(Host.screenHere())
     panel.cover(s)
     Host.configureOverlay(panel)
@@ -47,6 +49,7 @@ Window {
     // covers the screen.
     reCover.target = s
     reCover.restart()
+    Host.activateApp()      // a Mac: Longhand to the front, not all its windows (no Space switch)
     raise()
     requestActivate()
   }

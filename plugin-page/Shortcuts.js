@@ -708,10 +708,34 @@ if (onMac)
 // Cmd+↑/↓ alone are the actions noteStart and noteEnd (macDefaults).
 var LEFT = 0x01000012, UP = 0x01000013, RIGHT = 0x01000014, DOWN = 0x01000015
 var HOME = 0x01000010, END = 0x01000011, BACKSPACE = 0x01000003, DELETE = 0x01000007
+var KEY_A = 0x41, KEY_B = 0x42, KEY_D = 0x44, KEY_E = 0x45, KEY_F = 0x46, KEY_H = 0x48, KEY_K = 0x4b, KEY_N = 0x4e, KEY_P = 0x50
 function macText(event, mac) {
   if (!(mac === undefined ? onMac : mac)) return event
   var k = event.key, m = event.modifiers
   var cmd = !!(m & CTRL), opt = !!(m & ALT), ctl = !!(m & META), shift = m & SHIFT
+  // The Control key's letters, as every Mac text field has them (Cocoa's
+  // own Emacs keys): ⌃N ⌃P a line down and up, across the note's lines,
+  // which are fields of their own; ⌃F ⌃B a character on and back; ⌃A ⌃E
+  // the line's ends (these four with Shift, selecting); ⌃H ⌃D a character
+  // back and on; ⌃K the rest of the line (at its end, the next line
+  // joined). `control`: what the note leaves to its field is done by the
+  // note (NoteEditor.key), for the field was pressed a letter.
+  if (ctl && !cmd && !opt) {
+    var moves = {}
+    moves[KEY_N] = DOWN; moves[KEY_P] = UP; moves[KEY_F] = RIGHT; moves[KEY_B] = LEFT
+    moves[KEY_A] = HOME; moves[KEY_E] = END
+    var base = { text: "", isAutoRepeat: !!event.isAutoRepeat, count: 1, accepted: false, macFrom: event }
+    function as(key, mods, lineDelete) {
+      var out = { key: key, modifiers: (m & ~(META | SHIFT)) | mods, lineDelete: !!lineDelete, control: true }
+      for (var b in base) out[b] = base[b]
+      return out
+    }
+    if (moves[k] !== undefined && !(shift && (k === KEY_N || k === KEY_P))) return as(moves[k], shift)
+    if (!shift && k === KEY_H) return as(BACKSPACE, 0)
+    if (!shift && k === KEY_D) return as(DELETE, 0)
+    if (!shift && k === KEY_K) return as(DELETE, 0, true)
+    return event
+  }
   if (ctl || (cmd && opt)) return event
   var key = k, mods = -1
   if (opt && (k === LEFT || k === RIGHT || k === BACKSPACE || k === DELETE)) mods = CTRL | shift

@@ -2151,6 +2151,23 @@ Item {
       ed.lineEdge(item, ev.key === Qt.Key_End, !!(ev.modifiers & Qt.ShiftModifier))
       ev.accepted = true
     }
+    // The Control key's letters (Sc.macText): what the note left to the
+    // field is done here, for the field was pressed ⌃F, ⌃B, ⌃H or ⌃D, a
+    // letter it would not move by (or, in a test, would type).
+    if (!ev.accepted && ev.control) {
+      var f = item.field
+      var at = f.cursorPosition, a = f.selectionStart, b = f.selectionEnd
+      if (ev.key === Qt.Key_Left || ev.key === Qt.Key_Right) {
+        var to = Math.max(0, Math.min(f.length, at + (ev.key === Qt.Key_Right ? 1 : -1)))
+        if (ev.modifiers & Qt.ShiftModifier) f.moveCursorSelection(to)
+        else { f.deselect(); f.cursorPosition = to }
+      } else if ((ev.key === Qt.Key_Backspace || ev.key === Qt.Key_Delete) && !ed.readOnly) {
+        if (a !== b) f.remove(a, b)
+        else if (ev.key === Qt.Key_Backspace && at > 0) f.remove(at - 1, at)
+        else if (ev.key === Qt.Key_Delete && at < f.length) f.remove(at, at + 1)
+      }
+      ev.accepted = true
+    }
     if (ev.accepted) event.accepted = true
   }
 

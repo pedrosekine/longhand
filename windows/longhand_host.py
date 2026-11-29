@@ -109,8 +109,9 @@ def say(bridge, title: str, body: str, sound: str = "") -> None:
     `sound` (macOS): the bell `pomo` would have rung itself, rung as the
     notification's own sound, so macOS keeps it quiet in a Focus as it keeps
     the notification (2026-11-29: nothing else tells an app a Focus is on
-    without Apple's own entitlement, macos/usernotify.py). Not allowed to
-    notify, Longhand says it by osascript and rings it by afplay."""
+    without Apple's own entitlement, macos/usernotify.py). Not asked yet
+    whether it may notify, Longhand says it by osascript and rings it by
+    afplay; refused, it only rings it."""
     if MACOS:
         import threading
         notify = mac_module("notify")
@@ -119,8 +120,14 @@ def say(bridge, title: str, body: str, sound: str = "") -> None:
             notify.osascript_notify(title, body)
             if sound:
                 notify.ring(sound)
+
+        def refused() -> None:
+            # The person said no to Longhand's notifications: none comes as
+            # Script Editor's instead, but the bell still rings.
+            if sound:
+                notify.ring(sound)
         un = mac_module("usernotify")
-        if un.available() and un.post(title, body, sound=sound, otherwise=otherwise):
+        if un.available() and un.post(title, body, sound=sound, otherwise=otherwise, refused=refused):
             return
         threading.Thread(target=otherwise, daemon=True).start()
         return
@@ -141,6 +148,23 @@ def tell_running(message: dict) -> bool:
     sock.waitForBytesWritten(1000)
     sock.disconnectFromServer()
     return True
+
+
+def tell_running_mac(message: dict) -> bool:
+    """tell_running, without Qt: the running Longhand's Unix socket
+    (macos/notify.instance_name, which its QLocalServer listens on)."""
+    import socket
+    path = instance_name()
+    if not os.path.exists(path):
+        return False
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(1.0)
+            s.connect(path)
+            s.sendall((json.dumps(message) + "\n").encode("utf-8"))
+        return True
+    except OSError:
+        return False
 
 
 def to_console() -> None:
@@ -326,6 +350,21 @@ def main() -> int:
     else:
         asked = {"do": "summon", "payload": '{"shape":"alongside"}'}
 
+    # On a Mac a Longhand already running is told over its socket before
+    # anything of Qt's is made: a QGuiApplication is an app of its own to
+    # macOS, and `longhand quit` (or a second `longhand`) put a second
+    # Longhand in the Dock for a moment. Then, with none running, `longhand`
+    # from a terminal becomes Longhand.app (longhand_launch.through_app).
+    resident = not args.check
+    if MACOS and resident:
+        if asked is not None and tell_running_mac(asked):
+            return 0
+        if asked == {"do": "quit"}:
+            return 0                            # none was running
+        sys.path.insert(0, str(MACOS_DIR))
+        import longhand_launch
+        longhand_launch.through_app()           # returns only when it does not
+
     # The page restyles its controls; the native Windows style refuses that.
     os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
@@ -351,12 +390,13 @@ def main() -> int:
     app = QGuiApplication(sys.argv[:1])
     app.setApplicationName("Longhand")
     app.setQuitOnLastWindowClosed(False)       # the page put away is not Longhand gone
-    resident = not args.check
 
     if resident and asked is not None and tell_running(asked):
         return 0
     if asked == {"do": "quit"}:
         return 0                                # none was running
+    if MACOS:
+        cocoa.stay_awake()                     # no App Nap: the timer's minutes and bell on time
 
     import host_api                            # registers LonghandHost
     import qs_io  # noqa: F401                  (registers Quickshell.Io)
@@ -418,15 +458,11 @@ def main() -> int:
             bridge.summonRequested.emit(payload)
             QTimer.singleShot(200, come_forward)
         elif do == "toggle":
-            if MACOS:
-                import cocoa
-                cocoa.activate_app()
+            # On a Mac the overlay brings Longhand forward as it opens, and
+            # gives the keys back as it goes (shim/Quickshell/PanelWindow.qml).
             bridge.toggleRequested.emit(payload)
         elif do == "popup":
-            if MACOS:
-                import cocoa
-                cocoa.activate_app()
-            bridge.popupRequested.emit(payload)
+            bridge.popupRequested.emit(payload)      # a popup does the same (KeyboardPanel.qml)
         elif do == "notify":
             # `pomo` said something (a session ran out), as notify-send
             # says it on Omarchy: the tray says it here.
@@ -465,9 +501,15 @@ def main() -> int:
                 import hotkeys
 
             def pressed(action: str) -> None:
-                if MACOS:
+                # Only the page's window is brought forward here: the overlay
+                # and the popups bring Longhand forward as they open (and the
+                # overlay going leaves the keys where they were), and the
+                # timer's two keys open nothing, so they take nothing from
+                # the app being typed in (2026-11-29: each key made Longhand
+                # the app in front).
+                if MACOS and action == "alongside":
                     import cocoa
-                    cocoa.activate_app()
+                    cocoa.activate_app(to_stay=True)
                 bridge.act(action)
                 if action == "alongside":
                     QTimer.singleShot(200, come_forward)
