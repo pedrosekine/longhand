@@ -599,6 +599,18 @@ def linux_uv() -> str:
     return ""
 
 
+def windows_uv() -> str:
+    """uv on PATH, else where astral's installer puts it (~/.local/bin, as
+    install.ps1 asks; ~/.cargo/bin before uv 0.5)."""
+    found = shutil.which("uv")
+    if found:
+        return found
+    for folder in (pathlib.Path.home() / ".local" / "bin", pathlib.Path.home() / ".cargo" / "bin"):
+        if (folder / "uv.exe").is_file():
+            return str(folder / "uv.exe")
+    return ""
+
+
 # Said when there is no Python to make Longhand's from.
 GET_LINUX_PYTHON = ("Longhand needs Python 3.11 or newer. uv brings one of its own, for you alone:\n"
                     "  curl -LsSf https://astral.sh/uv/install.sh | sh\n"
@@ -805,7 +817,14 @@ def windows(args) -> int:
         add_tools(env)
         return doctor_summary(env)
     qt_note(scripts)
-    r = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "-e", str(ROOT / "windows")])
+    # uv first when it is here (install.ps1 brings it): it fetches PySide6
+    # several times faster than pip, as on macOS and Linux (2026-11-29:
+    # Windows alone used pip).
+    uv = windows_uv()
+    if uv:
+        r = subprocess.run([uv, "pip", "install", "--quiet", "--python", sys.executable, "-e", str(ROOT / "windows")])
+    else:
+        r = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "-e", str(ROOT / "windows")])
     if r.returncode != 0:
         print("pip install failed: Longhand's commands are not there")
         return r.returncode
@@ -1006,7 +1025,7 @@ def macos(args) -> int:
     # 3. ~/Applications/Longhand.app, LaunchAgent, and ~/.local/bin links
     sys.path.insert(0, str(ROOT / "macos"))
     import shortcuts
-    shortcuts.install(with_autostart=not args.no_autostart, with_path=not args.no_path)
+    shortcuts.install(with_autostart=not args.no_autostart, with_path=not args.no_path, path_note=False)
 
     # 4. Scaffold vault & agent prompts if vault already exists
     agent_install(cfg_path, sys.executable, env)

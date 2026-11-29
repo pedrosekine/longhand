@@ -254,6 +254,12 @@ def main() -> int:
     check("Downloads" in info.get("NSDownloadsFolderUsageDescription", "")
           and "Documents" in info.get("NSDocumentsFolderUsageDescription", ""),
           "shortcuts: Info.plist says why it asks for Downloads and Documents")
+    import tomllib
+    with open(ROOT / "macos" / "pyproject.toml", "rb") as f:
+        own_version = tomllib.load(f)["project"]["version"]
+    check(info.get("CFBundleShortVersionString") == mac_shortcuts.version()
+          and (mac_shortcuts.version() == own_version or (ROOT / "RELEASE").is_file()),
+          f"shortcuts: Info.plist's version is Longhand's ({info.get('CFBundleShortVersionString')}), not a fixed 0.1.0")
     types = {t for d in info.get("CFBundleDocumentTypes") or [] for t in d.get("LSItemContentTypes") or []}
     check({"com.adobe.pdf", "net.daringfireball.markdown"} <= types
           and all(d.get("LSHandlerRank") == "Alternate" for d in info.get("CFBundleDocumentTypes") or []),
@@ -365,7 +371,7 @@ def main() -> int:
         os.unlink(quit_sock)                            # gone, as a Longhand that quit is
     tq = threading.Thread(target=_quit_serve, daemon=True)
     tq.start()
-    rc_un = mac_shortcuts.uninstall()
+    rc_un = mac_shortcuts.uninstall(ask=False)
     tq.join(timeout=5)
     check(rc_un == 0 and not bundle.exists() and not agent_plist.exists() and not (tmp / "local-bin" / "longhand").exists(),
           "shortcuts: uninstall removes app bundle, LaunchAgent, and symlinks")

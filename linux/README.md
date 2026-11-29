@@ -149,6 +149,8 @@ sheet moves them in Hyprland, `plugin-page/hyprkeys.py`).
   look at first.
 - On an X11 session Qt needs `libxcb-cursor0` (Debian, Ubuntu) or
   `xcb-util-cursor` (Fedora, Arch), which PySide6 does not bring; Wayland
-  needs nothing more.
+  needs nothing more. Without it `longhand` says so before Qt starts, as a
+  notification too (an app menu launch has no terminal), and the doctor's
+  "display (X11)" row fails with the package manager's line.
 - The window's place is not kept between runs on Wayland (a program cannot
   set it there); on X11 it should be, not yet seen.

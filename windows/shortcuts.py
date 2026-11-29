@@ -490,11 +490,14 @@ def install(with_autostart: bool = True, out=None, with_path: bool = True) -> in
     return 0 if placed else 1
 
 
-def uninstall(out=None) -> int:
+def uninstall(out=None, ask: bool = True) -> int:
     say = (lambda line: print(line, file=out or sys.stdout, flush=True))
     if os.name != "nt":
         say("longhand uninstall is for Windows")
         return 2
+    upkeep = _upkeep()
+    if upkeep.declined("its Start menu entry, its start with the session and its commands", say, ask=ask):
+        return 1
     # The Longhand running goes first (what is typed is saved as it quits),
     # as on macOS: its icons by the clock and its keys with it.
     if quit_running():
@@ -509,7 +512,6 @@ def uninstall(out=None) -> int:
         set_autostart(False)
         say("no longer started with the session")
     remove_commands(say)
-    upkeep = _upkeep()
     upkeep.remove_agent_definitions(say)
     upkeep.say_left_behind(say)
     return 0

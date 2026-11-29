@@ -434,6 +434,25 @@ DOCUMENT_TYPES = [
 ]
 
 
+def version() -> str:
+    """Longhand's version, for Info.plist (Finder's Get Info, About): the
+    release a one-line install fetched (RELEASE's tag), else this folder's
+    pyproject.toml. It was "0.1.0" whatever was installed (2026-11-29)."""
+    try:
+        for line in (REPO / "RELEASE").read_text(encoding="utf-8").splitlines():
+            tag = line[4:].strip().lstrip("v") if line.startswith("tag=") else ""
+            if tag[:1].isdigit():
+                return tag
+    except OSError:
+        pass
+    try:
+        import tomllib
+        with open(REPO / "macos" / "pyproject.toml", "rb") as f:
+            return str(tomllib.load(f)["project"]["version"])
+    except (OSError, KeyError, ValueError):
+        return "0.1.0"
+
+
 def write_app_bundle() -> Path:
     """Create or update `~/Applications/Longhand.app`."""
     bundle = app_path()
@@ -450,8 +469,8 @@ def write_app_bundle() -> Path:
         "CFBundleName": APP_NAME,
         "CFBundleDisplayName": APP_NAME,
         "CFBundleIdentifier": BUNDLE_ID,
-        "CFBundleVersion": "0.1.0",
-        "CFBundleShortVersionString": "0.1.0",
+        "CFBundleVersion": version(),
+        "CFBundleShortVersionString": version(),
         "CFBundlePackageType": "APPL",
         "CFBundleExecutable": APP_NAME,
         "CFBundleIconFile": "longhand.icns",
@@ -583,8 +602,12 @@ def autostart() -> str:
         return ""
 
 
-def place_commands(say) -> bool:
-    """Symlink the six commands from Longhand's venv into ~/.local/bin."""
+def place_commands(say, path_note: bool = True) -> bool:
+    """Symlink the six commands from Longhand's venv into ~/.local/bin,
+    said in one line naming those linked now. `path_note`: say when
+    ~/.local/bin is not on the PATH the person's terminal had
+    (LONGHAND_PATH_BEFORE, from install.sh; tools/install says it in its
+    last block instead)."""
     scripts = Path(sys.executable).parent
     folder = bin_dir()
     unmade = [name for name in COMMANDS if not (scripts / name).is_file()]
@@ -600,16 +623,16 @@ def place_commands(say) -> bool:
             continue
         src, dst = scripts / name, folder / name
         if dst.is_symlink() and dst.resolve() == src.resolve():
-            placed.append(name)
-            continue
+            continue                            # there already: nothing to say on a second install
         if dst.is_symlink() or dst.exists():
             dst.unlink()
         dst.symlink_to(src)
         placed.append(name)
     if placed:
         say(f"commands → {folder} ({', '.join(placed)})")
-    path_entries = [os.path.normpath(os.path.expanduser(p)) for p in os.environ.get("PATH", "").split(":") if p]
-    if os.path.normpath(str(folder)) not in path_entries:
+    path = os.environ.get("LONGHAND_PATH_BEFORE") or os.environ.get("PATH", "")
+    path_entries = [os.path.normpath(os.path.expanduser(p)) for p in path.split(":") if p]
+    if path_note and os.path.normpath(str(folder)) not in path_entries:
         say(f'note: add {folder} to PATH in ~/.zshrc:  export PATH="$HOME/.local/bin:$PATH"')
     return True
 
@@ -634,13 +657,13 @@ def reachable(name: str) -> str:
     return ""
 
 
-def install(with_autostart: bool = True, out=None, with_path: bool = True) -> int:
+def install(with_autostart: bool = True, out=None, with_path: bool = True, path_note: bool = True) -> int:
     say = lambda line: print(line, file=out or sys.stdout, flush=True)
     if sys.platform != "darwin" and not os.environ.get("LONGHAND_APPS_DIR"):
         say("longhand install (macos) is for macOS")
         return 2
     if with_path:
-        place_commands(say)
+        place_commands(say, path_note=path_note)
     else:
         remove_commands(say)
         say(f"commands → not linked (--no-path): they are in {Path(sys.executable).parent}")
@@ -659,6 +682,9 @@ def uninstall(out=None, ask: bool = True) -> int:
     if sys.platform != "darwin" and not os.environ.get("LONGHAND_APPS_DIR"):
         say("longhand uninstall (macos) is for macOS")
         return 2
+    upkeep = _upkeep()
+    if upkeep.declined("Longhand.app, its start at login and its commands", say, ask=ask):
+        return 1
     # The Longhand running goes first (what is typed is saved as it quits),
     # then what starts it at login, then the app it runs from.
     if quit_running():
@@ -673,7 +699,6 @@ def uninstall(out=None, ask: bool = True) -> int:
     remove_commands(say)
     # The agent's definitions, and what is left said, as on Windows and
     # Omarchy (tools/upkeep.py, 2026-11-29).
-    upkeep = _upkeep()
     upkeep.remove_agent_definitions(say)
     upkeep.say_left_behind(say, ask=ask)            # a release copy: its size, and asked whether to remove it
     return 0

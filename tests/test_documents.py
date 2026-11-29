@@ -278,7 +278,9 @@ def main() -> int:
     check(by.get("hfpi", {}).get("name", "").endswith(" Ethnographic Methods.pdf"), "…or by its title when it has one")
     check(by.get("dtm", {}).get("name", "").endswith(" DTM week2 reading.pdf"), "…else by its file name, made readable")
     shown = json.dumps(out) + (state / "longhand" / "inbox.json").read_text() + (state / "longhand" / "proposals.json").read_text()
-    check(not any(w in shown for w in ("Rechnung", "Meldezettel", "998877", "4711")),
+    # The numbers as the names have them: bare digits like 4711 turn up in
+    # a timestamp or an id now and then (macOS CI, 2026-11-29).
+    check(not any(w in shown for w in ("Rechnung", "Meldezettel", "ID_998877", "2026_4711")),
           "an invoice and an ID are never listed, named or remembered")
     check(not any(w in shown for w in ("SEPA", "Lastschrift", "scan_0042", "DE89")),
           "…nor, downloaded in class, a SEPA mandate (by its name) or a page with an IBAN (by its contents)")

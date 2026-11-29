@@ -173,7 +173,7 @@ def main() -> int:
     t = threading.Thread(target=running, daemon=True)
     t.start()
     out = io.StringIO()
-    code = ld.uninstall(out=out, scripts=scripts)
+    code = ld.uninstall(out=out, scripts=scripts, ask=False)
     t.join(5)
     said = out.getvalue()
     check(heard and json.loads(heard[0]) == {"do": "quit"} and "quit the Longhand running" in said,
@@ -296,7 +296,7 @@ def main() -> int:
                        capture_output=True, text=True)
     check(any(l.startswith("ok") and "with the session" in l and "sway starts what its config says" in l
               for l in r.stdout.splitlines()), "…on Sway, which reads no autostart entry, the exec line it needs")
-    ld.uninstall(out=io.StringIO(), scripts=scripts)
+    ld.uninstall(out=io.StringIO(), scripts=scripts, ask=False)
 
     # tools/install: how the venv is made.
     install = load_install()
@@ -356,7 +356,77 @@ def main() -> int:
     check("Longhand is installed, from this copy." in last and "Open it: the app menu" in said and f"{longhand} toggle" in said
           and last[-1].startswith("Update: longhand update · Remove: longhand uninstall") and "[y/N]" not in said,
           f"…and it ends on the block: how to open it and bind its keys, asking nothing off a terminal ({last[-1]})")
-    ld.uninstall(out=io.StringIO(), scripts=scripts)
+    ld.uninstall(out=io.StringIO(), scripts=scripts, ask=False)
+
+    # Qt's X11 library, looked for before Qt (2026-11-29): an app menu
+    # launch on X11 without it died with nothing shown.
+    def missing(name):
+        raise OSError(f"{name}: cannot open shared object file")
+    x11 = {"DISPLAY": ":0"}
+    check(ld.x11_wanted(x11) and not ld.x11_wanted({"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0"})
+          and not ld.x11_wanted({"DISPLAY": ":0", "QT_QPA_PLATFORM": "offscreen"})
+          and ld.x11_wanted({"WAYLAND_DISPLAY": "w", "QT_QPA_PLATFORM": "xcb"}) and not ld.x11_wanted({}),
+          "X11 is what Qt takes: QT_QPA_PLATFORM's first choice, else a DISPLAY with no Wayland session")
+    problem = ld.display_problem(x11, loads=missing)
+    check("libxcb-cursor.so.0" in problem and ("sudo " in problem or "package manager" in problem),
+          f"…without libxcb-cursor, what is missing and the line that adds it ({problem})")
+    check(ld.display_problem(x11, loads=lambda name: None) == ""
+          and ld.display_problem({"WAYLAND_DISPLAY": "w"}, loads=missing) == "",
+          "…nothing said when it loads, or on Wayland, which does not need it")
+
+    # Uninstall asks first from a terminal, on every system (upkeep.declined).
+    import importlib.util as iu
+    spec = iu.spec_from_file_location("longhand_upkeep_test", ROOT / "tools" / "upkeep.py")
+    upkeep = iu.module_from_spec(spec)
+    spec.loader.exec_module(upkeep)
+
+    class Tty(io.StringIO):
+        def isatty(self):
+            return True
+    real_stdin = sys.stdin
+    said_lines = []
+    try:
+        sys.stdin = Tty("n\n")
+        with contextlib.redirect_stdout(io.StringIO()) as asked:
+            no = upkeep.declined("its commands", said_lines.append)
+        sys.stdin = Tty("y\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            yes = upkeep.declined("its commands", said_lines.append)
+        sys.stdin = Tty("")
+        with contextlib.redirect_stdout(io.StringIO()):
+            eof = upkeep.declined("its commands", said_lines.append)
+        sys.stdin = Tty("n\n")
+        unasked = upkeep.declined("its commands", said_lines.append, ask=False)
+        sys.stdin = io.StringIO("n\n")
+        piped = upkeep.declined("its commands", said_lines.append)
+    finally:
+        sys.stdin = real_stdin
+    check(no and eof and not yes and "[y/N]" in asked.getvalue() and said_lines == ["nothing removed", "nothing removed"],
+          "uninstall from a terminal asks once: no (or nothing) removes nothing, and says so; y goes on")
+    check(not unasked and not piped, "…--yes, or no terminal, is not asked")
+    scripts2 = fake_venv(tmp / "again")
+    ld.install(out=io.StringIO(), scripts=scripts2)
+    try:
+        sys.stdin = Tty("n\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = ld.uninstall(out=out, scripts=scripts2)
+    finally:
+        sys.stdin = real_stdin
+    check(code == 1 and ld.ours(ld.entry_path()) and "nothing removed" in out.getvalue(),
+          f"…this desktop's uninstall, answered no, leaves the app menu's entry ({code})")
+    ld.uninstall(out=io.StringIO(), scripts=scripts2, ask=False)
+    check(not ld.ours(ld.entry_path()), "…and with --yes it goes")
+
+    # The same words on every system (2026-11-29): `longhand doctor` here
+    # too, `longhand tools` on Omarchy, and Linux's help not Windows'.
+    host_help = subprocess.run([sys.executable, str(ROOT / "windows" / "longhand_host.py"), "--help"],
+                               capture_output=True, text=True).stdout
+    omarchy_help = subprocess.run([sys.executable, str(ROOT / "cli" / "longhand"), "--help"],
+                                  capture_output=True, text=True).stdout
+    check("doctor" in host_help and "tools" in host_help and "app menu" in host_help and "Start menu" not in host_help,
+          "the host's longhand has doctor and tools, and Linux's help says the app menu, not the Start menu")
+    check("doctor" in omarchy_help and "tools" in omarchy_help, "Omarchy's longhand has doctor and tools too")
 
     print("PASS" if failures == 0 else f"{failures} FAILED")
     return 1 if failures else 0

@@ -24,7 +24,16 @@
 var onWindows = typeof Qt !== "undefined" && Qt.platform.os === "windows"
 var onMac = typeof Qt !== "undefined" && Qt.platform.os === "osx"
 // What keeps the six keys that reach the page from outside it, by name.
+// On Linux without Omarchy the page says the desktop's (useDesktop).
 var systemName = onWindows ? "Windows" : onMac ? "macOS" : "Hyprland"
+// The Linux host's desktop (LONGHAND_DESKTOP: gnome, kde, sway, hyprland,
+// other), told by Page.qml at its start; "" under Omarchy's shell.
+var desktop = ""
+function useDesktop(name) {
+  desktop = name || ""
+  if (desktop === "") return
+  systemName = ({ gnome: "GNOME", kde: "KDE", sway: "Sway", hyprland: "Hyprland" })[desktop] || "your desktop"
+}
 
 // Where an action works. "any" is everywhere in the page; the typing ones
 // are where a bare letter has to stay a letter.
