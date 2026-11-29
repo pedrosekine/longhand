@@ -200,9 +200,9 @@ def is_stand_in(w) -> bool:
     return w["bounds"][2] >= 400 and w["bounds"][3] >= 300      # the one big window of ours on screen
 
 
-# Who shows `choose folder` for osascript: osascript itself on the macOS
-# versions seen so far; the panel service when the panel is drawn out of
-# process. Any of these, new since the picker started, counts.
+# Who shows the open panel for osascript: osascript itself (CI's macOS,
+# 2026-11-29); the panel service, were the panel drawn out of process. Any
+# of these, new since the picker started, counts.
 MAC_DIALOG_OWNERS = {"osascript", "Open and Save Panel Service", "System Events", "Script Editor"}
 
 

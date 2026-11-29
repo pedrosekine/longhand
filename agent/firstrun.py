@@ -553,7 +553,7 @@ MAC_PICK_LEVEL = 102          # one above the overlay's (macos/cocoa.py, NSPopUp
 
 def pick_command(platform: str | None = None, env: dict | None = None) -> list[str]:
     """The system's own folder picker, run as a program of its own: a Mac's
-    `choose folder`, Windows' folder dialog through PowerShell (PowerShell 7
+    open panel (osascript), Windows' folder dialog through PowerShell (PowerShell 7
     when it is there, whose dialog is Explorer's; owned by a form kept on
     top, so it is not behind Longhand's overlay). [] where there is none:
     on Linux the path is typed. A program rather than Qt Quick's
