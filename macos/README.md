@@ -8,8 +8,19 @@ load directly from the repo.
 
 ## Install and run
 
-Needs macOS 13+ (Apple Silicon or Intel), git and uv (which brings Python
-3.13; macOS's built-in `/usr/bin/python3` is 3.9):
+Needs macOS 13+ (Apple Silicon or Intel). In Terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/pedrosekine/longhand/main/install.sh | sh
+```
+
+That is all (2026-11-29): it gets uv when it is not there (which brings
+Python 3.13; macOS's built-in `/usr/bin/python3` is 3.9 and is never
+asked), fetches the newest release of Longhand into
+`~/.local/share/longhand/app`, and runs its `tools/install` (below). The
+same line again, or `longhand update`, moves to the newest release.
+
+From a clone instead (to work on Longhand), with git and uv:
 
 ```bash
 xcode-select --install                                # git
@@ -56,7 +67,7 @@ longhand timer                               # timer popup under the menu bar
 longhand deadlines                           # deadlines popup under the menu bar
 longhand quit                                # save and quit Longhand
 longhand install [--no-autostart] [--no-path]
-longhand update                              # git pull, the install again, Longhand quit and started again
+longhand update                              # the newest release (a git pull in a clone), the install again, Longhand quit and started again
 longhand uninstall                           # says what it leaves: the notes, the config, the state, .venv, the repo
 longhand-doctor                              # check config, vault, CLIs, models (and agy's sign-in in the Keychain), app bundle, optional tools
 ```

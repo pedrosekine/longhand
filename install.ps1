@@ -1,0 +1,343 @@
+# Longhand's one-line install on Windows (2026-11-29; docs/install.md), in PowerShell:
+#
+#   irm https://raw.githubusercontent.com/pedrosekine/longhand/main/install.ps1 | iex
+#
+# The same as install.sh on macOS and Linux: the newest release of Longhand
+# (a tag's source, as a .zip) into %LOCALAPPDATA%\Longhand\app, then that
+# copy's tools\install, run by a Python of uv's own (uv installed first when
+# it is not here, by astral's installer), which does the rest as it does
+# from a clone and opens the page. Run again, it is the update: the Longhand
+# running quit (Windows will not rename a folder a running program is in),
+# the newest release put in place of the copy there (that copy's .venv moved
+# into it, so Qt is not fetched again; the copy before kept as app.old), and
+# the install again. `longhand update` on a release copy starts this in a
+# PowerShell window of its own.
+#
+# Set to change what it does:
+#   $env:LONGHAND_HOME     where the copy goes (default: %LOCALAPPDATA%\Longhand\app)
+#   $env:LONGHAND_VERSION  a release's tag (v0.1.0) instead of the newest
+#   $env:LONGHAND_TARBALL  a .zip to install instead, a URL or a file (tests, CI)
+# Run as a file, its arguments go to tools\install:
+#   powershell -ExecutionPolicy Bypass -File install.ps1 --vault C:\Notes
+#
+# ASCII only: Windows PowerShell 5.1 reads a file without a byte-order mark
+# in the ANSI code page. Everything is in one script block, so `irm | iex`
+# never ends the person's PowerShell: an error is said and the block
+# returns; run as a file (-File), it then exits with 1.
+
+& {
+    $ErrorActionPreference = 'Stop'
+    $ProgressPreference = 'SilentlyContinue'      # Windows PowerShell's progress bar slows a download many times over
+    $asFile = [bool]$PSCommandPath
+    $passed = @($args)
+    $repo = 'pedrosekine/longhand'
+    $fromClone = "https://github.com/$repo#from-a-copy-of-the-repo-to-work-on-longhand"
+
+    function Say([string]$line) { Write-Host $line }
+    function Fail([string]$why) { throw $why }
+    function Full([string]$path) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($path) }
+    function Here([string]$path) { Test-Path -LiteralPath $path }
+
+    # A program, what it writes to stderr left as it is: Windows PowerShell
+    # makes that into errors when its own stderr is redirected (CI, a log),
+    # which 'Stop' would make fatal. $LASTEXITCODE is its exit code.
+    function Run([string]$exe, [object[]]$argv) {
+        $ErrorActionPreference = 'Continue'
+        & $exe @argv
+    }
+
+    # A folder renamed, tried again for a few seconds: what scans a folder
+    # just written (an antivirus, the search indexer) can hold it a moment.
+    function MoveDir([string]$from, [string]$to) {
+        for ($try = 1; ; $try++) {
+            try {
+                Move-Item -LiteralPath $from -Destination $to
+                return
+            } catch {
+                if ($try -ge 5) { throw }
+                Start-Sleep -Seconds 1
+            }
+        }
+    }
+
+    # A Python that runs and is 3.11 or newer.
+    function PythonOk([string]$py) {
+        if (-not $py -or -not (Here $py)) { return $false }
+        try {
+            $null = Run $py @('-c', 'import sys; sys.exit(sys.version_info < (3, 11))')
+            return ($LASTEXITCODE -eq 0)
+        } catch {
+            return $false
+        }
+    }
+
+    # uv on PATH, else where astral's installer puts it, which this
+    # PowerShell's PATH lacks when it was installed just now.
+    function FindUv {
+        $cmd = Get-Command uv -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($cmd) { return $cmd.Source }
+        $places = @()
+        if ($env:XDG_BIN_HOME) { $places += $env:XDG_BIN_HOME }
+        if ($env:USERPROFILE) { $places += (Join-Path $env:USERPROFILE '.local\bin'), (Join-Path $env:USERPROFILE '.cargo\bin') }
+        $places += (Join-Path $HOME '.local\bin'), (Join-Path $HOME '.cargo\bin')
+        foreach ($place in $places) {
+            $exe = Join-Path $place 'uv.exe'
+            if (Here $exe) { return $exe }
+        }
+        return ''
+    }
+
+    # The Longhand running from the copy asked to quit (what is typed is
+    # saved as it quits), as tools/upkeep.py quit_running does on Windows;
+    # then every program running from the copy waited for, since Windows
+    # will not move a folder one of them is in. Whether one was running.
+    function StopLonghand([string]$app) {
+        $ran = $false
+        $py = Join-Path $app '.venv\Scripts\python.exe'
+        if (Here $py) {
+            $code = 'import sys; sys.path.insert(0, sys.argv[1]); import shortcuts; sys.exit(0 if shortcuts.quit_running() else 3)'
+            try {
+                $null = Run $py @('-c', $code, (Join-Path $app 'windows'))
+                $ran = ($LASTEXITCODE -eq 0)
+            } catch {
+                $ran = $false
+            }
+        }
+        $inside = $app.TrimEnd('\') + '\'
+        $until = (Get-Date).AddSeconds(30)
+        while ($true) {
+            $left = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+                $path = $null
+                try { $path = $_.Path } catch { }
+                $path -and $path.StartsWith($inside, [StringComparison]::OrdinalIgnoreCase) })
+            if ($left.Count -eq 0) { break }
+            if ((Get-Date) -gt $until) {
+                $names = ($left | ForEach-Object { $_.ProcessName } | Sort-Object -Unique) -join ', '
+                Fail "Longhand is still running from $app ($names): quit it (its icon by the clock, then Quit), then run this again. Nothing changed."
+            }
+            Start-Sleep -Milliseconds 500
+        }
+        return $ran
+    }
+
+    $app = ''
+    $work = ''
+    $new = ''
+    $swapped = $false
+    $failed = $false
+    $saved = @{}
+    $outEncoding = $null
+    try {
+        # What Python and uv print is UTF-8 (tools\install says so whatever
+        # the console's code page): read as such, so a path with an accent
+        # in it comes through whole.
+        try {
+            $outEncoding = [Console]::OutputEncoding
+            [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
+        } catch {
+            $outEncoding = $null
+        }
+        # GitHub answers TLS 1.2 only; Windows PowerShell 5.1 may offer less.
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
+        # Where: Longhand's own folder in LocalAppData (not roamed), app\ in
+        # it, with room beside it for app.old and a swap's temporary folder,
+        # all on one volume, so each move is a rename.
+        if ($env:LONGHAND_HOME) {
+            $app = Full $env:LONGHAND_HOME
+        } elseif ($env:LOCALAPPDATA) {
+            $app = Join-Path $env:LOCALAPPDATA 'Longhand\app'
+        } else {
+            Fail 'LOCALAPPDATA is not set: set LONGHAND_HOME to the folder Longhand goes in'
+        }
+        $app = $app.TrimEnd('\', '/')
+        $old = "$app.old"
+        if (Here (Join-Path $app '.git')) {
+            Fail "$app is a git checkout of Longhand: 'longhand update' there updates it (a git pull). Nothing changed."
+        }
+        $oldTag = ''
+        $releaseFile = Join-Path $app 'RELEASE'
+        if (Test-Path -LiteralPath $releaseFile -PathType Leaf) {
+            foreach ($line in [IO.File]::ReadAllLines($releaseFile)) {
+                if ($line.StartsWith('tag=')) { $oldTag = $line.Substring(4).Trim(); break }
+            }
+        } elseif ((Test-Path -LiteralPath $app -PathType Container) -and @(Get-ChildItem -LiteralPath $app -Force).Count -gt 0) {
+            Fail "$app holds something that is not a copy of Longhand's (no RELEASE file in it): empty it, or set LONGHAND_HOME to another folder. Nothing changed."
+        }
+
+        $parent = Split-Path -Parent $app
+        New-Item -ItemType Directory -Force -Path $parent | Out-Null
+        $work = Join-Path $parent ('.longhand-new.' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        New-Item -ItemType Directory -Path $work | Out-Null
+
+        # Which release.
+        $tag = "$env:LONGHAND_VERSION"
+        $tarball = "$env:LONGHAND_TARBALL"
+        if ($tarball) {
+            if ($tarball -notmatch '://') { $tarball = Full $tarball }
+            $source = $tarball
+        } else {
+            if (-not $tag) {
+                try {
+                    $answer = Invoke-WebRequest -UseBasicParsing -Uri "https://api.github.com/repos/$repo/releases/latest" `
+                        -Headers @{ Accept = 'application/vnd.github+json' }
+                    $tag = "$(($answer.Content | ConvertFrom-Json).tag_name)"
+                } catch {
+                    $status = 0
+                    if ($_.Exception.Response) { try { $status = [int]$_.Exception.Response.StatusCode } catch { $status = 0 } }
+                    if ($status -eq 404) {
+                        Fail "Longhand has no release yet, so there is nothing to install this way. For now, install it from a copy of the repo: $fromClone"
+                    }
+                    Fail "GitHub did not say which release of Longhand is the newest ($($_.Exception.Message)): try again in a moment, or name one (`$env:LONGHAND_VERSION = 'v0.1.0'). Nothing changed."
+                }
+                if (-not $tag) { Fail "GitHub's answer named no release: try again in a moment, or name one (`$env:LONGHAND_VERSION = 'v0.1.0'). Nothing changed." }
+            }
+            $source = "https://github.com/$repo/archive/refs/tags/$tag.zip"
+        }
+
+        $again = (-not $tarball) -and $oldTag -and ($tag -eq $oldTag)
+        if ($again) {
+            Say "Longhand $tag is in $app already, the newest: the install runs again all the same"
+        } else {
+            Say "installing Longhand $(if ($tag) { $tag } else { "from $source" }) into $app"
+            Say "fetching $source"
+            # Expand-Archive in Windows PowerShell 5.1 takes only a name ending in .zip.
+            $zip = Join-Path $work 'release.zip'
+            if ($source -match '://') {
+                try {
+                    Invoke-WebRequest -UseBasicParsing -Uri $source -OutFile $zip
+                } catch {
+                    Fail "could not fetch $source ($($_.Exception.Message); the releases: https://github.com/$repo/releases). Nothing changed."
+                }
+            } else {
+                if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { Fail "no file $source. Nothing changed." }
+                Copy-Item -LiteralPath $source -Destination $zip
+            }
+            $unpacked = Join-Path $work 'x'
+            try {
+                Expand-Archive -LiteralPath $zip -DestinationPath $unpacked | Out-Null
+            } catch {
+                Fail "$source did not unpack (not a .zip, or cut short). Nothing changed."
+            }
+            # The one folder at the top (GitHub names it longhand-<tag without v>).
+            $tops = @(Get-ChildItem -LiteralPath $unpacked -Force)
+            if ($tops.Count -ne 1 -or -not $tops[0].PSIsContainer -or
+                -not (Test-Path -LiteralPath (Join-Path $tops[0].FullName 'tools\install') -PathType Leaf)) {
+                Fail "$source is not a release of Longhand's (no single folder with tools\install in it). Nothing changed."
+            }
+            $new = $tops[0].FullName
+            if (-not $tag) { $tag = $tops[0].Name }
+            [IO.File]::WriteAllText((Join-Path $new 'RELEASE'), "tag=$tag`nsource=$source`n", (New-Object Text.UTF8Encoding $false))
+        }
+
+        # Nothing of the copy's may run while it is moved, or while pip
+        # replaces its launchers.
+        $wasRunning = $false
+        if (Here $app) { $wasRunning = StopLonghand $app }
+
+        if (-not $again) {
+            # The copy's Python, Qt and all, goes into the new one: after the
+            # swap it is at the same path, so its own paths, the editable
+            # install and the launchers that name it stay right.
+            if (Here (Join-Path $app '.venv')) {
+                MoveDir (Join-Path $app '.venv') (Join-Path $new '.venv')
+            }
+            # The swap: the copy there becomes app.old (the one before it
+            # goes), the new one app. A move that fails puts the old one back.
+            if ((Here $app) -and -not (Here $releaseFile)) {
+                Remove-Item -LiteralPath $app       # empty (anything else was refused above): nothing to keep
+            }
+            if (Here $old) { MoveDir $old (Join-Path $work 'older') }
+            $hadOld = Here $app
+            if ($hadOld) {
+                try {
+                    MoveDir $app $old
+                } catch {
+                    Fail "$app could not be moved aside ($($_.Exception.Message)): is a program from it still open? Quit Longhand (its icon by the clock, then Quit), then run this again. Nothing changed."
+                }
+            }
+            try {
+                MoveDir $new $app
+            } catch {
+                if ($hadOld) { MoveDir $old $app }
+                Fail "the new copy could not be put in $app ($($_.Exception.Message)): the copy there is as it was"
+            }
+            $swapped = $true
+            if ($oldTag) { Say "Longhand $tag in place of $oldTag (that copy kept as $old)" }
+        }
+
+        # The Python tools\install runs on: the copy's own (an update:
+        # nothing fetched), else uv's. tools\install refuses the Microsoft
+        # Store's Python and one older than 3.11; uv's lives under
+        # AppData\Roaming\uv\python and is neither.
+        $py = Join-Path $app '.venv\Scripts\python.exe'
+        if (-not (PythonOk $py)) {
+            $uv = FindUv
+            if (-not $uv) {
+                Say "uv is not here: installing it (astral's installer, https://astral.sh/uv), which brings the Python Longhand runs on, for you alone"
+                # In a PowerShell of its own, so its own `exit` ends only that one.
+                $self = (Get-Process -Id $PID).Path
+                Run $self @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://astral.sh/uv/install.ps1 | iex')
+                $uv = FindUv
+                if (-not $uv) { Fail 'uv was not installed (what its installer said is above): install it, then this again' }
+            }
+            Say "Python 3.13, uv's own"
+            foreach ($name in 'UV_PYTHON_PREFERENCE', 'UV_PYTHON_INSTALL_BIN') {
+                $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+            }
+            $env:UV_PYTHON_PREFERENCE = 'only-managed'      # not one of the system's, nor the Store's
+            $env:UV_PYTHON_INSTALL_BIN = '0'                # no python3.13.exe of its own put in ~\.local\bin
+            Run $uv @('python', 'install', '3.13')
+            if ($LASTEXITCODE) { Fail "uv did not install Python 3.13 (what it said is above): '$uv python install 3.13', then this again" }
+            $py = "$(Run $uv @('python', 'find', '--system', '3.13'))".Trim()
+            if (-not (PythonOk $py)) { Fail "uv's Python 3.13 is not there ($py): '$uv python install 3.13', then this again" }
+        }
+
+        Say ''
+        Run $py (@((Join-Path $app 'tools\install')) + $passed)
+        $rc = $LASTEXITCODE
+        if ($rc) {
+            $failed = $true
+            Say ''
+            Say 'the install did not end well: what it said is above (the doctor''s last).'
+            if ($swapped -and $oldTag) { Say "The copy before ($oldTag) is in $old." }
+        }
+        # Longhand again where it was running, when the install was told
+        # not to open it (`longhand update` asks so, and says it was running).
+        if (($wasRunning -or $env:LONGHAND_START_AFTER -eq '1') -and ($passed -contains '--no-open')) {
+            $exe = Join-Path $app '.venv\Scripts\longhand.exe'
+            if (Here $exe) {
+                Start-Process -FilePath $exe -ArgumentList '--tray'
+                Say 'Longhand started again (by the clock)'
+            }
+        }
+        if ($env:LONGHAND_PAUSE_AT_END -eq '1') {
+            if ($swapped -and $oldTag) { Say "`nLonghand updated: $oldTag -> $tag" }
+            elseif ($again) { Say "`nLonghand was up to date ($tag); the install ran again all the same" }
+        }
+    } catch {
+        $failed = $true
+        Write-Host "longhand install: $($_.Exception.Message)" -ForegroundColor Red
+    } finally {
+        # A run that stopped before the swap leaves the copy as it was.
+        if (-not $swapped -and $app) {
+            try {
+                if ($new -and (Here (Join-Path $new '.venv')) -and (Here $app) -and -not (Here (Join-Path $app '.venv'))) {
+                    MoveDir (Join-Path $new '.venv') (Join-Path $app '.venv')
+                }
+                if ($work -and (Here (Join-Path $work 'older')) -and -not (Here "$app.old")) {
+                    MoveDir (Join-Path $work 'older') "$app.old"
+                }
+            } catch {
+                Write-Host "longhand install: $($_.Exception.Message)" -ForegroundColor Red
+            }
+        }
+        if ($work -and (Here $work)) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+        foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
+        if ($outEncoding) { try { [Console]::OutputEncoding = $outEncoding } catch { } }
+    }
+    if ($env:LONGHAND_PAUSE_AT_END -eq '1') {
+        try { $null = Read-Host 'Press Enter to close this window' } catch { }
+    }
+    if ($failed -and $asFile) { exit 1 }
+} @args

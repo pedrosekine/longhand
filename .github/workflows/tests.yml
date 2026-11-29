@@ -19,6 +19,15 @@
 # `longhand uninstall --yes`, checking what it leaves. On Arch a step after
 # the suite; on Windows and macOS a part of its own beside the others
 # (`install`).
+#
+# And the one-line install (install.sh, install.ps1; 2026-11-29) as README
+# → Install has it, from `git archive HEAD` in place of a release
+# (LONGHAND_TARBALL) and into a home of its own, run twice: the second time
+# the update (the swap, the copy's .venv kept, app.old), by `longhand
+# update` where it can be. On Arch (Omarchy's way, under dash), Ubuntu (the
+# PySide6 host; its sh is dash), macOS and Windows (Windows PowerShell,
+# then pwsh). Where uv is needed it comes from astral's installer, as for a
+# newcomer.
 name: tests
 
 on:
@@ -50,7 +59,7 @@ jobs:
         run: >
           pacman -Syu --noconfirm --needed
           git python python-pyqt6 qt6-declarative qt6-svg
-          gitleaks poppler nodejs ttf-dejavu
+          gitleaks poppler nodejs ttf-dejavu dash
       - uses: actions/checkout@v4
       - name: The offscreen suite
         env:
@@ -91,6 +100,27 @@ jobs:
           test ! -e "$HOME/.config/omarchy/plugins/longhand.page" && test ! -e "$HOME/.local/share/applications/longhand.desktop"
           ! grep -q longhand "$HOME/.config/omarchy/shell.json"
           grep -q "left as they are" "$t/uninstall.log"
+      - name: The one-line install, and `longhand update` on its copy
+        shell: bash
+        env:
+          LANG: C.UTF-8
+          LONGHAND_SKIP_SHELL_CHECK: "1"
+        run: |
+          set -euo pipefail
+          t="$RUNNER_TEMP/oneline"
+          mkdir -p "$t"
+          git -C "$GITHUB_WORKSPACE" archive --format=tar.gz --prefix=longhand-ci/ -o "$t/release.tar.gz" HEAD
+          export HOME="$t/home" LONGHAND_TARBALL="$t/release.tar.gz"
+          mkdir -p "$HOME/.config/omarchy"
+          echo '{"plugins":[],"bar":{"layout":{"left":[],"centerEnd":[],"right":[]}}}' > "$HOME/.config/omarchy/shell.json"
+          app="$HOME/.local/share/longhand/app"
+          LONGHAND_VERSION=v0.0.1-ci dash "$GITHUB_WORKSPACE/install.sh" < /dev/null
+          grep -qx 'tag=v0.0.1-ci' "$app/RELEASE"
+          test "$(readlink -f "$HOME/.local/bin/longhand")" = "$app/cli/longhand"
+          mkdir -p "$app/.venv" && touch "$app/.venv/kept"
+          LONGHAND_VERSION=v0.0.2-ci "$HOME/.local/bin/longhand" update < /dev/null | tee "$t/update.log"
+          grep -q "Longhand updated: v0.0.1-ci .* v0.0.2-ci" "$t/update.log"
+          grep -qx 'tag=v0.0.2-ci' "$app/RELEASE" && test -f "$app/.venv/kept" && grep -qx 'tag=v0.0.1-ci' "$app.old/RELEASE"
 
   linux-desktop:
     # Linux without Omarchy (linux/README.md, 2026-11-29): the host macOS
@@ -128,6 +158,27 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           LANG: C.UTF-8
         run: PATH="$PWD/.venv/bin:$PATH" .venv/bin/python -u tests/page/run.py --host qt --smoke
+      # The one line as a newcomer on Ubuntu runs it: no omarchy-shell, so
+      # uv (from astral) and its Python, the venv, PySide6, `longhand
+      # install`; Ubuntu's sh is dash. Then `longhand update` on the copy.
+      - name: The one-line install, and `longhand update` on its copy
+        env:
+          LANG: C.UTF-8
+        run: |
+          set -euo pipefail
+          t="$RUNNER_TEMP/oneline"
+          mkdir -p "$t/home"
+          git archive --format=tar.gz --prefix=longhand-ci/ -o "$t/release.tar.gz" HEAD
+          export HOME="$t/home" LONGHAND_TARBALL="$t/release.tar.gz"
+          unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME
+          app="$HOME/.local/share/longhand/app"
+          LONGHAND_VERSION=v0.0.1-ci sh "$GITHUB_WORKSPACE/install.sh" < /dev/null
+          grep -qx 'tag=v0.0.1-ci' "$app/RELEASE"
+          test -x "$app/.venv/bin/longhand" && test -f "$HOME/.local/share/applications/longhand-qt.desktop"
+          touch "$app/.venv/kept"
+          LONGHAND_VERSION=v0.0.2-ci "$HOME/.local/bin/longhand" update < /dev/null | tee "$t/update.log"
+          grep -q "Longhand updated: v0.0.1-ci .* v0.0.2-ci" "$t/update.log"
+          grep -qx 'tag=v0.0.2-ci' "$app/RELEASE" && test -f "$app/.venv/kept" && grep -qx 'tag=v0.0.1-ci' "$app.old/RELEASE"
 
   windows:
     # Two halves side by side on the same setup: the offscreen suite, and
@@ -246,6 +297,42 @@ jobs:
       # The host's `update` and `uninstall` are run by the .venv's console
       # Python: longhand.exe is a program with no console, whose output a
       # job would not see.
+      # The one line, from an archive of the tree, in a home of its own as
+      # below: first by Windows PowerShell 5.1 (uv from astral, its Python,
+      # the .venv), then again by pwsh (the update: the .venv kept, the copy
+      # before as app.old). `longhand update` starts it in a window of its
+      # own, which a job cannot watch: run here as a file, as it does.
+      - name: The one-line install, and a second run (the update)
+        if: steps.host.outputs.here == 'true' && matrix.part == 'install'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $t = Join-Path $env:RUNNER_TEMP 'oneline'
+          New-Item -ItemType Directory -Force -Path $t | Out-Null
+          git -C $env:GITHUB_WORKSPACE archive --format=zip --prefix=longhand-ci/ -o "$t\release.zip" HEAD
+          if ($LASTEXITCODE) { throw 'git archive failed' }
+          $env:USERPROFILE = "$t\home"
+          $env:APPDATA = "$t\home\AppData\Roaming"
+          $env:LOCALAPPDATA = "$t\home\AppData\Local"
+          $env:LONGHAND_RUN_KEY = 'Software\LonghandOneLineCI\Run'
+          $env:LONGHAND_ENV_KEY = 'Software\LonghandOneLineCI\Environment'
+          $env:LONGHAND_TARBALL = "$t\release.zip"
+          New-Item -ItemType Directory -Force -Path $env:APPDATA, $env:LOCALAPPDATA | Out-Null
+          $app = "$env:LOCALAPPDATA\Longhand\app"
+          $env:LONGHAND_VERSION = 'v0.0.1-ci'
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$env:GITHUB_WORKSPACE\install.ps1" --no-open
+          if ($LASTEXITCODE) { throw "install.ps1 under Windows PowerShell: exit $LASTEXITCODE" }
+          if ((Get-Content "$app\RELEASE")[0] -ne 'tag=v0.0.1-ci') { throw 'no RELEASE for v0.0.1-ci' }
+          foreach ($there in "$app\.venv\Scripts\python.exe", "$env:USERPROFILE\.local\bin\longhand.exe") {
+            if (-not (Test-Path $there)) { throw "the install left no $there" }
+          }
+          New-Item -ItemType File -Path "$app\.venv\kept" | Out-Null
+          $env:LONGHAND_VERSION = 'v0.0.2-ci'
+          pwsh -NoProfile -ExecutionPolicy Bypass -File "$env:GITHUB_WORKSPACE\install.ps1" --no-open
+          if ($LASTEXITCODE) { throw "install.ps1 under pwsh: exit $LASTEXITCODE" }
+          if ((Get-Content "$app\RELEASE")[0] -ne 'tag=v0.0.2-ci') { throw 'no RELEASE for v0.0.2-ci' }
+          if ((Get-Content "$app.old\RELEASE")[0] -ne 'tag=v0.0.1-ci') { throw 'the copy before is not app.old' }
+          if (-not (Test-Path "$app\.venv\kept")) { throw 'the .venv was not kept' }
       - name: A fresh install, update and uninstall
         if: steps.host.outputs.here == 'true' && matrix.part == 'install'
         shell: pwsh
@@ -325,6 +412,25 @@ jobs:
           PAGE_LOG: ${{ runner.temp }}/page.log
           LONGHAND_HOST_TRACE: "1"
         run: .venv/bin/python -u tests/page/run.py --host qt
+      # The one line, as README → Install has it: uv from astral (before
+      # Homebrew's is installed, in the next step), its Python, Longhand.app;
+      # then `longhand update` on the copy, from a second archive's run.
+      - name: The one-line install, and `longhand update` on its copy
+        if: matrix.part == 'install'
+        run: |
+          set -euo pipefail
+          t="$RUNNER_TEMP/oneline"
+          mkdir -p "$t/home"
+          git -C "$GITHUB_WORKSPACE" archive --format=tar.gz --prefix=longhand-ci/ -o "$t/release.tar.gz" HEAD
+          export HOME="$t/home" LONGHAND_LAUNCH_AGENTS="$t/home/Library/LaunchAgents" LONGHAND_TARBALL="$t/release.tar.gz"
+          app="$HOME/.local/share/longhand/app"
+          LONGHAND_VERSION=v0.0.1-ci sh "$GITHUB_WORKSPACE/install.sh" < /dev/null
+          grep -qx 'tag=v0.0.1-ci' "$app/RELEASE"
+          test -x "$app/.venv/bin/python" && test -d "$HOME/Applications/Longhand.app"
+          touch "$app/.venv/kept"
+          LONGHAND_VERSION=v0.0.2-ci "$HOME/.local/bin/longhand" update < /dev/null | tee "$t/update.log"
+          grep -q "Longhand updated: v0.0.1-ci .* v0.0.2-ci" "$t/update.log"
+          grep -qx 'tag=v0.0.2-ci' "$app/RELEASE" && test -f "$app/.venv/kept" && grep -qx 'tag=v0.0.1-ci' "$app.old/RELEASE"
       # uv only, as README → Install has a newcomer get it; the rest is the
       # install's. A home of its own, Longhand.app in its ~/Applications, the
       # LaunchAgent written there and not loaded (LONGHAND_LAUNCH_AGENTS), so

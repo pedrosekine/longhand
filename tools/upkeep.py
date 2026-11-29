@@ -9,7 +9,7 @@ running kept the old code, and a dependency changed needed `pip install`
 again. Nothing said so. And on Linux nothing took Longhand away.
 
 `longhand update` (cli/longhand on Omarchy, the host's `longhand` on macOS
-and Windows):
+and Windows), in a git checkout:
   1. Refuses, saying why, when the checkout has changes of the person's own
      (commit or stash them), is on no branch, or its branch follows no
      remote one; then `git pull --ff-only`, which refuses a branch that has
@@ -28,6 +28,15 @@ and Windows):
      tray). On Omarchy nothing is restarted: the shell picks up a plugin
      changed in its folder by itself, and the page reloads.
   5. Says the commits, old → new.
+In a copy the one-line install made (a RELEASE file at its top, no .git;
+install.sh, install.ps1, 2026-11-29), the installer that came with the copy
+fetches the newest release and puts it in this one's place, the copy's
+Python moved into it: on macOS and Linux `sh install.sh` here, the Longhand
+running quit first and started again after, as above; on Windows, which
+will not rename a folder whose programs run (this Python is in it), the
+Longhand running quit and install.ps1 started from a temporary copy in a
+PowerShell window of its own, which goes on once this ends. Then the
+releases, old → new.
 
 `longhand uninstall` on Linux (macOS and Windows have theirs in
 macos/shortcuts.py and windows/shortcuts.py) takes away what tools/install
@@ -45,7 +54,7 @@ and the page put outside the checkout, and only what is Longhand's:
     writes them, on every system).
 With a terminal it asks once (y/N; `--yes` does not ask). Every uninstall
 then says what it leaves (`left_behind`): the notes, the config, the state
-folder, Longhand's Python, the checkout.
+folder, Longhand's Python, the checkout (or the release copy).
 """
 from __future__ import annotations
 
@@ -57,6 +66,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WINDOWS = os.name == "nt"
@@ -114,7 +124,8 @@ def why_not_update() -> str:
     if not shutil.which("git"):
         return "git is not here, and the update is a `git pull`: install git, then `longhand update` again"
     if git("rev-parse", "--git-dir").returncode != 0:
-        return f"{ROOT} is not a git checkout: Longhand updates by `git pull`"
+        return (f"{ROOT} is neither a git checkout nor a copy the one-line install made (no RELEASE file in it): "
+                "install Longhand again with the one line (README → Install)")
     branch = git("symbolic-ref", "-q", "--short", "HEAD").stdout.strip()
     if not branch:
         return (f"the checkout ({ROOT}) is on no branch (a commit or a tag is checked out): "
@@ -132,6 +143,23 @@ def why_not_update() -> str:
 
 def head() -> str:
     return git("rev-parse", "--short", "HEAD").stdout.strip()
+
+
+def release_copy() -> bool:
+    """A copy the one-line install made (install.sh, install.ps1): the
+    RELEASE file it writes at the top, and no .git."""
+    return (ROOT / "RELEASE").is_file() and not (ROOT / ".git").exists()
+
+
+def release_tag() -> str:
+    """The release this copy is, from its RELEASE file (`tag=v0.1.0`)."""
+    try:
+        for line in (ROOT / "RELEASE").read_text(encoding="utf-8").splitlines():
+            if line.startswith("tag="):
+                return line[4:].strip()
+    except OSError:
+        pass
+    return ""
 
 
 def shortcuts():
@@ -218,8 +246,74 @@ def _passed_through(stream):
         return None
 
 
+def powershell() -> str:
+    """Windows PowerShell, which every Windows has."""
+    found = shutil.which("powershell")
+    if found:
+        return found
+    return os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32", "WindowsPowerShell", "v1.0",
+                        "powershell.exe")
+
+
+def start_window(argv: list[str], env: dict, cwd: pathlib.Path) -> None:
+    """A program in a console window of its own, which goes on once this
+    one ends (a seam for the test). Its input and output are that window's;
+    its folder `cwd`, since Windows will not move the folder a program is in."""
+    flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    subprocess.Popen(argv, env=env, cwd=str(cwd), creationflags=flags, close_fds=True)
+
+
+def update_release(say, out) -> int:
+    """`longhand update` in a release copy (module docstring): the installer
+    that came with it, LONGHAND_HOME this copy."""
+    old = release_tag() or "?"
+    env = dict(os.environ, LONGHAND_HOME=str(ROOT), LONGHAND_UPDATE="1")
+    running = hosted() and quit_running()
+    if WINDOWS:
+        # This Python runs from the folder install.ps1 swaps, and Windows
+        # will not rename it while it runs: the update goes on in a window
+        # of its own once this one ends (install.ps1 waits for it).
+        folder = pathlib.Path(tempfile.mkdtemp(prefix="longhand-update-"))
+        script = folder / "install.ps1"
+        shutil.copy2(ROOT / "install.ps1", script)
+        env["LONGHAND_PAUSE_AT_END"] = "1"
+        if running:
+            env["LONGHAND_START_AFTER"] = "1"
+        start_window([powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script),
+                      "--no-open", *kept_choices()], env, folder)
+        say(f"Longhand {old}: the update goes on in a PowerShell window of its own, once this ends (Windows "
+            "will not replace Longhand's folder while a program in it runs). It says the release it moved to"
+            + (", and starts Longhand again." if running else "."))
+        return 0
+    if running:
+        say("quit the Longhand running: it starts again once updated")
+    print_to = _passed_through(out or sys.stdout)
+    try:
+        code = subprocess.run(["sh", str(ROOT / "install.sh"), "--no-open", *kept_choices()], env=env,
+                              stdin=subprocess.DEVNULL, stdout=print_to, stderr=print_to).returncode
+    except OSError as e:
+        say(f"longhand update: sh did not start ({e.strerror or e})")
+        code = 1
+    if running:
+        start_again(say)
+    elif not hosted() and code == 0:
+        say("the page reloads by itself: Omarchy's shell picks up the plugins changed in its folder (nothing restarted)")
+    new = release_tag() or "?"
+    if old != new:
+        say(f"\nLonghand updated: {old} → {new} (the copy before it: {ROOT}.old)")
+    elif code == 0:
+        say(f"\nLonghand was up to date ({new}); the install ran again all the same")
+    else:
+        say(f"\nLonghand is as it was ({old})")
+    if code != 0:
+        say("the install did not end well: what it said is above")
+    return code
+
+
 def update(out=None) -> int:
     say = _say(out)
+    if release_copy():
+        return update_release(say, out)
     problem = why_not_update()
     if problem:
         say(f"longhand update: {problem}. Nothing changed.")
@@ -270,8 +364,17 @@ def left_behind() -> list[str]:
              f"  the config: {config}" if config.exists() else "",
              f"  Longhand's state (the agent's runs, the timer, logs): {state}" if state.exists() else "",
              f"  Longhand's Python: {pathlib.Path(sys.prefix)}" if sys.prefix != getattr(sys, "base_prefix", sys.prefix) else "",
-             f"  the code: {ROOT}"]
+             code_left()]
     return [line for line in lines if line]
+
+
+def code_left() -> str:
+    """Longhand's own code: a git checkout, or the copy the one-line install
+    made (and the one before it, kept by the last update)."""
+    if not release_copy():
+        return f"  the code: {ROOT}"
+    before = ROOT.with_name(ROOT.name + ".old")
+    return f"  the copy of Longhand in {ROOT}" + (f" (and the one before it, {before})" if before.is_dir() else "")
 
 
 def say_left_behind(say) -> None:

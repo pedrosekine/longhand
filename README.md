@@ -25,9 +25,8 @@ when you ask.
 | **`pomo`** (`cli/pomo`) | The timer and deadline store behind it all, scriptable from a terminal or Hyprland bindings. |
 
 Status: in daily use by its author through the semester; installable by
-others with one command from the repo, and the page asks the rest the first
-time it opens (`docs/install.md`: what is next, a one-line install and
-downloads). Design notes in `docs/diary.md`, the build log in `docs/plan.md`.
+others with one line, and the page asks the rest the first time it opens
+(`docs/install.md`: what is built, and what is next: downloads). Design notes in `docs/diary.md`, the build log in `docs/plan.md`.
 
 Logo placement, exports, and theme integration: read the
 [logo source of truth](docs/brand/README.md). It identifies the active A2 seal,
@@ -35,10 +34,37 @@ canonical assets, and historical studies.
 
 ## Install
 
-One command on each system, from a copy of the repo. On
-[Omarchy](https://omarchy.org), Longhand runs in Omarchy's shell; on macOS,
-Windows and other Linux desktops, in a window and a menu bar (or tray) icon
-of its own.
+**macOS and Linux** (Omarchy, and other desktops), in a terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/pedrosekine/longhand/main/install.sh | sh
+```
+
+**Windows**, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/pedrosekine/longhand/main/install.ps1 | iex
+```
+
+It fetches the newest release of Longhand into a folder of its own
+(`~/.local/share/longhand/app`; `%LOCALAPPDATA%\Longhand\app` on Windows) and
+installs it; on macOS, Windows and Linux desktops other than Omarchy it gets
+[uv](https://docs.astral.sh/uv/) first when it is not there, which brings the
+Python Longhand runs on. Then the page opens and asks two things. Running the
+same line again updates Longhand (so does `longhand update`).
+
+On [Omarchy](https://omarchy.org), Longhand runs in Omarchy's shell; on
+macOS, Windows and other Linux desktops, in a window and a menu bar (or tray)
+icon of its own. On another Linux desktop, bind its two keys in the
+desktop's keyboard settings (the install prints how; on GNOME it offers
+to): `longhand toggle` at Super+Alt+=, `longhand summon alongside` at
+Super+Alt+\. Arguments go to `tools/install` (`curl … | sh -s -- --vault
+~/Notes`); `LONGHAND_VERSION=v0.1.0` takes that release instead of the
+newest.
+
+### From a copy of the repo (to work on Longhand)
+
+One command on each system, from a clone; `longhand update` then pulls.
 
 **Omarchy**
 
@@ -89,7 +115,7 @@ of its own.
    `longhand summon alongside` at Super+Alt+\. Wayland gives no program
    keys from anywhere, so Longhand does not pretend to have them.
 
-Then the page opens and asks two things: where your notes are (an Obsidian
+Either way, the page opens and asks two things: where your notes are (an Obsidian
 vault it found, a new folder at `~/Longhand`, or another folder) and which
 model answers in the margin (a program it found, or not now). It writes
 `~/.config/longhand/config.json` from your answers and opens today's note;
@@ -129,16 +155,23 @@ The details:
   extension; the overlay, full screen there; the keys).
 
 **Updating and removing**, the same on every system. `longhand update`
-pulls the code (`git pull --ff-only`; it refuses, saying why, a checkout
-with changes of your own or on no branch), runs the install again (the
-plugins, the commands, the agent's definitions, `pip install` on macOS and
-Windows), starts a Longhand that was running again, and ends with the
-doctor and the commits it moved by. On Omarchy the page reloads by itself;
-nothing is restarted. `longhand uninstall` takes away what the install and
-the page put outside the repo (on Omarchy: the commands, the launcher
-entry, the plugins and their place in `shell.json`, the Hyprland keys the
-page kept, with your own lines put back) and says what it leaves: your
-notes, `~/.config/longhand`, `~/.local/state/longhand` and the repo.
+moves a one-line install to the newest release: its own installer again,
+the new release put in place of the copy (the copy's Python kept, so Qt is
+not fetched again; the copy before kept beside it as `app.old`); on Windows
+that goes on in a PowerShell window of its own, since Windows will not
+replace a folder a running program is in. In a clone it pulls instead
+(`git pull --ff-only`; it refuses, saying why, a checkout with changes of
+your own or on no branch). Either way it runs the install again (the
+plugins, the commands, the agent's definitions, `pip install` on macOS,
+Windows and other Linux desktops), starts a Longhand that was running
+again, and ends with the doctor and the releases (or commits) it moved by.
+On Omarchy the page reloads by itself; nothing is restarted. `longhand
+uninstall` takes away what the install and the page put outside Longhand's
+folder (on Omarchy: the commands, the launcher entry, the plugins and their
+place in `shell.json`, the Hyprland keys the page kept, with your own lines
+put back) and says what it leaves: your notes, `~/.config/longhand`,
+`~/.local/state/longhand` and the code (the repo, or the copy of Longhand
+the one line made).
 
 Upgrading from **omarchy-student** (Longhand's name until 2026-10-16):
 `tools/migrate-to-longhand` says what it would move, then
@@ -407,7 +440,11 @@ On GitHub the offscreen suite runs on every push to `main` and every pull
 request (`.github/workflows/tests.yml`), in an Arch container, on
 Windows and on macOS, and on each a fresh install from a clone of the
 tree, in a home of its own, then `longhand update` and `longhand
-uninstall` (`tests/test_install.py` runs the same on Linux, offscreen). Two things are not run on Arch, for want of a desktop:
+uninstall` (`tests/test_install.py` runs the same on Linux, offscreen), and
+the one-line install (`install.sh`, `install.ps1`) from an archive of the
+tree in place of a release, twice, the second run the update
+(`tests/test_one_line.py` runs `install.sh` on Linux, under dash too). Two
+things are not run on Arch, for want of a desktop:
 `test_popup` and the live page test in Quickshell. Run those on a machine
 with Hyprland before a change to the bar's widgets or the page lands. The
 live page test does run on GitHub's Windows and macOS machines, over the

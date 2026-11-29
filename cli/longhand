@@ -3,7 +3,8 @@
 `longhand` of macOS and Windows (2026-11-29; tools/upkeep.py).
 
   longhand                    the page, alongside (as the app launcher opens it)
-  longhand update             git pull, then the install again; the page reloads by itself
+  longhand update             the newest release (a git pull in a clone), then the install again;
+                              the page reloads by itself
   longhand uninstall [--yes]  Longhand off this computer: the notes, the config and the code stay
   longhand doctor             the health check (longhand-doctor)
 
@@ -19,7 +20,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 def main() -> int:
     ap = argparse.ArgumentParser(prog="longhand", description="Longhand's page on Omarchy",
-                                 epilog="update: git pull and the install again; uninstall: Longhand off this computer")
+                                 epilog="update: the newest release (a git pull in a clone) and the install again; "
+                                        "uninstall: Longhand off this computer")
     ap.add_argument("command", nargs="?", choices=("update", "uninstall", "doctor"))
     ap.add_argument("--yes", action="store_true", help="with uninstall: not asked first")
     args = ap.parse_args()

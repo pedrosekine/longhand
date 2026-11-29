@@ -33,6 +33,20 @@ first check of `tests/page/run.py`).
 In PowerShell:
 
 ```powershell
+irm https://raw.githubusercontent.com/pedrosekine/longhand/main/install.ps1 | iex
+```
+
+That is all (2026-11-29): it gets uv when it is not there (which brings a
+Python 3.13 of its own, not the Microsoft Store's), fetches the newest
+release of Longhand into `%LOCALAPPDATA%\Longhand\app`, and runs its
+`tools\install` (below). The same line again moves to the newest release:
+the Longhand running quit first, its `.venv` kept, the copy before kept as
+`app.old`. `longhand update` does the same in a PowerShell window of its
+own, since the Longhand it runs from is in the folder being replaced.
+
+From a clone instead (to work on Longhand), with git and Python:
+
+```powershell
 winget install Git.Git Python.Python.3.13        # then open a new PowerShell
 git clone https://github.com/pedrosekine/longhand
 cd longhand
@@ -121,7 +135,7 @@ longhand quit
 
 ```powershell
 longhand install      # the commands on PATH, in the Start menu, and started with the session (in the tray)
-longhand update       # git pull, the install again, Longhand started again
+longhand update       # the newest release (in a window of its own; a git pull in a clone), the install again
 longhand uninstall
 longhand-doctor       # what is there and what is missing (tools/doctor), read-only
 ```
