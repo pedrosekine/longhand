@@ -942,8 +942,21 @@ Item {
     var oldMid = prev.length - a - b
     var newMid = next.length - a - b
     ed.syncing = true
-    if (ed.focusTag !== "")
-      ed.refold(ed.shown && ed.shown.length === prev.length ? Focus.carry(ed.shown, a, oldMid, newMid) : null)
+    if (ed.focusTag !== "") {
+      // Lines only added beside lines just like them (Enter beside an
+      // empty line) could have gone in anywhere along that run, and the
+      // count above puts them as low as they go: in a project's view, past
+      // the section's end, between folded lines, so the new line stayed
+      // folded and the cursor on it gave the whole day back (2026-11-29).
+      // They went in where the cursor is: slide them up to it. Only the
+      // folding reads this; the model's rows are the same either way.
+      var at = a
+      if (oldMid === 0 && newMid > 0) {
+        var here = Rows.rowAt(next, ed.cursorPosition)
+        while (at > 0 && here < at && prev[at - 1].raw === next[at - 1 + newMid].raw) at--
+      }
+      ed.refold(ed.shown && ed.shown.length === prev.length ? Focus.carry(ed.shown, at, oldMid, newMid) : null)
+    }
     ed.rows = next
     // A row that no longer exists cannot be the focused one. When the rows
     // shrink — a shorter note opened, lines deleted — the old index would
