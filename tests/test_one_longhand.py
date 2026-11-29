@@ -16,6 +16,7 @@ Run: python3 tests/test_one_longhand.py
 import json
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 import tempfile
@@ -186,10 +187,19 @@ def main() -> int:
         procs.append(crashed)
         up = wait_for(lambda: os.path.exists(lock_file) and longhand_host_answers(env, box), 60)
         check(up, "(one started, to crash)" + ("" if up else f": {said(len(errs) - 1)}"))
+        gone = lock_pid(lock_file)
         crashed.kill()
         crashed.wait(30)
+        # On Windows Popen's process is the venv's launcher: the Longhand is
+        # its child, which can outlive it a moment. Killed by its own pid,
+        # and waited for until nothing answers (2026-11-29, CI).
+        if gone and gone != crashed.pid:
+            try:
+                os.kill(gone, signal.SIGTERM)
+            except OSError:
+                pass
+        check(wait_for(lambda: not longhand_host_answers(env, box), 30), "(it crashed: none answers)")
         check(os.path.exists(lock_file), "(it crashed: its lock is left behind)")
-        gone = lock_pid(lock_file)
         after = start("--tray")
         procs.append(after)
         up = wait_for(lambda: longhand_host_answers(env, box), 60) and after.poll() is None
