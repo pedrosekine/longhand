@@ -6,6 +6,20 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## Unreleased
 
+## v0.2.0 — 2026-11-29
+
+- Themes on macOS, Windows and Linux desktops: Settings → Theme. Each one
+  is shown on the page as you reach it in the list, and follows your
+  system's light and dark. Longhand's own, warm paper and ink, is the new
+  default; your system's colours are still there as "System", beside
+  Catppuccin, Rosé Pine, Gruvbox, Tokyo Night, Everforest, Kanagawa and
+  Nord. On Omarchy the page keeps following Omarchy's theme.
+- The first-run questions have buttons: Back, Not now, Continue, Try
+  again, each with its key on it, so they work with the mouse as well as
+  the keys.
+- Only one Longhand runs at a time. Installing on a Mac could leave two,
+  with two windows and two icons in the menu bar; starting it again now
+  brings up the one already running.
 - Longhand tells you when a new version is out: one quiet line under the
   date, "Longhand v… is out · what's new · update". "What's new" shows the
   release's notes before you update; "update" updates from the page (or
@@ -17,6 +31,8 @@ it opens after an update; a release's notes on GitHub are its section here.
 - After an update, what is new in it, once.
 - Which Longhand you have: Settings → Updates, About Longhand in the menu,
   or `longhand version` in a terminal.
+- Coming from v0.1.0, run `longhand update` once in a terminal; from this
+  version on, Longhand tells you itself.
 
 ## v0.1.0 — 2026-11-29
 
