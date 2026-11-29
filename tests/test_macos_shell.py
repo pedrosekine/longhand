@@ -215,52 +215,64 @@ def main() -> int:
           f"shortcuts: longhand.icns contains all 7 macOS sizes ({mac_shortcuts.icns_sizes(icns_file)})")
     check(exe_file.is_file() and os.access(exe_file, os.X_OK), "shortcuts: app launcher executable created")
     # Its executable is its own Python (macOS gives notifications only to
-    # the bundle's own executable), started by its environment.
+    # the bundle's own executable), started by its environment — unless this
+    # interpreter is a framework build (Homebrew / python.org), which leaves
+    # Longhand.app as a wrapper script.
     info = plistlib.loads(plist_file.read_bytes())
-    check(exe_file.read_bytes()[:2] != b"#!" and mac_shortcuts.app_runs_own_python(),
-          "shortcuts: the app's executable is its own Python, not a script")
     res = bundle / "Contents" / "Resources"
-    check((res / "boot.py").is_file() and (res / "sitecustomize.py").is_file() and (res / "done.wav").is_file(),
-          "shortcuts: boot.py, sitecustomize.py and the bell in Resources")
-    check(not (res / "__pycache__").exists(), "shortcuts: no bytecode left in the bundle to break its seal")
     env = info.get("LSEnvironment") or {}
-    check(env.get("LONGHAND_APP") == "1" and env.get("PYTHONPATH") == str(res) and env.get("PYTHONHOME"),
-          f"shortcuts: Info.plist starts it (LSEnvironment {sorted(env)})")
     check(info.get("LonghandVenv") == sys.prefix, "shortcuts: Info.plist names the venv it was made from")
-    # Started as macOS starts it: no arguments, the environment, the args as LONGHAND_ARGS.
-    started = subprocess.run([str(exe_file)], capture_output=True, text=True, timeout=120,
-                             env={**os.environ, **env, "LONGHAND_ARGS": '["--help"]'})
-    check(started.returncode == 0 and "usage: longhand" in started.stdout,
-          f"shortcuts: the app's Python boots Longhand ({started.returncode} {started.stdout[:80]!r} {started.stderr[-300:]})")
-    if sys.platform == "darwin":
-        v = subprocess.run(["codesign", "--verify", "--deep", "--strict", str(bundle)], capture_output=True, text=True)
-        check(v.returncode == 0, f"shortcuts: the bundle is signed, and still is after a start ({v.stderr.strip()})")
-        ident = subprocess.run(["codesign", "-dv", str(bundle)], capture_output=True, text=True).stderr
-        check("Identifier=org.longhand.app" in ident, "shortcuts: signed as org.longhand.app")
     check(info.get("NSAppSleepDisabled") is True, "shortcuts: Info.plist keeps App Nap off")
-    # The bell in the bundle rings at the 0.6 it rings at elsewhere (a
-    # notification's sound has no volume of its own).
-    import array
-    import wave
+    if mac_shortcuts.framework_build():
+        check(exe_file.read_bytes()[:2] == b"#!" and not mac_shortcuts.app_runs_own_python(),
+              "shortcuts: framework Python leaves the app a wrapper script")
+        check(not env, f"shortcuts: wrapper app has no LSEnvironment ({sorted(env)})")
+        started = subprocess.run([str(exe_file), "--help"], capture_output=True, text=True, timeout=120)
+        check(started.returncode == 0 and "usage: longhand" in started.stdout,
+              f"shortcuts: wrapper app boots Longhand ({started.returncode} {started.stdout[:80]!r} {started.stderr[-300:]})")
+        check("/opt/fake-nvm/bin" in exe_file.read_text(encoding="utf-8"), "shortcuts: wrapper carries login PATH")
+    else:
+        check(exe_file.read_bytes()[:2] != b"#!" and mac_shortcuts.app_runs_own_python(),
+              "shortcuts: the app's executable is its own Python, not a script")
+        check((res / "boot.py").is_file() and (res / "sitecustomize.py").is_file() and (res / "done.wav").is_file(),
+              "shortcuts: boot.py, sitecustomize.py and the bell in Resources")
+        check(not (res / "__pycache__").exists(), "shortcuts: no bytecode left in the bundle to break its seal")
+        check(env.get("LONGHAND_APP") == "1" and env.get("PYTHONPATH") == str(res) and env.get("PYTHONHOME"),
+              f"shortcuts: Info.plist starts it (LSEnvironment {sorted(env)})")
+        # Started as macOS starts it: no arguments, the environment, the args as LONGHAND_ARGS.
+        started = subprocess.run([str(exe_file)], capture_output=True, text=True, timeout=120,
+                                 env={**os.environ, **env, "LONGHAND_ARGS": '["--help"]'})
+        check(started.returncode == 0 and "usage: longhand" in started.stdout,
+              f"shortcuts: the app's Python boots Longhand ({started.returncode} {started.stdout[:80]!r} {started.stderr[-300:]})")
+        if sys.platform == "darwin":
+            v = subprocess.run(["codesign", "--verify", "--deep", "--strict", str(bundle)], capture_output=True, text=True)
+            check(v.returncode == 0, f"shortcuts: the bundle is signed, and still is after a start ({v.stderr.strip()})")
+            ident = subprocess.run(["codesign", "-dv", str(bundle)], capture_output=True, text=True).stderr
+            check("Identifier=org.longhand.app" in ident, "shortcuts: signed as org.longhand.app")
+        # The bell in the bundle rings at the 0.6 it rings at elsewhere (a
+        # notification's sound has no volume of its own).
+        import array
+        import wave
 
-    def peak(path):
-        with wave.open(str(path), "rb") as w:
-            return max(abs(v) for v in array.array("h", w.readframes(w.getnframes())))
-    loud, soft = peak(ROOT / "sounds" / "done.wav"), peak(res / "done.wav")
-    check(loud > 0 and abs(soft - int(loud * 0.6)) <= 1, f"shortcuts: the bundle's bell is at 0.6 ({soft} of {loud})")
-    check(not mac_shortcuts.app_python_gone(), "shortcuts: the app's Python is there")
+        def peak(path):
+            with wave.open(str(path), "rb") as w:
+                return max(abs(v) for v in array.array("h", w.readframes(w.getnframes())))
+        loud, soft = peak(ROOT / "sounds" / "done.wav"), peak(res / "done.wav")
+        check(loud > 0 and abs(soft - int(loud * 0.6)) <= 1, f"shortcuts: the bundle's bell is at 0.6 ({soft} of {loud})")
+        check(not mac_shortcuts.app_python_gone(), "shortcuts: the app's Python is there")
+        check("/opt/fake-nvm/bin" in env.get("PATH", ""), "shortcuts: and the app's (LSEnvironment)")
     agent_plist = tmp / "LaunchAgents" / "org.longhand.agent.plist"
     check(agent_plist.is_file() and "--tray" in mac_shortcuts.autostart(), "shortcuts: LaunchAgent plist starts --tray")
     agent = plistlib.loads(agent_plist.read_bytes())
     log_file = tmp / "Logs" / "Longhand" / "longhand.log"
     check(agent.get("StandardErrorPath") == str(log_file) and agent.get("StandardOutPath") == str(log_file)
           and log_file.parent.is_dir(), f"shortcuts: at login what it says goes to a log ({agent.get('StandardErrorPath')})")
-    check(agent["ProgramArguments"] == [str(exe_file)] and agent["EnvironmentVariables"].get("LONGHAND_ARGS") == '["--tray"]',
-          f"shortcuts: at login it is the app itself ({agent['ProgramArguments']})")
+    if not mac_shortcuts.framework_build():
+        check(agent["ProgramArguments"] == [str(exe_file)] and agent["EnvironmentVariables"].get("LONGHAND_ARGS") == '["--tray"]',
+              f"shortcuts: at login it is the app itself ({agent['ProgramArguments']})")
     agent_path = plistlib.loads(agent_plist.read_bytes())["EnvironmentVariables"]["PATH"].split(":")
     check("/opt/fake-nvm/bin" in agent_path and agent_path.index("/opt/fake-nvm/bin") < agent_path.index("/usr/bin"),
           f"shortcuts: the login shell's PATH is the LaunchAgent's, before the system's ({agent_path})")
-    check("/opt/fake-nvm/bin" in env.get("PATH", ""), "shortcuts: and the app's (LSEnvironment)")
     # The shell asked as it is: a login shell, its PATH read from its own line.
     fake_shell = tmp / "fake-shell"
     # It runs the line it is given (-l -i -c LINE), with a PATH of its own.
@@ -282,11 +294,12 @@ def main() -> int:
           "shortcuts: CLI commands linked into bin_dir")
 
     # The app's Python upgraded away: the doctor says so.
-    moved = dict(info)
-    moved["LSEnvironment"] = {**env, "PYTHONHOME": str(tmp / "gone-python")}
-    plist_file.write_bytes(plistlib.dumps(moved))
-    check(mac_shortcuts.app_python_gone() == str(tmp / "gone-python"), "shortcuts: a Python gone from under the app is named")
-    plist_file.write_bytes(plistlib.dumps(info))
+    if not mac_shortcuts.framework_build():
+        moved = dict(info)
+        moved["LSEnvironment"] = {**env, "PYTHONHOME": str(tmp / "gone-python")}
+        plist_file.write_bytes(plistlib.dumps(moved))
+        check(mac_shortcuts.app_python_gone() == str(tmp / "gone-python"), "shortcuts: a Python gone from under the app is named")
+        plist_file.write_bytes(plistlib.dumps(info))
 
     # Uninstall quits the Longhand running before it takes its app away.
     asked_to_quit = []

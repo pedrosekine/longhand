@@ -185,18 +185,17 @@ jobs:
         part: [suite, page]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      # As macos/README.md installs it: a Python of Longhand's own with
-      # PySide6 and the launchers; gitleaks and poppler as the agent's
-      # extras, node for the halves written twice. pandoc and xelatex are
-      # left out, as on Arch: test_export says so and passes over the PDF.
+      # As macos/README.md and tools/install set it up: uv's standalone Python
+      # 3.13 (not a framework build, so Longhand.app carries its own Python and
+      # its own notification centre), PySide6 and the launchers; gitleaks and
+      # poppler as the agent's extras, node for the halves written twice. pandoc
+      # and xelatex are left out, as on Arch: test_export says so and passes
+      # over the PDF.
       - name: Longhand's Python and the tools the suite calls
         run: |
-          python3 -m venv .venv
-          .venv/bin/python -m pip install --quiet -e macos
-          brew install gitleaks poppler node
+          brew install uv gitleaks poppler node
+          uv venv --python 3.13 --python-preference only-managed .venv
+          uv pip install --quiet --python .venv/bin/python -e macos
           command -v gitleaks && command -v pdftotext && command -v node
       - name: The suite
         if: matrix.part == 'suite'
