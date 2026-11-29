@@ -3722,7 +3722,7 @@ Item {
     : root.keyName("ask") + " asks the agent about a line; a question or a to-do gets its answer beside the note. "
       + "Ask it how anything in Longhand works."
   readonly property string welcomePrivate: !svc.agentModel ? ""
-    : "Asking sends today's note (not its private parts); what it learns about you is in Settings → what it knows."
+    : "Asking, and opening the page, sends today's note (not its private parts); what it learns about you is in Settings → what it knows."
   // The keyboard's own help (KeyBadge.qml), once, where it waits to be read.
   readonly property string welcomeHold: "Hold " + (root.onMac ? "Cmd" : "Ctrl") + " to see the keys on everything; "
     + root.keyName("keys") + " lists them all."

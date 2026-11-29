@@ -918,7 +918,11 @@ def first_run() -> None:
         check(p.wait(lambda: ms()["visible"] and ms()["found"], 15) and ms()["view"] == "model",
               f"Settings → the model: the model question again ({ms()})")
         s = ms()
-        check(s["step"] == "agent" and s["titles"][-1] == "No model" and s["current"][s["pick"]] and s["pick"] == len(s["titles"]) - 1,
+        # "No model" is the last choice; programs not installed (CI's
+        # machines have neither Claude Code nor Codex) are listed after it,
+        # as lines to install them with.
+        nm = s["titles"].index("No model") if "No model" in s["titles"] else -1
+        check(s["step"] == "agent" and nm >= 0 and s["current"][nm] and s["pick"] == nm,
               f"…no model picked, as it is now ({s})")
         want = next((i for i, t in enumerate(s["titles"]) if t.startswith("opencode")), -1)
         check(want >= 0, f"…opencode offered ({s['titles']})")
