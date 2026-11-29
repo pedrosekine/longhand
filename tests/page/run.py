@@ -467,6 +467,9 @@ esac
             "opencode": (bindir / "opencode").as_posix(),
             "runner": self.runner.as_posix(), "check": (ROOT / "cli" / "longhand-check").as_posix(),
             "read": (ROOT / "cli" / "longhand-read").as_posix(), "weekStart": "monday",
+            # This checkout's `longhand`, not the one an install linked
+            # (tools/updates.py: the version the page says is this one's).
+            "longhand": (ROOT / ("windows/longhand_host.py" if self.qt else "cli/longhand")).as_posix(),
             "inbox": (self.tmp / "Downloads").as_posix(),
             "export": {"author": "A. Student", "dir": (self.tmp / "Downloads").as_posix()}}))
         (self.tmp / "Downloads").mkdir()
@@ -483,6 +486,14 @@ esac
                         PATH=os.pathsep.join(extra_path + [os.environ["PATH"]]), FAKE_HYPR_DIR=str(self.hypr),
                         FAKE_HYPR_REAL=shutil.which("hyprctl") or "")
         self.env.pop("LONGHAND_SILENT", None)
+        # GitHub's newest release, played by a file (tools/updates.py,
+        # LONGHAND_UPDATES_URL): the page's daily look never reaches the
+        # network from a test. An old one: no line under the date unless a
+        # check writes a newer one here.
+        self.release = self.tmp / "release.json"
+        self.release.write_text(json.dumps({"tag_name": "v0.0.1", "html_url": "https://example.invalid/r", "body": ""}))
+        self.env["LONGHAND_UPDATES_URL"] = self.release.as_uri()
+        self.env["LONGHAND_INSTALLED"] = INSTALLED    # not the checkout's tags, which CI's has none of
         # Every deadline the check cancels, and why (cli/longhand-check,
         # `trace`): said in the failures that come from a line lost.
         self.cancels = self.tmp / "cancels.log"
@@ -1228,8 +1239,16 @@ def main() -> int:
     ap.add_argument("--host", choices=("auto", "quickshell", "qt"), default="auto",
                     help="host backend: quickshell (Omarchy/Hyprland) or qt (PySide6 offscreen, default on Windows)")
     ap.add_argument("--smoke", action="store_true", help="run only the theme-switch & weekly check-in smoke pass")
+    ap.add_argument("--updates", action="store_true", help="run only the pass of what's new and the update")
+    ap.add_argument("--shots", type=pathlib.Path, help="with --updates: pictures of the line and the card here")
     args = ap.parse_args()
+    global SHOTS
+    SHOTS = args.shots
     HOST = ("qt" if (os.name == "nt" or not shutil.which("quickshell")) else "quickshell") if args.host == "auto" else args.host
+    if args.updates and HOST == "qt":
+        updates_pass()
+        print("PASS" if failures == 0 else f"{failures} FAILED")
+        return 1 if failures else 0
     if HOST == "qt":
         if args.smoke:
             theme_switch()
@@ -1252,10 +1271,140 @@ def main() -> int:
         return checks()
 
 
+SHOTS = None
+
+
+# The version the page is said to be, for the updates' checks: a release's
+# tag with a CHANGELOG.md section (2026-11-29).
+INSTALLED = "v0.1.0"
+
+
+def updates_pass() -> None:
+    """What's new and the update (2026-11-29; Updates.qml, tools/updates.py):
+    the line under the date when GitHub's newest is newer, once a day at
+    most, put away per version; the card's notes and words; the daily look
+    off asks nothing; what's new in this version once; an update that did
+    not end well said with its log. No update is run: start_app_update and
+    app_update are tests/test_updates.py's."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import updates as upd
+    os.environ["LONGHAND_INSTALLED"] = INSTALLED       # as the page's own (Page.env)
+    try:
+        mine = upd.installed()
+    finally:
+        os.environ.pop("LONGHAND_INSTALLED", None)
+    p = Page()
+    state = p.state / "longhand" / "updates.json"
+
+    def u():
+        return json.loads(p.call("updates"))
+
+    def shot(name):
+        if SHOTS:
+            SHOTS.mkdir(parents=True, exist_ok=True)
+            time.sleep(0.4)
+            p.call("shot", str(SHOTS / f"{name}.png"))
+            time.sleep(0.6)
+
+    def release(tag, body=""):
+        p.release.write_text(json.dumps({"tag_name": tag, "html_url": f"https://example.invalid/{tag}", "body": body,
+                                         "published_at": "2026-12-10T09:00:00Z"}))
+    try:
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Plan for the week.\n")
+        p.open_fresh()
+        check(p.wait(lambda: u()["version"] == mine["version"], 8), f"the page says the version installed ({u()['version']!r}, {mine})")
+        check(p.wait(lambda: state.is_file() and json.loads(state.read_text()).get("latest") == "v0.0.1", 8),
+              "opened, it looked once (the stand-in's v0.0.1, older)")
+        check(not u()["line"], f"…and an older release says nothing under the date ({u()['lineMode']})")
+
+        # Newer, once a day passed: the line.
+        release("v9.0.0", "## Highlights\n- One **thing** you will see\n- Two, in [a link](https://example.invalid)\n")
+        st = json.loads(state.read_text())
+        st["checked"] = time.time() - 2 * 86400
+        state.write_text(json.dumps(st))
+        p.call("updatesDue")
+        check(p.wait(lambda: u()["line"] and u()["lineMode"] == "notice", 8), f"a day later, v9.0.0 is out: the line under the date ({u()['lineMode']})")
+        shot("update-line")
+        release("v9.1.0")
+        p.call("updatesDue")
+        time.sleep(1.5)
+        check(json.loads(state.read_text())["latest"] == "v9.0.0", "…and asked again within the day, GitHub is not asked")
+
+        # The card: the release's notes, and its words.
+        p.call("updateLineDo", "whatsNew")
+        check(p.wait(lambda: u()["cardShown"], 3), "what's new opens the card")
+        x = u()
+        check(x["mode"] == "release" and x["headline"] == "Longhand v9.0.0 is out", f"…the release's ({x['mode']}, {x['headline']!r})")
+        check(x["notes"] == ["Highlights", "One thing you will see", "Two, in a link"], f"…its notes, Markdown's marks off ({x['notes']})")
+        check(x["acts"] == ["whatsNewUpdate", "whatsNewRelease", "whatsNewHide", "Esc"], f"…every word with a key ({x['acts']})")
+        shot("whats-new-release")
+        check(p.call("whatsNewKey", 0x01000007, 0) == "true", "Del in the card")      # Del: not this version
+        check(p.wait(lambda: not u()["card"] and not u()["line"], 3), f"…puts the line away and closes ({u()['line']}, {u()['card']})")
+        check(json.loads(state.read_text()).get("dismissed") == "v9.0.0", "…for v9.0.0 only")
+
+        # Looked for now: a newer one says itself again.
+        p.call("whatsNew", "installed")
+        check(p.wait(lambda: u()["cardShown"] and u()["mode"] == "installed", 3), "the version installed's card")
+        check(u()["notes"][:1] == [upd.section(upd.changelog(), mine["base"]).splitlines()[0]] if mine["base"] else True,
+              f"…its CHANGELOG.md section ({u()['notes'][:1]})")
+        p.call("whatsNewKey", 0x52, 0x04000000)                                # Ctrl+R: look now
+        check(p.wait(lambda: u()["looked"] and u()["status"]["latest"] == "v9.1.0", 8), f"Ctrl+R asks now ({u()['status']['latest']})")
+        check(u()["notice"], "…and v9.1.0, newer than the one put away, has its line again")
+        p.call("whatsNewKey", 0x01000000, 0)                                   # Esc
+        check(p.wait(lambda: not u()["card"] and u()["line"], 3), "Esc closes the card; the line is there")
+
+        # The daily look off: nothing is asked.
+        p.call("settings")
+        p.call("settingsPick", "updateCheck")
+        p.call("settingsKey", 0x01000004, 0)                                   # Enter
+        settings = p.tmp / "config" / "longhand" / "settings.json"
+        check(p.wait(lambda: settings.is_file() and json.loads(settings.read_text()).get("updateCheck") is False, 3),
+              "Settings → Updates, Enter: the daily look off (updateCheck false)")
+        if SHOTS:                    # the rows, scrolled to once Settings has filled in above them
+            time.sleep(1.0)
+            p.call("settingsPick", "version")
+            p.call("settingsPick", "updateCheck")
+        shot("settings-updates")
+        p.call("settings")
+        release("v9.2.0")
+        st = json.loads(state.read_text())
+        st["checked"] = time.time() - 3 * 86400
+        state.write_text(json.dumps(st))
+        p.call("updatesDue")
+        time.sleep(1.5)
+        check(json.loads(state.read_text())["latest"] == "v9.1.0", "…and with it off, a day later, GitHub is not asked")
+
+        # What's new in this version, once (a version seen before this one).
+        if mine["base"]:
+            st = json.loads(state.read_text())
+            st["seen"] = "v0.0.1"
+            state.write_text(json.dumps(st))
+            p.call("updatesRefresh")
+            check(p.wait(lambda: u()["card"] and u()["mode"] == "installed", 5), "after an update, what's new opens by itself")
+            check(p.wait(lambda: json.loads(state.read_text()).get("seen") == mine["base"], 3), "…and is kept as seen")
+            shot("whats-new-installed")
+            p.call("whatsNewKey", 0x01000000, 0)
+            p.call("updatesRefresh")
+            time.sleep(1.0)
+            check(not u()["card"], "…once: not again")
+
+        # An update that did not end well: said, with its log, until seen.
+        (p.state / "longhand" / "update-result.json").write_text(json.dumps(
+            {"ok": False, "from": "v0.1.0", "to": "v0.1.0", "why": "the checkout has changes of yours", "log": str(p.tmp / "update-app.log")}))
+        p.call("updatesRefresh")
+        check(p.wait(lambda: u()["line"] and u()["lineMode"] == "failed", 5), f"a failed update is said under the date ({u()['lineMode']})")
+        shot("update-failed")
+        p.call("updateLineDo", "ack")
+        check(p.wait(lambda: u()["lineMode"] != "failed", 5), "…until it is seen")
+    finally:
+        p.close()
+
+
 def checks() -> int:
     theme_switch()
     first_run()
     first_run_keys()
+    updates_pass()
     p = Page()
     try:
         # 0. The first open after the shell starts asks the note for the keys
@@ -3395,7 +3544,10 @@ def checks() -> int:
         p.call("settingsKey", KEY_RETURN, 0)
         p.call("settingsKey", KEY_RETURN, 0)
         check(p.wait(lambda: p.call("pointerMode") == mode), "…round to where it was")
-        check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "pointer", "…the last row stays the last")
+        # Updates' two rows come after it (2026-11-29, SettingsUpdates.qml).
+        check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "version", "↓ walks on to Updates' version")
+        check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "updateCheck", "…and its daily look")
+        check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "updateCheck", "…the last row stays the last")
         p.call("settingsType", "w")
         check(p.call("settingsPicked") == "field", "typing from any row picks the address field")
         check(p.call("settingsKey", KEY_SPACE, 0) == "false", "…where Space is typed")
@@ -4542,7 +4694,10 @@ def checks() -> int:
             return {r["text"]: r["status"] for r in json.loads(p.call("dashRows")) if r["kind"] == "deadline"}
         check(p.wait(lambda: deadline_rows().get("cancelled this morning") == "cancelled"),
               f"a deadline cancelled today keeps its row on the dashboard ({deadline_rows()})")
-        check("cancelled yesterday" not in deadline_rows() and p.deadline(yid)["status"] == "cancelled",
+        # Waited for, as the row above is: the dashboard can still be the one
+        # read before the cancel and the store's rewrite (2026-11-29, macOS CI
+        # twice: "cancelled yesterday" there, still open).
+        check(p.wait(lambda: "cancelled yesterday" not in deadline_rows()) and p.deadline(yid)["status"] == "cancelled",
               f"…one cancelled yesterday is gone from it, and kept in the store ({deadline_rows()}, {p.deadline(yid)})")
         p.call("dash")
 

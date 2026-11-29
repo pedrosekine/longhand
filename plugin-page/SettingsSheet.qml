@@ -790,6 +790,9 @@ BorderSurface {
             }
           }
         }
+
+        // Which Longhand this is, and the daily look for a newer one (SettingsUpdates.qml).
+        SettingsUpdates { page: settingsSheet.page; sheet: settingsSheet }
       }
       }
 
@@ -827,6 +830,7 @@ BorderSurface {
             + page.keyName("settingsRename") + " renames · " + page.keyName("settingsForget") + " removes it · Esc back"
           : kind === "notes" ? "↑↓ the settings · " + page.keyName("settingsChange") + " another folder · " + page.keyName("settingsOpenFolder") + " opens it · Esc back"
           : kind === "pointer" ? "↑↓ the settings · ←→ or " + page.keyName("settingsChange") + " changes it · Esc back"
+          : kind === "version" || kind === "updateCheck" ? "↑↓ the settings · " + page.keyName("settingsChange") + (kind === "version" ? " what's new" : " turns it on or off") + " · " + page.keyName("settingsFetch") + " looks now · Esc back"
           : "↑↓ the settings · " + page.keyName("settingsChange") + (kind === "sound" ? " changes it" : kind === "review" ? " reads it" : " opens it") + " · Esc back"
       }
     }

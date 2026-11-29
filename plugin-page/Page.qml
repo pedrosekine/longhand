@@ -153,6 +153,8 @@ Item {
   readonly property alias setupItem: setupSheet   // the first run (tests/page)
   readonly property alias modelItem: modelSheet   // the model, from Settings (tests/page)
   readonly property alias notesItem: notesSheet   // the notes' folder, from Settings (tests/page)
+  readonly property alias updateLineItem: updateLine   // the line under the date (tests/page)
+  readonly property alias whatsNewItem: whatsNewCard   // what's new (tests/page)
   readonly property bool modelChosen: svc.agentModel  // a model chosen: not "none" (Settings' model row)
 
   // The vault's notes and pictures, as paths (Links.js): read when a note
@@ -3361,6 +3363,92 @@ Item {
   property string settingsFieldKind: "add"   // the field adds a calendar, or renames the picked one
   property var settingsData: ({})      // settings.json as last read or written
 
+  // What's new, and the update (2026-11-29; Updates.qml, UpdateLine.qml,
+  // WhatsNewSheet.qml, tools/updates.py). The card is over the middle as
+  // the switcher is; "release" is a newer Longhand's notes, "installed" the
+  // version here (and, once after an update, by itself). The update is
+  // `longhand update`, started in a process of its own: on macOS, Windows
+  // and other Linux desktops Longhand quits for it and opens again; under
+  // Omarchy's shell nothing quits, and the page reloads by itself when the
+  // plugins are copied (the same as `longhand update` in a terminal), so
+  // it is offered there too.
+  readonly property alias updates: updater
+  readonly property bool inShell: !root.onWindows && !root.onMac && !root.onLinuxDesktop
+  property bool whatsNewOpen: false
+  property string whatsNewMode: "installed"
+  property string whatsNewFrom: "center"
+  function showWhatsNew(mode) {
+    if (!root.whatsNewOpen) root.whatsNewFrom = root.here
+    if (root.switcherOpen) root.switcherDone()
+    root.whatsNewMode = mode === "release" && updater.newer ? "release" : "installed"
+    root.whatsNewOpen = true
+    root.used("whats-new", root.whatsNewMode)
+    // The installed version's words are its own; seen, they are not shown again.
+    if (root.whatsNewMode === "installed" && updater.status && updater.status.whatsNew) updater.seen(updater.status.whatsNew.version)
+    Qt.callLater(whatsNewCard.keysRef.forceActiveFocus)
+  }
+  function toggleWhatsNew() {
+    if (root.whatsNewOpen) root.closeWhatsNew()
+    else root.showWhatsNew(updater.newer ? "release" : "installed")
+  }
+  function closeWhatsNew() {
+    if (!root.whatsNewOpen) return
+    root.whatsNewOpen = false
+    if (!root.focusPane(root.whatsNewFrom)) root.focusCenter()
+  }
+  // The menu's Check for Updates… and Settings' look now: the card, saying what it found.
+  function lookForUpdate() {
+    updater.lookNow()
+    if (!root.whatsNewOpen) root.showWhatsNew("installed")
+  }
+  function startUpdate() {
+    if (!updater.newer) return
+    root.flush()                          // what is typed is on the disk before anything quits
+    root.used("update", root.inShell ? "shell" : "host")
+    updater.startUpdate()
+  }
+  function whatsNewDo(act) {
+    if (act === "whatsNewUpdate") root.startUpdate()
+    else if (act === "whatsNewRelease") Qt.openUrlExternally(updater.newer && updater.status.url ? updater.status.url : "https://github.com/pedrosekine/longhand/releases")
+    else if (act === "whatsNewHide") { updater.dismiss(); root.closeWhatsNew() }
+    else if (act === "whatsNewLook") updater.lookNow()
+    else root.closeWhatsNew()
+  }
+  function whatsNewKey(event) {
+    if (Sc.hit(event, "whatsNew")) { root.closeWhatsNew(); return true }
+    if (root.anywhereKey(event)) return true
+    var seq = Sc.fromEvent(event)
+    if (seq === "Esc") { root.closeWhatsNew(); return true }
+    if (Sc.hit(event, "keysHere")) { root.closeWhatsNew(); root.toggleKeys(); return true }
+    if (Sc.hit(event, "whatsNewUpdate")) { if (updater.newer && !updater.updating) root.whatsNewDo("whatsNewUpdate"); return true }
+    if (Sc.hit(event, "whatsNewRelease")) { root.whatsNewDo("whatsNewRelease"); return true }
+    if (Sc.hit(event, "whatsNewHide")) { if (root.whatsNewMode === "release" && updater.notice) root.whatsNewDo("whatsNewHide"); return true }
+    if (Sc.hit(event, "whatsNewLook")) { root.whatsNewDo("whatsNewLook"); return true }
+    return seq !== ""                     // the card keeps the keys: none goes to the note under it
+  }
+  // The line under the date's words (UpdateLine.qml).
+  function updateLineDo(act) {
+    if (act === "whatsNew") root.showWhatsNew("release")
+    else if (act === "update") root.startUpdate()
+    else if (act === "hide") updater.dismiss()
+    else if (act === "log") Qt.openUrlExternally(Links.fileUrl(String(updater.lastUpdate.log)))
+    else if (act === "ack") updater.ack()
+  }
+  // Once after an update (tools/updates.py, whats_new): the version's
+  // words, when the page is there to show them; else the next time it opens.
+  function updatesRead() {
+    var s = updater.status
+    if (!s || !s.whatsNew || root.whatsNewOpen || !root.showing || svc.needsSetup || !svc.configured) return
+    root.showWhatsNew("installed")
+  }
+  // Settings → Updates: the daily look on or off (`updateCheck` in settings.json).
+  function toggleUpdateCheck() {
+    var cur = root.readSettings()
+    cur.updateCheck = cur.updateCheck === false
+    root.used("update-check", cur.updateCheck ? "on" : "off")
+    root.saveSettings(cur, function () { if (cur.updateCheck) updater.due(); else updater.refresh() })
+  }
+
   // The sound of a tick (2026-10-17), kept mindful: short and soft
   // (tick.wav, made by tools/make_tick.py), only for a tick the person makes
   // — never an untick, never a line the page or the check writes itself —
@@ -3844,6 +3932,9 @@ Item {
         reviewProc.command = [svc.runner, "review", "--if-due"]
         reviewProc.running = true
       }
+      // A newer Longhand, when a day has passed since the last look (and
+      // the look is on); what is new in this one, once (Updates.qml).
+      updater.due()
       agent.reload()
       if (goto && svc.configured && goto.stem !== svc.todayStamp()) {
         svc.openDate(goto.stem)
@@ -3986,6 +4077,7 @@ Item {
     if (Sc.hit(event, "zoomReset")) { root.setZoom(1); return true }
     if (Sc.hit(event, "keys")) { root.toggleKeys(); return true }
     if (Sc.hit(event, "settings")) { root.toggleSettings(); return true }
+    if (Sc.hit(event, "whatsNew")) { root.toggleWhatsNew(); return true }
     if (Sc.hit(event, "pane1")) { root.paneKey("left"); return true }
     if (Sc.hit(event, "pane2")) { root.paneKey("center"); return true }
     if (Sc.hit(event, "dashGo")) { root.showDash(); return true }
@@ -4609,6 +4701,7 @@ Item {
       if (root.settingsOpen) root.toggleSettings()
     }
     if (root.switcherOpen) root.switcherDone()
+    root.whatsNewOpen = false
     root.leftLine(root.lastLine)
     root.flush()
     pdfPane.keep()
@@ -5455,7 +5548,7 @@ Item {
   // ↑↓ passed over, which the page's own hint sent the student to).
   readonly property bool hasReview: !!root.agentChecks && (root.agentChecks.latest_review || "") !== ""
   readonly property var settingsKinds: ["field", "notes", "model", "notebook", "autonomy", "search", "checkin"]
-    .concat(root.hasReview ? ["review"] : [], ["sound", "pointer"])
+    .concat(root.hasReview ? ["review"] : [], ["sound", "pointer", "version", "updateCheck"])
   readonly property int calendarCount: root.settingsState && root.settingsState.configured ? root.settingsState.calendars.length : 0
   property int settingsAsking: -1      // the calendar Del asked about, until Enter or Esc
   property int settingsRenaming: -1    // the calendar the field renames, while it does
@@ -5485,6 +5578,8 @@ Item {
     else if (kind === "review") root.openReview()
     else if (kind === "sound") root.toggleTickSound()
     else if (kind === "pointer") root.cyclePointer()
+    else if (kind === "version") root.showWhatsNew(updater.newer ? "release" : "installed")
+    else if (kind === "updateCheck") root.toggleUpdateCheck()
   }
 
   // Del asks first, as a removal should: the calendar's address is gone
@@ -5566,6 +5661,7 @@ Item {
     }
     // The pointer's three ways, as a level is picked in what it may do.
     if (kind === "pointer" && (seq === "Left" || seq === "Right")) { root.stepPointer(seq === "Left" ? -1 : 1); return true }
+    if ((kind === "version" || kind === "updateCheck") && Sc.hit(event, "settingsFetch")) { root.lookForUpdate(); return true }
     if (Sc.hit(event, "settingsChange")) { root.changeSetting(kind); return true }
     return false
   }
@@ -11285,6 +11381,9 @@ Item {
   // before the pointer follows, so it moves once.
   Timer { id: warpTimer; interval: 40; onTriggered: root.warpNow() }
 
+  // Which Longhand this is, and whether a newer one is out (Updates.qml).
+  Updates { id: updater; svc: svc; onStatusRead: root.updatesRead() }
+
   // The weekly review of the agent (docs/agent.md, the improvement loop):
   // written when the page opens and a week has passed, said once.
   Process {
@@ -11996,6 +12095,16 @@ Item {
       onPressed: function (mouse) { mouse.accepted = false; root.closeSwitcher() }
     }
 
+    // What's new, and the update: a card over the middle, as the switcher
+    // is; a press outside it closes it. (WhatsNewSheet.qml)
+    WhatsNewSheet { id: whatsNewCard; page: root }
+    MouseArea {
+      anchors.fill: parent
+      z: 89
+      visible: root.whatsNewOpen
+      onPressed: function (mouse) { mouse.accepted = false; root.closeWhatsNew() }
+    }
+
     BorderSurface {
       id: sheet
       visible: !root.dashOpen && !root.keysOpen && !root.settingsOpen
@@ -12583,11 +12692,21 @@ Item {
           }
         }
 
+        // A newer Longhand, in a quiet line under the date (UpdateLine.qml).
+        UpdateLine {
+          id: updateLine
+          page: root
+          anchors.top: header.bottom
+          anchors.topMargin: visible ? root.sp(14) : 0
+          anchors.left: parent.left
+          anchors.right: parent.right
+        }
+
         // The search line: only there while searching.
         Item {
           id: searchBar
           visible: root.searchOpen
-          anchors.top: header.bottom
+          anchors.top: updateLine.bottom
           anchors.topMargin: root.searchOpen ? root.sp(16) : 0
           anchors.left: parent.left
           anchors.right: parent.right
