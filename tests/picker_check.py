@@ -14,17 +14,19 @@ windows are read front to back (Windows: EnumWindows' z-order; a Mac:
 CGWindowListCopyWindowInfo, front to back, by owner pid and bounds, which
 need no Screen Recording permission) and the dialog must come before the
 stand-in. The whole screen is kept as a picture (--shot), then the dialog
-is closed with no click (Windows: WM_CLOSE; a Mac: osascript stopped) and
-pick_folder() must have said "" for it, within seconds.
+is closed with no click (Windows: WM_CLOSE; a Mac: Escape where this
+Python may type, else osascript stopped) and pick_folder() must have said
+"" for it, within seconds. Then once more, answered OK (Windows: IDOK; a
+Mac: Return, only where it may type): pick_folder() must say a folder.
 
-On Windows it runs once per PowerShell there (Windows PowerShell 5.1, then
+On Windows it runs for each PowerShell there (Windows PowerShell 5.1, then
 PowerShell 7: LONGHAND_PICK_SHELL), each with its own picture
 (picker-powershell.png, picker-pwsh.png). On Linux there is no system
 picker (pick_command is []: the path is typed) and it says skip.
 
 Exits 1, saying why, if the dialog never came up, came up behind, or
-pick_folder() did not end with "". Not a test_*.py: run_all.py leaves it
-alone; it needs a desktop and opens windows on it.
+pick_folder() did not say what it was answered. Not a test_*.py:
+run_all.py leaves it alone; it needs a desktop and opens windows on it.
 """
 from __future__ import annotations
 
@@ -246,32 +248,75 @@ def shoot(app, path: Path):
 
 # ----------------------------------------------------------------- closing the dialog
 
-def close(dialog, proc):
-    """Closed with no click: Windows' dialog sent WM_CLOSE, as its own
-    close button does; on a Mac osascript stopped (a cancelled `choose
-    folder` fails as a stopped one does)."""
+def mac_keys_allowed() -> bool:
+    """Whether this Python may type into other programs (Accessibility):
+    without it a key posted goes nowhere, silently."""
+    try:
+        hi = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+        hi.AXIsProcessTrusted.restype = ctypes.c_bool
+        return bool(hi.AXIsProcessTrusted())
+    except OSError:
+        return False
+
+
+def mac_key(code: int):
+    """A key pressed and let go, to whatever has the keys (Escape 53, Return 36)."""
+    cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+    cg.CGEventCreateKeyboardEvent.restype = ctypes.c_void_p
+    cg.CGEventCreateKeyboardEvent.argtypes = (ctypes.c_void_p, ctypes.c_uint16, ctypes.c_bool)
+    cg.CGEventPost.argtypes = (ctypes.c_uint32, ctypes.c_void_p)
+    cf.CFRelease.argtypes = (ctypes.c_void_p,)
+    for down in (True, False):
+        e = cg.CGEventCreateKeyboardEvent(None, code, down)
+        cg.CGEventPost(0, e)                                                    # kCGHIDEventTap
+        cf.CFRelease(e)
+
+
+def answer(app, dialog, proc, how: str) -> list[str]:
+    """The dialog answered with no click. `close`: Windows' sent WM_CLOSE,
+    as its own close button does; a Mac's Escape when this Python may type
+    (Accessibility), else osascript stopped. `ok`: Windows' sent IDOK, as
+    its OK button does (the folder it starts in is taken); a Mac's Return.
+    A note when the keys did not reach a Mac's panel."""
+    notes = []
     if WINDOWS:
         from ctypes import wintypes
         post = ctypes.windll.user32.PostMessageW
         post.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
-        post(dialog["hwnd"], 0x0010, 0, 0)                                    # WM_CLOSE
-        say("closed: WM_CLOSE sent to the dialog")
-    else:
+        if how == "ok":
+            post(dialog["hwnd"], 0x0111, 1, 0)                                # WM_COMMAND, IDOK
+            say("answered: IDOK sent to the dialog")
+        else:
+            post(dialog["hwnd"], 0x0010, 0, 0)                                # WM_CLOSE
+            say("closed: WM_CLOSE sent to the dialog")
+        return notes
+    if mac_keys_allowed():
+        mac_key(36 if how == "ok" else 53)
+        say(f"answered: {'Return' if how == 'ok' else 'Escape'} pressed")
+        end = time.monotonic() + 5
+        while proc.poll() is None and time.monotonic() < end:
+            pump(app, 0.1)
+        if proc.poll() is None:
+            notes.append("NOTE: the key pressed did not reach the panel (it does not have the keys?)")
+    if proc.poll() is None:
         proc.terminate()
         say("closed: osascript stopped")
+    return notes
 
 
 # ----------------------------------------------------------------- one round
 
-def round_(app, shell: str | None, shot: Path) -> list[str]:
-    """One look: the stand-in up, the picker run, where it came up. What
-    went wrong, said; [] when nothing did."""
+def round_(app, shell: str | None, shot: Path | None, how: str = "close") -> tuple[list[str], list[str]]:
+    """One look: the stand-in up, the picker run, where it came up, and
+    answered (`close` or `ok`). What went wrong, and notes; [] when
+    nothing did."""
     env = dict(os.environ)
     if shell:
         env["LONGHAND_PICK_SHELL"] = shell
     cmd = firstrun.pick_command(env=env)
-    say(f"\n== {shell or sys.platform}: {cmd[0]} ({' '.join(cmd[1:3])} …)")
-    problems = []
+    say(f"\n== {shell or sys.platform}, {how}: {cmd[0]} ({' '.join(cmd[1:3])} …)")
+    problems, notes = [], []
     overlay = stand_in(app)
     pump(app, 1.0)
     before = {w.get("number") for w in front_to_back()}
@@ -317,7 +362,8 @@ def round_(app, shell: str | None, shot: Path) -> list[str]:
                         + (f" (the picker ended: {proc.returncode}, {held.get('stderr')!r})" if proc and proc.poll() is not None else ""))
         say("on screen, front first:")
         show(windows, proc.pid if proc else -1, before)
-        shoot(app, shot)
+        if shot:
+            shoot(app, shot)
     else:
         say(f"the dialog came up after {time.monotonic() - t0:.1f} s")
         pump(app, SETTLE)                      # as it is once it has settled
@@ -337,9 +383,10 @@ def round_(app, shell: str | None, shot: Path) -> list[str]:
             say(f"IN FRONT: the dialog is {at}, the stand-in {under}, front first")
         else:
             problems.append(f"BEHIND: the dialog is {at}, the stand-in for the overlay {under}, front first")
-        shoot(app, shot)
+        if shot:
+            shoot(app, shot)
         if proc.poll() is None:
-            close(dialog, proc)
+            notes += answer(app, dialog, proc, how)
 
     t.join(END)
     if t.is_alive() and proc and proc.poll() is None:
@@ -350,14 +397,23 @@ def round_(app, shell: str | None, shot: Path) -> list[str]:
         problems.append("pick_folder() never ended")
     elif held.get("timed_out"):
         problems.append("the picker ran for a minute")
-    elif dialog and held.get("said") != "":
+    elif dialog and how == "ok" and not notes:
+        said = held.get("said") or ""
+        if said and os.path.isdir(said):
+            say(f"pick_folder() said {said!r} for the folder taken (exit {proc.returncode})")
+        else:
+            problems.append(f"pick_folder() said {said!r} for a folder taken, not a folder "
+                            f"(exit {proc.returncode}, {held.get('stderr')!r})")
+    elif dialog and how == "close" and held.get("said") != "":
         problems.append(f"pick_folder() said {held.get('said')!r} for a closed dialog, not \"\"")
-    elif dialog:
+    elif dialog and how == "close":
         say(f"pick_folder() said \"\" for the closed dialog (exit {proc.returncode})")
+    for n in notes:
+        say(n)
     overlay.close()
     overlay.deleteLater()
     pump(app, 0.5)
-    return problems
+    return problems, notes
 
 
 def main() -> int:
@@ -375,17 +431,26 @@ def main() -> int:
     shot = Path(args.shot).resolve()
     if WINDOWS:
         shells = ["powershell.exe"] + (["pwsh"] if shutil.which("pwsh") else [])
-        rounds = [(s, shot.with_name(f"{shot.stem}-{Path(s).stem}{shot.suffix}")) for s in shells]
+        rounds = [(s, shot.with_name(f"{shot.stem}-{Path(s).stem}{shot.suffix}"), how)
+                  for s in shells for how in ("close", "ok")]
     else:
-        rounds = [(None, shot)]
-    failed = []
-    for shell, path in rounds:
-        for p in round_(app, shell, path):
-            failed.append(f"{shell or 'macOS'}: {p}")
+        rounds = [(None, shot, "close")]
+        if mac_keys_allowed():
+            rounds.append((None, None, "ok"))
+        else:
+            say("Return cannot be pressed in the panel here (no Accessibility for this Python): "
+                "a folder taken is not looked at, only closing")
+    failed, noted = [], []
+    for shell, path, how in rounds:
+        problems, notes = round_(app, shell, path if how == "close" else None, how)
+        failed += [f"{shell or 'macOS'}, {how}: {p}" for p in problems]
+        noted += [f"{shell or 'macOS'}, {how}: {n}" for n in notes]
     say("")
+    for n in noted:
+        say(n)
     for f in failed:
         say(f"FAIL {f}")
-    say("ok: the folder picker came up in front of the overlay and closed with \"\"" if not failed else
+    say("ok: the folder picker came up in front of the overlay, and said what it was answered" if not failed else
         f"{len(failed)} problem(s) with the folder picker")
     return 1 if failed else 0
 
