@@ -459,6 +459,11 @@ click) in a cocoa app of its own, with no window. On Ubuntu a job of its
 own runs the same host as other Linux desktops have it
 (`linux/README.md`): its own check on a throwaway vault,
 `test_linux_desktop.py`, and the page's smoke pass (`--host qt --smoke`).
+After the page test on macOS and Windows, `tests/picker_check.py` opens the
+real folder picker on the machine's desktop under a stand-in for the
+overlay, checks it comes up in front and says what it was answered, and
+keeps a picture of the screen as an artifact (`docs/install.md`; not a
+`test_*.py`: on Linux it says skip).
 
 **Every test runs beside the others**, so a new one keeps to itself:
 

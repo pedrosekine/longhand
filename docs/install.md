@@ -97,7 +97,8 @@ agent off until one is chosen.
   several are left; `~` kept; case ignored on a Mac and Windows). There,
   Finder's or Explorer's own picker is beside it too (Ctrl+B, or the row
   under the field), run by the runner as a program of its own (`setup
-  pick`): a Mac's `choose folder` (osascript), Windows' folder dialog
+  pick`): a Mac's open panel (osascript; at first `choose folder`, which
+  came up behind the overlay: below), Windows' folder dialog
   through PowerShell (PowerShell 7's, Explorer's own, when it is there),
   owned by a form kept on top so it is not behind the overlay. Never on
   Omarchy, which keeps the typed path. Qt Quick's `FolderDialog` was tried
@@ -552,6 +553,48 @@ release is what reaches people:
    is not taken (`releases/latest` counts only published ones, not drafts
    or pre-releases).
 
+## Built: the folder picker, looked at (2026-11-29)
+
+No one could sit at a Mac or a Windows PC to see the picker come up, so CI
+does it, on the desktop GitHub's macOS and Windows machines have:
+`tests/picker_check.py`, after the page test in the `page` jobs.
+
+- **What it does.** A stand-in for the overlay, opened as the host opens it
+  (`windows/shim/Quickshell/PanelWindow.qml`: frameless, kept on top, a
+  tool window over the screen; on a Mac `cocoa.configure_overlay`'s level,
+  101, and `activate_app`). Then the real `setup pick`
+  (`firstrun.pick_folder()` running `pick_command()`), so the system's own
+  dialog appears. Once it is up, the windows are read front to back
+  (Windows: `EnumWindows`' z-order; a Mac: `CGWindowListCopyWindowInfo`,
+  by owner pid, layer and bounds, which need no Screen Recording
+  permission) and the dialog must be in front of the stand-in. A picture
+  of the screen is kept. Then the dialog is closed with no click (Windows:
+  `WM_CLOSE`; a Mac: Escape) and `pick_folder()` must say `""`; and once
+  more answered OK (Windows: `IDOK`; a Mac: Return), when it must say a
+  folder that is there. On Windows all of it with Windows PowerShell 5.1
+  and with PowerShell 7 (`LONGHAND_PICK_SHELL` names the one to run). A Mac
+  without Accessibility for that Python would be closed by stopping
+  osascript instead, and the OK round left out; CI's has it. On Linux it
+  says skip: there is no system picker (the path is typed).
+- **What it saw on a Mac: behind.** `choose folder`'s panel came up at
+  layer 8 (the modal panels' level), under the overlay's 101: on a real
+  Mac the person would have asked for the picker and seen nothing. Now the
+  same Finder panel is asked for by AppleScriptObjC (`NSOpenPanel`, a
+  folder, New Folder there, "Where are your notes?") and lifted to level
+  102. Set before `runModal`, the level was put back to 8 (CI, the second
+  try); a timer in the modal run loop sets it once the panel is up. CI
+  then saw it at 102, in front; Escape closed it (`""`), Return took
+  `~/Documents` — so the panel has the keys too.
+- **What it saw on Windows: in front, as built.** Both PowerShells' dialogs
+  are topmost (owned by the form kept on top) and above the overlay:
+  Windows PowerShell 5.1's is the older "Browse For Folder" tree,
+  PowerShell 7's Explorer's own "Select Folder". Closed, `""`; OK, the
+  folder it starts in (`Desktop` in 5.1, `Documents` in 7).
+- **The pictures** are the run's artifacts, `picker-macos` (`picker.png`)
+  and `picker-windows` (`picker-powershell.png`, `picker-pwsh.png`), on
+  every run of the `page` jobs, whatever it found: the Actions run's page,
+  Artifacts.
+
 ## Next
 
 1. **Downloads** for people who never open a terminal: a signed `.dmg` and
@@ -559,8 +602,3 @@ release is what reaches people:
    Longhand's code fetched as a release, so an app change never rebuilds the
    signed installer. Hosted on GitHub Releases. Needs an Apple developer
    account (signing and notarization) and a Windows signing certificate.
-2. The folder picker is untested by hand on a Mac and Windows: CI checks
-   the command and what is done with its answer, not the dialog (it would
-   wait for a click). Worth one look on each: that it comes up above the
-   overlay. In Windows PowerShell 5.1, without PowerShell 7, the dialog is
-   the older tree of folders.
