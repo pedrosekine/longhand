@@ -6,6 +6,8 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## Unreleased
 
+## v0.2.1 — 2026-11-30
+
 - Deadlines reach a computer set up afresh. One with no deadlines of its
   own yet never took in the other computers' (the notes came, the
   deadlines did not); now it takes them all in the first time Longhand
