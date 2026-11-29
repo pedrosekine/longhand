@@ -591,18 +591,29 @@ def remove(path: pathlib.Path, say) -> None:
         say(f"not removed: {path} ({e.strerror or e})")
 
 
+def declined(what: str, say, ask: bool = True) -> bool:
+    """From a terminal, `longhand uninstall` asks once before it removes
+    anything, the same on every system (2026-11-29: macOS, Windows and
+    other Linux desktops removed at once). True when the answer was not
+    yes: nothing is removed, and that is said. No terminal, or `--yes`:
+    not asked."""
+    if not ask or sys.stdin is None or not sys.stdin.isatty():
+        return False
+    try:
+        answer = input(f"Take Longhand off this computer ({what})?\nYour notes and settings stay. [y/N] ")
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() in ("y", "yes"):
+        return False
+    say("nothing removed")
+    return True
+
+
 def uninstall(yes: bool = False, out=None) -> int:
     """`longhand uninstall` on Linux (module docstring)."""
     say = _say(out)
-    if not yes and sys.stdin is not None and sys.stdin.isatty():
-        try:
-            answer = input("Take Longhand off this computer (its commands, launcher entry, plugins and keys)?\n"
-                           "Your notes and settings stay. [y/N] ")
-        except EOFError:
-            answer = ""
-        if answer.strip().lower() not in ("y", "yes"):
-            say("nothing removed")
-            return 1
+    if declined("its commands, launcher entry, plugins and keys", say, ask=not yes):
+        return 1
     xdg_cfg, xdg_data, home = config_home(), data_home(), pathlib.Path.home()
     code = 0
 

@@ -435,8 +435,11 @@ def _linux_desktop_rows() -> list[tuple[str, str, str]]:
         entry, started = ld.entry_path(), ld.autostart()
         unreached = [name for name in ld.COMMANDS if not ld.reachable(name)]
         where = ld.desktop()
+        display = ld.display_problem()
     except Exception as e:  # noqa: BLE001 — a check, not a crash
         return rows + [("warn", "app menu", f"could not look: {e}")]
+    if display:
+        rows.append(("fail", "display (X11)", display))
     if not unreached:
         rows.append(("ok", "commands by name", f"reachable ({ld.bin_dir()})"))
     else:

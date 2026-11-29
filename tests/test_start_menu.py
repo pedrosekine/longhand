@@ -64,7 +64,8 @@ def main() -> int:
         winreg.SetValueEx(key, "Path", 0, winreg.REG_EXPAND_SZ, before)
 
     def host(*args):
-        return subprocess.run([sys.executable, str(HOST), *args], capture_output=True, text=True, env=env, timeout=180)
+        return subprocess.run([sys.executable, str(HOST), *args], capture_output=True, text=True, env=env, timeout=180,
+                              stdin=subprocess.DEVNULL)
 
     def user_path():
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, env_key) as key:
@@ -165,7 +166,7 @@ def main() -> int:
             time.sleep(0.5)
             check(held.poll() is None, "(the stand-in copy is running)")
             r = subprocess.run([sys.executable, str(HOST), "uninstall"], capture_output=True, text=True, timeout=180,
-                               env=dict(env, TEMP=str(temp), TMP=str(temp)))
+                               env=dict(env, TEMP=str(temp), TMP=str(temp)), stdin=subprocess.DEVNULL)
             aside = list(temp.glob("longhand-removed-*-pomo.exe"))
             check(r.returncode == 0 and not running.exists() and len(aside) == 1 and "deleted once it ends" in r.stdout,
                   f"a running copy: moved out of the folder, to be deleted ({r.stdout[-300:]!r})")

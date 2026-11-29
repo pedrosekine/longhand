@@ -83,7 +83,7 @@ FocusScope {
   property var ocBefore: []             // opencode's providers signed in before its sign-in ran
   property alias filterText: filterField.text
   // Hyprland's keys are Longhand's to offer only on Omarchy.
-  readonly property bool hyprHere: !page.onMac && !page.onWindows
+  readonly property bool hyprHere: !page.onMac && !page.onWindows && !page.onLinuxDesktop
   // A word the step says first: a sign-in stopped or failed, a path that
   // will not do. Gone when the pick or the step moves.
   property string hold: ""

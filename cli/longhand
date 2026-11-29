@@ -7,6 +7,7 @@
                               the page reloads by itself
   longhand uninstall [--yes]  Longhand off this computer: the notes, the config and the code stay
   longhand doctor             the health check (longhand-doctor)
+  longhand tools              how to add the features the doctor lists (pacman's line)
 
 tools/install links it into ~/.local/bin with the others.
 """
@@ -22,7 +23,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(prog="longhand", description="Longhand's page on Omarchy",
                                  epilog="update: the newest release (a git pull in a clone) and the install again; "
                                         "uninstall: Longhand off this computer")
-    ap.add_argument("command", nargs="?", choices=("update", "uninstall", "doctor"))
+    ap.add_argument("command", nargs="?", choices=("update", "uninstall", "doctor", "tools"))
     ap.add_argument("--yes", action="store_true", help="with uninstall: not asked first")
     args = ap.parse_args()
     if args.command is None:
@@ -34,6 +35,11 @@ def main() -> int:
             return 1
     if args.command == "doctor":
         os.execv(sys.executable, [sys.executable, str(ROOT / "tools" / "doctor")])
+    if args.command == "tools":
+        # The same word as on macOS, Windows and other Linux desktops
+        # (2026-11-29): what the doctor's summary names when a feature
+        # can be added.
+        os.execv(sys.executable, [sys.executable, str(ROOT / "tools" / "install"), "--tools-only"])
     sys.path.insert(0, str(ROOT / "tools"))
     import upkeep
     if args.command == "update":

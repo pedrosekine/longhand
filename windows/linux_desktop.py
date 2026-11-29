@@ -457,6 +457,46 @@ ON_THIS_DESKTOP = ("on this desktop its own keyboard settings keep the keys from
                    "`longhand toggle` and `longhand summon alongside` there (linux/README.md)")
 
 
+# ------------------------------------------------------------ the display
+
+# What Qt's X11 platform needs that PySide6 does not bring (2026-11-29: an
+# app menu launch on an X11 session died before a window, saying nothing
+# where the person could see it): the package that has it, by package manager.
+XCB_CURSOR = "libxcb-cursor.so.0"
+XCB_CURSOR_PACKAGES = (("apt", "sudo apt install libxcb-cursor0"), ("dnf", "sudo dnf install xcb-util-cursor"),
+                       ("pacman", "sudo pacman -S --needed xcb-util-cursor"),
+                       ("zypper", "sudo zypper install libxcb-cursor0"))
+
+
+def x11_wanted(env: dict | None = None) -> bool:
+    """Whether Qt will take X11 here: QT_QPA_PLATFORM's first choice when
+    it names one, else a DISPLAY with no Wayland session."""
+    env = os.environ if env is None else env
+    platform = (env.get("QT_QPA_PLATFORM") or "").split(";")[0].strip().lower()
+    if platform:
+        return platform.startswith("xcb")
+    return bool(env.get("DISPLAY")) and not env.get("WAYLAND_DISPLAY")
+
+
+def display_problem(env: dict | None = None, loads=None) -> str:
+    """What stops Qt from opening a window on this session, with the line
+    that fixes it; "" when nothing does (or it is not X11). `loads` is
+    ctypes.CDLL, played by the tests."""
+    if not x11_wanted(env):
+        return ""
+    if loads is None:
+        import ctypes
+        loads = ctypes.CDLL
+    try:
+        loads(XCB_CURSOR)
+        return ""
+    except OSError:
+        pass
+    fix = next((line for manager, line in XCB_CURSOR_PACKAGES if shutil.which(manager)),
+               "your package manager's libxcb-cursor (xcb-util-cursor)")
+    return f"Qt needs {XCB_CURSOR} on an X11 session, and it is not installed: {fix}"
+
+
 # ------------------------------------------------------------ notifications
 
 def notify(title: str, body: str) -> bool:
@@ -550,6 +590,12 @@ def uninstall(out=None, scripts: Path | None = None, ask: bool = True) -> int:
     if not sys.platform.startswith("linux"):
         say("longhand uninstall (this one) is for Linux without Omarchy")
         return 2
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("longhand_upkeep", REPO / "tools" / "upkeep.py")
+    upkeep = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(upkeep)
+    if upkeep.declined("its app menu entry, its start with the session and its commands", say, ask=ask):
+        return 1
     scripts = scripts or scripts_dir()
     if quit_running():
         say("quit the Longhand running")
@@ -567,10 +613,6 @@ def uninstall(out=None, scripts: Path | None = None, ask: bool = True) -> int:
     # What every system's uninstall takes away and says it leaves, in the
     # same words (tools/upkeep.py, 2026-11-29): the agent's definitions
     # go too, as on Omarchy, macOS and Windows.
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("longhand_upkeep", REPO / "tools" / "upkeep.py")
-    upkeep = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(upkeep)
     upkeep.remove_agent_definitions(say)
     # A copy the one-line install made holds the venv: said as one, with
     # its size and the line that removes it (upkeep.say_left_behind).

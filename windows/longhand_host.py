@@ -425,9 +425,11 @@ def main() -> int:
     ap = argparse.ArgumentParser(prog="longhand", description=(
         "Longhand's page on macOS" if MACOS else "Longhand's page on Linux" if LINUX else "Longhand's page on Windows"))
     ap.add_argument("command", nargs="?", choices=("summon", "toggle", "timer", "deadlines", "quit", "install", "uninstall",
-                                                    "update", "tools"),
+                                                    "update", "tools", "doctor"),
                     help=("what to ask of Longhand; timer, deadlines: the popup under the menu bar; "
                           "install: Longhand.app, Longhand started at login, the commands on PATH") if MACOS else
+                         ("what to ask of Longhand; timer, deadlines: the popup by the tray; "
+                          "install: the app menu's entry, Longhand started with the session, the commands on PATH") if LINUX else
                          ("what to ask of Longhand; timer, deadlines: the popup by the clock; "
                           "install: the Start menu entry, Longhand started with the session, the commands on PATH"))
     ap.add_argument("payload", nargs="?", default="", help='for summon and toggle: {"shape":"alongside"}, {"goto":"…"}')
@@ -436,8 +438,7 @@ def main() -> int:
     ap.add_argument("--no-autostart", action="store_true", help="with install: not started with the session")
     ap.add_argument("--no-path", action="store_true",
                     help="with install: the commands not put on PATH (in ~/.local/bin), and taken off it")
-    ap.add_argument("--yes", action="store_true", help="with uninstall: not asked first (it asks nothing here; "
-                                                       "the same words as on Omarchy)")
+    ap.add_argument("--yes", action="store_true", help="with uninstall: not asked first")
     ap.add_argument("--sandbox", type=Path, help="use a throwaway vault, config and state in this folder")
     ap.add_argument("--check", type=Path, help="drive the page and write what happened to this JSON file")
     ap.add_argument("--shot", type=Path, help="with --check: save a picture of the window here")
@@ -453,6 +454,17 @@ def main() -> int:
         sys.path.insert(0, str(REPO / "tools"))
         import upkeep
         return upkeep.update()
+    if args.command == "doctor":
+        # The same word on every system (2026-11-29): `longhand doctor`
+        # was Omarchy's only, and `longhand-doctor` elsewhere.
+        # The venv's own longhand-doctor, beside this Python: on Windows it
+        # brings the stand-ins and UTF-8 the doctor runs with.
+        to_console()
+        import subprocess
+        own = Path(sys.executable).with_name("longhand-doctor.exe" if os.name == "nt" else "longhand-doctor")
+        if own.is_file():
+            return subprocess.call([str(own)])
+        return subprocess.call([sys.executable, str(REPO / "tools" / "doctor")])
     if args.command == "tools":
         # What the doctor's summary names when a feature can be added: a
         # word a one-line install has too (`tools/install --tools` was a
@@ -476,7 +488,7 @@ def main() -> int:
         to_console()
         if args.command == "install":
             return shortcuts.install(not args.no_autostart, with_path=not args.no_path)
-        return shortcuts.uninstall()
+        return shortcuts.uninstall(ask=not args.yes)
 
     box = sandbox(args.sandbox.resolve()) if args.sandbox else None
     log = to_log()                              # no console (the Start menu's): what is said goes to host.log
@@ -518,6 +530,17 @@ def main() -> int:
         # Windows and macOS: an app menu's PATH has neither.
         import longhand_launch
         longhand_launch.surroundings()
+        # Which desktop this is, for the page's words (2026-11-29): GNOME,
+        # KDE or Sway keep the keys from anywhere, not Hyprland's bindings.
+        import linux_desktop
+        os.environ.setdefault("LONGHAND_DESKTOP", linux_desktop.desktop() or "other")
+        problem = linux_desktop.display_problem() if not args.check else ""
+        if problem and args.command not in ("quit",):
+            # Before Qt, which would stop the process with a line no app
+            # menu launch shows: said here, and as a notification.
+            print(f"longhand: {problem}", file=sys.stderr)
+            linux_desktop.notify("Longhand could not open", problem)
+            return 1
     if (MACOS or LINUX) and resident:
         # On Linux too, before Qt: a key bound to `longhand toggle` starts
         # this each time, and a QApplication connects to the display first.

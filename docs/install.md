@@ -375,9 +375,8 @@ installs the host (`linux/README.md`):
 
 Not yet: a look on a real GNOME, KDE and Sway session (the tray, the full
 screen overlay, the dock matching the window to its entry, where the
-popups open); the keys sheet's words for keys from anywhere still say
-Hyprland (`Shortcuts.js`, systemName); X11 needs `libxcb-cursor0`, which
-PySide6 does not bring.
+popups open). (The keys sheet's Hyprland words and X11's `libxcb-cursor0`:
+below, "the same words everywhere".)
 
 ## Built: the one-line install (2026-11-29)
 
@@ -736,6 +735,71 @@ does it, on the desktop GitHub's macOS and Windows machines have:
   and `picker-windows` (`picker-powershell.png`, `picker-pwsh.png`), on
   every run of the `page` jobs, whatever it found: the Actions run's page,
   Artifacts.
+
+## Built: the same words everywhere (2026-11-29)
+
+From a fourth assessment of the install and the first run on each system
+(Gemini's, checked against the code first: what it found already fixed,
+or not so, was left).
+
+- **One vocabulary.** `longhand doctor` was Omarchy's only (macOS, Windows
+  and other Linux desktops had `longhand-doctor`): the host has it now,
+  running the venv's own `longhand-doctor`. `longhand tools` was everyone's
+  but Omarchy's: there it says pacman's line for the features the doctor
+  lists (`tools/install --tools-only`). The host's `--help` on Linux said
+  the Start menu; it says the app menu.
+- **Uninstall asks first, everywhere.** Omarchy's asked (y/N); macOS,
+  Windows and other Linux desktops quit Longhand and removed its entries at
+  once. All four now ask the same question from a terminal
+  (`upkeep.declined`; No unless y, "nothing removed"); `--yes`, or no
+  terminal, does not ask. On Windows `longhand.exe` has no console input
+  of its own, so it does not ask there yet (below: the console split).
+- **Other Linux desktops are not Hyprland.** The host tells the page which
+  desktop it is on (`LONGHAND_DESKTOP`: gnome, kde, sway, hyprland, other;
+  Omarchy's shell sets none), and the page's words follow: the keys sheet
+  names GNOME's (KDE's, Sway's, "your desktop's") keys, not Hyprland's
+  (`Sc.useDesktop`); the first note's welcome says to bind `longhand
+  toggle` in the desktop's keyboard settings, not the keys sheet's last
+  row, which offers nothing there; Settings' pointer row no longer
+  compares itself to Hyprland's; export's look is "your desktop's
+  colours"; the first run never asks about Hyprland's keys.
+- **X11 without `libxcb-cursor`** (which PySide6 does not bring) stopped
+  the host inside Qt, with nothing an app menu launch shows. The host now
+  looks before Qt (`linux_desktop.display_problem`: only when Qt will take
+  X11) and says what is missing and the line that adds it (apt, dnf,
+  pacman or zypper's), on stderr and as a notification; the doctor's
+  "display (X11)" row fails with the same line, so the install's summary
+  says it too.
+- **Windows fetches Qt with uv** when uv is there (install.ps1 brings it),
+  as macOS and Linux do; pip only without it.
+- **macOS**: Info.plist's version is the release's (`RELEASE`), else
+  `macos/pyproject.toml`'s; it was 0.1.0 whatever was installed. The
+  commands' line names only those linked now, and its PATH note is judged
+  against the person's PATH (`LONGHAND_PATH_BEFORE`, not the one install.sh
+  put uv's folder in front of), and left to the install's last block when
+  the install runs it.
+- Tests: `tests/test_linux_desktop.py` (when X11 is wanted, the missing
+  library and its line, nothing on Wayland; the question: no, nothing, y,
+  `--yes`, a pipe; this desktop's uninstall answered no; both commands'
+  words), `tests/test_macos_shell.py` (the version).
+
+Looked at and left:
+- **`longhand.exe` as a console program.** It is a GUI-subsystem program
+  (no console window from the Start menu), so from PowerShell the prompt
+  comes back before what it prints. A console `longhand` beside a
+  windowless `longhandw` for the Start menu and the session's start is the
+  fix, and touches the shortcuts, the update and install.ps1; it needs a
+  Windows machine to look at, not only CI.
+- **The update runs the installed copy's `install.sh`**: only the
+  download and the swap are the old copy's; the new release's
+  `tools/install` is what installs, so a fix there arrives with the
+  release that brings it.
+- **The LaunchAgent starting Longhand while the install opens it**
+  (macOS): the second start is told over the socket, as any second
+  `longhand` is; not seen to race in CI.
+- **Already so**: the notifications question waits for a config; Qt's size
+  is said before its download; Windows' Start-menu launch writes
+  `host.log`; README's Install has each system's steps.
 
 ## Making a release
 

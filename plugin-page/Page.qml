@@ -135,7 +135,14 @@ Item {
   // says of the system, it says in that system's words there.
   readonly property bool onWindows: Sc.onWindows
   readonly property bool onMac: Sc.onMac
-  readonly property string themeName: onWindows ? "Windows colours" : onMac ? "macOS colours" : "Omarchy theme"
+  // Linux without Omarchy's shell (the PySide6 host, 2026-11-29): GNOME,
+  // KDE or Sway keep the keys from anywhere, and the colours are the
+  // desktop's. The host says which desktop; Omarchy's shell says nothing.
+  readonly property string linuxDesktop: !onWindows && !onMac ? (Quickshell.env("LONGHAND_DESKTOP") || "") : ""
+  readonly property bool onLinuxDesktop: linuxDesktop !== ""
+  onLinuxDesktopChanged: Sc.useDesktop(root.linuxDesktop)
+  readonly property string themeName: onWindows ? "Windows colours" : onMac ? "macOS colours"
+    : onLinuxDesktop ? "desktop's colours" : "Omarchy theme"
   property var shell: null
   property var manifest: null
 
@@ -3612,7 +3619,7 @@ Item {
     }
     root.dashKeys = mk
   }
-  Component.onCompleted: root.syncDash()
+  Component.onCompleted: { Sc.useDesktop(root.linuxDesktop); root.syncDash() }
   onDashNarrowedChanged: if (!root.dashNarrowed) Qt.callLater(root.syncDash)
   onTaskRowsChanged: {
     root.syncDash()
@@ -3737,6 +3744,7 @@ Item {
     }
     var p = keyOf("page"), w = keyOf("alongside")
     var out = p !== "" ? p + " opens Longhand from anywhere" + (w !== "" ? ", " + w + " as a window" : "") + "."
+      : root.onLinuxDesktop ? "Your desktop's keyboard settings can open Longhand from anywhere: bind `longhand toggle` there."
       : !root.onMac && !root.onWindows && st ? "The keys sheet's last row (" + root.keyName("keys") + ") gives Longhand keys to open it from anywhere."
       : ""
     if (root.onWindows) out += (out !== "" ? " " : "") + "Longhand's icons in the taskbar may be under its ^ arrow."
