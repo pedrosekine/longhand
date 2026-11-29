@@ -249,29 +249,32 @@ def two_machines() -> None:
     # A check that fails halfway (the store busy, 2026-11-24 on Windows)
     # keeps what it took in and when: the deadline whose note is on its way
     # is not cancelled by the next check, on any machine.
-    failing = tmp / "failing-pomo"
-    failing.write_text(f"""#!/bin/sh
+    # The stand-in that fails is a shell script, which Windows does not run
+    # as a program; the check's logic is the same there.
+    if os.name != "nt":
+        failing = tmp / "failing-pomo"
+        failing.write_text(f"""#!/bin/sh
 if [ "$2" = reserve ]; then echo "store busy" >&2; exit 1; fi
 exec "{sys.executable}" "{POMO}" "$@"
 """ if POMO.suffix == ".py" else f"""#!/bin/sh
 if [ "$2" = reserve ]; then echo "store busy" >&2; exit 1; fi
 exec "{POMO}" "$@"
 """)
-    failing.chmod(0o755)
-    note3 = daily / "2026-11-27.md"
-    late3 = int(pomo("xmg", "add", "Reading log", "--project", "dtm", "2026-12-04").split("#")[1].split()[0])
-    note3.write_text(f"- [ ] Reading log #dtm 📅 2026-12-04 ^d{late3}\n")
-    run("xmg")
-    note3.rename(tmp / "held-3.md")
-    r = subprocess.run([str(CHECK), "--json"], capture_output=True, text=True,
-                       env=dict(env("mac"), LONGHAND_POMO=str(failing)), stdin=subprocess.DEVNULL)
-    check(r.returncode != 0 and late3 in store("mac"), f"a check failing halfway has still taken the deadline in ({r.returncode})")
-    out = run("mac", "--now", str(int(dt.datetime.now().timestamp()) + 3 * 3600))
-    check(store("mac")[late3]["status"] == "open" and not out["cancelled"],
-          f"…and the next check still knows it arrived: not cancelled ({out['cancelled']})")
-    (tmp / "held-3.md").rename(note3)
-    run("mac"), run("xmg")
-    check(store("mac") == store("xmg"), "…the stores agree")
+        failing.chmod(0o755)
+        note3 = daily / "2026-11-27.md"
+        late3 = int(pomo("xmg", "add", "Reading log", "--project", "dtm", "2026-12-04").split("#")[1].split()[0])
+        note3.write_text(f"- [ ] Reading log #dtm 📅 2026-12-04 ^d{late3}\n")
+        run("xmg")
+        note3.rename(tmp / "held-3.md")
+        r = subprocess.run([str(CHECK), "--json"], capture_output=True, text=True,
+                           env=dict(env("mac"), LONGHAND_POMO=str(failing)), stdin=subprocess.DEVNULL)
+        check(r.returncode != 0 and late3 in store("mac"), f"a check failing halfway has still taken the deadline in ({r.returncode})")
+        out = run("mac", "--now", str(int(dt.datetime.now().timestamp()) + 3 * 3600))
+        check(store("mac")[late3]["status"] == "open" and not out["cancelled"],
+              f"…and the next check still knows it arrived: not cancelled ({out['cancelled']})")
+        (tmp / "held-3.md").rename(note3)
+        run("mac"), run("xmg")
+        check(store("mac") == store("xmg"), "…the stores agree")
 
     # A log line cut short by the sync tool is skipped, not fatal.
     with open(logs / "xmg.jsonl", "a") as f:
