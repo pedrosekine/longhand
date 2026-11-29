@@ -14,8 +14,10 @@
 # It needs only what the system ships: curl, tar, uname, mkdir, mv. On
 # macOS, and on Linux without Omarchy's shell, Longhand runs on a Python of
 # 3.11 or newer in a venv of its own: uv brings that Python, and uv is
-# installed first when it is not here (astral's own installer). On Omarchy,
-# Omarchy's python3.
+# installed first when it is not here (astral's own installer, into
+# ~/.local/bin, told to leave the person's shell settings as they are:
+# UV_NO_MODIFY_PATH; what it prints is kept, and said only when it fails).
+# On Omarchy, Omarchy's python3.
 #
 # Set to change what it does:
 #   LONGHAND_HOME     where the copy goes (default: $XDG_DATA_HOME/longhand/app)
@@ -106,7 +108,37 @@ python_ok() {
     [ -x "$1" ] && "$1" -c 'import sys; sys.exit(sys.version_info < (3, 11))' </dev/null >/dev/null 2>&1
 }
 
+# A path under the home said from ~, as a person types it.
+tilde() {
+    case $1 in
+        "$HOME"/*) printf '~%s\n' "${1#"$HOME"}" ;;
+        *) printf '%s\n' "$1" ;;
+    esac
+}
+
+# uv, by astral's installer (https://astral.sh/uv), into ~/.local/bin. Until
+# 2026-11-29 it printed its own PATH advice and a WARN about commands
+# "shadowed", and wrote ~/.profile, ~/.zshrc (made when absent) and fish's
+# conf.d, none of it said: now UV_NO_MODIFY_PATH, its output kept in a file
+# and shown only when it fails. Longhand finds uv by its path (find_uv,
+# tools/install's linux_uv and _mac_tool).
+install_uv() {
+    say "uv is not here: installing it (astral's installer, https://astral.sh/uv), which brings the Python Longhand runs on, for you alone"
+    uv_dir=${XDG_BIN_HOME:-$HOME/.local/bin}
+    if ! curl -LsSf https://astral.sh/uv/install.sh >"$work/uv-install.sh" 2>"$work/uv-install.log" ||
+        ! UV_NO_MODIFY_PATH=1 UV_PRINT_QUIET=1 UV_INSTALL_DIR="$uv_dir" sh "$work/uv-install.sh" \
+            </dev/null >>"$work/uv-install.log" 2>&1; then
+        cat "$work/uv-install.log" >&2
+        fail "uv was not installed (what its installer said is above): install it (https://docs.astral.sh/uv/), then this again"
+    fi
+    say "uv installed in $(tilde "$uv_dir"), for Longhand; your shell's settings left as they are"
+}
+
 main() {
+    # The PATH of the person's terminal, before uv's folder is put first
+    # below: tools/install says from it whether `longhand` is found by name.
+    LONGHAND_PATH_BEFORE=${LONGHAND_PATH_BEFORE:-$PATH}
+    export LONGHAND_PATH_BEFORE
     case "$(uname -s)" in
         Darwin) system=macos ;;
         Linux) system=linux ;;
@@ -170,9 +202,9 @@ main() {
     fi
 
     if [ -z "$tarball" ] && [ -n "$old_tag" ] && [ "$tag" = "$old_tag" ]; then
-        say "Longhand $tag is in $app already, the newest: the install runs again all the same"
+        say "Longhand $tag is in $(tilde "$app") already, the newest: the install runs again all the same"
     else
-        say "installing Longhand ${tag:-from $source} into $app"
+        say "installing Longhand ${tag:-from $source} into $(tilde "$app")"
         say "fetching $source"
         case $source in
             *://*)
@@ -226,7 +258,7 @@ main() {
         swapped=1
         new="$app"
         if [ -n "$old_tag" ]; then
-            say "Longhand $tag in place of $old_tag (that copy kept as $app.old)"
+            say "Longhand $tag in place of $old_tag (that copy kept as $(tilde "$app.old"))"
         fi
     fi
 
@@ -238,18 +270,20 @@ main() {
             py="$app/.venv/bin/python"      # the copy's own (an update): nothing fetched
         else
             if [ -z "$uv" ]; then
-                say "uv is not here: installing it (astral's installer, https://astral.sh/uv), which brings the Python Longhand runs on, for you alone"
-                curl -LsSf https://astral.sh/uv/install.sh | sh
+                install_uv
                 uv=$(find_uv)
-                [ -n "$uv" ] || fail "uv was not installed (what its installer said is above): install it, then this again"
+                if [ -z "$uv" ]; then
+                    cat "$work/uv-install.log" >&2
+                    fail "uv was not installed (what its installer said is above): install it (https://docs.astral.sh/uv/), then this again"
+                fi
             fi
-            say "Python 3.13, uv's own"
+            say "Python 3.13, uv's own (about 35 MB the first time)"
             # only-managed: not Homebrew's (a framework build, which
             # Longhand.app cannot make its own) nor a system one older
             # than 3.11; macOS's /usr/bin/python3 is never asked.
             # UV_PYTHON_INSTALL_BIN=0: no python3.13 of its own put in
             # ~/.local/bin (uv 0.8 and later; an older uv takes no notice).
-            UV_PYTHON_PREFERENCE=only-managed UV_PYTHON_INSTALL_BIN=0 "$uv" python install 3.13 </dev/null
+            UV_PYTHON_PREFERENCE=only-managed UV_PYTHON_INSTALL_BIN=0 "$uv" python install --quiet 3.13 </dev/null
             py=$(UV_PYTHON_PREFERENCE=only-managed "$uv" python find --system 3.13 </dev/null)
             python_ok "$py" || fail "uv's Python 3.13 is not there ($py): \`$uv python install 3.13\`, then this again"
         fi

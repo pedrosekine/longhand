@@ -21,6 +21,11 @@ read or written, and no shell is restarted.
   - a git checkout, or a folder of something else, refused.
 Each under sh, and under dash when it is here (Ubuntu's sh, a stricter one).
 
+uv, when it is not here (the PySide6 host's way): astral's installer, a
+stand-in served by the stand-in `curl`, run with UV_NO_MODIFY_PATH and its
+output kept (said only when it fails), no shell's settings written
+(2026-11-29).
+
 Then tools/upkeep.update on a release copy, in this process, with the
 installer played: what it runs, with what, and what it says; Windows' way
 (install.ps1 copied out and started in a window of its own) with the
@@ -71,6 +76,9 @@ while [ $# -gt 0 ]; do
 done
 echo "$url" >> "$FAKE_CURL_LOG"
 case $url in
+  https://astral.sh/uv/install.sh)
+    cat "$FAKE_UV_INSTALLER"
+    exit 0 ;;
   https://api.github.com/*)
     if [ -n "${FAKE_LATEST:-}" ]; then
       printf '{\\n  "url": "https://api.github.com/x",\\n  "tag_name": "%s",\\n  "name": "a release"\\n}\\n' "$FAKE_LATEST" > "$out"
@@ -155,8 +163,9 @@ def one_shell(shell: str, tmp: pathlib.Path, a: pathlib.Path, b: pathlib.Path) -
     # 1. A fresh install, from a release (the tarball in its place).
     r = install(LONGHAND_TARBALL=a, LONGHAND_VERSION="v9.9.9")
     check(r.returncode == 0, f"[{shell}] a fresh install ends well (exit {r.returncode}; {said(r)!r})")
-    check(f"installing Longhand v9.9.9 into {app}" in r.stdout and "--- longhand doctor ---" in r.stdout,
-          f"[{shell}] …it says what it installs where, then tools/install's own output")
+    check("installing Longhand v9.9.9 into ~/.local/share/longhand/app" in r.stdout and "longhand doctor: all " in r.stdout
+          and r.stdout.rstrip().splitlines()[-4] == "Longhand v9.9.9 is installed.",
+          f"[{shell}] …it says what it installs where (from ~), then tools/install's own, ending on the release installed")
     check((app / "MARKER-A").is_file() and (app / "tools" / "install").is_file(),
           f"[{shell}] the release is in ~/.local/share/longhand/app")
     check(release() == f"tag=v9.9.9\nsource={a}\n", f"[{shell}] …with its RELEASE: the tag and where it came from ({release()!r})")
@@ -191,13 +200,16 @@ def one_shell(shell: str, tmp: pathlib.Path, a: pathlib.Path, b: pathlib.Path) -
           f"[{shell}] `longhand update` on a release copy moves to the release, and says old → new ({said(r)!r})")
     check("reloads by itself" in r.stdout and (app / ".venv" / "kept").is_file(),
           f"[{shell}] …the page reloads by itself on Omarchy, and the .venv is kept")
+    check(r.stdout.count("v9.9.11") == 2 and "Longhand v9.9.11 is installed." in r.stdout and "installing Longhand" not in r.stdout
+          and "already" not in r.stdout and len(r.stdout.strip().splitlines()) <= 8,
+          f"[{shell}] …and says only that and the install's last block, not the install again ({r.stdout.strip()!r})")
 
     # 4. The newest release there already: said, and the install again.
     (tmp / "curl-calls").unlink(missing_ok=True)
     r = install(FAKE_LATEST="v9.9.11")
     calls = (tmp / "curl-calls").read_text().split() if (tmp / "curl-calls").exists() else []
     check(r.returncode == 0 and "v9.9.11 is in" in r.stdout and "already" in r.stdout
-          and "--- longhand doctor ---" in r.stdout,
+          and "longhand doctor: " in r.stdout,
           f"[{shell}] the newest release there already: said, and the install ran again ({said(r)!r})")
     check(calls == ["https://api.github.com/repos/pedrosekine/longhand/releases/latest"] and (old / "MARKER-A").is_file(),
           f"[{shell}] …GitHub asked which is newest, nothing downloaded, nothing swapped ({calls})")
@@ -250,6 +262,69 @@ def one_shell(shell: str, tmp: pathlib.Path, a: pathlib.Path, b: pathlib.Path) -
           f"[{shell}] an empty folder is taken, and no empty app.old made of it ({said(r)!r})")
 
 
+# astral's uv installer, played: what it was run with, its own chatter (the
+# real one's PATH advice and "shadowed" WARN), then a uv that brings no
+# Python, so install.sh stops right after (nothing else is fetched).
+FAKE_UV_INSTALLER = """#!/bin/sh
+env | grep '^UV_' | sort > "$FAKE_UV_SEEN"
+echo "downloading uv 0.0.0"
+echo "everything's installed!"
+echo "To add $HOME/.local/bin to your PATH, either restart your shell or run:"
+echo "WARN: The following commands are shadowed by other commands in your PATH: uv" >&2
+if [ -n "${FAKE_UV_FAIL:-}" ]; then echo "ERROR: the download failed" >&2; exit 1; fi
+mkdir -p "$UV_INSTALL_DIR"
+printf '#!/bin/sh\\nexit 0\\n' > "$UV_INSTALL_DIR/uv"
+chmod +x "$UV_INSTALL_DIR/uv"
+"""
+# What install.sh needs on PATH before the Python, and nothing more: no uv.
+SYSTEM = ("sh", "tar", "gzip", "mkdir", "mv", "rm", "rmdir", "cat", "sed", "head", "dirname", "basename", "uname",
+          "ls", "cp", "env", "grep", "sort", "chmod")
+
+
+def uv_installer(tmp: pathlib.Path, a: pathlib.Path) -> None:
+    """uv from astral's installer when it is not here (the PySide6 host's
+    way): run with UV_NO_MODIFY_PATH, into ~/.local/bin, what it says kept
+    and shown only when it fails; no shell's settings written."""
+    home = tmp / "home"
+    home.mkdir(parents=True)
+    bindir = tmp / "bin"
+    bindir.mkdir()
+    for name in SYSTEM:
+        found = shutil.which(name)
+        if found:
+            (bindir / name).symlink_to(found)
+    (bindir / "curl").write_text(FAKE_CURL)
+    (bindir / "curl").chmod(0o755)
+    (tmp / "uv-installer.sh").write_text(FAKE_UV_INSTALLER)
+    seen = tmp / "uv-env"
+    env = {"HOME": str(home), "PATH": str(bindir), "LANG": "C.UTF-8", "LONGHAND_QT_HOST": "1", "LONGHAND_TARBALL": str(a),
+           "FAKE_CURL_LOG": str(tmp / "curl-calls"), "FAKE_UV_INSTALLER": str(tmp / "uv-installer.sh"),
+           "FAKE_UV_SEEN": str(seen)}
+
+    def install(**extra):
+        return subprocess.run(["sh", str(ROOT / "install.sh")], capture_output=True, text=True, env=dict(env, **extra),
+                              stdin=subprocess.DEVNULL, timeout=120, cwd=tmp)
+
+    r = install(FAKE_UV_FAIL="1")
+    said = r.stdout + r.stderr
+    check(r.returncode != 0 and "ERROR: the download failed" in said and "uv was not installed" in said,
+          f"uv's installer failing: what it said is shown, and the install stops ({said.strip()[-300:]!r})")
+    r = install()
+    said = r.stdout + r.stderr
+    got = dict(line.split("=", 1) for line in seen.read_text().splitlines()) if seen.exists() else {}
+    check(got.get("UV_NO_MODIFY_PATH") == "1" and got.get("UV_INSTALL_DIR") == str(home / ".local" / "bin")
+          and got.get("UV_PRINT_QUIET") == "1",
+          f"astral's installer run with UV_NO_MODIFY_PATH, quiet, into ~/.local/bin ({got})")
+    check("uv installed in ~/.local/bin, for Longhand; your shell's settings left as they are" in r.stdout
+          and "everything's installed" not in said and "shadowed" not in said and "To add" not in said,
+          f"…said in one line of Longhand's own, its own lines kept out ({r.stdout.strip()!r})")
+    check((home / ".local" / "bin" / "uv").is_file() and "uv's Python 3.13 is not there" in said,
+          f"…uv found where it put it, and used next ({said.strip()[-200:]!r})")
+    check(not any((home / f).exists() for f in (".profile", ".zshrc", ".bashrc", ".bash_profile", ".zshenv",
+                                                 ".config/fish")),
+          f"…and no shell's settings written ({sorted(p.name for p in home.iterdir())})")
+
+
 def upkeep_release() -> None:
     """tools/upkeep.update on a release copy, the installer played."""
     sys.path.insert(0, str(ROOT / "tools"))
@@ -286,10 +361,11 @@ def upkeep_release() -> None:
         check("Longhand updated: v1.0.0 → v1.1.0" in said and "reloads by itself" in said,
               f"…and says the releases, old → new ({said.strip()!r})")
         code, said, ran = update()
-        check(code == 0 and ran and "was up to date (v1.1.0)" in said, f"the same release again: up to date ({said.strip()!r})")
+        check(code == 0 and ran and said.strip() == "Longhand is already the newest (v1.1.0)",
+              f"the same release again: already the newest, said once ({said.strip()!r})")
         os.environ["INSTALL_EXIT"] = "3"
         code, said, ran = update()
-        check(code == 3 and "as it was (v1.1.0)" in said and "did not end well" in said,
+        check(code == 3 and "as it was (v1.1.0)" in said and "did not end well" in said and "update.log" in said,
               f"an install that fails: its code, and the copy said to be as it was ({said.strip()!r})")
         os.environ.pop("INSTALL_EXIT")
 
@@ -317,11 +393,41 @@ def upkeep_release() -> None:
             shutil.rmtree(script.parent, ignore_errors=True)
         upkeep.WINDOWS = False
 
-        # What uninstall says it leaves: the copy, and the one before.
+        # What uninstall says it leaves: the copy, and the one before,
+        # with their sizes and the line that removes them; from a terminal,
+        # asked (No unless y).
         (tmp / "app.old").mkdir()
+        (copy / ".venv").mkdir()
+        (copy / ".venv" / "qt").write_bytes(b"\0" * 2_600_000)
         lines = upkeep.left_behind()
-        check(f"  the copy of Longhand in {copy} (and the one before it, {tmp / 'app.old'})" in lines,
-              f"uninstall leaves the copy of Longhand, said so ({lines[-1:]})")
+        check(f"  the copy of Longhand in {copy} (3 MB, Qt and its Python in it), and the one before it, "
+              f"{tmp / 'app.old'} (under 1 MB)" in lines, f"uninstall leaves the copy of Longhand, said with its size ({lines[-1:]})")
+        out = io.StringIO()
+        upkeep.say_left_behind(lambda line: print(line, file=out), ask=False)
+        check(f"to remove the copy of Longhand too:  rm -rf {copy} {tmp / 'app.old'}" in out.getvalue() and copy.is_dir(),
+              f"…and the line that removes them, nothing removed ({out.getvalue().splitlines()[-1:]})")
+        import builtins
+
+        class Terminal(io.StringIO):
+            def isatty(self):
+                return True
+        saved_input, saved_stdin = builtins.input, upkeep.sys.stdin
+        asked = []
+        try:
+            upkeep.sys.stdin = Terminal()
+            builtins.input = lambda prompt="": asked.append(prompt) or ""
+            upkeep.say_left_behind(lambda line: None)
+            check(len(asked) == 1 and "[y/N]" in asked[0] and "3 MB" in asked[0] and copy.is_dir(),
+                  f"from a terminal: asked, with the size; Enter removes nothing ({asked})")
+            spare = tmp / "spare"
+            shutil.copytree(copy, spare)
+            builtins.input = lambda prompt="": "y"
+            upkeep.say_left_behind(lambda line: None)
+            check(not copy.exists() and not (tmp / "app.old").exists() and (tmp / "spare").is_dir(),
+                  "…y removes the copy and the one before it, and nothing else")
+            shutil.copytree(spare, copy)
+        finally:
+            builtins.input, upkeep.sys.stdin = saved_input, saved_stdin
         (copy / ".git").mkdir()
         check(not upkeep.release_copy() and f"  the code: {copy}" in upkeep.left_behind(),
               "with a .git it is a checkout: updated by git pull, said as the code")
@@ -354,6 +460,7 @@ def main() -> int:
             folder = tmp / shell
             folder.mkdir()
             one_shell(shell, folder, a, b)
+        uv_installer(tmp / "uv", a)
         upkeep_release()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

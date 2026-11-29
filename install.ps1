@@ -5,7 +5,10 @@
 # The same as install.sh on macOS and Linux: the newest release of Longhand
 # (a tag's source, as a .zip) into %LOCALAPPDATA%\Longhand\app, then that
 # copy's tools\install, run by a Python of uv's own (uv installed first when
-# it is not here, by astral's installer), which does the rest as it does
+# it is not here, by astral's installer, into ~\.local\bin: told to leave
+# PATH alone, UV_NO_MODIFY_PATH, its output kept and shown only when it
+# fails; Longhand's own install puts that folder on PATH, and says so),
+# which does the rest as it does
 # from a clone and opens the page. Run again, it is the update: the Longhand
 # running quit (Windows will not rename a folder a running program is in),
 # the newest release put in place of the copy there (that copy's .venv moved
@@ -214,6 +217,8 @@
                 Copy-Item -LiteralPath $source -Destination $zip
             }
             $unpacked = Join-Path $work 'x'
+            # Expand-Archive takes a quarter of a minute and says nothing.
+            Say 'unpacking...'
             try {
                 Expand-Archive -LiteralPath $zip -DestinationPath $unpacked | Out-Null
             } catch {
@@ -273,21 +278,30 @@
         $py = Join-Path $app '.venv\Scripts\python.exe'
         if (-not (PythonOk $py)) {
             $uv = FindUv
-            if (-not $uv) {
-                Say "uv is not here: installing it (astral's installer, https://astral.sh/uv), which brings the Python Longhand runs on, for you alone"
-                # In a PowerShell of its own, so its own `exit` ends only that one.
-                $self = (Get-Process -Id $PID).Path
-                Run $self @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://astral.sh/uv/install.ps1 | iex')
-                $uv = FindUv
-                if (-not $uv) { Fail 'uv was not installed (what its installer said is above): install it, then this again' }
-            }
-            Say "Python 3.13, uv's own"
-            foreach ($name in 'UV_PYTHON_PREFERENCE', 'UV_PYTHON_INSTALL_BIN') {
+            foreach ($name in 'UV_PYTHON_PREFERENCE', 'UV_PYTHON_INSTALL_BIN', 'UV_NO_MODIFY_PATH', 'UV_INSTALL_DIR') {
                 $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
             }
+            if (-not $uv) {
+                Say "uv is not here: installing it (astral's installer, https://astral.sh/uv), which brings the Python Longhand runs on, for you alone"
+                # Its own PATH advice and the registry's PATH left alone
+                # (until 2026-11-29 it printed both); what it says kept.
+                $uvDir = if ($env:XDG_BIN_HOME) { $env:XDG_BIN_HOME } elseif ($env:USERPROFILE) { Join-Path $env:USERPROFILE '.local\bin' } else { Join-Path $HOME '.local\bin' }
+                $env:UV_NO_MODIFY_PATH = '1'
+                $env:UV_INSTALL_DIR = $uvDir
+                # In a PowerShell of its own, so its own `exit` ends only that one.
+                $self = (Get-Process -Id $PID).Path
+                $said = (Run $self @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://astral.sh/uv/install.ps1 | iex') 2>&1 | Out-String)
+                $uv = FindUv
+                if (-not $uv) {
+                    Write-Host $said
+                    Fail 'uv was not installed (what its installer said is above): install it (https://docs.astral.sh/uv/), then this again'
+                }
+                Say "uv installed in $uvDir, for Longhand"
+            }
+            Say "Python 3.13, uv's own (about 35 MB the first time)"
             $env:UV_PYTHON_PREFERENCE = 'only-managed'      # not one of the system's, nor the Store's
             $env:UV_PYTHON_INSTALL_BIN = '0'                # no python3.13.exe of its own put in ~\.local\bin
-            Run $uv @('python', 'install', '3.13')
+            Run $uv @('python', 'install', '--quiet', '3.13')
             if ($LASTEXITCODE) { Fail "uv did not install Python 3.13 (what it said is above): '$uv python install 3.13', then this again" }
             $py = "$(Run $uv @('python', 'find', '--system', '3.13'))".Trim()
             if (-not (PythonOk $py)) { Fail "uv's Python 3.13 is not there ($py): '$uv python install 3.13', then this again" }

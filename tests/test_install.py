@@ -13,6 +13,10 @@ own (a bare one beside it), installed by its own tools/install with
 Omarchy's shell played (LONGHAND_SKIP_SHELL_CHECK, a shell.json, Hyprland
 by tests/fake_hyprctl.py, `omarchy hook install` by a stand-in). Nothing
 outside the test's folder is read or written, and no shell is restarted.
+What it says too (2026-11-29, docs/install.md → "an install you can
+read"): one line for the commands and one for the plugins, the doctor's
+summary, the block it ends with; nothing for a step that changed nothing
+when run again; an update that says what changed and that block only.
 
 Run: python3 tests/run_all.py install
 """
@@ -169,6 +173,10 @@ def linux_upkeep() -> None:
     env.pop("LONGHAND_CONFIG", None)
     (tmp / "fakebin" / "omarchy").write_text(FAKE_OMARCHY)
     (tmp / "fakebin" / "omarchy").chmod(0o755)
+    # The config names an opencode model: its program is there to find, as
+    # on a machine that chose it (CI's Arch has none, and the doctor warned).
+    (tmp / "fakebin" / "opencode").write_text("#!/bin/sh\nexit 0\n")
+    (tmp / "fakebin" / "opencode").chmod(0o755)
 
     def run(*cmd, cwd=None):
         return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, env=env, cwd=cwd,
@@ -216,6 +224,33 @@ def linux_upkeep() -> None:
     # 1. A fresh install.
     r = run(sys.executable, co / "tools" / "install", "--no-open")
     check(r.returncode == 0, f"a fresh install passes its doctor (exit {r.returncode}; {r.stdout[-400:]!r} {r.stderr[-300:]!r})")
+    said = r.stdout.splitlines()
+    check("commands → ~/.local/bin (pomo, longhand-agent, longhand-check, longhand-read, longhand-doctor, longhand)" in said
+          and not any(line.startswith("linked ") for line in said),
+          f"…the commands said in one line, from ~, not a `linked` line each ({said[:3]})")
+    check("plugins → ~/.config/omarchy/plugins (page, timer, deadlines)" in said
+          and not any(line.startswith("same  ") for line in said),
+          "…the plugins in one line, not `same  longhand.page (91 files)` for each")
+    check(any(line.startswith("launcher → ~/.local/share/applications/longhand.desktop") for line in said)
+          and any(line.startswith("shell.json → the page") and "shell.json.bak-longhand-" in line for line in said),
+          "…one line for the launcher, one for the bar (the copy of shell.json named)")
+    check(any(line.startswith("longhand doctor: all ") and line.endswith(" checks pass") for line in said)
+          and not any(line.startswith("ok   ") for line in said) and "--- longhand doctor ---" not in r.stdout,
+          "…the doctor's summary, not its rows")
+    check(said[-4:-2] == ["Longhand is installed, from this copy.",
+                          "Open it: the app launcher (Super+Alt+Space, \"Longhand\"), or the page's seal in the bar"]
+          and said[-2].startswith("From anywhere: Super+Alt+= the page, Super+Alt+\\ as a window, once the page's first run binds them")
+          and said[-1].startswith("Update: longhand update · Remove: longhand uninstall"),
+          f"…and it ends on the block: which Longhand, how to open it, its keys, update and remove ({said[-4:]})")
+    check(len(said) <= 16, f"…in a few lines ({len(said)})")
+    calls = (home / "omarchy-calls").read_text() if (home / "omarchy-calls").exists() else ""
+    check(calls.count("hook install theme-set") == 1, f"…the theme-set hook installed ({calls.strip()!r})")
+    r = run(sys.executable, co / "tools" / "install", "--no-open")
+    said = r.stdout.splitlines()
+    calls = (home / "omarchy-calls").read_text() if (home / "omarchy-calls").exists() else ""
+    check(r.returncode == 0 and not any(line.startswith(("commands →", "plugins →", "launcher →", "shell.json →"))
+                                        for line in said) and calls.count("hook install theme-set") == 1,
+          f"run again: nothing said of steps that changed nothing, the hook not installed again ({said[:4]}, {calls.count('hook install')})")
     links = [bindir / n for n in ("pomo", "longhand-agent", "longhand-check", "longhand-read", "longhand-doctor", "longhand")]
     check(all(p.is_symlink() and os.path.realpath(p).startswith(str(co)) for p in links),
           "every command linked into the checkout, `longhand` too")
@@ -264,11 +299,21 @@ def linux_upkeep() -> None:
           f"update pulls, and says old → new ({r.stdout.strip()[-200:]!r} {r.stderr.strip()[-200:]!r})")
     check((plugins / "longhand.page" / "Updated.qml").is_file(), "…and the installed page has the change (copied again)")
     calls = (home / "omarchy-calls").read_text() if (home / "omarchy-calls").exists() else ""
-    check("reloads by itself" in r.stdout and "--- longhand doctor ---" in r.stdout and "restart" not in calls,
-          f"…the page reloads by itself, nothing restarted, and the doctor ran ({calls.strip()!r})")
+    check("reloads by itself" in r.stdout and "restart" not in calls,
+          f"…the page reloads by itself, nothing restarted ({calls.strip()!r})")
+    said = r.stdout.splitlines()
+    check(r.stdout.count("Longhand updated") == 1 and r.stdout.count("Open it: ") == 1
+          and not any(line.startswith(("commands →", "plugins →", "longhand doctor: all")) for line in said),
+          f"…and it says what changed and the install's last block, once, not the install again ({said})")
+    check("From anywhere: Super+Alt+= the page, Super+Alt+\\ as a window" in said,
+          f"…the keys the page keeps now, as they are ({[l for l in said if l.startswith('From anywhere')]})")
+    check((home / ".local" / "state" / "longhand" / "update.log").is_file()
+          and "longhand doctor: " in (home / ".local" / "state" / "longhand" / "update.log").read_text(),
+          "…the install's whole output kept in the state folder's update.log")
     check(bindings.read_text() == adopted, "…the page's keys untouched by an update")
     r = run(longhand, "update")
-    check(r.returncode == 0 and "was up to date" in r.stdout, f"update again: up to date, the install run again ({r.stdout.strip()[-120:]})")
+    check(r.returncode == 0 and "already the newest" in r.stdout and "reloads by itself" not in r.stdout,
+          f"update again: already the newest, and nothing said to reload ({r.stdout.strip()[-120:]})")
 
     # 3. Uninstall: Longhand's things only, the person's left.
     (bindir / "longhand-check").unlink()
@@ -295,6 +340,8 @@ def linux_upkeep() -> None:
     check((cfg / "longhand" / "config.json").is_file() and vault.is_dir() and co.is_dir(), "the config, the notes and the code left")
     check("left as they are" in r.stdout and f"your notes: {vault}" in r.stdout and f"the code: {co}" in r.stdout
           and str(cfg / "longhand") in r.stdout, f"…and said to be left ({r.stdout[-300:]!r})")
+    check(f"the copies of shell.json kept before each change: {cfg / 'omarchy' / 'shell.json.bak-longhand-*'}" in r.stdout
+          and "rm -rf" not in r.stdout, "…the copies of shell.json kept said too; a checkout gets no line to remove it")
     r = run(sys.executable, co / "cli" / "longhand", "uninstall", "--yes")
     check(r.returncode == 0 and "removed" not in r.stdout, f"uninstall again: nothing left to remove ({r.stdout[-200:]!r})")
 

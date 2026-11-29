@@ -654,7 +654,7 @@ def install(with_autostart: bool = True, out=None, with_path: bool = True) -> in
     return 0
 
 
-def uninstall(out=None) -> int:
+def uninstall(out=None, ask: bool = True) -> int:
     say = lambda line: print(line, file=out or sys.stdout, flush=True)
     if sys.platform != "darwin" and not os.environ.get("LONGHAND_APPS_DIR"):
         say("longhand uninstall (macos) is for macOS")
@@ -675,7 +675,7 @@ def uninstall(out=None) -> int:
     # Omarchy (tools/upkeep.py, 2026-11-29).
     upkeep = _upkeep()
     upkeep.remove_agent_definitions(say)
-    upkeep.say_left_behind(say)
+    upkeep.say_left_behind(say, ask=ask)            # a release copy: its size, and asked whether to remove it
     return 0
 
 
