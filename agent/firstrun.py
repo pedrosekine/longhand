@@ -566,14 +566,22 @@ def pick_command(platform: str | None = None, env: dict | None = None) -> list[s
         # Not `choose folder`: its panel is at the modal panels' level (8),
         # under the overlay's (NSPopUpMenuWindowLevel, 101), so it came up
         # behind it (tests/picker_check.py, CI, 2026-11-29). The same
-        # Finder panel, NSOpenPanel, asked for one level above the overlay.
+        # Finder panel, NSOpenPanel, lifted one level above the overlay:
+        # runModal puts a level set before it back to 8, so a timer in the
+        # modal run loop sets it once the panel is up, and again while it
+        # is (CI saw the level set first undone).
         lines = ['use framework "AppKit"', "use scripting additions",
+                 "property p : missing value",
+                 "on lift:t", f"p's setLevel:{MAC_PICK_LEVEL}", "end lift:",
                  "set a to current application's NSApplication's sharedApplication()",
                  "a's setActivationPolicy:1",                      # accessory: windows, no Dock icon
                  "set p to current application's NSOpenPanel's openPanel()",
                  "p's setCanChooseFiles:false", "p's setCanChooseDirectories:true",
                  "p's setCanCreateDirectories:true", f'p\'s setMessage:"{PICK_PROMPT}"',
-                 f"p's setLevel:{MAC_PICK_LEVEL}",
+                 "set t to current application's NSTimer's timerWithTimeInterval:0.2 target:me "
+                 'selector:"lift:" userInfo:(missing value) repeats:true',
+                 "current application's NSRunLoop's mainRunLoop()'s addTimer:t "
+                 "forMode:(current application's NSModalPanelRunLoopMode)",
                  "a's activateIgnoringOtherApps:true",
                  'if (p\'s runModal()) as integer is not 1 then error "User canceled." number -128',
                  "return (p's |URL|()'s |path|()) as text"]
