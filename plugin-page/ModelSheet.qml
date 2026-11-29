@@ -14,8 +14,11 @@ BorderSurface {
   required property var svc
   readonly property var content: page.contentItem
   property alias setupRef: modelSetup
+  // "model": which model answers; "notes": where the notes are (the first
+  // run's folder question, 2026-11-29). The same sheet, its own question.
+  property string view: "model"
 
-  visible: page.centerView === "settings" && page.settingsView === "model"
+  visible: page.centerView === "settings" && page.settingsView === view
   x: page.wideX
   Behavior on x { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
   y: page.alongside ? 0 : page.sheetMargin
@@ -45,7 +48,7 @@ BorderSurface {
         page: modelSheet.page
         anchors.top: parent.top
         anchors.left: parent.left
-        title: "THE MODEL"
+        title: modelSheet.view === "notes" ? "YOUR NOTES" : "THE MODEL"
         onBack: page.closeModel()
       }
 
@@ -53,7 +56,7 @@ BorderSurface {
         id: modelSetup
         page: modelSheet.page
         svc: modelSheet.svc
-        mode: "model"
+        mode: modelSheet.view
         shown: modelSheet.visible
         anchors.top: modelTitle.bottom
         anchors.topMargin: page.sp(18)

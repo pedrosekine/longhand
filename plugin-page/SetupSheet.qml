@@ -16,7 +16,9 @@ import "Shortcuts.js" as Sc
 //
 // The model question again, later (mode "model", Settings → The agent;
 // ModelSheet.qml): `setup model` changes only the config's model, and the
-// sheet goes back to Settings.
+// sheet goes back to Settings. The notes' question again (mode "notes",
+// Settings → Your notes, 2026-11-29): `setup vault` changes only the
+// folder and its daily notes, the folder used until now left as it is.
 //
 // Keys: ↑↓ choose, Enter takes it, R looks again (a program installed or
 // signed in meanwhile), Esc a step back (and away from the first); C on
@@ -43,8 +45,10 @@ FocusScope {
   required property var svc
   signal done()
 
-  property string mode: "first"         // "first": no config yet; "model": the model alone, from Settings
+  property string mode: "first"         // "first": no config yet; "model": the model alone, from Settings; "notes": the folder alone
   readonly property bool modelOnly: mode === "model"
+  readonly property bool notesOnly: mode === "notes"
+  readonly property bool later: mode !== "first"     // from Settings: the page's keys as everywhere, no welcome
   // The keys' question comes after the config is written: the sheet stays
   // for it even if the config is read meanwhile. A flag of its own, not
   // the step, which showing the sheet resets.
@@ -56,8 +60,12 @@ FocusScope {
   property bool writingConfig: false
   visible: shown
   focus: visible
-  // The system's folder picker: on a Mac and on Windows (`setup pick`).
-  readonly property bool canPick: page.onMac || page.onWindows
+  // The system's folder picker (`setup pick`): on a Mac and on Windows,
+  // and on a Linux desktop with kdialog or zenity (2026-11-29); its name
+  // as `setup detect` says it. Never under Omarchy's shell.
+  readonly property string pickerName: setup.found && setup.found.picker ? String(setup.found.picker)
+    : page.onMac ? "Finder" : page.onWindows ? "Explorer" : ""
+  readonly property bool canPick: setup.pickerName !== ""
 
   property var found: null              // `setup detect`
   property bool detecting: false
@@ -91,6 +99,16 @@ FocusScope {
   onStepChanged: { setup.hold = ""; flick.contentY = 0 }
 
   onVisibleChanged: if (visible) { setup.reset(); setup.detect(); Qt.callLater(keys.forceActiveFocus) }
+  // Back from a terminal or a browser (a program installed, a sign-in
+  // done): looked at again, as R does, without asking for R (2026-11-29).
+  Connections {
+    target: Qt.application
+    function onStateChanged() {
+      if (Qt.application.state === Qt.ApplicationActive && setup.visible && setup.signing === "" && !setup.detecting
+          && (setup.step === "notes" || setup.step === "agent"))
+        setup.detect()
+    }
+  }
   Component.onCompleted: if (visible) { setup.detect(); Qt.callLater(keys.forceActiveFocus) }
 
   function reset() {
@@ -153,7 +171,7 @@ FocusScope {
   // daily notes count while a vault that asks about them is picked (or
   // chosen); the keys while nothing opens the page from anywhere yet.
   readonly property string stepMark: {
-    if (setup.modelOnly) return ""
+    if (setup.later) return ""
     var at = setup.step === "notes" || setup.step === "path" || setup.step === "missing" ? "notes"
       : setup.step === "models" ? "agent" : setup.step
     var picked = setup.step === "notes" ? setup.options[setup.pick] : null
@@ -174,7 +192,7 @@ FocusScope {
     // Whether anything opens the page from anywhere yet, for the keys'
     // question after the config (hyprkeys.py state, read as the keys sheet
     // reads it).
-    if (!setup.modelOnly && setup.hyprHere) page.hypr(["state"])
+    if (!setup.later && setup.hyprHere) page.hypr(["state"])
   }
 
   // Hyprland's keys for the page, as hyprkeys.py says them: one of the six
@@ -192,7 +210,7 @@ FocusScope {
   }
   function asksKeys() {
     var st = page.hyprKeys, a = setup.hyprAction("page")
-    return setup.hyprHere && !setup.modelOnly && !!st && !st.owned && st.bindings !== "" && !!a && (a.keys || []).length === 0
+    return setup.hyprHere && !setup.later && !!st && !st.owned && st.bindings !== "" && !!a && (a.keys || []).length === 0
   }
 
   // What is missing of the three model programs, and the one line that
@@ -216,10 +234,12 @@ FocusScope {
     var f = setup.found, out = []
     if (setup.step === "notes") {
       var vaults = f ? f.vaults : []
-      for (var i = 0; i < vaults.length; i++)
-        out.push({ key: "vault", vault: vaults[i], title: "Your Obsidian vault “" + vaults[i].name + "”",
-                   detail: setup.tilde(vaults[i].path) + " · daily notes in " + vaults[i].daily.dir + "/"
-                     + (vaults[i].longhand ? " · Longhand's notes already there, kept" : "") })
+      for (var i = 0; i < vaults.length; i++) {
+        var now = setup.notesOnly && setup.sameFolder(vaults[i].path, setup.currentVault)
+        out.push({ key: "vault", vault: vaults[i], current: now, title: "Your Obsidian vault “" + vaults[i].name + "”",
+                   detail: setup.tilde(vaults[i].path) + (now ? " · your notes now" : " · daily notes in " + vaults[i].daily.dir + "/"
+                     + (vaults[i].longhand ? " · Longhand's notes already there, kept" : "")) })
+      }
       out.push({ key: "new", title: "A new notes folder", detail: f ? setup.tilde(f.newFolder) : "~/Longhand" })
       out.push({ key: "path", title: "Another folder", detail: "type its path" })
     } else if (setup.step === "missing") {
@@ -235,7 +255,7 @@ FocusScope {
                  detail: "its daily-note button opens the same note" + (dd && dd.changed.indexOf("folder") >= 0 ? ", in " + dd.dir + "/" : "")
                    + "; the old setting is kept, as daily-notes.json.bak" })
     } else if (setup.step === "path" && setup.canPick) {
-      out.push({ key: "pick", title: "Choose it in " + (page.onMac ? "Finder" : "Explorer") + "…", detail: Sc.label("setupPick") })
+      out.push({ key: "pick", title: "Choose it in " + setup.pickerName + "…", detail: Sc.label("setupPick") })
     } else if (setup.step === "agent") {
       var models = f ? f.models : []
       var now = setup.modelOnly ? setup.routeOf(setup.current) : ""
@@ -294,18 +314,20 @@ FocusScope {
     : setup.step === "agent" ? "Who answers when you ask?"
     : setup.step === "models" ? "Which of opencode's models?"
     : setup.step === "keys" ? "Open Longhand from anywhere with " + setup.ownKey("page") + "?"
-    : setup.step === "writing" ? (setup.modelOnly ? "Changing the model…" : "Setting up…")
+    : setup.step === "writing" ? (setup.modelOnly ? "Changing the model…" : setup.notesOnly ? "Changing the folder…" : "Setting up…")
     : setup.step === "error" ? "That did not work" : ""
 
   readonly property string explain: {
     if (setup.step === "notes")
       return setup.detecting && !setup.found ? "Looking for your Obsidian vaults…"
+        : setup.notesOnly ? "Your notes are in " + setup.tilde(setup.currentVault) + ". From another folder on, Longhand writes each day's note there; "
+          + "nothing in this one is moved or removed, and Obsidian is left as it is unless you ask."
         : "Longhand writes a note for each day, as Markdown files in a folder of yours. An Obsidian vault works as it is."
     if (setup.step === "path" && setup.checking) return "Looking at it…"
     if (setup.step === "missing")
       return "Nothing is at " + (setup.checked ? setup.tilde(setup.checked.path) : "that path") + " yet. Longhand can make the folder and keep each day's note in it."
     if (setup.step === "path")
-      return "Type the folder's whole path" + (setup.canPick ? ", or choose it in " + (page.onMac ? "Finder" : "Explorer") : "") + "."
+      return "Type the folder's whole path" + (setup.canPick ? ", or choose it in " + setup.pickerName : "") + "."
     if (setup.step === "daily") {
       var d = setup.vault ? setup.vault.daily : null, o = setup.vault ? setup.vault.obsidian : null, said = []
       if (d && d.changed.indexOf("folder") >= 0)
@@ -359,6 +381,7 @@ FocusScope {
       else if (setup.step === "agent") page.closeModel()
       return
     }
+    if (setup.notesOnly && setup.step === "notes") { page.closeNotes(); return }
     if (setup.checking || setup.binding) return
     // The config is written by now: Esc on the keys' question is "not now".
     if (setup.step === "keys") { setup.keysLater(); return }
@@ -386,11 +409,14 @@ FocusScope {
       setup.been = o.key === "vault" && !!o.vault.longhand
       if (o.key === "vault") {
         setup.vault = o.vault
+        if (setup.notesOnly && o.current) { setup.done(); return }      // as it is: nothing to change
         setup.notes = { path: o.vault.path, create: false, daily: o.vault.daily }
-        setup.step = o.vault.daily.changed.length ? "daily" : "agent"
+        if (o.vault.daily.changed.length) setup.step = "daily"
+        else { setup.notesTaken(); return }
       } else if (o.key === "new") {
         setup.notes = { path: setup.found ? setup.found.newFolder : "", create: true, daily: null }
-        setup.step = "agent"
+        setup.notesTaken()
+        return
       } else {
         setup.step = "path"
         Qt.callLater(pathField.forceActiveFocus)
@@ -399,10 +425,12 @@ FocusScope {
     } else if (setup.step === "missing") {
       if (o.key === "other") { setup.step = "path"; Qt.callLater(pathField.forceActiveFocus); return }
       setup.notes = { path: setup.checked.path, create: true, daily: null, typed: true }
-      setup.step = "agent"
+      setup.notesTaken()
+      return
     } else if (setup.step === "daily") {
       setup.obsidianToo = o.key === "point"
-      setup.step = "agent"
+      setup.notesTaken()
+      return
     } else if (setup.step === "agent") {
       if (o.key === "install") { setup.copyLine(o); return }
       // opencode with no model of its own: which of its models, first.
@@ -575,9 +603,33 @@ FocusScope {
     setup.vault = c.obsidian ? { daily: c.daily, obsidian: c.obsidianDaily, longhand: c.longhand } : null
     setup.been = !!c.longhand
     setup.notes = { path: c.path, create: false, daily: c.obsidian ? c.daily : null, typed: true }
-    setup.step = setup.vault && setup.vault.daily.changed.length ? "daily" : "agent"
-    setup.pick = setup.firstPick()
     keys.forceActiveFocus()
+    if (setup.vault && setup.vault.daily.changed.length) { setup.step = "daily"; setup.pick = setup.firstPick() }
+    else setup.notesTaken()
+  }
+
+  // The folder answered: on a first run the model's question comes next;
+  // from Settings, the folder alone is written (`setup vault`).
+  function notesTaken() {
+    if (setup.notesOnly) { setup.setVault(); return }
+    setup.step = "agent"
+    setup.pick = setup.firstPick()
+  }
+  function setVault() {
+    var n = setup.notes
+    var cmd = [svc.runner, "setup", "vault", "--vault", n.path]
+    if (n.create) cmd.push("--create")
+    if (n.daily) cmd.push("--daily-dir", n.daily.dir, "--format", n.daily.format, "--template", n.daily.template)
+    if (setup.obsidianToo) cmd.push("--obsidian")
+    setup.step = "writing"
+    vaultProc.command = cmd
+    vaultProc.running = true
+  }
+  // The vault the config names now: marked in the list from Settings.
+  readonly property string currentVault: svc.config && svc.config.vault ? String(svc.config.vault) : ""
+  function sameFolder(a, b) {
+    var f = function (x) { x = String(x || "").replace(/\\/g, "/").replace(/\/+$/, ""); return page.onWindows || page.onMac ? x.toLowerCase() : x }
+    return a !== "" && f(a) === f(b)
   }
 
   function fail(text, from) {
@@ -602,7 +654,7 @@ FocusScope {
   function pathKey(event) {
     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { setup.takePath(); return true }
     if (event.key === Qt.Key_Escape) { setup.back(); return true }
-    if (!setup.modelOnly && page.setupKey(event)) return true
+    if (!setup.later && page.setupKey(event)) return true
     if (Sc.hit(event, "setupComplete")) { setup.completePath(); return true }
     if (setup.canPick && Sc.hit(event, "setupPick")) { setup.pickFolder(); return true }
     return false
@@ -610,7 +662,7 @@ FocusScope {
 
   // The models' filter: the list's keys are the sheet's, the rest type.
   function filterKey(event) {
-    if (setup.modelOnly ? page.anywhereKey(event) : page.setupKey(event)) return true
+    if (setup.later ? page.anywhereKey(event) : page.setupKey(event)) return true
     var k = event.key
     if (k === Qt.Key_Up || k === Qt.Key_Down || k === Qt.Key_PageUp || k === Qt.Key_PageDown || k === Qt.Key_Home
         || k === Qt.Key_End || k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Escape || k === Qt.Key_Tab
@@ -637,6 +689,7 @@ FocusScope {
       if (setup.step === "error") {
         if (setup.errorFrom === "detect") { setup.step = setup.modelOnly ? "agent" : "notes"; setup.pick = 0; setup.detect() }
         else if (setup.modelOnly) setup.setModel()
+        else if (setup.notesOnly && setup.notes) setup.setVault()
         else if (setup.notes) setup.write()
         else { setup.step = "notes"; setup.pick = 0; setup.detect() }
         return true
@@ -679,8 +732,9 @@ FocusScope {
             }
           loginProc.route = ""
         }
-        // From Settings: the row of the model answering now picked.
-        if (setup.modelOnly && setup.step === "agent")
+        // From Settings: the row of the model answering now picked, or
+        // of the folder the notes are in.
+        if ((setup.modelOnly && setup.step === "agent") || (setup.notesOnly && setup.step === "notes"))
           for (var k = 0; k < setup.options.length; k++) if (setup.options[k].current) { setup.pick = k; break }
       }
     }
@@ -760,6 +814,17 @@ FocusScope {
   }
 
   Process {
+    id: vaultProc
+    stderr: StdioCollector { id: vaultErr }
+    onExited: function (code) {
+      if (code === 0) { svc.reloadConfig(); setup.done(); return }
+      var said = vaultErr.text.trim().split("\n").filter(function (l) { return l.indexOf("longhand-agent:") === 0 })
+      setup.fail((said.length ? said[said.length - 1].replace(/^longhand-agent:\s*/, "") : "the folder could not be changed")
+        + ". Enter tries again, Esc goes back.", "notes")
+    }
+  }
+
+  Process {
     id: completeProc
     property string asked: ""
     stdout: StdioCollector {
@@ -811,7 +876,7 @@ FocusScope {
     Keys.onPressed: function (event) {
       // From Settings the page's keys are as everywhere; on a first run,
       // only the window's.
-      if (setup.modelOnly ? page.anywhereKey(event) : page.setupKey(event)) { event.accepted = true; return }
+      if (setup.later ? page.anywhereKey(event) : page.setupKey(event)) { event.accepted = true; return }
       if (setup.key(event)) event.accepted = true
     }
   }
@@ -853,20 +918,20 @@ FocusScope {
 
     Column {
       id: col
-      width: Math.max(0, Math.min(flick.width - setup.inset * 2, setup.modelOnly ? flick.width : Math.round(page.measure * 1.2)))
+      width: Math.max(0, Math.min(flick.width - setup.inset * 2, setup.later ? flick.width : Math.round(page.measure * 1.2)))
       x: Math.round((flick.width - width) / 2)
       spacing: page.sp(10)
 
       // The seal: Longhand's own mark, small and quiet, over its name
       // (docs/brand/README.md: it identifies Longhand itself).
       LogoMark {
-        visible: !setup.modelOnly
+        visible: !setup.later
         width: Math.round(page.fs(Style.font.title) * 1.15)
         height: width
         color: page.faint
       }
       Text {
-        visible: !setup.modelOnly
+        visible: !setup.later
         textFormat: Text.PlainText
         text: "Welcome to Longhand"
         color: page.foreground
@@ -876,7 +941,7 @@ FocusScope {
       }
       // On the first question only; how many there are is the step mark's.
       Text {
-        visible: !setup.modelOnly && setup.step === "notes"
+        visible: !setup.later && setup.step === "notes"
         width: parent.width
         textFormat: Text.PlainText
         wrapMode: Text.WordWrap
@@ -887,7 +952,7 @@ FocusScope {
         font.pixelSize: page.fs(Style.font.bodySmall)
       }
 
-      Item { visible: !setup.modelOnly; width: 1; height: page.sp(14) }
+      Item { visible: !setup.later; width: 1; height: page.sp(14) }
 
       Row {
         width: parent.width
@@ -1101,7 +1166,7 @@ FocusScope {
         width: parent.width
         wrapMode: Text.WordWrap
         textFormat: Text.PlainText
-        text: setup.checking ? "" : setup.step === "path" ? "Tab completes it · Enter takes it · " + (setup.canPick ? Sc.label("setupPick") + " " + (page.onMac ? "Finder" : "Explorer") + " · " : "") + "Esc back"
+        text: setup.checking ? "" : setup.step === "path" ? "Tab completes it · Enter takes it · " + (setup.canPick ? Sc.label("setupPick") + " " + setup.pickerName + " · " : "") + "Esc back"
           : setup.step === "error" ? "Enter tries again · Esc back"
           : setup.signing !== "" ? "Esc stops waiting"
           : setup.step === "writing" || setup.binding ? ""

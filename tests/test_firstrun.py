@@ -277,6 +277,37 @@ def main() -> int:
         check((tmp / "broken.json").read_text() == "{nope" and not (tmp / "broken.json.bak").exists(),
               "a config that does not read: refused, left as it is")
 
+    # --- the notes, later (Settings → Your notes, 2026-11-29)
+    vp = tmp / "v1" / "config.json"
+    firstrun.write(vp, str(top), {}, "codex/gpt-test")
+    mine = json.loads(vp.read_text())
+    mine["languages"] = ["Português"]
+    vp.write_text(json.dumps(mine, indent=2, ensure_ascii=False) + "\n")
+    other = tmp / "OtherNotes"
+    said = firstrun.set_vault(vp, str(other), {}, create=True)
+    after = json.loads(vp.read_text())
+    check(said["changed"] and said["was"] == mine["vault"] and after["vault"] == other.resolve().as_posix() and other.is_dir()
+          and after["daily"]["dir"] == "Daily" and after["daily"]["template"] == firstrun.TEMPLATE,
+          f"another folder: made, the vault and its daily notes changed, Longhand's template with a model ({after['daily']})")
+    check({k: v for k, v in after.items() if k not in ("vault", "daily")} == {k: v for k, v in mine.items() if k not in ("vault", "daily")}
+          and json.loads((tmp / "v1" / "config.json.bak").read_text()) == mine,
+          "…nothing else of the person's changed, the config as it was kept first")
+    check(top.is_dir() and any(top.iterdir()), "…and the folder used until now left as it is")
+    said = firstrun.set_vault(vp, str(other), {})
+    check(not said["changed"], "the same folder again: nothing written")
+    firstrun.set_vault(vp, str(worded), by["Worded"]["daily"])
+    check(json.loads(vp.read_text())["daily"]["format"] == "YYYY-MM-DD", "an Obsidian vault: its daily notes as Longhand keeps them")
+    for bad, why in (("relative/notes", "not a whole path"), (str(tmp / "nowhere-yet"), "no folder")):
+        try:
+            firstrun.set_vault(vp, bad, {})
+            check(False, f"{why}: refused")
+        except (ValueError, FileNotFoundError) as e:
+            check(why in str(e) and json.loads(vp.read_text())["vault"] == worded.resolve().as_posix(), f"{why}: refused, the config as it was")
+    nm = tmp / "v2" / "config.json"
+    firstrun.write(nm, str(top), {}, "none")
+    firstrun.set_vault(nm, str(other), {})
+    check(json.loads(nm.read_text())["daily"]["template"] == "", "with no model: no template of the agent's")
+
     # --- Tab in the typed path
     fs = tmp / "Folders"
     for name in ("Alpha", "Alphabet", "Beta", ".hidden"):
@@ -347,7 +378,24 @@ def main() -> int:
         check("signin" in str(e), f"no terminal at all: said, with the command to run ({e})")
 
     # --- the system's folder picker
-    check(firstrun.pick_command("linux") == [], "Linux: no picker, the path is typed")
+    check(firstrun.pick_command("linux", {"PATH": str(tmp / "empty")}) == [], "Linux (Omarchy): no picker, the path is typed")
+    # A Linux desktop (the PySide6 host says which, LONGHAND_DESKTOP):
+    # kdialog on KDE, else zenity, when they are there (2026-11-29).
+    pickers = tmp / "pickers"
+    pickers.mkdir()
+    for tool in ("zenity", "kdialog"):
+        (pickers / tool).write_text("#!/bin/sh\n")
+        (pickers / tool).chmod(0o755)
+    gnome = firstrun.pick_command("linux", {"PATH": str(pickers), "LONGHAND_DESKTOP": "gnome", "HOME": "/home/me"})
+    kde = firstrun.pick_command("linux", {"PATH": str(pickers), "LONGHAND_DESKTOP": "kde", "HOME": "/home/me"})
+    check(gnome[0].endswith("zenity") and "--directory" in gnome and "--filename=/home/me/" in gnome
+          and kde[0].endswith("kdialog") and "--getexistingdirectory" in kde,
+          f"a Linux desktop: zenity, kdialog on KDE, starting at the home ({gnome[1:3]}, {kde[1:4]})")
+    check(firstrun.pick_command("linux", {"PATH": str(tmp / "empty"), "LONGHAND_DESKTOP": "gnome"}) == []
+          and firstrun.picker_name("linux", {"PATH": str(tmp / "empty"), "LONGHAND_DESKTOP": "gnome"}) == ""
+          and firstrun.picker_name("linux", {"PATH": str(pickers), "LONGHAND_DESKTOP": "sway"}) == "the file chooser"
+          and firstrun.picker_name("linux", {"PATH": str(pickers)}) == "",
+          "…none without either, nor under Omarchy's shell; `setup detect` names it for the page")
     mac = firstrun.pick_command("macos")
     said_mac = "\n".join(mac[2::2])
     check(mac[0] == "osascript" and set(mac[1::2]) == {"-e"} and "NSOpenPanel" in said_mac
@@ -357,8 +405,15 @@ def main() -> int:
     import cocoa
     check(firstrun.MAC_PICK_LEVEL > cocoa.NSPopUpMenuWindowLevel, "…a level above the overlay's (cocoa.configure_overlay)")
     win = firstrun.pick_command("windows", {"PATH": str(tmp / "empty")})
-    check(win[0] == "powershell.exe" and "-STA" in win and "FolderBrowserDialog" in win[-1] and "TopMost = $true" in win[-1],
-          f"Windows: its folder dialog, owned by a form on top ({win[:3]})")
+    import base64
+    said_win = base64.b64decode(win[-1]).decode("utf-16-le") if "-EncodedCommand" in win else ""
+    check(win[0] == "powershell.exe" and "-STA" in win and "TopMost = $true" in said_win
+          and "FileOpenDialog" in said_win and "0x20" in said_win and "LonghandPick]::Folder($o.Handle" in said_win
+          and "catch {" in said_win and "FolderBrowserDialog" in said_win,
+          f"Windows PowerShell 5.1: Explorer's dialog (IFileDialog, folders), owned by a form on top, the old one if that fails ({win[:4]})")
+    seven = firstrun.pick_command("windows", {"PATH": str(tmp / "empty"), "LONGHAND_PICK_SHELL": "pwsh"})
+    check("-Command" in seven and "FolderBrowserDialog" in seven[-1] and "TopMost = $true" in seven[-1],
+          "…PowerShell 7's own FolderBrowserDialog, which is Explorer's already")
     check(firstrun.pick_command("windows", {"PATH": str(tmp / "empty"), "LONGHAND_PICK_SHELL": "pwsh"})[0] == "pwsh",
           "…or the PowerShell LONGHAND_PICK_SHELL names (tests/picker_check.py)")
 
@@ -410,6 +465,19 @@ def main() -> int:
     check((notes / "agents" / "longhand").is_dir() and (notes / "agents" / "longhand" / "templates" / "daily.md").is_file()
           and (xdg / "config" / "opencode" / "agent" / "longhand.md").is_file(),
           "…from none: what `install` makes, the agent's folders, its definitions and the daily template")
+    moved = tmp / "MovedNotes"
+    r = subprocess.run([sys.executable, str(AGENT), "setup", "vault", "--vault", str(moved), "--create"], env=run_env,
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    out = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 and r.stdout.strip() else {}
+    cfg = json.loads((xdg / "config" / "longhand" / "config.json").read_text())
+    check(r.returncode == 0 and out.get("changed") and cfg["vault"] == moved.resolve().as_posix() and cfg["model"] == "prov/m-1",
+          f"`setup vault`: the folder changed, the model kept, said in one line of JSON ({r.stdout[-200:]} {r.stderr[-200:]})")
+    check((moved / "Daily").is_dir() and (moved / "agents" / "longhand" / "templates" / "daily.md").is_file()
+          and (notes / "agents" / "longhand").is_dir(),
+          "…the new folder made ready as `install` makes one, the old one left as it was")
+    r = subprocess.run([sys.executable, str(AGENT), "setup", "vault"], env=run_env, capture_output=True, text=True,
+                       stdin=subprocess.DEVNULL, timeout=60)
+    check(r.returncode == 2 and "needs --vault" in r.stderr, "`setup vault` with no folder: refused")
     r = subprocess.run([sys.executable, str(AGENT), "setup", "complete", "--path", base + "/B"], env=run_env, capture_output=True,
                        text=True, stdin=subprocess.DEVNULL, timeout=60)
     check(r.returncode == 0 and json.loads(r.stdout)["text"] == base + "/Beta/", f"`setup complete` ({r.stdout.strip()})")

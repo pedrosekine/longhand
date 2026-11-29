@@ -362,6 +362,68 @@ BorderSurface {
 
         Item { width: 1; height: page.sp(22) }
 
+        // Where the notes are (2026-11-29): the first run's answer, seen and
+        // changed here, so a wrong folder on day one is not for good; and
+        // the folder itself, a key away.
+        Text {
+          textFormat: Text.PlainText
+          text: "Your notes"
+          color: pal.headings.length > 0 ? pal.headings[0] : page.accent
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.body)
+        }
+        SettingRow {
+          page: settingsSheet.page
+          kind: "notes"
+          onChosen: settingsSheet.focusActive()
+          onFocused: function (it) { settingsSheet.ensureVisible(it) }
+          Text {
+            width: Math.min(implicitWidth, parent.width)
+            wrapMode: Text.WrapAnywhere
+            textFormat: Text.PlainText
+            text: page.sayNotes()
+            color: page.dim
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.bodySmall)
+          }
+          Text {
+            textFormat: Text.PlainText
+            text: "another folder"
+            color: notesArea.containsMouse && page.handOn ? page.accent : page.faint
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.bodySmall)
+            MouseArea {
+              id: notesArea
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: { page.settingsFocus = page.settingsAt("notes"); page.openNotes() }
+              Tip { host: page; shown: parent.containsMouse; text: page.tip("Keep each day's note in another folder", "settingsChange") }
+            }
+          }
+          Text {
+            textFormat: Text.PlainText
+            text: "open it"
+            color: openArea.containsMouse && page.handOn ? page.accent : page.faint
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.bodySmall)
+            MouseArea {
+              id: openArea
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: { page.settingsFocus = page.settingsAt("notes"); page.openNotesFolder() }
+              Tip { host: page; shown: parent.containsMouse; text: page.tip("The folder, in the file manager", "settingsOpenFolder") }
+            }
+          }
+        }
+
+        Item { width: 1; height: page.sp(22) }
+
         // The agent: which model answers first, then what it knows, may do
         // and search, the week's check-in, and — once it has eval cases or
         // a check has run — whether its instructions passed them, and the
@@ -763,6 +825,7 @@ BorderSurface {
           : kind === "field" ? "Enter adds the calendar pasted · ↑↓ the settings · Esc back"
           : kind === "calendar" ? "↑↓ the settings · " + page.keyName("settingsChange") + " fetches it · " + page.keyName("settingsShare") + " what the agent sees · "
             + page.keyName("settingsRename") + " renames · " + page.keyName("settingsForget") + " removes it · Esc back"
+          : kind === "notes" ? "↑↓ the settings · " + page.keyName("settingsChange") + " another folder · " + page.keyName("settingsOpenFolder") + " opens it · Esc back"
           : kind === "pointer" ? "↑↓ the settings · ←→ or " + page.keyName("settingsChange") + " changes it · Esc back"
           : "↑↓ the settings · " + page.keyName("settingsChange") + (kind === "sound" ? " changes it" : kind === "review" ? " reads it" : " opens it") + " · Esc back"
       }

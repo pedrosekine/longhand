@@ -288,6 +288,7 @@ var actions = [
   { id: "dashPlan", group: "dash", places: ["dash"], does: "Ask the agent to plan now", keys: ["Ctrl+R"] },
   { id: "settingsShare", group: "settings", places: ["settings"], does: "What the agent sees of the picked calendar: its classes, or everything", keys: ["Ctrl+Shift+A"] },
   { id: "settingsFetch", group: "settings", places: ["settings"], does: "Fetch the picked calendar now", keys: ["Ctrl+R"] },
+  { id: "settingsOpenFolder", group: "settings", places: ["settings"], does: "Open the notes' folder in the file manager (on Your notes)", keys: ["Ctrl+Shift+F"] },
   // F2 renames and Backspace removes wherever something can be renamed or
   // removed, as on the dashboard (2026-11-25, the keyboard pass).
   { id: "settingsRename", group: "settings", places: ["settings"], does: "Rename the picked calendar", keys: ["Ctrl+E", "F2"] },
@@ -301,7 +302,7 @@ var actions = [
   // The first run's "Another folder" (2026-11-29): the path typed, as a
   // shell completes one, or picked where the system has a picker of its own.
   { id: "setupComplete", group: "setup", places: ["setup"], does: "In the folder's path: complete the folder's name (several: they are listed)", keys: ["Tab"] },
-  { id: "setupPick", group: "setup", places: ["setup"], does: "In the folder's path: choose it in " + (onMac ? "Finder" : "Explorer") + (onMac || onWindows ? "" : " (on a Mac and Windows)"), keys: ["Ctrl+B"] },
+  { id: "setupPick", group: "setup", places: ["setup"], does: "In the folder's path: choose it in " + (onMac ? "Finder" : onWindows ? "Explorer" : "the file chooser") + (onMac || onWindows ? "" : " (not on Omarchy)"), keys: ["Ctrl+B"] },
   // The note's key for talking about a block, on a row (2026-10-20; Alt+→
   // until 2026-10-23, now the panes'): the agent summoned to think the
   // task through.

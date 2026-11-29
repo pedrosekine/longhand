@@ -306,6 +306,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 |---|---|---|
 | What the agent sees of the picked calendar: its classes, or everything | `Ctrl+Shift+A` | in settings |
 | Fetch the picked calendar now | `Ctrl+R` | in settings |
+| Open the notes' folder in the file manager (on Your notes) | `Ctrl+Shift+F` | in settings |
 | Rename the picked calendar | `Ctrl+E` · `F2` | in settings |
 | Remove the picked calendar (it asks first) | `Del` · `Backspace` | in settings |
 | Change the picked setting, or open it (a calendar: fetch it now) | `Enter` · `Space` | in settings |
@@ -318,7 +319,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | | Keys | Works |
 |---|---|---|
 | In the folder's path: complete the folder's name (several: they are listed) | `Tab` | in the first run's questions, and the model's from Settings |
-| In the folder's path: choose it in Explorer (on a Mac and Windows) | `Ctrl+B` | in the first run's questions, and the model's from Settings |
+| In the folder's path: choose it in the file chooser (not on Omarchy) | `Ctrl+B` | in the first run's questions, and the model's from Settings |
 
 ## Typing (the text field's own, not changeable)
 
