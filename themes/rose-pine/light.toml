@@ -1,0 +1,32 @@
+# Rosé Pine Dawn, in Omarchy's colors.toml words (the keys the page reads).
+# From https://github.com/rose-pine/palette (MIT, themes/NOTICES.md);
+# the upstream name beside each colour.
+#
+# Changed for the page, which tests/test_themes.py holds every theme to:
+#   accent #907aa9 -> #745f8c:
+#     darkened to 4.65:1 on the paper and the sunk paper (it read at 3.16:1) in its own hue,
+#     its colour kept: the page's own line (ThemeColors.toward) greyed it under the chroma a
+#     heading takes (0.15), and H1 fell to the blue
+#   red #b4637a -> #995467:
+#     darkened along the line the page itself takes (ThemeColors.toward) to 4.59:1 on the
+#     paper and the sunk paper; it read at 3.50:1
+#   blue #56949f -> #417078:
+#     darkened along the line the page itself takes (ThemeColors.toward) to 4.59:1 on the
+#     paper and the sunk paper; it read at 2.86:1
+#   magenta #907aa9 -> #745f8c: iris again, as the accent
+name = "Rosé Pine"
+background = "#faf4ed"   # base
+foreground = "#464261"   # text
+accent = "#745f8c"   # iris
+selection = "#dfdad9"   # highlight med
+muted = "#9893a5"   # muted
+dark_foreground = "#797593"   # subtle
+light_foreground = "#797593"   # subtle
+dark_background = "#f2e9e1"   # overlay
+red = "#995467"   # love
+yellow = "#ea9d34"   # gold
+orange = "#d7827e"   # rose
+green = "#286983"   # pine
+cyan = "#d7827e"   # rose
+blue = "#417078"   # foam
+magenta = "#745f8c"   # iris

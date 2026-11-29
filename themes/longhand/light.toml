@@ -1,0 +1,25 @@
+# Longhand's own theme, light (2026-11-29): the launcher's seal turned
+# over. The icon is a cream seal on a charcoal tile (#f2efe8 on #26262b,
+# launcher/longhand.svg); here the cream is the paper and the charcoal the
+# ink, so the page, the seal and the icon are one thing. The accent is a
+# rubric: the warm red-brown scribes wrote headings in, the old way of
+# setting a title apart in a hand-written page. It is H1 (themes/README.md);
+# the seal takes it when it is lit. Red, for what is late, is a cooler
+# crimson, so a late deadline never reads as a heading.
+# Held to the page's contrast by tests/test_themes.py; the ink to 7:1.
+name = "Longhand"
+background = "#f2efe8"        # the seal's cream
+foreground = "#26262b"        # the tile's charcoal: 13:1
+accent = "#a0482a"            # rubric
+selection = "#e3d5c6"         # the rubric sunk into the paper
+muted = "#a39b8f"             # rules and edges, not words
+dark_foreground = "#6e675e"   # faint words: hints, what is at rest
+light_foreground = "#4f4a44"  # secondary words: dates, done items
+dark_background = "#e8e3d9"   # the sunk paper: private notes, code
+red = "#b0213a"
+yellow = "#d9a62e"            # a highlighter's, under search matches
+orange = "#cf7a2c"            # the current match
+green = "#3a7035"
+cyan = "#2a6f78"
+blue = "#2c5a9e"              # links, a fountain pen's blue
+magenta = "#8a3b78"           # private things' lock

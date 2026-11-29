@@ -503,12 +503,19 @@ def loop_until(app, cond, seconds):
 def palette_file(tmp):
     import palette
     import qs_io
+    import themes
     f = qs_io.FileView()
     f._set_path((tmp / "home" / ".local" / "state" / "omarchy" / "current" / "theme" / "colors.toml").as_posix())
+    # No theme picked (2026-11-29, themes.py): Longhand's own, in Windows' mode.
+    themes.CURRENT.update(id=None, dark=None)
+    got = themes.keys(f._read()[0])
+    check(got.get("background") in ("#f2efe8", "#26262b"), f"where no theme is and none is picked, Longhand's is said ({got.get('background')})")
+    themes.CURRENT["id"] = "system"
     text, _err = f._read()
+    themes.CURRENT["id"] = None
     keys = dict(re.findall(r'^(\w+) = "(#[0-9a-f]{6})"$', text or "", re.M))
     check(set(keys) >= {"red", "yellow", "orange", "green", "cyan", "blue", "magenta"} and len(set(keys.values())) == len(keys),
-          f"where no theme is, its colors.toml is Windows' palette, a colour for each role ({sorted(keys)})")
+          f"under System, its colors.toml is Windows' palette, a colour for each role ({sorted(keys)})")
     check("accent" not in keys and "background" not in keys, "…the accent and the ground left to the shell's palette, which follows Windows live")
     check('green = "#0f7b0f"' in palette.colors_toml(False) and 'green = "#6ccb5f"' in palette.colors_toml(True),
           "light and dark have each their own")
@@ -663,7 +670,9 @@ def placed_again(app):
 import QtQuick
 import Quickshell
 import qs.Ui
+import qs.Commons as Commons
 Item {
+  property string words: String(Commons.Color.foreground)
   property var page: FloatingWindow { title: "placed again"; implicitWidth: 420; implicitHeight: 320 }
   property var popup: KeyboardPanel { contentWidth: 220; contentHeight: 160 }
 }
@@ -725,7 +734,9 @@ def frames(app):
 import QtQuick
 import Quickshell
 import qs.Ui
+import qs.Commons as Commons
 Item {
+  property string words: String(Commons.Color.foreground)
   property var page: FloatingWindow { title: "framed"; color: "#202020"; implicitWidth: 400; implicitHeight: 300 }
   property var popup: KeyboardPanel { contentWidth: 220; contentHeight: 160 }
 }
@@ -739,7 +750,10 @@ Item {
     win.setVisible(True)
     app.processEvents()
     got = host_api.FRAMES.get("framed", {})
-    check(got.get("ground") == "#202020" and got.get("text") in ("#f3f3f3", "#1b1b1b") and got.get("took") is False,
+    # The words are the shell's own, whichever theme is kept (2026-11-29:
+    # Longhand's by default now, not Windows' #f3f3f3 or #1b1b1b).
+    words = host_api.hexed(holder.property("words"))
+    check(got.get("ground") == "#202020" and got.get("text") == words and got.get("took") is False,
           f"shown, the title bar is asked for in the page's paper and words (offscreen, not taken: {got})")
     win.setProperty("color", "#191919")
     app.processEvents()

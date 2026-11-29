@@ -1,0 +1,27 @@
+# Everforest dark, medium, in Omarchy's colors.toml words (the keys the page reads).
+# From https://github.com/sainnhe/everforest (MIT, themes/NOTICES.md);
+# the upstream name beside each colour.
+#
+# Changed for the page, which tests/test_themes.py holds every theme to:
+#   yellow #dbbc7f -> #b8974f:
+#     search marks are this at 30% under the text; the text read at 3.87:1 over it, now 4.61:1
+#     (same hue)
+#   orange #e69875 -> #a85631:
+#     the current match is this at 55% under the text; the text read at 2.76:1 over it, now
+#     4.68:1 (same hue)
+name = "Everforest"
+background = "#2d353b"   # bg0
+foreground = "#d3c6aa"   # fg
+accent = "#a7c080"   # green
+selection = "#543a48"   # bg_visual
+muted = "#7a8478"   # grey0
+dark_foreground = "#859289"   # grey2
+light_foreground = "#9da9a0"   # grey1
+dark_background = "#232a2e"   # bg_dim
+red = "#e67e80"   # red
+yellow = "#b8974f"   # yellow
+orange = "#a85631"   # orange
+green = "#a7c080"   # green
+cyan = "#83c092"   # aqua
+blue = "#7fbbb3"   # blue
+magenta = "#d699b6"   # purple

@@ -1,0 +1,24 @@
+# Tokyo Night Night, in Omarchy's colors.toml words (the keys the page reads).
+# From https://github.com/tokyo-night/tokyo-night-vscode-theme (MIT, themes/NOTICES.md);
+# the upstream name beside each colour.
+#
+# Changed for the page, which tests/test_themes.py holds every theme to:
+#   orange #ff9e64 -> #d26925:
+#     the current match is this at 55% under the text; the text read at 3.09:1 over it, now
+#     4.64:1 (same hue)
+name = "Tokyo Night"
+background = "#1a1b26"   # editor background (Night)
+foreground = "#c0caf5"   # variables
+accent = "#7aa2f7"   # blue
+selection = "#2a2e40"   # selection, on the paper
+muted = "#565f89"   # comments
+dark_foreground = "#565f89"   # comments
+light_foreground = "#a9b1d6"   # editor foreground
+dark_background = "#16161e"   # sidebar
+red = "#f7768e"   # red
+yellow = "#e0af68"   # yellow
+orange = "#d26925"   # orange
+green = "#9ece6a"   # strings
+cyan = "#7dcfff"   # cyan
+blue = "#7aa2f7"   # blue
+magenta = "#bb9af7"   # magenta

@@ -1,0 +1,24 @@
+# Kanagawa Wave, in Omarchy's colors.toml words (the keys the page reads).
+# From https://github.com/rebelot/kanagawa.nvim (MIT, themes/NOTICES.md);
+# the upstream name beside each colour.
+#
+# Changed for the page, which tests/test_themes.py holds every theme to:
+#   orange #ffa066 -> #d9722e:
+#     the current match is this at 55% under the text; the text read at 3.31:1 over it, now
+#     4.68:1 (same hue)
+name = "Kanagawa"
+background = "#1f1f28"   # sumiInk3
+foreground = "#dcd7ba"   # fujiWhite
+accent = "#7e9cd8"   # crystalBlue
+selection = "#2d4f67"   # waveBlue2
+muted = "#727169"   # fujiGray
+dark_foreground = "#727169"   # fujiGray
+light_foreground = "#c8c093"   # oldWhite
+dark_background = "#16161d"   # sumiInk0
+red = "#e46876"   # waveRed
+yellow = "#e6c384"   # carpYellow
+orange = "#d9722e"   # surimiOrange
+green = "#98bb6c"   # springGreen
+cyan = "#7fb4ca"   # springBlue
+blue = "#7e9cd8"   # crystalBlue
+magenta = "#957fb8"   # oniViolet

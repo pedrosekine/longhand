@@ -139,9 +139,10 @@ sheet moves them in Hyprland, `plugin-page/hyprkeys.py`).
 - **Notifications** (a session ran out) go to the desktop's own service by
   `notify-send`, as on Omarchy; the tick and the bell by `pw-play`, else
   `paplay`.
-- **Colours**: light or dark as the desktop says (as Qt reads it), with
-  the theme's named colours Windows' (Fluent's); an Omarchy `colors.toml`,
-  where there is one, still wins.
+- **Colours**: the theme picked in Settings → Theme (`themes/README.md`;
+  Longhand's own until one is), light or dark as the desktop says (as Qt
+  reads it); under "System" the theme's named colours are Windows'
+  (Fluent's). An Omarchy `colors.toml`, where there is one, still wins.
 
 ## Not yet, and not tried
 

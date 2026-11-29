@@ -3548,6 +3548,36 @@ def checks() -> int:
         check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "version", "↓ walks on to Updates' version")
         check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "updateCheck", "…and its daily look")
         check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "updateCheck", "…the last row stays the last")
+        # The theme, off Omarchy (2026-11-29, themes/README.md): its list
+        # one key from the row, each theme shown as ↓ reaches it (the shell's
+        # palette told at once), Esc back to the one kept, Enter keeping one
+        # in settings.json. On Omarchy the page is Omarchy's theme: no row.
+        if p.call("themesHere") == "true":
+            th = lambda: json.loads(p.call("themeState"))  # noqa: E731
+            p.call("settingsPick", "theme")
+            check(p.call("settingsPicked") == "theme", "Settings has a theme row off Omarchy")
+            p.call("settingsKey", KEY_RETURN, 0)
+            first = th()
+            check(first["view"] == "theme" and first["shown"] == first["kept"] == first["drawn"],
+                  f"…Enter opens the list, on the theme kept ({first})")
+            check(p.call("themeKey", KEY_DOWN, 0) == "true", "↓ in the list")
+            moved = th()
+            check(moved["shown"] != first["kept"] and moved["drawn"] == moved["shown"] and moved["saved"] == first["saved"],
+                  f"…shows the next theme on the page at once, keeping nothing ({moved})")
+            check(p.call("themeKey", 0x01000000, 0) == "true", "Esc in the list")
+            back = th()
+            check(back["view"] == "main" and back["shown"] == back["drawn"] == first["kept"] and back["saved"] == first["saved"],
+                  f"…goes back to Settings and to the theme kept ({back})")
+            p.call("settingsKey", KEY_RETURN, 0)
+            p.call("themeKey", KEY_DOWN, 0)
+            p.call("themeKey", KEY_DOWN, 0)
+            want = th()["shown"]
+            check(p.call("themeKey", KEY_RETURN, 0) == "true"
+                  and p.wait(lambda: th()["saved"] == want and th()["kept"] == want == th()["drawn"] and th()["view"] == "main"),
+                  f"Enter keeps the theme shown, in settings.json ({th()})")
+            check(p.call("themeKeep", first["kept"]) == first["kept"] and p.wait(lambda: th()["saved"] == first["kept"]),
+                  "…and a click on the first keeps it again")
+            p.call("settingsPick", "sound")
         p.call("settingsType", "w")
         check(p.call("settingsPicked") == "field", "typing from any row picks the address field")
         check(p.call("settingsKey", KEY_SPACE, 0) == "false", "…where Space is typed")
