@@ -82,6 +82,12 @@ MAC_KEY = {
     (0x48, _C): (0x48, _C | _S),                                                # today: Cmd+Shift+H
     (_F11, 0): (0x46, _C | _M),                                                 # full screen: Ctrl+Cmd+F
     (0x60, _C): (0x45, _C),                                                     # inline code: Cmd+E
+    # Option types on a Mac (2026-11-29): its Alt keys with a character
+    # moved to Control's digits (a project) and Cmd+Opt (the rest).
+    **{(d, _A): (d, _M) for d in range(0x31, 0x3a)},                            # a project: Ctrl+1…9
+    (0x5a, _A): (0x5a, _C | _A),                                                # reading ↔ discussing
+    (0x5b, _A): (0x5b, _C | _A), (0x5d, _A): (0x5d, _C | _A),                   # the day before, after
+    (0x3d, _A): (0x3d, _C | _A), (0x2d, _A): (0x2d, _C | _A),                   # helpful, not
 }
 
 
