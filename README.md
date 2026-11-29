@@ -1,9 +1,10 @@
 # Longhand
 
 You write the day by hand, in your own words, and it stays yours. Longhand is
-a daily page on [Omarchy](https://omarchy.org): a blank sheet inside the shell
-where you drive and own your threads (the courses, projects and questions you
-carry from day to day). An agent is there when you call it, to lend help and
+a daily page for macOS, Windows and Linux: a blank sheet a key away, where you
+drive and own your threads (the courses, projects and questions you carry
+from day to day). On [Omarchy](https://omarchy.org) it lives inside the
+shell; elsewhere it is a window and a menu bar or tray icon of its own. An agent is there when you call it, to lend help and
 power: it reads only what you send it and answers in the margin, never in
 your text. Deadlines, tasks and focus sessions live in the same notes, so a
 course's work is found by the course and not by the day it was written.
@@ -17,7 +18,7 @@ when you ask.
 
 | Part | What it does |
 |------|--------------|
-| **The page** (`plugin-page/`) | Today's note as a full-screen overlay or a tiling window, drawn in the Omarchy theme: headings, checkboxes, emphasis, private callouts. Month calendar and your projects in a sidebar. |
+| **The page** (`plugin-page/`) | Today's note as a full-screen overlay or a window, drawn in the Omarchy theme or the system's colours: headings, checkboxes, emphasis, private callouts. Month calendar and your projects in a sidebar. |
 | **The agent** (`agent/longhand-agent`) | `Ctrl+Enter` sends the block you are in; the reply and the conversation appear beside it. Tool-less, sandboxed opencode, with a cost ledger. |
 | **Deadlines in the notes** | Write `- [ ] essay draft #course due fri 17:00` and the line becomes a deadline, still readable in Obsidian. |
 | **The dashboard** (`Ctrl+T`) | Every open task and deadline across all your notes: by day (the day you work on it, else its deadline), by kind, or by course. |

@@ -383,7 +383,7 @@ def find_models(env: dict | None = None, platform: str | None = None, state: Pat
 
 def detect(env: dict | None = None, platform: str | None = None) -> dict:
     return {"vaults": find_vaults(env, platform), "newFolder": new_folder(env), "models": find_models(env, platform),
-            "platform": platform or _platform()}
+            "platform": platform or _platform(), "picker": picker_name(platform, env)}
 
 
 # ----------------------------------------------------------------- write
@@ -589,6 +589,58 @@ def set_model(cfg_path: Path, model: str, agent_dir: str | None = None) -> dict:
     return out
 
 
+# ----------------------------------------------------------------- the notes, later
+
+def set_vault(cfg_path: Path, vault: str, daily: dict, create: bool = False, obsidian: bool = False) -> dict:
+    """Another notes folder, chosen in Settings (2026-11-29: a wrong folder
+    on the first day was undone only by editing config.json). Only `vault`
+    and `daily` change in the person's own config.json, a copy as it was
+    kept first (config.json.bak), the new one written whole or not at all.
+    The daily notes as `write` would keep them in that folder (its own
+    Obsidian settings when `daily` names no folder); Longhand's template
+    with a model, as a first run gives it. Nothing in the folder used until
+    now is moved or removed."""
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except OSError:
+        raise FileNotFoundError(f"no config at {cfg_path}")
+    if not isinstance(cfg, dict):
+        raise ValueError(f"{cfg_path} is not a JSON object")
+    vp = Path(os.path.expanduser(vault))
+    if not vp.is_absolute():
+        raise ValueError(f"not a whole path: {vault}")
+    if create:
+        vp.mkdir(parents=True, exist_ok=True)
+    if not vp.is_dir():
+        raise FileNotFoundError(f"no folder at {vp}")
+    if not daily.get("dir"):
+        plan = daily_plan(obsidian_daily(vp))
+        daily = {k: plan[k] for k in ("dir", "format", "template")}
+    if daily.get("format") and not FORMAT_OK.match(daily["format"]):
+        raise ValueError(f"Longhand does not read the date format {daily['format']!r}")
+    model = str(cfg.get("model") or "")
+    agent = str(cfg.get("agentDir") or "agents/longhand").strip("/")
+    new_vault = vp.resolve().as_posix()
+    new_daily = {**(cfg.get("daily") if isinstance(cfg.get("daily"), dict) else {}),
+                 "dir": daily.get("dir") or DAILY_DEFAULT, "format": daily.get("format") or FORMAT_DEFAULT,
+                 "template": daily.get("template") or ("" if model == "none" else f"{agent}/templates/daily")}
+    was = str(cfg.get("vault") or "")
+    out = {"vault": new_vault, "was": was, "daily": new_daily, "model": model, "backup": "",
+           "changed": new_vault != was or new_daily != cfg.get("daily")}
+    if obsidian:
+        point_obsidian(vp, new_daily)
+    if not out["changed"]:
+        return out
+    cfg["vault"], cfg["daily"] = new_vault, new_daily
+    bak = cfg_path.with_name(cfg_path.name + ".bak")
+    shutil.copy2(cfg_path, bak)
+    out["backup"] = str(bak)
+    tmp = cfg_path.with_name(cfg_path.name + ".tmp")
+    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, cfg_path)
+    return out
+
+
 # ----------------------------------------------------------------- a terminal
 
 def _ps(s: str) -> str:
@@ -711,8 +763,9 @@ def pick_command(platform: str | None = None, env: dict | None = None) -> list[s
     """The system's own folder picker, run as a program of its own: a Mac's
     open panel (osascript), Windows' folder dialog through PowerShell (PowerShell 7
     when it is there, whose dialog is Explorer's; owned by a form kept on
-    top, so it is not behind Longhand's overlay). [] where there is none:
-    on Linux the path is typed. A program rather than Qt Quick's
+    top, so it is not behind Longhand's overlay; Windows PowerShell 5.1's by
+    IFileDialog, Explorer's too); on a Linux desktop kdialog or zenity.
+    [] where there is none: on Omarchy the path is typed. A program rather than Qt Quick's
     FolderDialog, whose module stopped the page on both systems' hosts
     (2026-11-29, CI). LONGHAND_PICK_SHELL names the PowerShell to run
     (tests/picker_check.py looks at both)."""
@@ -744,14 +797,115 @@ def pick_command(platform: str | None = None, env: dict | None = None) -> list[s
         return ["osascript"] + [x for line in lines for x in ("-e", line)]
     if platform == "windows":
         exe = env.get("LONGHAND_PICK_SHELL") or shutil.which("pwsh", path=env.get("PATH")) or "powershell.exe"
+        old = (f"$d = New-Object System.Windows.Forms.FolderBrowserDialog -Property @{{ Description = {_ps(PICK_PROMPT)} }}; "
+               "if ($d.ShowDialog($o) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.SelectedPath) }; ")
+        if Path(exe).stem.lower() == "powershell":
+            # Windows PowerShell 5.1's FolderBrowserDialog is the old "Browse
+            # For Folder" tree, with no address bar and no Quick Access
+            # (2026-11-29). Explorer's own dialog, as PowerShell 7's is, by
+            # IFileDialog with FOS_PICKFOLDERS, owned by the same form; the
+            # old one only when that cannot be compiled.
+            pick = ("try { Add-Type -TypeDefinition " + _ps(WIN_PICKER) + " -ErrorAction Stop; "
+                    f"$p = [LonghandPick]::Folder($o.Handle, {_ps(PICK_PROMPT)}); if ($p) {{ [Console]::Out.Write($p) }} }} "
+                    "catch { " + old + "}; ")
+        else:
+            pick = old
         script = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
                   "Add-Type -AssemblyName System.Windows.Forms; "
                   "$o = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }; "
-                  f"$d = New-Object System.Windows.Forms.FolderBrowserDialog -Property @{{ Description = {_ps(PICK_PROMPT)} }}; "
-                  "if ($d.ShowDialog($o) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.SelectedPath) }; "
-                  "$o.Dispose()")
+                  + pick + "$o.Dispose()")
+        if pick is not old:
+            # The C# has double quotes, which a command line mangles on
+            # their way to PowerShell: the script as UTF-16, in base64.
+            import base64
+            return [exe, "-NoProfile", "-STA", "-EncodedCommand", base64.b64encode(script.encode("utf-16-le")).decode("ascii")]
         return [exe, "-NoProfile", "-STA", "-Command", script]
+    tool = linux_picker(env)
+    if tool == "kdialog":
+        return [shutil.which("kdialog", path=env.get("PATH")) or "kdialog", "--title", PICK_PROMPT,
+                "--getexistingdirectory", str(_home(env))]
+    if tool == "zenity":
+        return [shutil.which("zenity", path=env.get("PATH")) or "zenity", "--file-selection", "--directory",
+                f"--title={PICK_PROMPT}", f"--filename={_home(env).as_posix()}/"]
     return []
+
+
+def linux_picker(env: dict) -> str:
+    """The folder picker a Linux desktop has (2026-11-29): KDE's kdialog on
+    KDE, else GNOME's zenity, else kdialog; "" where there is neither, and
+    always under Omarchy's shell, which keeps the typed path. Only with the
+    PySide6 host, which says its desktop (LONGHAND_DESKTOP)."""
+    desktop = env.get("LONGHAND_DESKTOP") or ""
+    if not desktop:
+        return ""
+    have = [t for t in ("kdialog", "zenity") if shutil.which(t, path=env.get("PATH"))]
+    if desktop == "kde" and "kdialog" in have:
+        return "kdialog"
+    return "zenity" if "zenity" in have else have[0] if have else ""
+
+
+def picker_name(platform: str | None = None, env: dict | None = None) -> str:
+    """What the page calls the picker (`setup detect`): Finder, Explorer,
+    "the file chooser" on a Linux desktop that has one; "" where the path
+    is only typed."""
+    env = dict(os.environ if env is None else env)
+    platform = platform or _platform()
+    if platform == "macos":
+        return "Finder"
+    if platform == "windows":
+        return "Explorer"
+    return "the file chooser" if linux_picker(env) else ""
+
+
+# IFileDialog as a folder picker, for Windows PowerShell 5.1 (pick_command):
+# Explorer's own dialog. Only the methods up to GetResult are declared, in
+# their vtable's order; Show answers ERROR_CANCELLED's HRESULT when closed.
+WIN_PICKER = """using System;
+using System.Runtime.InteropServices;
+public static class LonghandPick {
+  [ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")] class FileOpenDialog {}
+  [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IFileDialog {
+    [PreserveSig] int Show(IntPtr owner);
+    void SetFileTypes(uint n, IntPtr types);
+    void SetFileTypeIndex(uint i);
+    void GetFileTypeIndex(out uint i);
+    void Advise(IntPtr events, out uint cookie);
+    void Unadvise(uint cookie);
+    void SetOptions(uint options);
+    void GetOptions(out uint options);
+    void SetDefaultFolder(IntPtr item);
+    void SetFolder(IntPtr item);
+    void GetFolder(out IntPtr item);
+    void GetCurrentSelection(out IntPtr item);
+    void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string name);
+    void GetFileName(out IntPtr name);
+    void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string title);
+    void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string label);
+    void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string label);
+    void GetResult(out IShellItem item);
+  }
+  [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IShellItem {
+    void BindToHandler(IntPtr bc, ref Guid bhid, ref Guid riid, out IntPtr ppv);
+    void GetParent(out IShellItem parent);
+    void GetDisplayName(uint sigdn, [MarshalAs(UnmanagedType.LPWStr)] out string name);
+  }
+  public static string Folder(IntPtr owner, string title) {
+    IFileDialog d = (IFileDialog)new FileOpenDialog();
+    uint o;
+    d.GetOptions(out o);
+    d.SetOptions(o | 0x20 | 0x40);            // FOS_PICKFOLDERS, FOS_FORCEFILESYSTEM
+    d.SetTitle(title);
+    if (d.Show(owner) != 0) return "";
+    IShellItem item;
+    d.GetResult(out item);
+    string path;
+    item.GetDisplayName(0x80058000, out path);  // SIGDN_FILESYSPATH
+    return path;
+  }
+}
+"""
 
 
 def pick_folder(platform: str | None = None, env: dict | None = None, run=subprocess.run) -> str:

@@ -7176,6 +7176,22 @@ def cmd_setup(args) -> int:
         print(json.dumps({"config": str(CONFIG_PATH), **said}))
         return 0
     daily = {"dir": args.daily_dir, "format": args.format, "template": args.template}
+    if args.what == "vault":
+        # Another notes folder, from Settings (2026-11-29): the vault and
+        # its daily notes alone change in the config; then that folder made
+        # ready as `setup write` makes one.
+        try:
+            said = firstrun.set_vault(CONFIG_PATH, args.vault, daily, create=args.create, obsidian=args.obsidian)
+        except (OSError, ValueError) as e:
+            raise Fail(str(e))
+        if said["model"] == "none":
+            (Path(said["vault"]) / said["daily"]["dir"]).mkdir(parents=True, exist_ok=True)
+        else:
+            import contextlib
+            with contextlib.redirect_stdout(sys.stderr):
+                cmd_install(load_config(), argparse.Namespace(force=False))
+        print(json.dumps({"config": str(CONFIG_PATH), **said}))
+        return 0
     try:
         cfg = firstrun.write(CONFIG_PATH, args.vault, daily, args.model or "none", create=args.create, obsidian=args.obsidian)
     except (OSError, ValueError) as e:
@@ -7343,8 +7359,8 @@ def main(argv: list[str]) -> int:
     p = sub.add_parser("project")
     p.add_argument("--tag", required=True)
     p.add_argument("--name", default="", help="its name; the tag when left out")
-    p = sub.add_parser("setup", help="the first run: detect, write the config, sign in; the model changed later")
-    p.add_argument("what", choices=("detect", "check", "write", "login", "model", "models", "complete", "pick"))
+    p = sub.add_parser("setup", help="the first run: detect, write the config, sign in; the model and the notes folder changed later")
+    p.add_argument("what", choices=("detect", "check", "write", "login", "model", "models", "complete", "pick", "vault"))
     p.add_argument("--vault", default="")
     p.add_argument("--create", action="store_true", help="make the notes folder")
     p.add_argument("--daily-dir", default="")
@@ -7368,7 +7384,7 @@ def main(argv: list[str]) -> int:
             winproc.listen_for_stop(lambda: _on_stop(signal.SIGTERM, None))
     try:
         if args.cmd == "setup":
-            if args.what in ("write", "check") and not args.vault:
+            if args.what in ("write", "check", "vault") and not args.vault:
                 raise Fail(f"setup {args.what} needs --vault")
             return cmd_setup(args)
         cfg = load_config()

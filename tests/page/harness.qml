@@ -79,6 +79,16 @@ ShellRoot {
                               explain: s.explain, filter: s.filterText, looking: s.step === "models" && s.ocModels === null })
     }
     function modelKey(k: int): string { return String(page.modelItem.setupRef.key({ key: k })) }
+    // The notes' folder again, from Settings (ModelSheet.qml, view "notes").
+    function notesState(): string {
+      var s = page.notesItem.setupRef
+      return JSON.stringify({ visible: s.visible, step: s.step, pick: s.pick, found: s.found !== null, error: s.error,
+                              view: page.settingsOpen ? page.settingsView : "", said: page.sayNotes(),
+                              titles: s.options.map(function (o) { return o.title }),
+                              current: s.options.map(function (o) { return !!o.current }), explain: s.explain })
+    }
+    function notesKey(k: int): string { return String(page.notesItem.setupRef.key({ key: k })) }
+    function notesTypePath(t: string): void { page.notesItem.setupRef.typePath(t) }
     // opencode's models (2026-11-29): the filter typed into, and a key in it.
     function modelType(t: string): void { page.modelItem.setupRef.filterText = t }
     function modelFilterKey(k: int): string { return String(page.modelItem.setupRef.filterKey({ key: k, text: "", modifiers: 0 })) }

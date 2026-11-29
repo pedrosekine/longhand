@@ -801,6 +801,62 @@ Looked at and left:
   is said before its download; Windows' Start-menu launch writes
   `host.log`; README's Install has each system's steps.
 
+## Built: the first day, undone and found (2026-11-29)
+
+The assessment's second tier, checked the same way.
+
+- **The notes' folder, later.** A wrong folder on the first day could be
+  undone only in `config.json`. Settings has a section of its own, "Your
+  notes", between the calendars and the agent: where the notes are and
+  where each day's note goes; Enter (or "another folder") asks the first
+  run's question again (`ModelSheet.qml` in view "notes", `SetupSheet.qml`
+  in mode "notes"), the folder used now marked "your notes now" and taken
+  as it is; Ctrl+Shift+F (or "open it") opens the folder in the system's
+  file manager. `longhand-agent setup vault --vault P [--create]
+  [--daily-dir … --format …] [--obsidian]` changes only `vault` and `daily`
+  in the person's config (`config.json.bak` first, written whole), its
+  daily notes worked out as `setup write` does; then the new folder made
+  ready as a first run makes it (`install` with a model, else the daily
+  folder). Nothing in the folder used until now is moved or removed, and
+  the sheet says so.
+- **Back from installing a model program**, the sheet looked again only on
+  R. It looks again whenever the window becomes the active one, on the
+  notes' and the model's questions (`Qt.application.state`), as R does.
+- **A folder picker on other Linux desktops**: kdialog on KDE, else
+  zenity, else kdialog, when one is there (`firstrun.linux_picker`; only
+  with the PySide6 host, which says its desktop; never under Omarchy's
+  shell, which keeps the typed path). `setup detect` names the picker for
+  the page ("the file chooser"), so the path's row and Ctrl+B are offered
+  only where it is.
+- **Windows PowerShell 5.1's picker** was the old "Browse For Folder"
+  tree. It is Explorer's own dialog now, as PowerShell 7's is: IFileDialog
+  with FOS_PICKFOLDERS, compiled by Add-Type and owned by the same form on
+  top, the script passed as `-EncodedCommand` (the C#'s double quotes do
+  not survive a command line); the old dialog when that cannot compile.
+  `tests/picker_check.py` looks at it on CI's Windows machine.
+- **README** says macOS, Windows and Linux first; Omarchy is where it
+  lives in the shell.
+- Tests: `tests/test_firstrun.py` (`set_vault`: made, the rest of the
+  config kept, the copy, the same folder again, an Obsidian vault's daily
+  notes, a relative path and no folder refused, no template with no model;
+  `setup vault` end to end; the pickers: zenity, kdialog on KDE, none, the
+  name; 5.1's IFileDialog script, 7's dialog), the live page (Settings →
+  Your notes: said, Esc, another folder typed, made, taken, back in
+  Settings with the new folder said, the old one left).
+
+Looked at and left:
+- **A first-day guide that stays** past the first key: the welcome's lines
+  go with the hand on purpose, Hold Ctrl and the keys sheet (Ctrl+/) are
+  always there, and a rotation of hints would be the tour `docs/hints.md`
+  decided against.
+- **A test ask when a model is chosen**: it would spend the person's
+  tokens, and a failed first ask now says why in plain words and where to
+  fix it ("the first day with a model", above).
+- **Distribution without a terminal** (a signed `.dmg`, a Windows
+  installer and winget, Homebrew, AUR, Flatpak): below, Next. Each needs an
+  account or a certificate of the author's, and Flatpak's sandbox would
+  keep the agent from the model programs it runs.
+
 ## Making a release
 
 The one line and `longhand update` take the newest GitHub release, so a

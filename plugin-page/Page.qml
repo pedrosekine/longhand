@@ -152,6 +152,7 @@ Item {
   readonly property alias editorItem: editor
   readonly property alias setupItem: setupSheet   // the first run (tests/page)
   readonly property alias modelItem: modelSheet   // the model, from Settings (tests/page)
+  readonly property alias notesItem: notesSheet   // the notes' folder, from Settings (tests/page)
   readonly property bool modelChosen: svc.agentModel  // a model chosen: not "none" (Settings' model row)
 
   // The vault's notes and pictures, as paths (Links.js): read when a note
@@ -4148,6 +4149,7 @@ Item {
     else if (v === "settings") {
       var sv = root.settingsView
       if (sv === "model") modelSheet.setupRef.focusKeys()
+      else if (sv === "notes") notesSheet.setupRef.focusKeys()
       else if (sv === "notebook") (root.notebookCorrecting ? notebookSheet.notebookFieldRef : notebookSheet.notebookKeysRef).forceActiveFocus()
       else if (sv === "autonomy") autonomySheet.autonomyKeysRef.forceActiveFocus()
       else if (sv === "search") searchSheet.searchKeysRef.forceActiveFocus()
@@ -4492,7 +4494,7 @@ Item {
     var v = root.centerView
     if (v === "dash") return dash
     if (v === "keys") return keysSheet
-    if (v === "settings") return root.settingsView === "model" ? modelSheet : root.settingsView === "notebook" ? notebookSheet : root.settingsView === "autonomy" ? autonomySheet
+    if (v === "settings") return root.settingsView === "model" ? modelSheet : root.settingsView === "notes" ? notesSheet : root.settingsView === "notebook" ? notebookSheet : root.settingsView === "autonomy" ? autonomySheet
       : root.settingsView === "search" ? searchSheet : root.settingsView === "checkin" ? checkinSheet : settingsSheet
     return sheet
   }
@@ -5452,7 +5454,7 @@ Item {
   // The week's review is a row too, once there is one (2026-11-28: a link
   // ↑↓ passed over, which the page's own hint sent the student to).
   readonly property bool hasReview: !!root.agentChecks && (root.agentChecks.latest_review || "") !== ""
-  readonly property var settingsKinds: ["field", "model", "notebook", "autonomy", "search", "checkin"]
+  readonly property var settingsKinds: ["field", "notes", "model", "notebook", "autonomy", "search", "checkin"]
     .concat(root.hasReview ? ["review"] : [], ["sound", "pointer"])
   readonly property int calendarCount: root.settingsState && root.settingsState.configured ? root.settingsState.calendars.length : 0
   property int settingsAsking: -1      // the calendar Del asked about, until Enter or Esc
@@ -5475,6 +5477,7 @@ Item {
     root.used("setting", kind)        // by key: a click goes straight to its own
     if (kind === "calendar") root.fetchCalendar(root.settingsFocus)
     else if (kind === "model") root.openModel()
+    else if (kind === "notes") root.openNotes()
     else if (kind === "notebook") root.openNotebook()
     else if (kind === "autonomy") root.openAutonomy()
     else if (kind === "search") root.openSearchFolders()
@@ -5554,6 +5557,7 @@ Item {
       if (seq === "Enter") { root.addCalendar(settingsSheet.settingsFieldRef.text); return true }
       return false
     }
+    if (kind === "notes" && Sc.hit(event, "settingsOpenFolder")) { root.openNotesFolder(); return true }
     if (kind === "calendar") {
       if (Sc.hit(event, "settingsFetch")) { root.fetchCalendar(root.settingsFocus); return true }
       if (Sc.hit(event, "settingsForget")) { root.askRemoveCalendar(root.settingsFocus); return true }
@@ -5714,6 +5718,29 @@ Item {
   function closeModel() {
     root.settingsView = "main"
     Qt.callLater(settingsSheet.focusActive)
+  }
+  // Where the notes are (Settings → Your notes, 2026-11-29): the first
+  // run's folder question again (ModelSheet.qml, view "notes"), so a wrong
+  // folder on the first day is undone without editing config.json; and the
+  // folder itself, opened in the system's file manager.
+  function openNotes() {
+    root.settingsView = "notes"
+    root.used("notes-folder")
+    Qt.callLater(notesSheet.setupRef.focusKeys)
+  }
+  function closeNotes() { root.closeModel() }
+  function openNotesFolder() {
+    if (!svc.config || !svc.config.vault) return
+    root.used("notes-folder", "open")
+    Qt.openUrlExternally(Links.fileUrl(String(svc.config.vault)))
+  }
+  function sayNotes() {
+    var c = svc.config
+    if (!c || !c.vault) return ""
+    var home = (Quickshell.env("HOME") || "").replace(/[\\/]+$/, "")
+    var v = String(c.vault), shown = home !== "" && v.indexOf(home + "/") === 0 ? "~" + v.slice(home.length) : v
+    var d = c.daily && c.daily.dir ? c.daily.dir : ""
+    return shown + (d !== "" ? " · each day's note in " + d + "/" : "")
   }
   function sayModel() {
     var m = svc.config && svc.config.model !== undefined ? String(svc.config.model) : ""
@@ -11943,6 +11970,8 @@ Item {
     AutonomySheet { id: autonomySheet; page: root }
     // Which model answers: Settings' view of the first run's model question. (ModelSheet.qml)
     ModelSheet { id: modelSheet; page: root; svc: svc }
+    // Where the notes are: the first run's folder question, from Settings.
+    ModelSheet { id: notesSheet; page: root; svc: svc; view: "notes" }
     // How it feels, once a week: Settings' fourth view. (CheckinSheet.qml)
     CheckinSheet { id: checkinSheet; page: root }
 

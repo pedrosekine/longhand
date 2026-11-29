@@ -1022,6 +1022,37 @@ def first_run() -> None:
         p.call("modelFilterKey", enter)
         check(p.wait(lambda: ms()["view"] == "main", 10) and read().get("model") == "prov/m-2",
               f"…Enter on it: back in Settings, nothing changed ({ms()['view']}, {read().get('model')})")
+
+        # Settings → Your notes (2026-11-29): the folder question again,
+        # another folder made and taken, the model kept, the old one left.
+        ns = lambda: json.loads(p.call("notesState"))  # noqa: E731
+        check(p.notes.name in ns()["said"] or str(p.notes) in ns()["said"], f"Settings says where the notes are ({ns()['said']})")
+        p.call("settingsPick", "notes")
+        p.call("settingsKey", enter, 0)
+        check(p.wait(lambda: ns()["visible"] and ns()["found"], 15) and ns()["view"] == "notes" and ns()["step"] == "notes",
+              f"Settings → Your notes: where the notes are, asked again ({ns()})")
+        check("Your notes are in" in ns()["explain"] and "nothing in this one is moved" in ns()["explain"],
+              f"…saying where they are now, and that nothing there moves ({ns()['explain']!r})")
+        p.call("notesKey", esc)
+        check(p.wait(lambda: ns()["view"] == "main", 5) and read().get("vault") == cfg["vault"], "…Esc: back in Settings, nothing changed")
+        p.call("settingsKey", enter, 0)
+        check(p.wait(lambda: ns()["visible"] and ns()["step"] == "notes", 15), "…Enter: asked again")
+        other = ns()["titles"].index("Another folder")
+        for _ in range(len(ns()["titles"])):
+            if ns()["pick"] == other:
+                break
+            p.call("notesKey", down)
+        p.call("notesKey", enter)
+        check(ns()["step"] == "path", f"…another folder: its path ({ns()['step']})")
+        moved = p.notes.parent / "moved-notes"
+        p.call("notesTypePath", str(moved))
+        check(p.wait(lambda: ns()["step"] == "missing", 15), f"…a folder not there yet: offered to be made ({ns()['step']})")
+        p.call("notesKey", enter)
+        check(p.wait(lambda: read().get("vault", "").rstrip("/").endswith("moved-notes"), 20) and read().get("model") == "prov/m-2",
+              f"…made and taken: the vault changed in the config, the model kept ({read().get('vault')}, {read().get('model')})")
+        check(p.wait(lambda: ns()["view"] == "main" and "moved-notes" in ns()["said"], 10)
+              and (moved / "Daily").is_dir() and (p.notes / "agents" / "longhand").is_dir(),
+              f"…back in Settings, saying the new folder; the old folder left as it was ({ns()['view']}, {ns()['said']})")
     finally:
         p.close()
 
