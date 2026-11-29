@@ -172,7 +172,10 @@ Windows whether the session may end, Longhand saves what is typed first
 (`save_at_session_end` in `longhand_host.py`). One runs at a time; a
 second `longhand` tells the first what was asked (`summon` and `toggle` take
 the payload `omarchy-shell shell summon longhand.page` takes, or a bare
-`alongside`).
+`alongside`). The one is whichever holds a lock in the temporary folder
+(`longhand-<hash>.lock`, `longhand_host.the_one`): two started at once
+(the session's start and a click on the Start menu) leave one, the other
+handing it what was asked once it answers.
 
 The tray is the bar's three widgets as one icon: its tip and its menu say
 the timer, the next deadline and — as the page glyph turns urgent on the

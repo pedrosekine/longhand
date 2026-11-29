@@ -70,6 +70,9 @@ longhand uninstall                # what install made, and only that; says what 
 One Longhand runs at a time, for each config: a second `longhand` hands
 what was asked to the first over a socket in `$XDG_RUNTIME_DIR` and ends,
 before Qt is loaded (about 60 ms), so a key bound to it answers at once.
+The one is whichever holds the lock beside that socket
+(`longhand_host.the_one`): one started while another is still loading
+waits for it and hands it what was asked.
 
 ## The keys from anywhere
 

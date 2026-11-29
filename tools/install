@@ -1036,7 +1036,16 @@ def macos(args) -> int:
         add_tools(env)
     code = doctor_summary(env)
     if want_open(args):
-        subprocess.run(["open", str(shortcuts.app_path())], check=False)
+        # The venv's `longhand`, not `open` on the app (2026-11-29): the
+        # login item just loaded (RunAtLoad) is starting Longhand, and
+        # `open` started a second Longhand.app beside it. `longhand` hands
+        # the page to the one starting once it answers (its lock held:
+        # longhand_host.the_one), and opens the app only with none there.
+        try:
+            subprocess.Popen([str(scripts / "longhand")], start_new_session=True, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            subprocess.run(["open", str(shortcuts.app_path())], check=False)
     print("\n" + done_block(how_to_open_again(), path_hint=not args.no_path))
     return code
 

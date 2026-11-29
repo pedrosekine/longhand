@@ -796,7 +796,8 @@ Looked at and left:
   release that brings it.
 - **The LaunchAgent starting Longhand while the install opens it**
   (macOS): the second start is told over the socket, as any second
-  `longhand` is; not seen to race in CI.
+  `longhand` is; not seen to race in CI. (It did race, on a person's Mac:
+  "one Longhand, however it is started", below.)
 - **Already so**: the notifications question waits for a config; Qt's size
   is said before its download; Windows' Start-menu launch writes
   `host.log`; README's Install has each system's steps.
@@ -856,6 +857,50 @@ Looked at and left:
   installer and winget, Homebrew, AUR, Flatpak): below, Next. Each needs an
   account or a certificate of the author's, and Flatpak's sandbox would
   keep the agent from the model programs it runs.
+
+## Built: one Longhand, however it is started (2026-11-29)
+
+A first install of 0.1.0 on a Mac left two Longhands, both
+`Longhand.app`, started in the same second: the login item (`launchctl
+bootstrap`, RunAtLoad, `--tray`) and the page the install opened a moment
+later (`open` on the app). Each asked the socket whether one was running
+(300 ms), neither was listening yet while Qt and the page loaded, so each
+listened, the second removing the first's socket file first: the first
+went on unreachable (no `longhand quit`, no timer notifications), with its
+own menu bar items. The check was asked before the act, on every host.
+
+- **A lock before the question** (`longhand_host.the_one`): a `QLockFile`
+  beside the socket (`/tmp/longhand-<uid>-<hash>.lock` on macOS, in
+  `$XDG_RUNTIME_DIR` on Linux, the person's temporary folder on Windows,
+  where the name is a pipe's), so per person and per config, a sandbox's
+  its own. Taken before Qt on macOS and Linux (after the app on Windows,
+  where the pipe needs one), held while Longhand runs, let go after the
+  socket closes. A Longhand that cannot have it is not the one: it hands
+  what was asked to the one with it once that one answers (within 30 s;
+  Qt and the page took more than 15 on a busy Windows), and ends;
+  `--tray` asks nothing and ends once one answers. Only the one with the
+  lock removes a socket (then only one left by a Longhand gone).
+- **`longhand quit` with the lock free** finds none running and starts
+  none; with it held by one starting, it waits for it and quits it.
+- **A Longhand that crashed** leaves its lock: stale, since its process is
+  gone (QLockFile looks; never stale for its age, a Longhand runs for
+  days), and taken over by the next.
+- **From a terminal on a Mac** `longhand` lets go of the lock before it
+  becomes Longhand.app (`through_app`), which takes it itself; a Longhand
+  starting already gets the page instead, and no app is opened.
+- **The install opens the page with the venv's `longhand`**, not `open` on
+  the app (macOS): handed to the login item's Longhand as it starts. The
+  update's restart (`--tray` beside the LaunchAgent the install loaded
+  again) is one Longhand the same way. Windows' and Linux's installs start
+  nothing with the session until the next one (the Run key, the autostart
+  entry), so only their page is started; it is the same host, lock and
+  all.
+- Tests: `tests/test_one_longhand.py`: three hosts started at once on a
+  sandbox (`--tray`, `longhand`, `longhand summon`), offscreen, no keys from
+  anywhere: one stays, handed both pages (`LONGHAND_HEARD_LOG`, what the
+  host acts on), the others end with 0; a `longhand` told; `longhand
+  quit`, its lock and socket gone; `quit` with none running; a Longhand
+  killed, its lock taken over. On the code before, all three stayed.
 
 ## Making a release
 
