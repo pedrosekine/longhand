@@ -125,8 +125,12 @@ the middle is **centred in the room the panes leave** between them:
 - **the dashboard:** takes the room after the sidebar and, while a talk or
   the day's chat is beside it, after that pane too. Its list is centred in
   what is left;
-- **keys and settings:** take the room after the sidebar (the agent's pane is
-  hidden while they are open), their column centred in it.
+- **keys:** takes the room after the sidebar (the agent's pane is hidden
+  while it is open), its column centred in it;
+- **settings:** the whole window (2026-11-30): the sidebar and the agent's
+  pane step aside while it is open and are back as they were after; Ctrl+1
+  closes it onto the sidebar. Its rail of sections and the section's rows
+  are centred together.
 
 In the window shape, a hairline marks each pane's inner edge.
 

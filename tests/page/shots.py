@@ -12,7 +12,7 @@ in your session, your windows and rules are not touched, and the private
 Hyprland is stopped when it is done.
 
 Run: python3 tests/page/shots.py OUT                         every scene
-     python3 tests/page/shots.py OUT --scene dashboard        one of: dashboard, note, prose, day, keys, chat, project, acronyms, reach
+     python3 tests/page/shots.py OUT --scene dashboard        one of: dashboard, note, prose, day, keys, settings, chat, project, acronyms, reach
      python3 tests/page/shots.py OUT --order date             the dashboard's order (ask, course, date)
      python3 tests/page/shots.py OUT --root DIR               draw another checkout (a variant study)
      python3 tests/page/shots.py OUT --env NAME=VALUE         an environment variable for the page
@@ -599,13 +599,43 @@ def scenes(m, p, out, which):
         p.call("keys")
         shot("keys-0")
         p.call("keys")
+    if which in ("all", "settings"):
+        # Settings as a page (2026-11-30): a section, another, the find box,
+        # a face being chosen, and a sheet of its own beside the rail.
+        p.call("sidebar")
+        p.call("settings")
+        p.wait(lambda: p.call("settingsOpen") == "true", 5)
+        p.call("settingsGo", "general")
+        p.call("settingsPick", "pointer")
+        shot("settings-0")
+        p.call("settingsGo", "notes")
+        shot("settings-1")
+        p.call("settingsGo", "agent")
+        time.sleep(1.5)
+        shot("settings-2")
+        p.call("settingsGo", "calendars")
+        shot("settings-3")
+        p.call("settingsFind", "font")
+        shot("settings-4")
+        p.call("settingsFind", "")
+        p.call("settingsPick", "font")
+        p.call("settingsKey", 0x01000004, 0)      # Enter: the faces
+        shot("settings-5")
+        p.call("settingsKey", 0x01000000, 0)
+        p.call("settingsPick", "autonomy")
+        p.call("settingsKey", 0x01000004, 0)      # Enter: what it may do, beside the rail
+        time.sleep(1)
+        shot("settings-6")
+        p.call("settings")
+        p.call("settings")
+        p.call("sidebar")
     return shots
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("out", type=pathlib.Path)
-    ap.add_argument("--scene", default="all", choices=["all", "dashboard", "note", "prose", "day", "keys", "chat", "project", "acronyms", "answers", "reach", "calm", "stop", "checkin", "one", "answer", "mention", "width"])
+    ap.add_argument("--scene", default="all", choices=["all", "dashboard", "note", "prose", "day", "keys", "settings", "chat", "project", "acronyms", "answers", "reach", "calm", "stop", "checkin", "one", "answer", "mention", "width"])
     ap.add_argument("--order", default="ask", choices=["ask", "course", "date"])
     ap.add_argument("--root", type=pathlib.Path, default=HERE.parent.parent)
     ap.add_argument("--env", action="append", default=[])

@@ -104,7 +104,7 @@ var actions = [
   // every list of the page since 2026-11-25 (the keyboard pass), not only
   // the first five.
   { id: "keysHere", group: "page", places: ["dash", "lists", "files", "calendar", "pdf", "paper", "export", "margin", "settings", "notebook", "autonomy", "folders", "checkin"], does: "Show these keys (where nothing is typed)", keys: ["?"] },
-  { id: "settings", group: "page", places: ["any"], does: "Settings (calendars, sound)", keys: ["Ctrl+,"] },
+  { id: "settings", group: "page", places: ["any"], does: "Settings (the page, notes, calendars, the agent, keys)", keys: ["Ctrl+,"] },
   // The three panes, left to right, are the digits (2026-10-27, docs/
   // keys-proposal.md; the brackets were theirs from 2026-10-23, and need
   // AltGr on many layouts). A pane's number takes you there, opening it on
@@ -288,15 +288,20 @@ var actions = [
   { id: "dashPlan", group: "dash", places: ["dash"], does: "Ask the agent to plan now", keys: ["Ctrl+R"] },
   { id: "settingsShare", group: "settings", places: ["settings"], does: "What the agent sees of the picked calendar: its classes, or everything", keys: ["Ctrl+Shift+A"] },
   { id: "settingsFetch", group: "settings", places: ["settings"], does: "Fetch the picked calendar now", keys: ["Ctrl+R"] },
-  { id: "settingsOpenFolder", group: "settings", places: ["settings"], does: "Open the notes' folder in the file manager (on Your notes)", keys: ["Ctrl+Shift+F"] },
+  { id: "settingsOpenFolder", group: "settings", places: ["settings"], does: "Open the picked folder in the file manager (the notes', the papers', the exports')", keys: ["Ctrl+Shift+F"] },
+  // Settings in sections (2026-11-30, the settings page): a section at a
+  // time, and a find box over all of them.
+  { id: "settingsSection", group: "settings", places: ["settings"], does: "The next section of Settings", keys: ["Tab"] },
+  { id: "settingsSectionBack", group: "settings", places: ["settings"], does: "The section before", keys: ["Shift+Tab"] },
+  { id: "settingsFind", group: "settings", places: ["settings"], does: "Find a setting, in every section", keys: ["Ctrl+F", "/"] },
   // F2 renames and Backspace removes wherever something can be renamed or
   // removed, as on the dashboard (2026-11-25, the keyboard pass).
   { id: "settingsRename", group: "settings", places: ["settings"], does: "Rename the picked calendar", keys: ["Ctrl+E", "F2"] },
-  { id: "settingsForget", group: "settings", places: ["settings"], does: "Remove the picked calendar (it asks first)", keys: ["Del", "Backspace"] },
+  { id: "settingsForget", group: "settings", places: ["settings"], does: "Remove the picked calendar (it asks first); on a font, back to the page's own", keys: ["Del", "Backspace"] },
   // Settings is a list (2026-10-28): ↑↓ walk every setting, these change
   // the picked one; the sound, the pointer and the agent's three sheets had
   // a Ctrl letter each until then.
-  { id: "settingsChange", group: "settings", places: ["settings"], does: "Change the picked setting, or open it (a calendar: fetch it now)", keys: ["Enter", "Space"] },
+  { id: "settingsChange", group: "settings", places: ["settings"], does: "Change the picked setting, or open it (a calendar: fetch it now); ←→ step one of a few choices", keys: ["Enter", "Space"] },
   { id: "notebookCorrect", group: "settings", places: ["notebook"], does: "Correct the picked note in your words (Enter too)", keys: ["Ctrl+E", "F2"] },
   { id: "notebookForget", group: "settings", places: ["notebook"], does: "Forget the picked note, or take a correction back (it asks first)", keys: ["Del", "Backspace"] },
   // The first run's "Another folder" (2026-11-29): the path typed, as a

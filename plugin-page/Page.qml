@@ -500,7 +500,8 @@ Item {
     for (var i = 0; i < cuts.length; i++)
       Qt.createQmlObject("import QtQuick; FontLoader { source: \"" + Qt.resolvedUrl("fonts/AdwaitaSans-" + cuts[i] + ".ttf") + "\" }", root)
   }
-  readonly property var proseChoices: [svc.pageFont, "Adwaita Sans", "Inter", "Noto Sans", "Segoe UI Variable Text", "Segoe UI", "iA Writer Quattro S", Style.font.family]
+  // The face chosen in Settings (settings.json), then config.json's.
+  readonly property var proseChoices: [String(root.settingsData.font || ""), svc.pageFont, "Adwaita Sans", "Inter", "Noto Sans", "Segoe UI Variable Text", "Segoe UI", "iA Writer Quattro S", Style.font.family]
   readonly property string fontFamily: {
     root.loadOwnFace()
     var have = Qt.fontFamilies()
@@ -519,6 +520,8 @@ Item {
 
   readonly property string codeFamily: {
     var have = Qt.fontFamilies()
+    var chosen = String(root.settingsData.codeFont || "")
+    if (chosen !== "" && have.indexOf(chosen) >= 0) return chosen
     if (svc.pageCodeFont !== "" && have.indexOf(svc.pageCodeFont) >= 0) return svc.pageCodeFont
     return Style.font.family
   }
@@ -1420,6 +1423,7 @@ Item {
     root.setSpace(root.spaces[i], d)
   }
   function setSpace(name, d) {
+    if (root.settingsOpen) root.leaveSettings()
     if (!root.sidebarOpen) root.toggleSidebar()
     else if (root.here !== "left") root.focusPane("left")
     if (name === root.sidebarSpace) return
@@ -1435,10 +1439,11 @@ Item {
   property var dayStems: []
   property var calFocus: new Date()   // the day the calendar's cursor is on
   readonly property var dayIndex: svc.configured ? Days.index(root.dayStems, svc.dailyFormat()) : ({})
-  // First column of the calendar: `weekStart` in config.json ("monday",
-  // "sunday", "saturday"), else the locale's.
+  // First column of the calendar: `weekStart` set in Settings
+  // (settings.json) or config.json ("monday", "sunday", "saturday"), else
+  // the locale's.
   readonly property int firstDow: {
-    var w = String((svc.config && svc.config.weekStart) || "").toLowerCase()
+    var w = String(root.settingsData.weekStart || (svc.config && svc.config.weekStart) || "").toLowerCase()
     var named = { sunday: 0, monday: 1, saturday: 6 }
     return w in named ? named[w] : Qt.locale().firstDayOfWeek % 7
   }
@@ -1512,7 +1517,9 @@ Item {
   property var projectsListed: []    // as the runner lists them: soonest session first
   property int pendingGoto: 0        // a deadline whose line to land on once its note is open
   property var pendingTask: null     // { text, line }: a task's line to land on, the same way
-  readonly property int sideSpace: root.sidebarOpen && root.problem === "" ? root.sidebarWidth + root.marginGap : 0
+  // Settings takes the whole window (2026-11-30, the settings page): the
+  // sidebar steps aside while it is open, and is back as it was after.
+  readonly property int sideSpace: root.sidebarOpen && root.problem === "" && !root.settingsOpen ? root.sidebarWidth + root.marginGap : 0
   property bool applying: false
 
   // Runner plumbing: one process at a time, the last request wins.
@@ -4149,6 +4156,7 @@ Item {
     else if (v === "settings") {
       var sv = root.settingsView
       if (sv === "model") modelSheet.setupRef.focusKeys()
+      else if (sv === "fallback") fallbackSheet.setupRef.focusKeys()
       else if (sv === "notes") notesSheet.setupRef.focusKeys()
       else if (sv === "notebook") (root.notebookCorrecting ? notebookSheet.notebookFieldRef : notebookSheet.notebookKeysRef).forceActiveFocus()
       else if (sv === "autonomy") autonomySheet.autonomyKeysRef.forceActiveFocus()
@@ -4184,6 +4192,7 @@ Item {
   // chat beside the note or the selected task's beside the dashboard.
   function paneKey(p) {
     if (p === "left") {
+      if (root.settingsOpen) { root.leaveSettings(); if (root.sidebarOpen) { root.focusPane("left"); return } }
       if (!root.sidebarOpen) root.toggleSidebar()
       else if (root.here !== "left") root.focusPane("left")
       else root.switchSpace(1)
@@ -4494,7 +4503,7 @@ Item {
     var v = root.centerView
     if (v === "dash") return dash
     if (v === "keys") return keysSheet
-    if (v === "settings") return root.settingsView === "model" ? modelSheet : root.settingsView === "notes" ? notesSheet : root.settingsView === "notebook" ? notebookSheet : root.settingsView === "autonomy" ? autonomySheet
+    if (v === "settings") return root.settingsView === "model" ? modelSheet : root.settingsView === "fallback" ? fallbackSheet : root.settingsView === "notes" ? notesSheet : root.settingsView === "notebook" ? notebookSheet : root.settingsView === "autonomy" ? autonomySheet
       : root.settingsView === "search" ? searchSheet : root.settingsView === "checkin" ? checkinSheet : settingsSheet
     return sheet
   }
@@ -5414,6 +5423,7 @@ Item {
     var was = root.here
     if (!root.settingsOpen) root.noteFrom("settings", root.keysOpen ? root.openedFrom.keys : was)
     if (!root.settingsOpen && root.keysOpen) root.toggleKeys()
+    if (root.settingsOpen) root.keepTyped(root.settingsPicked())
     root.settingsOpen = !root.settingsOpen
     root.settingsNote = ""
     root.settingsFieldKind = "add"
@@ -5423,26 +5433,35 @@ Item {
     root.settingsView = "main"
     root.notebookCorrecting = false
     root.checkinAsking = false
+    root.fontPicking = ""
+    root.settingsFinding = false
+    root.settingsAgentRead = false
+    root.settingsQuiet = !!quiet
+    if (settingsSheet.findFieldRef.text !== "") settingsSheet.findFieldRef.text = ""
     if (root.settingsOpen) {
       root.used("settings")
       settingsSheet.settingsFieldRef.text = ""
-      root.settingsFocus = 0
+      root.fillTyped()
+      // Where it was left: the section last looked at, its first row.
+      var first = root.settingsFirst(root.settingsLastSection)
+      root.settingsFocus = first >= 0 ? first : root.settingsFirst("")
+      root.settingsWasKind = root.settingsPicked()
       // Opened for the check-in alone (the dashboard's F): only that is read.
       if (quiet) return
+      // The calendars are read at once (their rows come first, so their
+      // count places every other row); the agent's state once its section
+      // is looked at (settingsReadAgent).
       root.runTimetable([])
-      root.loadNotebook()
-      root.loadAutonomy()
-      root.loadSearchFolders()
-      root.loadHorizon()
-      root.loadCheckin()
-      if (!agentChecksProc.running) {
-        agentChecksProc.command = [svc.runner, "eval", "status", "--json"]
-        agentChecksProc.running = true
-      }
+      root.settingsReadAgent()
       Qt.callLater(settingsSheet.focusActive)
     } else {
       root.giveBack("settings", was, "center")
     }
+  }
+  // Settings closed, from under the keys sheet too.
+  function leaveSettings() {
+    if (root.settingsOpen && root.keysOpen) root.toggleKeys()
+    if (root.settingsOpen) root.toggleSettings()
   }
 
   // Settings as a list (2026-10-28, docs/keys-proposal.md): ↑↓ walk every
@@ -5454,18 +5473,222 @@ Item {
   // The week's review is a row too, once there is one (2026-11-28: a link
   // ↑↓ passed over, which the page's own hint sent the student to).
   readonly property bool hasReview: !!root.agentChecks && (root.agentChecks.latest_review || "") !== ""
-  readonly property var settingsKinds: ["field", "notes", "model", "notebook", "autonomy", "search", "checkin"]
-    .concat(root.hasReview ? ["review"] : [], ["sound", "pointer"])
+
+  // Settings as a page of its own (2026-11-30, the settings page): it takes
+  // the whole window (the sidebar steps aside while it is open), its
+  // settings in sections a rail on the left picks, each setting a row of
+  // its name, a line on it and its control; a find box over the rail looks
+  // through all of them at once. ↑↓ still walk every setting in order, so
+  // the section shown follows the keys: past a section's last row is the
+  // next one's first. Tab and Shift+Tab go a section at a time; Ctrl+F or
+  // / finds. Every kind is always in the list, so a row's index never
+  // moves; one that does not apply now (no review yet, no effort for an
+  // opencode model) is skipped and not drawn.
+  readonly property var settingsSections: [
+    { id: "general", title: "General", about: "How the page looks, sounds and moves." },
+    { id: "notes", title: "Notes", about: "Where your notes live, and what goes in and out of them: papers filed from a folder, PDFs exported." },
+    { id: "calendars", title: "Calendars", about: "Classes are matched to your projects by their course code, for the sidebar's next session. Each calendar is fetched when the page or the sidebar opens, at most once an hour; the addresses stay on this machine." },
+    { id: "agent", title: "The agent", about: "Who answers when you ask, and what it knows, may do and may search. Nothing here is done for you unasked." },
+    { id: "keys", title: "Keys", about: "Every key the page answers to, each one yours to move." },
+    { id: "advanced", title: "Advanced", about: "Rarer settings, and the files behind all of these." }
+  ]
+  readonly property var settingsMeta: ({
+    calendar: { sec: "calendars", label: "Calendar", words: "calendar timetable classes ical" },
+    sound: { sec: "general", label: "Tick sound", words: "sound tick audio click checkbox noise" },
+    pointer: { sec: "general", label: "The pointer follows the keys", words: "mouse cursor pointer follow" },
+    weekStart: { sec: "general", label: "Weeks start on", words: "calendar week monday sunday saturday first day" },
+    zoom: { sec: "general", label: "Text size", words: "zoom size scale bigger smaller larger" },
+    font: { sec: "general", label: "Writing font", words: "font face typeface type prose writing" },
+    codeFont: { sec: "general", label: "Code font", words: "font face typeface monospace code frontmatter" },
+    notes: { sec: "notes", label: "Notes folder", words: "vault folder obsidian daily notes path where" },
+    inbox: { sec: "notes", label: "File papers from a folder", words: "inbox downloads papers pdf file filing documents" },
+    inboxDir: { sec: "notes", label: "Papers' folder", words: "inbox downloads papers pdf folder filing" },
+    exportAuthor: { sec: "notes", label: "Your name on exports", words: "export pdf author name byline" },
+    exportLook: { sec: "notes", label: "Exports look", words: "export pdf look theme style minimal colours colors" },
+    exportDir: { sec: "notes", label: "Exports go to", words: "export pdf folder downloads save" },
+    field: { sec: "calendars", label: "Add a calendar", words: "calendar add address url ical webcal timetable paste" },
+    model: { sec: "agent", label: "Model", words: "model ai llm claude codex opencode antigravity agent off" },
+    effort: { sec: "agent", label: "Effort", words: "effort reasoning thinking variant speed" },
+    fallback: { sec: "agent", label: "Fallback model", words: "fallback backup model limit second" },
+    notebook: { sec: "agent", label: "What it knows", words: "notebook memory knows notes forget correct" },
+    autonomy: { sec: "agent", label: "What it may do", words: "autonomy permissions actions ask allow never" },
+    search: { sec: "agent", label: "What it may search", words: "search folders horizon privacy private" },
+    checkin: { sec: "agent", label: "Weekly check-in", words: "checkin check-in feedback week feel" },
+    review: { sec: "agent", label: "Weekly review", words: "review week evals improvement" },
+    keys: { sec: "keys", label: "Every key", words: "keys shortcuts keyboard bindings remap change hotkey cheat sheet hyprland" },
+    languages: { sec: "advanced", label: "Languages you write in", words: "languages language english german stats detection" },
+    shareProposals: { sec: "advanced", label: "Proposals on every machine", words: "proposals sync share machines vault" },
+    files: { sec: "advanced", label: "The files behind these", words: "config json settings file edit advanced folder" }
+  })
+  readonly property var settingsKinds: ["sound", "pointer", "weekStart", "zoom", "font", "codeFont",
+    "notes", "inbox", "inboxDir", "exportAuthor", "exportLook", "exportDir", "field",
+    "model", "effort", "fallback", "notebook", "autonomy", "search", "checkin", "review", "keys",
+    "languages", "shareProposals", "files"]
+  // The rows that type: the keys go to their field while one is picked.
+  readonly property var settingsTextKinds: ["field", "exportAuthor", "languages"]
   readonly property int calendarCount: root.settingsState && root.settingsState.configured ? root.settingsState.calendars.length : 0
+  // The rows in the order they are drawn: the calendars just before the
+  // field that adds one.
+  readonly property var settingsOrder: {
+    var out = [], k = root.settingsKinds
+    for (var i = 0; i < k.length; i++) {
+      if (k[i] === "field") for (var c = 0; c < root.calendarCount; c++) out.push(c)
+      out.push(root.calendarCount + i)
+    }
+    return out
+  }
+  property string settingsFilter: ""     // the find box's words
+  property bool settingsFinding: false   // the keys are in the find box
+  property string settingsLastSection: "general"   // where Settings opens again
+  property int settingsWant: -1          // a calendar to pick once the runner has it (one just added)
+  property string settingsWasKind: ""    // the row picked before, to keep what was typed in it
+  property bool settingsAgentRead: false // the agent's state read since Settings opened
+  property bool settingsQuiet: false     // opened for the check-in alone
+  readonly property var modelEfforts: {
+    var m = svc.config && svc.config.model !== undefined ? String(svc.config.model) : ""
+    if (m.indexOf("#") >= 0) return []
+    if (m.indexOf("claude-code/") === 0 || m.indexOf("codex/") === 0) return ["low", "medium", "high", "xhigh", "max"]
+    if (m.indexOf("antigravity/") === 0) return ["low", "medium", "high", "xhigh"]
+    return []
+  }
+  function settingsKindAt(i) {
+    if (i < root.calendarCount) return "calendar"
+    return root.settingsKinds[i - root.calendarCount] || "field"
+  }
+  // Whether a row applies now, whatever is typed in the find box.
+  function settingsAvailable(kind) {
+    if (kind === "review") return root.hasReview
+    if (kind === "effort") return svc.agentModel && root.modelEfforts.length > 0
+    if (kind === "fallback") return svc.agentModel
+    if (kind === "inboxDir") return root.inboxFolder !== ""
+    return true
+  }
+  function settingsSectionTitle(sec) {
+    for (var i = 0; i < root.settingsSections.length; i++) if (root.settingsSections[i].id === sec) return root.settingsSections[i].title
+    return ""
+  }
+  // Every word typed is in the row's name, its words or its section's, in
+  // any order; a calendar is found by its name and address too.
+  function settingsMatches(kind, cal) {
+    var words = root.settingsFilter.toLowerCase().split(/\s+/).filter(function (w) { return w !== "" })
+    if (words.length === 0) return true
+    var m = root.settingsMeta[kind] || {}
+    var hay = ((m.label || "") + " " + (m.words || "") + " " + root.settingsSectionTitle(m.sec)
+      + (cal ? " " + cal.name + " " + cal.address : "")).toLowerCase()
+    return words.every(function (w) { return hay.indexOf(w) >= 0 })
+  }
+  function settingsCal(i) {
+    return root.settingsState && root.settingsState.configured && i < root.calendarCount ? root.settingsState.calendars[i] : null
+  }
+  // A row ↑↓ can land on: it applies, and the find box (if any) finds it.
+  function settingsLive(i) {
+    var k = root.settingsKindAt(i)
+    return root.settingsAvailable(k) && root.settingsMatches(k, k === "calendar" ? root.settingsCal(i) : null)
+  }
+  // A row drawn: live, and in the section shown (with words in the find
+  // box, every section is shown).
+  function settingsShown(kind, i) {
+    if (!root.settingsAvailable(kind)) return false
+    var m = root.settingsMeta[kind]
+    if (!root.settingsMatches(kind, kind === "calendar" ? root.settingsCal(i) : null)) return false
+    return root.settingsFilter.trim() !== "" || (!!m && m.sec === root.settingsSection)
+  }
+  function settingsSectionHits(sec) {
+    var n = 0, o = root.settingsOrder
+    for (var q = 0; q < o.length; q++) {
+      var k = root.settingsKindAt(o[q])
+      if (root.settingsMeta[k].sec === sec && root.settingsLive(o[q])) n++
+    }
+    return n
+  }
+  // The section shown: the picked row's, or the open sheet's.
+  readonly property string settingsSection: {
+    var v = root.settingsView
+    if (v === "notes") return "notes"
+    if (v !== "main") return "agent"
+    var m = root.settingsMeta[root.settingsPicked()]
+    return m ? m.sec : "general"
+  }
+  // The next row ↑↓ land on, in the order drawn; `from` when there is none.
+  function settingsStep(from, d) {
+    var o = root.settingsOrder, p = o.indexOf(from)
+    if (p < 0) p = d > 0 ? -1 : o.length
+    for (var q = p + d; q >= 0 && q < o.length; q += d) if (root.settingsLive(o[q])) return o[q]
+    return from
+  }
+  // The first live row of a section ("" any); -1 when none is.
+  function settingsFirst(sec) {
+    var o = root.settingsOrder
+    for (var q = 0; q < o.length; q++)
+      if ((sec === "" || root.settingsMeta[root.settingsKindAt(o[q])].sec === sec) && root.settingsLive(o[q])) return o[q]
+    return -1
+  }
+  // A section from the rail, or Tab: back from a sheet of its own, the
+  // find box emptied, its first row picked.
+  function settingsGo(sec) {
+    root.settingsToMain()
+    root.settingsFinding = false
+    if (root.settingsFilter !== "") settingsSheet.findFieldRef.text = ""
+    var i = root.settingsFirst(sec)
+    if (i >= 0) root.settingsFocus = i
+    root.used("settings-section", sec)
+    Qt.callLater(settingsSheet.focusActive)
+  }
+  function settingsSectionStep(d) {
+    var ids = root.settingsSections.map(function (s) { return s.id })
+    var i = ids.indexOf(root.settingsSection)
+    root.settingsGo(ids[(i + d + ids.length) % ids.length])
+  }
+  // From the model's, the notebook's or another sheet of its own back to
+  // the list, as its own Esc would.
+  function settingsToMain() {
+    var v = root.settingsView
+    if (v === "main") return
+    if (v === "checkin") { root.checkinFromDash = false; root.checkinAsking = false }
+    root.closeNotebook()
+  }
+  onSettingsFilterChanged: {
+    if (root.settingsFilter !== "") root.settingsReadAgent()
+    if (!root.settingsLive(root.settingsFocus)) { var f = root.settingsFirst(""); if (f >= 0) root.settingsFocus = f }
+  }
+  onSettingsSectionChanged: {
+    if (root.settingsOpen) root.settingsLastSection = root.settingsSection
+    root.settingsReadAgent()
+  }
+  onSettingsViewChanged: root.settingsReadAgent()
+  // What the agent's rows say, read once its section (or the find box, or
+  // Advanced, which says how its evals went) is first looked at: opening
+  // Settings on General asks the runner nothing but the calendars.
+  function settingsReadAgent() {
+    if (!root.settingsOpen || root.settingsAgentRead) return
+    if (root.settingsQuiet && root.settingsView !== "main") return
+    var s = root.settingsSection
+    if (s !== "agent" && s !== "advanced" && root.settingsFilter === "") return
+    root.settingsAgentRead = true
+    root.loadNotebook()
+    root.loadAutonomy()
+    root.loadSearchFolders()
+    root.loadHorizon()
+    root.loadCheckin()
+    if (!agentChecksProc.running) {
+      agentChecksProc.command = [svc.runner, "eval", "status", "--json"]
+      agentChecksProc.running = true
+    }
+  }
   property int settingsAsking: -1      // the calendar Del asked about, until Enter or Esc
   property int settingsRenaming: -1    // the calendar the field renames, while it does
   property string settingsDraft: ""    // an address typed before a rename took the field, given back after
   // A question or a rename is about one calendar: picking another, by key
   // or click, lets it go. Enter on the next row removed or renamed the
-  // first one (2026-11-28, the settings pass).
+  // first one (2026-11-28, the settings pass). A name or languages typed
+  // and left are kept, as Enter would.
   onSettingsFocusChanged: {
     if (root.settingsAsking >= 0 && root.settingsAsking !== root.settingsFocus) root.settingsAsking = -1
     if (root.settingsFieldKind === "rename" && root.settingsRenaming !== root.settingsFocus) root.endRename()
+    var was = root.settingsWasKind
+    root.settingsWasKind = root.settingsPicked()
+    if (was !== root.settingsWasKind && root.settingsOpen) root.keepTyped(was)
+    if (root.fontPicking !== "" && root.fontPicking !== root.settingsWasKind) root.fontPicking = ""
   }
   function settingsAt(kind) { return root.calendarCount + root.settingsKinds.indexOf(kind) }
   function settingsPicked() {
@@ -5477,6 +5700,7 @@ Item {
     root.used("setting", kind)        // by key: a click goes straight to its own
     if (kind === "calendar") root.fetchCalendar(root.settingsFocus)
     else if (kind === "model") root.openModel()
+    else if (kind === "fallback") root.openFallback()
     else if (kind === "notes") root.openNotes()
     else if (kind === "notebook") root.openNotebook()
     else if (kind === "autonomy") root.openAutonomy()
@@ -5485,6 +5709,247 @@ Item {
     else if (kind === "review") root.openReview()
     else if (kind === "sound") root.toggleTickSound()
     else if (kind === "pointer") root.cyclePointer()
+    else if (kind === "weekStart") root.stepWeekStart(1, true)
+    else if (kind === "zoom") root.setZoom(1)
+    else if (kind === "font" || kind === "codeFont") root.openFontPick(kind)
+    else if (kind === "inbox") root.toggleInbox()
+    else if (kind === "inboxDir" || kind === "exportDir") root.pickFolder(kind)
+    else if (kind === "exportLook") root.stepExportLook(1, true)
+    else if (kind === "effort") root.stepEffort(1, true)
+    else if (kind === "keys") root.toggleKeys()
+    else if (kind === "shareProposals") root.toggleShareProposals()
+    else if (kind === "files") root.openSettingsFolder()
+    else if (root.settingsTextKinds.indexOf(kind) >= 0) settingsSheet.focusActive()
+  }
+
+  // ←→ on a row with a few choices: the one before or after.
+  function stepSetting(kind, d) {
+    if (kind === "pointer") root.stepPointer(d)
+    else if (kind === "weekStart") root.stepWeekStart(d, false)
+    else if (kind === "zoom") root.zoomBy(d)
+    else if (kind === "exportLook") root.stepExportLook(d, false)
+    else if (kind === "effort") root.stepEffort(d, false)
+    else return false
+    return true
+  }
+
+  // ---- the settings added on 2026-11-30 (the settings page)
+
+  // The week's first day: the calendar's first column (settings.json, over
+  // config.json's `weekStart`, over the locale's).
+  readonly property var weekStarts: ["monday", "sunday", "saturday"]
+  readonly property string weekStartName: ["sunday", "monday", "", "", "", "", "saturday"][root.firstDow] || "monday"
+  function setWeekStart(w) {
+    var cur = root.readSettings()
+    if (cur.weekStart === w) return
+    cur.weekStart = w
+    root.saveSettings(cur)
+    root.used("week-start", w)
+  }
+  function stepWeekStart(d, wrap) {
+    var l = root.weekStarts, i = l.indexOf(root.weekStartName)
+    var j = wrap ? (i + d + l.length) % l.length : Math.max(0, Math.min(l.length - 1, i + d))
+    root.setWeekStart(l[j])
+  }
+
+  // The writing and code faces (settings.json's `font` and `codeFont`, over
+  // config.json's): picked from the faces installed, in a list that opens
+  // under the row, each name drawn in its own face.
+  property string fontPicking: ""      // "font" or "codeFont" while its list is open
+  property string fontQuery: ""
+  property int fontFocus: 0
+  readonly property string chosenFont: String(root.settingsData.font || svc.pageFont || "")
+  readonly property string chosenCodeFont: String(root.settingsData.codeFont || svc.pageCodeFont || "")
+  readonly property var fontList: {
+    if (root.fontPicking === "") return []
+    var mono = /mono|code|courier|consol|menlo|hack|iosevka|fixed|terminal|typewriter/i
+    var all = Qt.fontFamilies().filter(function (f) {
+      return f && f.charAt(0) !== "." && !/emoji|symbols?\b|icons?\b|awesome|dingbat|webdings|wingdings|math|braille/i.test(f)
+    })
+    if (root.fontPicking === "codeFont")
+      all = all.filter(function (f) { return mono.test(f) }).concat(all.filter(function (f) { return !mono.test(f) }))
+    var words = root.fontQuery.toLowerCase().split(/\s+/).filter(function (w) { return w !== "" })
+    var out = words.length === 0 ? [""] : []
+    for (var i = 0; i < all.length && out.length < 400; i++) {
+      var low = all[i].toLowerCase()
+      if (words.every(function (w) { return low.indexOf(w) >= 0 })) out.push(all[i])
+    }
+    return out
+  }
+  function openFontPick(kind) {
+    root.fontPicking = kind
+    root.fontQuery = ""
+    settingsSheet.fontFieldRef.text = ""
+    var now = kind === "font" ? String(root.settingsData.font || "") : String(root.settingsData.codeFont || "")
+    root.fontFocus = Math.max(0, root.fontList.indexOf(now))
+    root.used("font-pick", kind)
+    Qt.callLater(settingsSheet.focusActive)
+  }
+  function closeFontPick() {
+    root.fontPicking = ""
+    Qt.callLater(settingsSheet.focusActive)
+  }
+  function setFont(kind, family) {
+    var cur = root.readSettings()
+    if (family === "") delete cur[kind]
+    else cur[kind] = family
+    root.saveSettings(cur)
+    root.used(kind, family === "" ? "default" : "chosen")
+    root.fontPicking = ""
+    root.scheduleRepaint()
+    Qt.callLater(settingsSheet.focusActive)
+  }
+  function fontKey(event) {
+    var seq = Sc.fromEvent(event)
+    var n = root.fontList.length
+    if (seq === "Esc") { root.closeFontPick(); return true }
+    if (seq === "Up" || seq === "Down" || seq === "PgUp" || seq === "PgDn") {
+      var by = seq === "Up" ? -1 : seq === "Down" ? 1 : seq === "PgUp" ? -6 : 6
+      root.fontFocus = Math.max(0, Math.min(n - 1, root.fontFocus + by))
+      return true
+    }
+    if (seq === "Enter") {
+      if (n > 0) root.setFont(root.fontPicking, root.fontList[Math.max(0, Math.min(n - 1, root.fontFocus))])
+      return true
+    }
+    return false
+  }
+
+  // Papers filed from a folder (the runner's `inbox`, in settings.json):
+  // off until chosen, as the first run leaves it (2026-11-29). On, it is
+  // the folder last chosen, else Downloads.
+  readonly property string inboxFolder: {
+    var s = root.settingsData
+    if (s.inbox !== undefined) return String(s.inbox || "")
+    return String((svc.config && svc.config.inbox) || "")
+  }
+  function toggleInbox() {
+    var cur = root.readSettings()
+    var on = root.inboxFolder !== ""
+    if (on) cur.inboxWas = root.inboxFolder
+    cur.inbox = on ? "" : String(cur.inboxWas || "~/Downloads")
+    root.saveSettings(cur)
+    root.used("inbox", on ? "off" : "on")
+  }
+
+  // The export's look and folder (settings.json's `export`, joined over
+  // config.json's, key by key).
+  readonly property var exportLooks: ["minimal", "omarchy"]
+  function exportOpt(k, fallback) {
+    var s = root.settingsData.export
+    if (s && typeof s === "object" && s[k] !== undefined && s[k] !== "") return String(s[k])
+    var c = svc.config && svc.config.export
+    return c && c[k] ? String(c[k]) : fallback
+  }
+  function setExportOpt(k, v) {
+    var cur = root.readSettings()
+    var e = cur.export && typeof cur.export === "object" ? Object.assign({}, cur.export) : {}
+    if (e[k] === v) return
+    e[k] = v
+    cur.export = e
+    root.saveSettings(cur)
+    root.used("export", k)
+  }
+  function stepExportLook(d, wrap) {
+    var l = root.exportLooks, i = Math.max(0, l.indexOf(root.exportOpt("look", "minimal")))
+    var j = wrap ? (i + d + l.length) % l.length : Math.max(0, Math.min(l.length - 1, i + d))
+    root.setExportOpt("look", l[j])
+  }
+
+  // A folder from the system's picker (`setup pick`): the papers' or the
+  // exports'.
+  function pickFolder(kind) {
+    if (folderPickProc.running) return
+    folderPickProc.kind = kind
+    folderPickProc.command = [svc.runner, "setup", "pick"]
+    folderPickProc.running = true
+    root.settingsNote = "choose the folder in the window that opened"
+  }
+  function folderPicked(kind, path) {
+    root.settingsNote = ""
+    if (path === "") return
+    if (kind === "exportDir") { root.setExportOpt("dir", path); return }
+    var cur = root.readSettings()
+    cur.inbox = path
+    cur.inboxWas = path
+    root.saveSettings(cur)
+    root.used("inbox", "folder")
+  }
+  function openFolder(path) {
+    var p = String(path || "")
+    if (p === "") return
+    if (p.indexOf("~") === 0) p = (Quickshell.env("HOME") || "") + p.slice(1)
+    Qt.openUrlExternally(Links.fileUrl(p))
+  }
+
+  // The model's effort and its fallback: in config.json beside the model
+  // (`setup set`, a copy kept first), so they stay with it.
+  readonly property string effortNow: String((svc.config && svc.config.variant) || "")
+  function stepEffort(d, wrap) {
+    var l = root.modelEfforts
+    if (l.length === 0) return
+    var i = l.indexOf(root.effortNow)
+    if (i < 0) i = l.indexOf("high")
+    var j = wrap ? (i + d + l.length) % l.length : Math.max(0, Math.min(l.length - 1, i + d))
+    if (l[j] !== root.effortNow) root.setConfigKey("variant", l[j])
+  }
+  function setConfigKey(key, value) {
+    if (configSetProc.running) return
+    configSetProc.command = [svc.runner, "setup", "set", "--key", key, "--value", value]
+    configSetProc.running = true
+    root.used("config", key)
+  }
+  readonly property string fallbackNow: String((svc.config && svc.config.fallbackModel) || "")
+  function sayFallback() {
+    return root.fallbackNow === "" ? "None: a pass the model cannot answer waits for it" : root.fallbackNow
+  }
+  function openFallback() {
+    root.settingsView = "fallback"
+    root.used("fallback-model")
+    Qt.callLater(fallbackSheet.setupRef.focusKeys)
+  }
+
+  // The languages written in (settings.json's `languages`, over
+  // config.json's), and whether the agent's proposals are kept in the
+  // vault for the other machines.
+  readonly property var languagesNow: {
+    var l = root.settingsData.languages
+    if (!Array.isArray(l)) l = svc.config && Array.isArray(svc.config.languages) ? svc.config.languages : []
+    return l
+  }
+  function setLanguages(text) {
+    var l = String(text || "").split(/[,;]/).map(function (s) { return s.trim() }).filter(function (s) { return s !== "" })
+    var cur = root.readSettings()
+    if (JSON.stringify(l) === JSON.stringify(root.languagesNow)) return
+    if (l.length === 0) delete cur.languages
+    else cur.languages = l
+    root.saveSettings(cur)
+    root.used("languages", String(l.length))
+  }
+  readonly property bool shareProposalsOn: root.settingsData.shareProposals !== undefined ? root.settingsData.shareProposals !== false
+    : !(svc.config && svc.config.shareProposals === false)
+  function toggleShareProposals() {
+    var cur = root.readSettings()
+    cur.shareProposals = !root.shareProposalsOn
+    root.saveSettings(cur)
+    root.used("share-proposals", cur.shareProposals ? "on" : "off")
+  }
+  readonly property string configFolder: svc.configPath.replace(/\/[^\/]*$/, "")
+  function openSettingsFolder() { root.used("settings-files"); Qt.openUrlExternally(Links.fileUrl(root.configFolder)) }
+  function openSettingsFile(name) { root.used("settings-files", name); Qt.openUrlExternally(Links.fileUrl(root.configFolder + "/" + name)) }
+
+  // What was typed in a row that types, kept when the row is left or
+  // Enter pressed: the name on exports, the languages.
+  function keepTyped(kind) {
+    if (kind === "exportAuthor") {
+      var a = settingsSheet.authorFieldRef.text.trim()
+      if (a !== root.exportOpt("author", "")) root.setExportAuthor(a)
+    } else if (kind === "languages") root.setLanguages(settingsSheet.languagesFieldRef.text)
+  }
+  // The typing rows' words as they are kept: on opening, and after a write.
+  function fillTyped() {
+    settingsSheet.authorFieldRef.text = root.exportOpt("author", "")
+    settingsSheet.languagesFieldRef.text = root.languagesNow.join(", ")
   }
 
   // Del asks first, as a removal should: the calendar's address is gone
@@ -5535,8 +6000,10 @@ Item {
       if (seq === "Enter") { root.removeCalendar(asked); return true }
       if (seq !== "Up" && seq !== "Down" && seq !== "K" && seq !== "J") return true
     }
+    if (root.fontPicking !== "" && root.fontKey(event)) return true      // the faces' list, open under its row
     if (seq === "Esc") {
       if (root.settingsFieldKind === "rename") root.endRename()
+      else if (root.settingsFilter !== "") root.clearSettingsFind()
       else root.toggleSettings()
       return true
     }
@@ -5544,29 +6011,95 @@ Item {
       if (seq === "Enter") { root.renameCalendar(settingsSheet.settingsFieldRef.text); return true }
       return false
     }
-    var last = root.calendarCount + root.settingsKinds.length - 1
     var kind = root.settingsPicked()
-    // The field's row types: only the arrows leave it (the letters, Home
-    // and End are its own). The `k` and `j` here never matched: a key is
-    // written as its capital (2026-11-25).
-    var to = kind === "field" ? (seq === "Up" || seq === "Down" ? root.listStep(seq, root.settingsFocus, 0, last) : -2)
-      : root.listStep(seq, root.settingsFocus, 0, last, null, 4)
+    var typing = root.settingsTextKinds.indexOf(kind) >= 0
+    // A section at a time, and the find box, from any row.
+    if (Sc.hit(event, "settingsSection")) { root.settingsSectionStep(1); return true }
+    if (Sc.hit(event, "settingsSectionBack")) { root.settingsSectionStep(-1); return true }
+    if (Sc.hit(event, "settingsFind") && !(typing && seq === "/")) { root.startSettingsFind(); return true }
+    // The rows that type: only the arrows leave them (the letters, Home
+    // and End are the field's own). The `k` and `j` here never matched: a
+    // key is written as its capital (2026-11-25).
+    var to = typing ? (seq === "Up" || seq === "Down" ? root.settingsMove(seq) : -2) : root.settingsMove(seq)
     if (to !== -2) { root.settingsFocus = to; return true }
-    if (kind !== "field" && Sc.hit(event, "keysHere")) { root.toggleKeys(); return true }
-    if (kind === "field") {
-      if (seq === "Enter") { root.addCalendar(settingsSheet.settingsFieldRef.text); return true }
-      return false
+    if (!typing && Sc.hit(event, "keysHere")) { root.toggleKeys(); return true }
+    if (typing) {
+      if (seq !== "Enter") return false
+      if (kind === "field") root.addCalendar(settingsSheet.settingsFieldRef.text)
+      else { root.keepTyped(kind); root.settingsNote = kind === "languages" ? "kept: " + (root.languagesNow.join(", ") || "the config's") : "kept" }
+      return true
     }
-    if (kind === "notes" && Sc.hit(event, "settingsOpenFolder")) { root.openNotesFolder(); return true }
+    if (Sc.hit(event, "settingsOpenFolder")) {
+      if (kind === "notes") { root.openNotesFolder(); return true }
+      if (kind === "inboxDir") { root.openFolder(root.inboxFolder); return true }
+      if (kind === "exportDir") { root.openFolder(root.exportOpt("dir", "~/Downloads")); return true }
+    }
     if (kind === "calendar") {
       if (Sc.hit(event, "settingsFetch")) { root.fetchCalendar(root.settingsFocus); return true }
       if (Sc.hit(event, "settingsForget")) { root.askRemoveCalendar(root.settingsFocus); return true }
       if (Sc.hit(event, "settingsShare")) { root.toggleShare(root.settingsFocus); return true }
       if (Sc.hit(event, "settingsRename")) { root.startRename(root.settingsFocus); return true }
     }
-    // The pointer's three ways, as a level is picked in what it may do.
-    if (kind === "pointer" && (seq === "Left" || seq === "Right")) { root.stepPointer(seq === "Left" ? -1 : 1); return true }
+    // A row of a few choices (the pointer, the week, the size, the look,
+    // the effort), as a level is picked in what it may do.
+    if ((seq === "Left" || seq === "Right") && root.stepSetting(kind, seq === "Left" ? -1 : 1)) return true
+    // Backspace on a face: back to the page's own.
+    if ((kind === "font" || kind === "codeFont") && Sc.hit(event, "settingsForget")) { root.setFont(kind, ""); return true }
     if (Sc.hit(event, "settingsChange")) { root.changeSetting(kind); return true }
+    return false
+  }
+  // ↑↓ (j k), Home and End, PgUp and PgDn over the rows drawn or reachable,
+  // in the order drawn; -2 for any other key.
+  function settingsMove(seq) {
+    var at = root.settingsFocus
+    if (seq === "Up" || seq === "K") return root.settingsStep(at, -1)
+    if (seq === "Down" || seq === "J") return root.settingsStep(at, 1)
+    if (seq === "Home") { var f = root.settingsFirst(""); return f >= 0 ? f : at }
+    if (seq === "End") { var e = root.settingsStep(-1, -1); return e >= 0 ? e : at }
+    if (seq === "PgUp" || seq === "PgDn") {
+      var to = at
+      for (var n = 0; n < 4; n++) to = root.settingsStep(to, seq === "PgUp" ? -1 : 1)
+      return to
+    }
+    return -2
+  }
+
+  // The find box over the rail: what is typed narrows every section's rows
+  // at once; ↑↓ walk what it found, Enter changes or opens the picked one,
+  // Tab goes down to the list, Esc empties it.
+  function startSettingsFind() {
+    root.settingsToMain()
+    root.settingsFinding = true
+    root.used("settings-find")
+    Qt.callLater(settingsSheet.focusActive)
+  }
+  function clearSettingsFind() {
+    settingsSheet.findFieldRef.text = ""
+    root.settingsFinding = false
+    Qt.callLater(settingsSheet.focusActive)
+  }
+  function settingsFindKey(event) {
+    if (root.anywhereKey(event)) return true
+    var seq = Sc.fromEvent(event)
+    if (seq === "Esc") {
+      if (root.settingsFilter !== "") root.clearSettingsFind()
+      else { root.settingsFinding = false; Qt.callLater(settingsSheet.focusActive) }
+      return true
+    }
+    if (seq === "Tab" || seq === "Shift+Tab") { root.settingsFinding = false; Qt.callLater(settingsSheet.focusActive); return true }
+    if (seq === "Up" || seq === "Down" || seq === "PgUp" || seq === "PgDn") {
+      var to = root.settingsMove(seq)
+      if (to !== -2) root.settingsFocus = to
+      return true
+    }
+    if (seq === "Enter") {
+      if (!root.settingsLive(root.settingsFocus)) return true
+      root.settingsFinding = false
+      var kind = root.settingsPicked()
+      if (root.settingsTextKinds.indexOf(kind) < 0) root.changeSetting(kind)
+      Qt.callLater(settingsSheet.focusActive)
+      return true
+    }
     return false
   }
 
@@ -5778,6 +6311,7 @@ Item {
     var d = root.autonomyData ? JSON.parse(JSON.stringify(root.autonomyData)) : null
     if (d) d.kinds.forEach(function (x) { if (x.kind === kind) x.level = level })
     root.autonomyData = d
+    if (autonomyProc.running) autonomyProc.again = true                // what it reads now is from before
     root.saveSettings(cur, root.loadAutonomy)
   }
 
@@ -5884,6 +6418,7 @@ Item {
     var d = JSON.parse(JSON.stringify(root.searchData))
     d.folders[i].on = !f.on
     root.searchData = d
+    if (searchFoldersProc.running) searchFoldersProc.again = true      // what it reads now is from before
     root.saveSettings(cur, root.loadSearchFolders)
   }
 
@@ -6305,7 +6840,7 @@ Item {
       if (list[i].url === url) { root.settingsNote = "“" + list[i].name + "” already has that address"; root.settingsFocus = i; return }
     var host = (url.match(/^\w+:\/\/([^\/?#]+)/) || [url, url])[1]
     list.push({ name: host, url: url, agent: "classes" })
-    root.settingsFocus = list.length - 1
+    root.settingsWant = list.length - 1
     root.settingsBusyIndex = list.length - 1
     root.writeCalendars(list, ["--fetch", "--index", String(list.length - 1)])
     settingsSheet.settingsFieldRef.text = ""
@@ -6317,7 +6852,8 @@ Item {
     var list = root.calendarList()
     if (i < 0 || i >= list.length) return
     var gone = list.splice(i, 1)[0]
-    root.settingsFocus = Math.max(0, Math.min(i, list.length - 1))
+    if (list.length > 0) root.settingsFocus = Math.max(0, Math.min(i, list.length - 1))
+    else root.settingsWant = 0                 // the field, once the runner has no calendar
     root.writeCalendars(list, [])
     root.settingsNote = "removed “" + gone.name + "”" + (list.length === 0 ? ": the sidebar goes back to the sessions in your project notes" : "")
     root.used("calendar", "removed")
@@ -10302,6 +10838,8 @@ Item {
   }
 
   function toggleSidebar() {
+    // Over Settings, which hides it: Settings closes and the sidebar is there.
+    if (root.settingsOpen) { root.leaveSettings(); if (root.sidebarOpen) { root.focusPane("left"); return } }
     var was = root.here
     if (!root.sidebarOpen && was !== "left") root.noteFrom("left")
     if (!root.sidebarOpen) root.ensureRoomFor("left")
@@ -11363,7 +11901,10 @@ Item {
     // never read, on a slow machine): once more when it ends.
     property bool again: false
     onExited: if (searchFoldersProc.again) { searchFoldersProc.again = false; Qt.callLater(function () { searchFoldersProc.running = true }) }
-    stdout: StdioCollector { onStreamFinished: { try { root.searchData = JSON.parse(text); root.readFailed("search", false) } catch (e) { root.readFailed("search", true) } } }
+    // A read a change has overtaken (asked again while it ran) is not
+    // drawn: it would put the old state back over the one just shown, and
+    // the next Space would flip it the wrong way (2026-11-30).
+    stdout: StdioCollector { onStreamFinished: { if (searchFoldersProc.again) return; try { root.searchData = JSON.parse(text); root.readFailed("search", false) } catch (e) { root.readFailed("search", true) } } }
   }
   Process {
     id: autonomyProc
@@ -11371,7 +11912,10 @@ Item {
     // never read, on a slow machine): once more when it ends.
     property bool again: false
     onExited: if (autonomyProc.again) { autonomyProc.again = false; Qt.callLater(function () { autonomyProc.running = true }) }
-    stdout: StdioCollector { onStreamFinished: { try { root.autonomyData = JSON.parse(text); root.readFailed("autonomy", false) } catch (e) { root.readFailed("autonomy", true) } } }
+    // A read a change has overtaken (asked again while it ran) is not
+    // drawn: it would put the old state back over the one just shown, and
+    // the next Space would flip it the wrong way (2026-11-30).
+    stdout: StdioCollector { onStreamFinished: { if (autonomyProc.again) return; try { root.autonomyData = JSON.parse(text); root.readFailed("autonomy", false) } catch (e) { root.readFailed("autonomy", true) } } }
   }
   Process {
     id: notebookProc
@@ -11701,11 +12245,45 @@ Item {
     onTriggered: threadsFile.setText(JSON.stringify(root.threadsStore, null, 1) + "\n")
   }
 
+  // A folder from the system's picker, for the papers or the exports.
+  Process {
+    id: folderPickProc
+    property string kind: ""
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var path = ""
+        try { path = String(JSON.parse(text).path || "") } catch (e) { path = "" }
+        root.folderPicked(folderPickProc.kind, path)
+      }
+    }
+  }
+  // The effort or the fallback written to config.json (`setup set`): read
+  // again once written, or why not said.
+  Process {
+    id: configSetProc
+    stderr: StdioCollector { id: configSetErr }
+    onExited: function (code) {
+      if (code === 0) { svc.reloadConfig(); return }
+      var said = configSetErr.text.trim().split("\n").filter(function (l) { return l.indexOf("longhand-agent:") === 0 })
+      root.settingsNote = said.length ? said[said.length - 1].replace(/^longhand-agent:\s*/, "") : "config.json could not be changed"
+    }
+  }
+
   Process {
     id: settingsProc
     stdout: StdioCollector {
       onStreamFinished: {
+        // The calendars come first in Settings' list, so a count that
+        // changes moves every row after them: the row picked stays the
+        // same setting, a calendar just added is picked once it is there,
+        // and one removed gives way to the one before it or the field.
+        var before = root.settingsPicked()
         try { root.settingsState = JSON.parse(text) } catch (e) { root.settingsNote = "the runner did not answer" }
+        if (root.settingsWant >= 0) {
+          root.settingsFocus = root.calendarCount > 0 ? Math.min(root.settingsWant, root.calendarCount - 1) : root.settingsAt("field")
+          root.settingsWant = -1
+        } else if (before !== "calendar") root.settingsFocus = root.settingsAt(before)
+        else if (root.settingsFocus >= root.calendarCount) root.settingsFocus = root.calendarCount > 0 ? root.calendarCount - 1 : root.settingsAt("field")
         root.settingsBusy = false
         root.settingsBusyIndex = -1
         root.refreshProjects()
@@ -11972,6 +12550,8 @@ Item {
     ModelSheet { id: modelSheet; page: root; svc: svc }
     // Where the notes are: the first run's folder question, from Settings.
     ModelSheet { id: notesSheet; page: root; svc: svc; view: "notes" }
+    // Who answers when the model cannot (2026-11-30, the settings page).
+    ModelSheet { id: fallbackSheet; page: root; svc: svc; view: "fallback" }
     // How it feels, once a week: Settings' fourth view. (CheckinSheet.qml)
     CheckinSheet { id: checkinSheet; page: root }
 

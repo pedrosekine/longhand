@@ -589,6 +589,68 @@ def set_model(cfg_path: Path, model: str, agent_dir: str | None = None) -> dict:
     return out
 
 
+# ----------------------------------------------------------------- the model's effort and fallback, later
+
+# What Settings may set in config.json beside the model (2026-11-30, the
+# settings page): the keys that go with the model, so they stay where it
+# is. Everything else the page sets lives in its own settings.json.
+SETTABLE_KEYS = ("variant", "fallbackModel")
+EFFORTS = {"claude-code/": ("low", "medium", "high", "xhigh", "max"),
+           "codex/": ("low", "medium", "high", "xhigh", "max"),
+           "antigravity/": ("low", "medium", "high", "xhigh")}
+
+
+def efforts_for(model: str) -> tuple:
+    """The efforts a model's route knows; none for an opencode model or one
+    that names its own (`#variant`), as make_config has it."""
+    model = str(model or "")
+    if "#" in model:
+        return ()
+    return next((e for route, e in EFFORTS.items() if model.startswith(route)), ())
+
+
+def set_key(cfg_path: Path, key: str, value: str) -> dict:
+    """One key of `SETTABLE_KEYS` changed in the person's own config.json,
+    as set_model changes the model: a copy as it was kept first
+    (config.json.bak), the new one written whole or not at all. "" takes
+    the key out. The effort is one the model's route knows."""
+    if key not in SETTABLE_KEYS:
+        raise ValueError(f"Settings does not set {key!r} (only {', '.join(SETTABLE_KEYS)})")
+    value = (value or "").strip()
+    if "\n" in value:
+        raise ValueError(f"not a value: {value!r}")
+    try:
+        text = cfg_path.read_text(encoding="utf-8")
+    except OSError:
+        raise FileNotFoundError(f"no config at {cfg_path}")
+    cfg = json.loads(text)
+    if not isinstance(cfg, dict):
+        raise ValueError(f"{cfg_path} is not a JSON object")
+    if key == "variant" and value:
+        known = efforts_for(cfg.get("model") or "")
+        if not known:
+            raise ValueError(f"the model {cfg.get('model') or '(none)'} takes no effort from here")
+        if value not in known:
+            raise ValueError(f"no effort {value!r} (one of {', '.join(known)})")
+    if key == "fallbackModel" and value == "none":
+        value = ""
+    was = str(cfg.get(key) or "")
+    out = {"key": key, "value": value, "was": was, "changed": value != was, "backup": ""}
+    if not out["changed"]:
+        return out
+    if value:
+        cfg[key] = value
+    else:
+        cfg.pop(key, None)
+    bak = cfg_path.with_name(cfg_path.name + ".bak")
+    shutil.copy2(cfg_path, bak)
+    out["backup"] = str(bak)
+    tmp = cfg_path.with_name(cfg_path.name + ".tmp")
+    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, cfg_path)
+    return out
+
+
 # ----------------------------------------------------------------- the notes, later
 
 def set_vault(cfg_path: Path, vault: str, daily: dict, create: bool = False, obsidian: bool = False) -> dict:

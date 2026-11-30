@@ -18,7 +18,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Zoom back to 100% | `Ctrl+0` | everywhere |
 | Show these keys | `Ctrl+/` | everywhere |
 | Show these keys (where nothing is typed) | `?` | in the dashboard, in the sidebar's lists, in the files, in the calendar, in a PDF, in a paper's marks (the agent's pane, beside a PDF), in the export, in the margin, in settings, in what the agent knows, in what the agent may do, in the folders the agent may search, in the check-in |
-| Settings (calendars, sound) | `Ctrl+,` | everywhere |
+| Settings (the page, notes, calendars, the agent, keys) | `Ctrl+,` | everywhere |
 | Quick switcher: projects, notes, papers and views (? searches all notes) | `Ctrl+O` | everywhere |
 | Search across all notes (opens the switcher with ?) | `Ctrl+Shift+O` | everywhere |
 | The sidebar's first, second… project, from anywhere | `Alt+1` · `Alt+2` · `Alt+3` · `Alt+4` · `Alt+5` · `Alt+6` · `Alt+7` · `Alt+8` · `Alt+9` | everywhere |
@@ -306,10 +306,13 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 |---|---|---|
 | What the agent sees of the picked calendar: its classes, or everything | `Ctrl+Shift+A` | in settings |
 | Fetch the picked calendar now | `Ctrl+R` | in settings |
-| Open the notes' folder in the file manager (on Your notes) | `Ctrl+Shift+F` | in settings |
+| Open the picked folder in the file manager (the notes', the papers', the exports') | `Ctrl+Shift+F` | in settings |
+| The next section of Settings | `Tab` | in settings |
+| The section before | `Shift+Tab` | in settings |
+| Find a setting, in every section | `Ctrl+F` · `/` | in settings |
 | Rename the picked calendar | `Ctrl+E` · `F2` | in settings |
-| Remove the picked calendar (it asks first) | `Del` · `Backspace` | in settings |
-| Change the picked setting, or open it (a calendar: fetch it now) | `Enter` · `Space` | in settings |
+| Remove the picked calendar (it asks first); on a font, back to the page's own | `Del` · `Backspace` | in settings |
+| Change the picked setting, or open it (a calendar: fetch it now); ←→ step one of a few choices | `Enter` · `Space` | in settings |
 | Correct the picked note in your words (Enter too) | `Ctrl+E` · `F2` | in what the agent knows |
 | Forget the picked note, or take a correction back (it asks first) | `Del` · `Backspace` | in what the agent knows |
 | In settings and its sheets: a few rows up or down | `PgUp` · `PgDn` | |
