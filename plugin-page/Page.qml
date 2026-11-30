@@ -158,6 +158,8 @@ Item {
   readonly property alias notesItem: notesSheet   // the notes' folder, from Settings (tests/page)
   readonly property alias updateLineItem: updateLine   // the line under the date (tests/page)
   readonly property alias whatsNewItem: whatsNewCard   // what's new (tests/page)
+  readonly property alias noteBarItem: noteBar        // the note's scroll bar (tests/page)
+  readonly property alias contentItemRef: content
   readonly property bool modelChosen: svc.agentModel  // a model chosen: not "none" (Settings' model row)
 
   // The vault's notes and pictures, as paths (Links.js): read when a note
@@ -560,17 +562,20 @@ Item {
   readonly property int chatGap: Math.round(root.chatSize * 0.7)          // after a paragraph
   readonly property int chatTurnGap: Math.round(root.chatSize * 1.8)      // between turns
 
-  // The measure: a line of text holds at most `measureChars` characters,
-  // the reading length typography settles on (45–75). It is counted in the
+  // The measure: a line of text holds at most `measureChars` characters.
+  // 72 until 2026-11-30, the top of the reading length books settle on
+  // (45–75); 80 since, as notes are lists more than prose: a bullet's
+  // indent spends the line, and beside Obsidian's and Notion's (about 85,
+  // in 16 px type) the page read as narrow. It is counted in the
   // page's own type, so it follows the zoom and the font: zoomed in, the
-  // column widens with the letters and still holds 72; zoomed out, the
+  // column widens with the letters and still holds 80; zoomed out, the
   // space beside it grows, never the lines. A window narrower than the
   // measure just wraps. The same in the window and on the overlay.
-  readonly property int measureChars: 72
+  readonly property int measureChars: 80
   FontMetrics { id: bodyMetrics; font.family: root.fontFamily; font.styleName: root.fontStyle; font.pixelSize: root.textSize }
   // One character of this face, as prose spends them: measured on ordinary
   // sentences, spaces and punctuation and capitals included, because that
-  // is what "72 characters a line" counts. Until 2026-11-19 it was the
+  // is what "80 characters a line" counts. Until 2026-11-19 it was the
   // lowercase alphabet: right for a monospace, and near enough for Quattro,
   // but in a proportional sans a line of real prose then held about 80 —
   // past the 45–75 the eye likes. English and German, the languages the
@@ -7616,7 +7621,7 @@ Item {
   // full width, worked with keys — the pinned twin of the bar's deadline
   // popup (SUPER+ALT+D), which stays the glance. It takes the sheet's place
   // rather than sitting beside it: a list is not prose and does not want the
-  // 72-character measure. Decided 2026-10-15, and it replaces the narrow
+  // note's measure. Decided 2026-10-15, and it replaces the narrow
   // what's-next panel the margin used to hold, because two surfaces for one
   // list is part of what made the list easy to ignore.
   function toggleDash() {
@@ -12755,7 +12760,7 @@ Item {
     }
 
     // The dashboard. It takes the sheet's place rather than sitting beside
-    // it: a list is not prose and does not want the 72-character measure, so
+    // it: a list is not prose and does not want the note's measure, so
     // it gets the width the window has. (Dashboard.qml)
     Dashboard { id: dash; page: root }
 
@@ -13789,7 +13794,7 @@ Item {
 
         Flickable {
           acceptedButtons: Qt.NoButton
-          QC.ScrollBar.vertical: ScrollMark { page: root }
+          QC.ScrollBar.vertical: noteBar     // drawn at the middle's edge, not the note's (below the sheet)
           id: flick
           visible: root.problem === "" && !root.pdfShown && !root.exportOpen
           anchors.top: dayBand.bottom
@@ -14366,6 +14371,46 @@ Item {
             }
           }
 
+        }
+      }
+    }
+
+    // The note's scroll bar, at the edge of the middle (the window's, or the
+    // pane's beside it) and not against the words (2026-11-30: beside the
+    // column it read as part of the text; Obsidian's and Notion's are at
+    // the pane's edge). On the overlay, the card's edge, as before. Here,
+    // after the sheet and before the panes: over the note, under a chat
+    // drawn over the middle. Qt lays out an attached bar only when its
+    // parent is the Flickable, so this one is placed by hand.
+    // (Its own `visible` is the ScrollBar's to set: the lane holds it.)
+    Item {
+      anchors.fill: parent
+      visible: flick.visible && sheet.visible
+      ScrollMark {
+        id: noteBar
+        page: root
+        x: root.alongside ? content.width - root.edge - root.rightSpace - width
+                          : sheet.x + sheet.contentLeftInset + flick.x + flick.width - width
+        y: sheet.y + sheet.contentTopInset + flick.y
+        height: flick.height
+      }
+    }
+    // The wheel in the middle's empty sides scrolls the note too, as in
+    // Obsidian and Notion: before, only the column itself did. Under the
+    // sheet, so the note's own Flickable keeps its wheel; a mouse notch is
+    // three lines, a touchpad its own pixels.
+    Item {
+      z: -1
+      anchors.fill: parent
+      WheelHandler {
+        acceptedModifiers: Qt.NoModifier
+        target: null
+        onWheel: function (ev) {
+          var left = root.edge + root.sideSpace, right = content.width - root.edge - root.rightSpace
+          if (!flick.visible || !sheet.visible || ev.x < left || ev.x > right) { ev.accepted = false; return }
+          var dy = ev.pixelDelta.y !== 0 ? ev.pixelDelta.y : ev.angleDelta.y / 120 * 3 * root.textSize * root.leading
+          var most = Math.max(0, flick.contentHeight - flick.height)
+          flick.contentY = Math.max(0, Math.min(most, flick.contentY - dy))
         }
       }
     }

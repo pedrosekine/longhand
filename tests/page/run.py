@@ -525,7 +525,7 @@ esac
             if not os.environ.get("PAGE_SHOW"):
                 self.env["QT_QPA_PLATFORM"] = "offscreen"
                 # Offscreen Qt on Windows finds no fonts and draws every glyph
-                # as a box of one width, so the measure (72 characters) is
+                # as a box of one width, so the measure (80 characters) is
                 # off; given Windows' own folder it lays text out as on screen.
                 if os.name == "nt" and not self.env.get("QT_QPA_FONTDIR"):
                     self.env["QT_QPA_FONTDIR"] = str(pathlib.Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts")
@@ -2531,20 +2531,23 @@ def checks() -> int:
         gaps = [delta_e(heads[i], heads[i + 1]) for i in range(3)]
         check(min(gaps) >= 15, f"no level is mistakable for the next ({[round(g) for g in gaps]} ΔE)")
 
-        # 12b. the measure: 72 characters at any zoom, centred; a window too
+        # 12b. the measure: 80 characters at any zoom, centred; a window too
         # narrow for them wraps instead (the window is 701 wide)
         p.open_fresh()
         for z in (0.75, 1):
             p.call("zoom", z)
             time.sleep(0.4)
             lay = json.loads(p.call("layout"))
-            check(71.5 <= lay["chars"] <= 72.5 and lay["x"] > 0, f"at zoom {z} a line holds 72 characters, centred ({lay})")
+            check(79.5 <= lay["chars"] <= 80.5 and lay["x"] > 0, f"at zoom {z} a line holds 80 characters, centred ({lay})")
+            check(lay["bar"]["shown"] and abs(lay["bar"]["x"] + lay["bar"]["w"] - lay["room"]) < 1
+                  and lay["bar"]["x"] > lay["x"] + lay["w"],
+                  f"…its scroll bar at the window's edge, out past the column, not against the words ({lay})")
         # (1.5: at 1.25 the measure counted on real prose, 2026-11-19, still
         # fits the 701 px window)
         p.call("zoom", 1.5)
         time.sleep(0.4)
         lay = json.loads(p.call("layout"))
-        check(40 < lay["chars"] < 72 and lay["x"] == 0, f"zoomed past the window, the column fills it and wraps ({lay})")
+        check(40 < lay["chars"] < 80 and lay["x"] == 0, f"zoomed past the window, the column fills it and wraps ({lay})")
         p.call("zoom", 1)
 
         # 12. the dashboard (2026-10-15): every open box in one place, each
@@ -4676,7 +4679,9 @@ def checks() -> int:
             check(p.wait(lambda: shape()["overlay"] and shape()["ready"]), f"{{}} brings the overlay up ({shape()})")
             time.sleep(0.5)
             lay = json.loads(p.call("layout"))
-            check(71.5 <= lay["chars"] <= 72.5 and lay["x"] > 0, f"the overlay's note holds 72 characters, centred ({lay})")
+            check(79.5 <= lay["chars"] <= 80.5 and lay["x"] > 0, f"the overlay's note holds 80 characters, centred ({lay})")
+            check(lay["bar"]["x"] + lay["bar"]["w"] <= lay["x"] + lay["w"],
+                  f"…its scroll bar inside the card, at its edge ({lay})")
             p.call("pageKey", KEY_1, CTRL)
             p.call("pageKey", KEY_3, CTRL)
             check(p.wait(against, 2), f"…the panes inside its margin, the note between them ({p.call('sides')})")

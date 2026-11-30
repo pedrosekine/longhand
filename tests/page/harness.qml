@@ -1071,6 +1071,10 @@ ShellRoot {
 
     // The measure
     function zoom(z: real): void { page.setZoom(z) }
-    function layout(): string { return JSON.stringify({ chars: page.editorItem.width / page.chWidth, x: page.sheetX, w: page.sheetWidth }) }
+    function layout(): string {
+      var b = page.noteBarItem
+      return JSON.stringify({ chars: page.editorItem.width / page.chWidth, x: page.sheetX, w: page.sheetWidth,
+                              bar: { x: b.x, w: b.width, shown: b.parent.visible }, room: page.contentItemRef.width - page.rightSpace - page.edge })
+    }
   }
 }

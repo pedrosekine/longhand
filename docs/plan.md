@@ -1377,6 +1377,17 @@ this list, with *Open, in order* above. Each says why it waits.
 No work unless they bite; each says what would tell. The first four came
 from 2026-09/10 and still stand.
 
+- **A wider page, its scroll bar at the edge** (built 2026-11-30, from "is
+  the size of the main page appropriate? … the scroll bar feels too close
+  to the text"): the measure 80 characters (it was 72, the top of what
+  books settle on; notes are lists, and Obsidian and Notion hold about 85
+  in 16 px type), the note's scroll bar at the middle's edge rather than
+  against the column, and the wheel in the empty sides scrolls the note.
+  Left on purpose: a "page width" setting (narrow, normal, wide, full).
+  What would tell: whether 80 still reads as narrow after a week of notes
+  — then the text size a step up first (the measure follows the type),
+  and only if one width does not fit both prose and lists, the setting.
+
 - **Settings as a page** (built 2026-11-30, from "make the settings page a
   great page"): the whole window (the sidebar steps aside), a rail of six
   sections with a find box (`Ctrl+F`, `/`), rows of a name, a line and a
