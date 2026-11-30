@@ -59,6 +59,7 @@ var places = {
   autonomy: "in what the agent may do",
   folders: "in the folders the agent may search",
   checkin: "in the check-in",
+  whatsnew: "in what's new",
   setup: "in the first run's questions, and the model's from Settings",
   daytasks: "in the day's tasks (For today, above the note)"
 }
@@ -103,8 +104,11 @@ var actions = [
   // `?` where nothing is typed, as Gmail, Todoist and GitHub have it: in
   // every list of the page since 2026-11-25 (the keyboard pass), not only
   // the first five.
-  { id: "keysHere", group: "page", places: ["dash", "lists", "files", "calendar", "pdf", "paper", "export", "margin", "settings", "notebook", "autonomy", "folders", "checkin"], does: "Show these keys (where nothing is typed)", keys: ["?"] },
-  { id: "settings", group: "page", places: ["any"], does: "Settings (the page, notes, calendars, the agent, keys)", keys: ["Ctrl+,"] },
+  { id: "keysHere", group: "page", places: ["dash", "lists", "files", "calendar", "pdf", "paper", "export", "margin", "settings", "notebook", "autonomy", "folders", "checkin", "whatsnew"], does: "Show these keys (where nothing is typed)", keys: ["?"] },
+  { id: "settings", group: "page", places: ["any"], does: "Settings (the page, notes, calendars, the agent, keys, updates)", keys: ["Ctrl+,"] },
+  // What is new in Longhand, and the update when one is out (2026-11-29,
+  // WhatsNewSheet.qml): the line under the date's "what's new".
+  { id: "whatsNew", group: "page", places: ["any"], does: "What's new in Longhand, and the update when one is out", keys: ["Ctrl+Shift+N"] },
   // The three panes, left to right, are the digits (2026-10-27, docs/
   // keys-proposal.md; the brackets were theirs from 2026-10-23, and need
   // AltGr on many layouts). A pane's number takes you there, opening it on
@@ -287,7 +291,7 @@ var actions = [
   { id: "dashGrade", group: "dash", places: ["dash"], does: "Grade a deadline", keys: ["G"] },
   { id: "dashPlan", group: "dash", places: ["dash"], does: "Ask the agent to plan now", keys: ["Ctrl+R"] },
   { id: "settingsShare", group: "settings", places: ["settings"], does: "What the agent sees of the picked calendar: its classes, or everything", keys: ["Ctrl+Shift+A"] },
-  { id: "settingsFetch", group: "settings", places: ["settings"], does: "Fetch the picked calendar now", keys: ["Ctrl+R"] },
+  { id: "settingsFetch", group: "settings", places: ["settings"], does: "Fetch the picked calendar now; on Updates, look for a new Longhand now", keys: ["Ctrl+R"] },
   { id: "settingsOpenFolder", group: "settings", places: ["settings"], does: "Open the picked folder in the file manager (the notes', the papers', the exports')", keys: ["Ctrl+Shift+F"] },
   // Settings in sections (2026-11-30, the settings page): a section at a
   // time, and a find box over all of them.
@@ -302,6 +306,11 @@ var actions = [
   // the picked one; the sound, the pointer and the agent's three sheets had
   // a Ctrl letter each until then.
   { id: "settingsChange", group: "settings", places: ["settings"], does: "Change the picked setting, or open it (a calendar: fetch it now); ←→ step one of a few choices", keys: ["Enter", "Space"] },
+  // What's new's card (2026-11-29): each word in its foot is one of these.
+  { id: "whatsNewUpdate", group: "settings", places: ["whatsnew"], does: "Update to the newer Longhand (it quits, updates and opens again)", keys: ["Enter"] },
+  { id: "whatsNewRelease", group: "settings", places: ["whatsnew"], does: "The release on GitHub, in the browser", keys: ["O"] },
+  { id: "whatsNewHide", group: "settings", places: ["whatsnew"], does: "Not this version: the line under the date goes until the next", keys: ["Del", "Backspace"] },
+  { id: "whatsNewLook", group: "settings", places: ["whatsnew"], does: "Look for a newer Longhand now (one request to GitHub)", keys: ["Ctrl+R"] },
   { id: "notebookCorrect", group: "settings", places: ["notebook"], does: "Correct the picked note in your words (Enter too)", keys: ["Ctrl+E", "F2"] },
   { id: "notebookForget", group: "settings", places: ["notebook"], does: "Forget the picked note, or take a correction back (it asks first)", keys: ["Del", "Backspace"] },
   // The first run's "Another folder" (2026-11-29): the path typed, as a

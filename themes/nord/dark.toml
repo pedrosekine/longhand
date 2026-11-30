@@ -1,0 +1,27 @@
+# Nord (dark only: Nord has no light theme of its own), in Omarchy's colors.toml words (the keys the page reads).
+# From https://github.com/nordtheme/nord (MIT, themes/NOTICES.md);
+# the upstream name beside each colour.
+#
+# Changed for the page, which tests/test_themes.py holds every theme to:
+#   red #bf616a -> #d08a91:
+#     lightened along the line the page itself takes (ThemeColors.toward) to 4.60:1 on the
+#     paper and the sunk paper; it read at 3.05:1
+#   orange #d08770 -> #c37056:
+#     the current match is this at 55% under the text; the text read at 3.97:1 over it, now
+#     4.68:1 (same hue)
+#   magenta #b48ead -> #b792b0:
+#     lightened along the line the page itself takes (ThemeColors.toward) to 4.61:1 on the
+#     paper and the sunk paper; it read at 4.41:1
+name = "Nord"
+background = "#2e3440"   # nord0
+foreground = "#d8dee9"   # nord4
+accent = "#88c0d0"   # nord8
+selection = "#434c5e"   # nord2
+muted = "#4c566a"   # nord3
+red = "#d08a91"   # nord11
+yellow = "#ebcb8b"   # nord13
+orange = "#c37056"   # nord12
+green = "#a3be8c"   # nord14
+cyan = "#8fbcbb"   # nord7
+blue = "#81a1c1"   # nord9
+magenta = "#b792b0"   # nord15

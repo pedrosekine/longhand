@@ -1,0 +1,347 @@
+"""Which Longhand this is, whether a newer one is out, and what changed
+(tools/updates.py, 2026-11-29); the update chosen in the page
+(tools/upkeep.py: start_app_update, app_update).
+
+- Versions: v0.1.0 and a clone's v0.1.0-12-gabc read; newer by the three
+  numbers only, so a clone ahead of the release is not behind it; a
+  pre-release or a bare commit is never newer.
+- Which: a release copy by its RELEASE file, a clone by `git describe`.
+- The look: at most once a day, a failure silent and the day's look all
+  the same, nothing asked with the daily look off (settings.json's
+  updateCheck false) unless asked now; one GET, its headers only Accept
+  and a User-Agent of "Longhand", nothing in the address (a local server
+  of the test's own, an ephemeral port; never the network).
+- The line: a newer release, until put away for that version.
+- What's new once: after the version changed (or, with nothing seen yet,
+  when app.old was another release), never on a first run, never twice.
+- CHANGELOG.md: its sections read; the repo's has Unreleased first, then
+  v0.1.0; `--changelog` prints a release's notes.
+- The update from the app: started in a session of its own, said as JSON
+  at once, one at a time (a lock, a stale one let go); its end written
+  before Longhand starts again, with its log, and why when it failed.
+
+Run: python3 tests/test_updates.py
+"""
+import http.server
+import io
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+TMP = pathlib.Path(tempfile.mkdtemp(prefix="longhand-updates-"))
+os.environ["XDG_STATE_HOME"] = str(TMP / "state")
+os.environ["XDG_CONFIG_HOME"] = str(TMP / "config")
+os.environ.pop("LONGHAND_UPDATES_URL", None)
+sys.path.insert(0, str(ROOT / "tools"))
+import updates  # noqa: E402
+import upkeep  # noqa: E402
+
+failures = 0
+
+
+def check(cond, what):
+    global failures
+    print(("ok   " if cond else "FAIL ") + what)
+    if not cond:
+        failures += 1
+
+
+def fresh_state():
+    for p in (updates.state_path(), updates.result_path()):
+        p.unlink(missing_ok=True)
+    (pathlib.Path(os.environ["XDG_CONFIG_HOME"]) / "longhand" / "settings.json").unlink(missing_ok=True)
+
+
+def settings(data):
+    path = pathlib.Path(os.environ["XDG_CONFIG_HOME"]) / "longhand" / "settings.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data))
+
+
+def versions():
+    check(updates.parse("v0.1.0") == (0, 1, 0, 0) and updates.parse("0.2") == (0, 2, 0, 0), "v0.1.0 and 0.2 read")
+    check(updates.parse("v0.1.0-12-gabc1234") == (0, 1, 0, 12), "a clone's v0.1.0-12-gabc1234: twelve past v0.1.0")
+    check(updates.parse("v0.2.0-rc1") is None and updates.parse("abc1234") is None and updates.parse("") is None,
+          "a pre-release, a bare commit, nothing: no version")
+    check(updates.newer("v0.2.0", "v0.1.0") and updates.newer("v0.1.1", "v0.1.0") and updates.newer("v1.0.0", "v0.9.9"),
+          "newer by its numbers")
+    check(not updates.newer("v0.1.0", "v0.1.0") and not updates.newer("v0.1.0", "v0.2.0"), "the same, or older: not newer")
+    check(not updates.newer("v0.1.0", "v0.1.0-12-gabc1234"), "a clone ahead of the release is not behind it")
+    check(updates.newer("v0.2.0", "v0.1.0-12-gabc1234"), "…and is told of the next release")
+    check(not updates.newer("v0.2.0-rc1", "v0.1.0") and not updates.newer("v0.2.0", "abc1234"),
+          "a pre-release, or a version unknown: never newer")
+    check(updates.base("v0.1.0-12-gabc1234") == "v0.1.0" and updates.base("0.2") == "v0.2.0", "the release a version is of")
+
+
+def which():
+    copy = TMP / "app"
+    copy.mkdir()
+    (copy / "RELEASE").write_text("tag=v0.1.0\nsource=https://example.invalid\n")
+    check(updates.installed(copy) == {"kind": "release", "version": "v0.1.0", "base": "v0.1.0"}, "a release copy: its RELEASE")
+    clone = TMP / "clone"
+    clone.mkdir()
+    env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t",
+               GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+    def git(*a):
+        subprocess.run(["git", "-C", str(clone), *a], env=env, capture_output=True, check=True, stdin=subprocess.DEVNULL)
+    git("init", "-q")
+    git("commit", "-q", "--allow-empty", "-m", "one")
+    git("tag", "v0.3.0")
+    git("commit", "-q", "--allow-empty", "-m", "two")
+    got = updates.installed(clone)
+    check(got["kind"] == "clone" and got["version"].startswith("v0.3.0-1-g") and got["base"] == "v0.3.0",
+          f"a clone: git describe, compared by its newest tag ({got})")
+    check(updates.installed(TMP / "nothing") == {"kind": "", "version": "", "base": ""}, "neither: unknown")
+
+
+class Server(http.server.BaseHTTPRequestHandler):
+    seen: list = []
+    answer = b"{}"
+    status = 200
+
+    def do_GET(self):  # noqa: N802
+        Server.seen.append((self.path, {k.lower(): v for k, v in self.headers.items()}))
+        self.send_response(Server.status)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(Server.answer)
+
+    def log_message(self, *a):
+        pass
+
+
+def looking():
+    fresh_state()
+    calls = []
+
+    def fetcher(url):
+        calls.append(url)
+        return {"tag_name": "v9.0.0", "html_url": "https://example.invalid/v9", "body": "## Hi\n- one", "published_at": "2026-12-01T00:00:00Z"}
+    now = 1_800_000_000.0
+    st = updates.look(now=now, fetcher=fetcher)
+    check(calls == [updates.LATEST] and st["latest"] == "v9.0.0" and st["checked"] == now and st["published"] == "2026-12-01",
+          "never looked: GitHub's releases/latest asked, once, and kept")
+    updates.look(now=now + 3600, fetcher=fetcher)
+    updates.look(now=now + 23 * 3600, fetcher=fetcher)
+    check(len(calls) == 1, "within the day: not asked again")
+    updates.look(now=now + 24 * 3600 + 1, fetcher=fetcher)
+    check(len(calls) == 2, "a day later: asked")
+    updates.look(now=now - 3600, fetcher=fetcher)
+    check(len(calls) == 3, "a clock set back: asked (not a day of silence forever)")
+
+    def broken(url):
+        calls.append(url)
+        raise OSError("offline")
+    st = updates.look(now=now + 10 * 86400, fetcher=broken)
+    check(st["latest"] == "v9.0.0" and st["error"].startswith("could not reach GitHub"), "a failure: silent, what was known kept")
+    updates.look(now=now + 10 * 86400 + 60, fetcher=broken)
+    check(len(calls) == 4, "…and it is the day's look: an offline laptop is not asked again every hour")
+    updates.look(now=now + 12 * 86400, fetcher=lambda u: {"tag_name": "not-a-version"})
+    check(updates.read_state()["latest"] == "v9.0.0", "an answer with no version in it changes nothing")
+
+    settings({"updateCheck": False, "tickSound": True})
+    n = len(calls)
+    updates.look(now=now + 30 * 86400, fetcher=fetcher)
+    check(len(calls) == n and not updates.enabled(), "the daily look off (updateCheck false): nothing asked, a month later")
+    updates.look(now=now + 30 * 86400, fetcher=fetcher, force=True)
+    check(len(calls) == n + 1, "…Check for Updates… asks all the same: the person asked")
+    settings({"updateCheck": True})
+    check(updates.enabled(), "on again")
+
+    # The real request, to a server of the test's own: what goes out.
+    fresh_state()
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Server)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        Server.answer = json.dumps({"tag_name": "v0.4.0", "html_url": "https://example.invalid/v0.4.0", "body": "notes"}).encode()
+        os.environ["LONGHAND_UPDATES_URL"] = f"http://127.0.0.1:{srv.server_port}/repos/pedrosekine/longhand/releases/latest"
+        st = updates.look(now=time.time())
+        path, headers = Server.seen[-1]
+        check(st.get("latest") == "v0.4.0", "the request answered")
+        check(path == "/repos/pedrosekine/longhand/releases/latest", f"nothing in the address but the release asked for ({path})")
+        check(headers.get("user-agent") == "Longhand" and headers.get("accept") == "application/vnd.github+json",
+              f"a User-Agent of Longhand, GitHub's Accept ({headers})")
+        check(set(headers) <= {"host", "user-agent", "accept", "accept-encoding", "connection"},
+              f"…and no other header: no version, no name, no identifier ({sorted(headers)})")
+        Server.status = 500
+        fresh_state()
+        st = updates.look(now=time.time())
+        check(st.get("error", "").startswith("could not reach GitHub") and "latest" not in st, "a server error: silent")
+    finally:
+        srv.shutdown()
+        os.environ.pop("LONGHAND_UPDATES_URL", None)
+        Server.status = 200
+
+
+def the_line():
+    fresh_state()
+    root = TMP / "app"           # v0.1.0, which()'s
+    updates.write_json(updates.state_path(), {"checked": time.time(), "latest": "v0.2.0", "notes": "n", "url": "u"})
+    s = updates.status(root=root)
+    check(s["newer"] and s["notice"] and s["notes"] == "n" and s["version"] == "v0.1.0", "v0.2.0 out over v0.1.0: the line")
+    updates.remember(dismissed="v0.2.0")
+    check(updates.status(root=root)["newer"] and not updates.status(root=root)["notice"], "put away for v0.2.0: no line")
+    updates.remember(latest="v0.3.0")
+    check(updates.status(root=root)["notice"], "…and v0.3.0 has its line again")
+    updates.remember(latest="v0.1.0")
+    s = updates.status(root=root)
+    check(not s["newer"] and not s["notice"] and s["notes"] == "", "the newest already: nothing")
+
+
+def whats_new():
+    text = "# What's new\n\n## Unreleased\n\n- soon\n\n## v0.2.0 — 2026-12-01\n\n- two\n- more\n\n## v0.1.0 — 2026-11-29\n\n- one\n"
+    check(updates.section(text, "v0.2.0") == "- two\n- more" and updates.section(text, "0.1.0") == "- one"
+          and updates.section(text, "Unreleased") == "- soon" and updates.section(text, "v0.9.0") == "",
+          "CHANGELOG.md's sections, by version")
+    root = TMP / "w" / "app"
+    root.mkdir(parents=True)
+    (root / "RELEASE").write_text("tag=v0.2.0\n")
+    (root / "CHANGELOG.md").write_text(text)
+    mine = updates.installed(root)
+    check(updates.whats_new({}, mine, root) is None, "a first run (nothing seen, no copy before): no what's new")
+    old = root.with_name("app.old")
+    old.mkdir()
+    (old / "RELEASE").write_text("tag=v0.1.0\n")
+    check(updates.whats_new({}, mine, root) == {"version": "v0.2.0", "notes": "- two\n- more"},
+          "updated from a Longhand before this (app.old was v0.1.0): what's new in v0.2.0")
+    (old / "RELEASE").write_text("tag=v0.2.0\n")
+    check(updates.whats_new({}, mine, root) is None, "…not when app.old was this same release")
+    check(updates.whats_new({"seen": "v0.1.0"}, mine, root)["version"] == "v0.2.0", "seen v0.1.0, now v0.2.0: shown")
+    check(updates.whats_new({"seen": "v0.2.0"}, mine, root) is None, "seen: not again")
+    (root / "RELEASE").write_text("tag=v0.3.0\n")
+    check(updates.whats_new({"seen": "v0.2.0"}, updates.installed(root), root) is None, "a version with no section: nothing to show")
+
+    # Through the command, as the page asks.
+    fresh_state()
+    out = io.StringIO()
+    sys.stdout, real = out, sys.stdout
+    try:
+        updates.main(["--seen", "v0.1.0", "--dismiss", "v0.5.0", "--json"])
+    finally:
+        sys.stdout = real
+    st = updates.read_state()
+    s = json.loads(out.getvalue())
+    check(st.get("seen") == "v0.1.0" and st.get("dismissed") == "v0.5.0" and "version" in s and "whatsNew" in s,
+          "`longhand version --seen … --dismiss … --json`: kept, and said as JSON")
+    check("checked" not in st, "…and without --if-due or --check, GitHub is not asked")
+
+
+def changelog():
+    text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    heads = [line for line in text.splitlines() if line.startswith("## ")]
+    # Its shape, not its words, which every release changes (2026-11-29,
+    # v0.2.0): Unreleased first (empty just after a release), then each
+    # release, newest first, each with words.
+    tags = [h[3:].split(" ")[0] for h in heads[1:]]
+    check(heads[:1] == ["## Unreleased"] and "v0.1.0" in tags, f"CHANGELOG.md: Unreleased first, then the releases ({heads[:3]})")
+    check(all(updates.parse(t) for t in tags) and [updates.parse(t) for t in tags] == sorted((updates.parse(t) for t in tags), reverse=True),
+          f"…newest first ({tags})")
+    check(all(updates.section(text, t) != "" for t in tags), "…each with words")
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "updates.py"), "--changelog", "v0.1.0"], capture_output=True,
+                       text=True, stdin=subprocess.DEVNULL, encoding="utf-8")
+    check(r.returncode == 0 and r.stdout.strip() == updates.section(text, "v0.1.0"), "--changelog v0.1.0: the release's notes")
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "updates.py"), "--changelog", "v9.9.9"], capture_output=True,
+                       text=True, stdin=subprocess.DEVNULL, encoding="utf-8")
+    check(r.returncode == 1 and "no section" in r.stderr, "…a version it has no section for: refused, saying so")
+
+
+def from_the_app():
+    folder = upkeep.app_folder()
+    started = []
+    upkeep.spawn = lambda argv, **kw: started.append((argv, kw))
+    out = io.StringIO()
+    check(upkeep.start_app_update(out) == 0, "the update from the app starts")
+    said = json.loads(out.getvalue().strip())
+    argv, kw = started[-1]
+    check(said == {"started": True, "log": str(folder / "update-app.log")}, f"…said at once as JSON, with its log ({said})")
+    check(argv[1:] == [str(ROOT / "tools" / "upkeep.py"), "app-update"], f"…upkeep's app-update, in a process of its own ({argv})")
+    detached = kw.get("start_new_session") if os.name != "nt" else bool(kw.get("creationflags"))
+    check(detached and kw["stdin"] == subprocess.DEVNULL and kw["cwd"] == str(folder),
+          "…a session of its own (it outlives the Longhand it quits), out of Longhand's folder")
+    out = io.StringIO()
+    check(upkeep.start_app_update(out) == 1 and "on its way" in out.getvalue() and len(started) == 1,
+          "a second, while the first runs: refused")
+    old = time.time() - upkeep.LOCK_STALE - 10
+    os.utime(folder / upkeep.LOCK, (old, old))
+    check(upkeep.start_app_update(io.StringIO()) == 0 and len(started) == 2, "a lock left by a run that died is let go")
+    (folder / upkeep.LOCK).unlink()
+
+    def boom(argv, **kw):
+        raise OSError(2, "No such file")
+    upkeep.spawn = boom
+    out = io.StringIO()
+    check(upkeep.start_app_update(out) == 1 and "did not start" in out.getvalue() and not (folder / upkeep.LOCK).exists(),
+          "a process that does not start: said, the lock gone")
+
+    # The run itself, with `longhand update` played: what it ends with.
+    real = upkeep.update
+    order = []
+
+    def ok_update(out=None, ended=None):
+        print("Longhand updated: v0.1.0 → v0.2.0", file=out)
+        ended(0, "v0.1.0", "v0.2.0")
+        order.append(json.loads((folder / "update-result.json").read_text())["ok"])
+        print("Longhand started again (in the menu bar)", file=out)
+        return 0
+
+    def refused(out=None, ended=None):
+        print("longhand update: the checkout has changes of yours (x.py): commit them. Nothing changed.", file=out)
+        ended(1, "abc", "abc")
+        return 1
+
+    def crash(out=None, ended=None):
+        raise RuntimeError("disk full")
+    try:
+        upkeep.update = ok_update
+        (folder / upkeep.LOCK).write_text("1\n")
+        check(upkeep.app_update() == 0, "the run: done")
+        res = json.loads((folder / "update-result.json").read_text())
+        log = (folder / "update-app.log").read_text()
+        check(order == [True], "…its end on the disk before Longhand starts again")
+        check(res["ok"] and res["from"] == "v0.1.0" and res["to"] == "v0.2.0" and res["log"] == str(folder / "update-app.log"),
+              f"…ok, from and to, and its log ({res})")
+        check("v0.1.0 → v0.2.0" in log and "started again" in log, "…what it said, in the log")
+        check(not (folder / upkeep.LOCK).exists(), "…the lock gone")
+        upkeep.update = refused
+        check(upkeep.app_update() == 1, "a refused update: 1")
+        res = json.loads((folder / "update-result.json").read_text())
+        check(not res["ok"] and res["why"].startswith("the checkout has changes of yours"), f"…and why, for the line ({res['why']})")
+        updates_status = updates.last_update()
+        check(updates_status and updates_status["ok"] is False, "…which `longhand version --json` says")
+        sys.stdout, keep = io.StringIO(), sys.stdout
+        try:
+            updates.main(["--ack", "--json"])
+        finally:
+            sys.stdout = keep
+        check(updates.last_update() is None, "…until it is seen (--ack)")
+        upkeep.update = crash
+        check(upkeep.app_update() == 1, "an update that stops on an error: 1")
+        res = json.loads((folder / "update-result.json").read_text())
+        check(not res["ok"] and "disk full" in res["why"] and "RuntimeError" in (folder / "update-app.log").read_text(),
+              f"…said, and its trace in the log ({res['why']})")
+    finally:
+        upkeep.update = real
+        upkeep.spawn = subprocess.Popen
+
+
+def main() -> int:
+    versions()
+    which()
+    looking()
+    the_line()
+    whats_new()
+    changelog()
+    from_the_app()
+    print("PASS" if failures == 0 else f"{failures} FAILED")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

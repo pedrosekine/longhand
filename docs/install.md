@@ -796,7 +796,8 @@ Looked at and left:
   release that brings it.
 - **The LaunchAgent starting Longhand while the install opens it**
   (macOS): the second start is told over the socket, as any second
-  `longhand` is; not seen to race in CI.
+  `longhand` is; not seen to race in CI. (It did race, on a person's Mac:
+  "one Longhand, however it is started", below.)
 - **Already so**: the notifications question waits for a config; Qt's size
   is said before its download; Windows' Start-menu launch writes
   `host.log`; README's Install has each system's steps.
@@ -857,17 +858,174 @@ Looked at and left:
   account or a certificate of the author's, and Flatpak's sandbox would
   keep the agent from the model programs it runs.
 
+## Built: one Longhand, however it is started (2026-11-29)
+
+A first install of 0.1.0 on a Mac left two Longhands, both
+`Longhand.app`, started in the same second: the login item (`launchctl
+bootstrap`, RunAtLoad, `--tray`) and the page the install opened a moment
+later (`open` on the app). Each asked the socket whether one was running
+(300 ms), neither was listening yet while Qt and the page loaded, so each
+listened, the second removing the first's socket file first: the first
+went on unreachable (no `longhand quit`, no timer notifications), with its
+own menu bar items. The check was asked before the act, on every host.
+
+- **A lock before the question** (`longhand_host.the_one`): a `QLockFile`
+  beside the socket (`/tmp/longhand-<uid>-<hash>.lock` on macOS, in
+  `$XDG_RUNTIME_DIR` on Linux, the person's temporary folder on Windows,
+  where the name is a pipe's), so per person and per config, a sandbox's
+  its own. Taken before Qt on macOS and Linux (after the app on Windows,
+  where the pipe needs one), held while Longhand runs, let go after the
+  socket closes. A Longhand that cannot have it is not the one: it hands
+  what was asked to the one with it once that one answers (within 30 s;
+  Qt and the page took more than 15 on a busy Windows), and ends;
+  `--tray` asks nothing and ends once one answers. Only the one with the
+  lock removes a socket (then only one left by a Longhand gone).
+- **`longhand quit` with the lock free** finds none running and starts
+  none; with it held by one starting, it waits for it and quits it.
+- **A Longhand that crashed** leaves its lock: stale, since its process is
+  gone (QLockFile looks; never stale for its age, a Longhand runs for
+  days), and taken over by the next.
+- **From a terminal on a Mac** `longhand` lets go of the lock before it
+  becomes Longhand.app (`through_app`), which takes it itself; a Longhand
+  starting already gets the page instead, and no app is opened.
+- **The install opens the page with the venv's `longhand`**, not `open` on
+  the app (macOS): handed to the login item's Longhand as it starts. The
+  update's restart (`--tray` beside the LaunchAgent the install loaded
+  again) is one Longhand the same way. Windows' and Linux's installs start
+  nothing with the session until the next one (the Run key, the autostart
+  entry), so only their page is started; it is the same host, lock and
+  all.
+- Tests: `tests/test_one_longhand.py`: three hosts started at once on a
+  sandbox (`--tray`, `longhand`, `longhand summon`), offscreen, no keys from
+  anywhere: one stays, handed both pages (`LONGHAND_HEARD_LOG`, what the
+  host acts on), the others end with 0; a `longhand` told; `longhand
+  quit`, its lock and socket gone; `quit` with none running; a Longhand
+  killed, its lock taken over. On the code before, all three stayed.
+
+## Built: buttons for the mouse (2026-11-29)
+
+Tried on a Mac: "should we have buttons for next and skip?" Each step was
+a list where a click or Enter on a row is the step forward, and going
+back, skipping and the rest were keys named in small print at the foot
+("Esc back"). Nobody on a Mac looks for Esc. Each step now has buttons
+under the list, its key on each (KeyCaps, as the margin's are drawn), so
+the hand learns the key:
+
+- **Back · Esc** on every step but the first, and from Settings back to
+  Settings. While a sign-in runs it is **Stop waiting · Esc**, what Esc did.
+- **Not now** on the steps that can be left: the model (**S**, its new
+  key; "Not now" is no longer the list's last row, and with no program
+  ready the question starts on no row instead of on it) and Hyprland's
+  keys (Esc there, as before; the "Later" row's words are the question's
+  line now). Obsidian's daily notes keep their two rows: "Leave Obsidian
+  as it is" is the skip, and the answer Enter takes.
+- **Continue · Enter** only where a path is typed, quiet while there is
+  nothing typed or it is being looked at. A choice step has no Next: the
+  row clicked is the answer.
+- **Try again · Enter** and **Back** on an error, whose words no longer
+  end in "Enter tries again, Esc goes back".
+- "Another folder" under "No folder there yet" was Back by another name:
+  gone. The notes' folder needs no new default: "A new notes folder"
+  (`~/Longhand`) is the one-click answer; `setup detect` stopped when a
+  file had that name, and passes over it now (`firstrun.new_folder`).
+- The buttons sit just under the list and stay there: a short window or a
+  large zoom scrolls the list above them, a hairline between ("Not now"
+  out of reach, above, cannot come back), and they stack when the two
+  sides do not fit. Their colours are the page's; the hand's hover and
+  press marks only while the hand is on the mouse; a click never takes
+  the keys from the list or the path. The foot's keys line says only what
+  no button does (↑↓, Enter on a row, R, C, Tab).
+- The sheet now lies over the note's own Flickable (`z: 1`), which Page.qml
+  keeps shown under it: its MouseArea took clicks on the sheet's right
+  half, so Continue, Not now and Try again did nothing to a mouse.
+- Tests: the live page (`first_run`) clicks Back, Continue, Not now and
+  Try again through the window as a hand does and checks the same answers
+  as the keys, where the keys are after, no buttons on the first question,
+  and Back only from Settings (S nothing there); `first_run_keys` takes
+  Not now by S, and on Omarchy the keys' Not now by Esc;
+  `test_firstrun.py` the file named Longhand.
+
+## Built: a new version, said in the app (2026-11-29)
+
+The product owner, on a Mac with v0.1.0: "How do I know about a version
+update of the app? How do I know about what has changed?" Nothing said
+either: `longhand update` in a terminal was the only way, and what changed
+was in commit messages.
+
+- **Which version** (`tools/updates.py`, `longhand version` on every
+  system): a release copy's RELEASE (`tag=v0.1.0`), a clone's `git
+  describe --tags`. Settings → Updates says it, and the menu's "About
+  Longhand (v0.1.0)".
+- **The look**: one GET of GitHub's `releases/latest` (the one-line
+  install's own), a User-Agent of "Longhand" and nothing else; at most
+  once a day (when the page opens, and hourly while Longhand runs, which
+  asks nothing until a day has passed); a failure is silent and counts as
+  the day's look. Kept in the state folder's `updates.json`. Settings →
+  Updates says exactly that, and turns it off (`updateCheck` in
+  settings.json); "look now" and Check for Updates… ask when asked, on or
+  off. A clone is compared by its newest tag, so a developer ahead of the
+  release is not nagged, and is told of the next one.
+- **Saying it**: a quiet line under the date ("Longhand v0.2.0 is out ·
+  what's new · update · not now", `UpdateLine.qml`), put away per version.
+  What's new (Ctrl+Shift+N, `WhatsNewSheet.qml`) is a small card over the
+  middle, as the switcher is: the release's notes from the API's answer,
+  Enter updates, O the release on GitHub, Del not this version, Esc or a
+  click outside closes. The host's menu: About Longhand (v…), Check for
+  Updates…, Update to v…; on a Mac About and Check for Updates… are in
+  the app menu too (Qt's AboutRole and ApplicationSpecificRole), and
+  What's New in Help.
+- **Updating from the app**: `longhand update --from-app`
+  (`upkeep.start_app_update`) starts `longhand update` in a session of its
+  own (detached on Windows) and answers at once; that process quits the
+  Longhand running, as from a terminal, so it is not taken along. What it
+  says goes to `update-app.log` (the install's whole output after it), how
+  it ended to `update-result.json`, written before Longhand starts again
+  — with its window open this time, so what is new is seen. A refused or
+  failed update is said under the date with the log's path until seen;
+  one at a time (`update.lock`). On Windows a release's swap goes on in
+  its PowerShell window, as it does from a terminal. On Omarchy nothing is
+  quit and the page reloads by itself when the plugins are copied, as
+  after `longhand update` in a terminal, so the in-app update is offered
+  there too rather than a command to type.
+- **What's new, once**: `CHANGELOG.md` at the top of the repo, for
+  people, a few lines a version, an "Unreleased" section at the top. The
+  first time the page opens after the installed version changed, its
+  section, once (`seen` in updates.json). With nothing seen yet it shows
+  only when app.old (the copy an update keeps) was another release: a
+  first run is not greeted by a changelog, an update from v0.1.0 (which
+  had none of this) is.
+- Tests: `tests/test_updates.py` (versions and the comparison; which
+  Longhand; once a day, a failure silent, off asks nothing, asked now
+  asks; the request's address and headers, to a server of the test's
+  own; the line and "not now"; what's new once; CHANGELOG.md; the update
+  from the app: detached, one at a time, its end before Longhand starts
+  again, why it failed), `tests/tst_notes.qml`, and the live page
+  (`tests/page/run.py --updates`: the line, the card, Del, Ctrl+R, the
+  look off, what's new once, a failed update; `LONGHAND_UPDATES_URL`
+  points every page test at a file, never at GitHub).
+
+Looked at and left:
+- **A release workflow.** `.github/workflows` has only the tests; a
+  release is made by hand (below), its notes now CHANGELOG.md's section
+  (`tools/updates.py --changelog vX.Y.Z`), not GitHub's generated list of
+  PRs. A workflow would only run the same two lines.
+- **Updating by itself.** Never: the person chooses, and the line can be
+  put away.
+
 ## Making a release
 
 The one line and `longhand update` take the newest GitHub release, so a
-release is what reaches people:
+release is what reaches people, and the page tells them of it:
 
-1. Bump `version` in `windows/pyproject.toml` and `macos/pyproject.toml`
-   (the same `X.Y.Z`), commit, and merge to `main`.
-2. Tag `main` and publish the release, its notes from the merged PRs:
+1. In `CHANGELOG.md`, rename "Unreleased" to `vX.Y.Z — YYYY-MM-DD` (and
+   start a new empty "Unreleased" above it), in words for the people who
+   use Longhand. Bump `version` in `windows/pyproject.toml` and
+   `macos/pyproject.toml` (the same `X.Y.Z`), commit, and merge to `main`.
+2. Tag `main` and publish the release, its notes the changelog's section
+   (the page's "what's new" before an update shows these):
    ```bash
    git tag vX.Y.Z origin/main && git push origin vX.Y.Z
-   gh release create vX.Y.Z --generate-notes
+   python3 tools/updates.py --changelog vX.Y.Z | gh release create vX.Y.Z --notes-file -
    ```
 3. That is all: GitHub serves the tag's source (`archive/refs/tags/vX.Y.Z.tar.gz`,
    `.zip`), `releases/latest` names it, and every one-line install takes it

@@ -48,6 +48,50 @@ def units() -> None:
           "a change beats a seed; two changes to two fields both stand")
 
 
+def audit_units() -> None:
+    """What the 2026-11-30 audit found, each on its own."""
+    # Two deadlines with the same words in two courses are two deadlines;
+    # one line moved to another day is still one.
+    a = {"title": "Assignment 1", "project": "stats", "link": "[[2026-11-20#^d90]]"}
+    b = {"title": "Assignment 1", "project": "hfpi", "link": "[[2026-11-21#^d90]]"}
+    c = {"title": "Assignment 1", "project": "stats", "link": "[[2026-11-25#^d90]]"}
+    check(not dsync._same(a, b) and dsync._same(a, c), "the same words in two projects are two deadlines; a moved line is one")
+    check(dsync._same({"title": "x", "link": "[[d#^d1]]"}, {"title": "X", "project": "p", "link": "[[e#^d1]]"}),
+          "…and a record that says no project (a `moved` mark) is matched by its words")
+    # Renumbering keeps what the keeping machine did after the clash.
+    born = {f: v for f, v in (("due", 100), ("title", "Essay"), ("status", "open"), ("done_at", 0), ("grade", ""),
+                                ("project", "dtm"), ("link", "[[a#^d1]]"))}
+    quiz = dict(born, title="Quiz", project="hfpi", link="[[b#^d1]]")
+    evs = [{"at": 10.0, "host": "xmg", "id": 1, "set": dict(born, removed=False)},
+           {"at": 20.0, "host": "pad", "id": 1, "set": dict(quiz, removed=False)},
+           {"at": 30.0, "host": "xmg", "id": 1, "set": {"title": "Quiz", "project": "hfpi", "link": "[[b#^d1]]"}},
+           {"at": 40.0, "host": "xmg", "id": 1, "set": {"status": "done", "done_at": 40, "grade": "1.7"}}]
+    cl = dsync.clashes(evs)
+    k = dsync.kept(evs, cl[0]) if cl else {}
+    check(len(cl) == 1 and k.get("title") == "Essay" and k.get("status") == "done" and k.get("grade") == "1.7",
+          f"the kept deadline keeps its words, and its tick and grade given after the clash ({k})")
+    # A machine set up afresh under its old name gets a log of its own.
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="dsync-host-"))
+    (tmp / "logs").mkdir()
+    (tmp / "logs" / "mac.jsonl").write_text("")
+    fresh = dsync.Logs(tmp / "logs", tmp / "state", host="mac")
+    check(fresh.host == "mac-2" and dsync.Logs(tmp / "logs", tmp / "state", host="mac").host == "mac-2",
+          f"a fresh machine under an old log's name writes a log of its own, and keeps it ({fresh.host})")
+    (tmp / "old" / "deadlines.synced.json").parent.mkdir()
+    (tmp / "old" / "deadlines.synced.json").write_text("{}")
+    check(dsync.Logs(tmp / "logs", tmp / "old", host="mac").host == "mac", "…one that has synced before keeps its name")
+    # A deadline adopted from its line is written down as a seed.
+    lg = dsync.Logs(tmp / "logs", tmp / "old", host="mac")
+    lg.note_changes([dict(born, id=7)], 500.0, weak={7})
+    ev = [json.loads(l) for l in (tmp / "logs" / "mac.jsonl").read_text().splitlines() if l.strip()][-1]
+    check(ev["id"] == 7 and ev["at"] == 0.0, "a deadline adopted from its line goes into the log as a seed")
+    # A log whose last line was cut off: the next record is not glued to it.
+    (tmp / "logs" / "cut.jsonl").write_text('{"at": 1, "host": "cut", "id": 1, "set": {"gra')
+    dsync.append_jsonl(tmp / "logs" / "cut.jsonl", [{"at": 2, "host": "cut", "id": 2, "set": {"grade": "1.0"}}])
+    check(json.loads((tmp / "logs" / "cut.jsonl").read_text().splitlines()[-1])["id"] == 2,
+          "a record after a cut-off line is whole")
+
+
 def two_machines() -> None:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="dsync-test-"))
     vault = tmp / "vault"
@@ -171,6 +215,67 @@ def two_machines() -> None:
     check(same() and store("pad") == store("xmg"), "…and the three stores agree")
     check(not (run("xmg").get("renumbered") or run("pad").get("renumbered")), "…once: nothing moves again")
 
+    # A machine set up afresh (2026-11-30: the Mac, reinstalled, had no
+    # store at all, and its check stopped at "no deadline store" every time,
+    # so none of xmg's deadlines ever reached it). Its first check takes
+    # every machine's deadlines in, writes no removal, cancels nothing, and
+    # leaves a store behind.
+    held_note = daily / "2026-11-26.md"
+    away_id = int(pomo("xmg", "add", "Poster draft", "--project", "intsem", "2026-12-03").split("#")[1].split()[0])
+    held_note.write_text(f"- [ ] Poster draft #intsem 📅 2026-12-03 ^d{away_id}\n")
+    run("xmg")
+    held_note.rename(tmp / "held-2.md")             # …its note not on the new machine yet
+    out = run("mac")
+    check((tmp / "mac" / "longhand" / "deadlines.tsv").is_file(), "a machine with no store at all checks, and is left one")
+    check(store("mac") == store("xmg") and away_id in store("mac") and not out["cancelled"],
+          f"…with every machine's deadlines in it, nothing cancelled ({out['cancelled']})")
+    mac_log = logs / "mac.jsonl"
+    check(not mac_log.exists() or not any('"removed": true' in l for l in mac_log.read_text().splitlines()),
+          "…and no removal written for what it never had")
+    later = int(dt.datetime.now().timestamp()) + 3 * 3600
+    out = run("mac", "--now", str(later))
+    check(store("mac")[away_id]["status"] == "open" and not out["cancelled"],
+          "a deadline from another machine whose note is not here at all waits for it, however long")
+    (tmp / "held-2.md").rename(held_note)
+    run("mac"), run("xmg")
+    check(store("mac") == store("xmg"), "…and once it is, the stores agree")
+    # A machine that has synced before and lost its store is still told, not
+    # emptied: every tag would look stale.
+    (tmp / "mac" / "longhand" / "deadlines.tsv").rename(tmp / "mac-store.away")
+    r = subprocess.run([str(CHECK), "--json"], capture_output=True, text=True, env=env("mac"), stdin=subprocess.DEVNULL)
+    (tmp / "mac-store.away").rename(tmp / "mac" / "longhand" / "deadlines.tsv")
+    check(r.returncode != 0 and "synced before" in r.stderr, "a store lost after syncing stops the check, saying how to rejoin")
+
+    # A check that fails halfway (the store busy, 2026-11-24 on Windows)
+    # keeps what it took in and when: the deadline whose note is on its way
+    # is not cancelled by the next check, on any machine.
+    # The stand-in that fails is a shell script, which Windows does not run
+    # as a program; the check's logic is the same there.
+    if os.name != "nt":
+        failing = tmp / "failing-pomo"
+        failing.write_text(f"""#!/bin/sh
+if [ "$2" = reserve ]; then echo "store busy" >&2; exit 1; fi
+exec "{sys.executable}" "{POMO}" "$@"
+""" if POMO.suffix == ".py" else f"""#!/bin/sh
+if [ "$2" = reserve ]; then echo "store busy" >&2; exit 1; fi
+exec "{POMO}" "$@"
+""")
+        failing.chmod(0o755)
+        note3 = daily / "2026-11-27.md"
+        late3 = int(pomo("xmg", "add", "Reading log", "--project", "dtm", "2026-12-04").split("#")[1].split()[0])
+        note3.write_text(f"- [ ] Reading log #dtm 📅 2026-12-04 ^d{late3}\n")
+        run("xmg")
+        note3.rename(tmp / "held-3.md")
+        r = subprocess.run([str(CHECK), "--json"], capture_output=True, text=True,
+                           env=dict(env("mac"), LONGHAND_POMO=str(failing)), stdin=subprocess.DEVNULL)
+        check(r.returncode != 0 and late3 in store("mac"), f"a check failing halfway has still taken the deadline in ({r.returncode})")
+        out = run("mac", "--now", str(int(dt.datetime.now().timestamp()) + 3 * 3600))
+        check(store("mac")[late3]["status"] == "open" and not out["cancelled"],
+              f"…and the next check still knows it arrived: not cancelled ({out['cancelled']})")
+        (tmp / "held-3.md").rename(note3)
+        run("mac"), run("xmg")
+        check(store("mac") == store("xmg"), "…the stores agree")
+
     # A log line cut short by the sync tool is skipped, not fatal.
     with open(logs / "xmg.jsonl", "a") as f:
         f.write('{"at": 9e9, "host": "xmg", "id": 1, "set": {"grade": "')
@@ -180,6 +285,7 @@ def two_machines() -> None:
 
 def main() -> int:
     units()
+    audit_units()
     two_machines()
     print("PASS" if failures == 0 else f"{failures} FAILED")
     return 1 if failures else 0

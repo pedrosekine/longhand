@@ -37,6 +37,10 @@ SCRIPTS = {
     "longhand-agent": REPO / "agent" / "longhand-agent",
     "longhand-check": REPO / "cli" / "longhand-check",
     "longhand-read": REPO / "cli" / "longhand-read",
+    # The page asks it which Longhand this is (`longhand version`) and
+    # starts the update chosen in it (`longhand update --from-app`), by
+    # ~/.local/bin/longhand, which an install made with --no-path has not.
+    "longhand": REPO / "windows" / "longhand_host.py",
 }
 # Names Windows has too, meaning something else (find.exe), or not at all.
 POSIX = {"sh", "bash", "find", "file", "sed", "grep", "date", "test", "cat", "ls", "head", "tail", "sort", "xargs"}
@@ -894,14 +898,14 @@ class FileView(QObject):
         """(text, error): the file as it is, never translated."""
         if not self._path:
             return None, FileViewError.Enum.FileNotFound
-        if (os.name == "nt" or MACOS) and self._path.replace("\\", "/").endswith(palette.SUFFIX) and not os.path.exists(self._path):
-            if MACOS:
-                import importlib.util
-                spec = importlib.util.spec_from_file_location("longhand_macos_palette", MACOS_DIR / "palette.py")
-                mp = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(mp)
-                return mp.colors_toml(), FileViewError.Enum.Success
-            return palette.colors_toml(), FileViewError.Enum.Success     # Windows' own palette, under the theme's name
+        # No Omarchy theme here: the theme picked in Settings says its
+        # colors.toml in Omarchy's place, light or dark as the system is
+        # (themes.py, 2026-11-29); "System" says the system's own palette,
+        # as this did for every Mac and Windows before. On a Linux desktop
+        # too now, which had no palette at all.
+        if self._path.replace("\\", "/").endswith(palette.SUFFIX) and not os.path.exists(self._path):
+            import themes
+            return themes.text(themes.current(), themes.current_dark()), FileViewError.Enum.Success
         for wait in (0.01, 0.02, 0.05, None):
             try:
                 if os.path.isdir(self._path):

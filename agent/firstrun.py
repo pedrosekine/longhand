@@ -174,10 +174,13 @@ def check_folder(path: str) -> dict:
 
 
 def new_folder(env: dict | None = None) -> str:
-    """Where a new notes folder goes: ~/Longhand, or the next free name."""
+    """Where a new notes folder goes: ~/Longhand, or the next free name.
+    A file of that name is passed over too: it stopped `setup detect`, and
+    the sheet with it, so the one answer that needs nothing typed was gone
+    (2026-11-29, the buttons pass)."""
     home = _home(dict(os.environ if env is None else env))
     p, n = home / "Longhand", 2
-    while p.exists() and any(p.iterdir()):
+    while p.exists() and (not p.is_dir() or any(p.iterdir())):
         p, n = home / f"Longhand {n}", n + 1
     return p.as_posix()
 

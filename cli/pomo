@@ -657,6 +657,9 @@ clean_field() { # $1=text -> text with tabs/newlines flattened to spaces (they a
   s=${s//$'\t'/ }
   s=${s//$'\r'/ }
   s=${s//$'\n'/ }
+  # Every other control character too (one pasted from a PDF): JSON
+  # cannot carry it bare, and the store travels to the other machines.
+  s=$(printf '%s' "$s" | LC_ALL=C tr '\001-\037\177' ' ')
   printf '%s' "$s"
 }
 
@@ -926,7 +929,7 @@ cmd_deadline_unhide() { # <id> -> back on the list as done
 
 deadline_json() { # stdin (normalized, sorted lines) -> JSON array
   awk -F'\t' '
-    function q(s) { gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); gsub(/\t/, " ", s); return "\"" s "\"" }
+    function q(s) { gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); gsub(/[\001-\037\177]/, " ", s); return "\"" s "\"" }
     BEGIN { printf "[" }
     {
       printf "%s{\"id\":%d,\"due\":%d,\"title\":%s,\"status\":\"%s\",\"done_at\":%s,\"grade\":%s,\"project\":%s,\"link\":%s}", \

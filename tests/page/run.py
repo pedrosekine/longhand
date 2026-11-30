@@ -467,6 +467,9 @@ esac
             "opencode": (bindir / "opencode").as_posix(),
             "runner": self.runner.as_posix(), "check": (ROOT / "cli" / "longhand-check").as_posix(),
             "read": (ROOT / "cli" / "longhand-read").as_posix(), "weekStart": "monday",
+            # This checkout's `longhand`, not the one an install linked
+            # (tools/updates.py: the version the page says is this one's).
+            "longhand": (ROOT / ("windows/longhand_host.py" if self.qt else "cli/longhand")).as_posix(),
             "inbox": (self.tmp / "Downloads").as_posix(),
             "export": {"author": "A. Student", "dir": (self.tmp / "Downloads").as_posix()}}))
         (self.tmp / "Downloads").mkdir()
@@ -483,6 +486,14 @@ esac
                         PATH=os.pathsep.join(extra_path + [os.environ["PATH"]]), FAKE_HYPR_DIR=str(self.hypr),
                         FAKE_HYPR_REAL=shutil.which("hyprctl") or "")
         self.env.pop("LONGHAND_SILENT", None)
+        # GitHub's newest release, played by a file (tools/updates.py,
+        # LONGHAND_UPDATES_URL): the page's daily look never reaches the
+        # network from a test. An old one: no line under the date unless a
+        # check writes a newer one here.
+        self.release = self.tmp / "release.json"
+        self.release.write_text(json.dumps({"tag_name": "v0.0.1", "html_url": "https://example.invalid/r", "body": ""}))
+        self.env["LONGHAND_UPDATES_URL"] = self.release.as_uri()
+        self.env["LONGHAND_INSTALLED"] = INSTALLED    # not the checkout's tags, which CI's has none of
         # Every deadline the check cancels, and why (cli/longhand-check,
         # `trace`): said in the failures that come from a line lost.
         self.cancels = self.tmp / "cancels.log"
@@ -826,9 +837,17 @@ def first_run() -> None:
         # Ctrl+, opened Settings over a page with no notes.
         check(p.call("setupPageKey", 0x2c, 0x04000000) == "false" and p.call("settingsOpen") == "false" and st()["visible"],
               "…Ctrl+, opens no settings over it")
+        # The buttons (2026-11-29, the buttons pass): none on the first
+        # question, which has no way back and cannot be skipped.
+        btn = lambda sheet="setup": {b["name"]: b for b in json.loads(p.call("setupButtons", sheet))}  # noqa: E731
+        click = lambda name, sheet="setup": p.call("setupClick", sheet, name) == "true"  # noqa: E731
+        check(btn() == {}, f"…no buttons on the first question: no Back, no Skip ({btn()})")
         p.call("setupKey", up)                          # from the first, up is the last: another folder
         p.call("setupKey", enter)
         check(st()["step"] == "path", f"…another folder: its path asked for ({st()['step']})")
+        b = btn()
+        check(set(b) == {"back", "continue"} and b["back"]["key"] == "Esc" and b["continue"]["key"] == "Enter"
+              and not b["continue"]["on"], f"…Back (Esc) and Continue (Enter), Continue quiet with nothing typed ({b})")
         want = ["Choose it in " + ("Explorer…" if os.name == "nt" else "Finder…")] if os.name == "nt" or sys.platform == "darwin" else []
         check(st()["titles"] == want, f"…the system's folder picker beside it where there is one ({st()['titles']})")
         folders = (p.tmp / "Folders").as_posix()
@@ -845,17 +864,26 @@ def first_run() -> None:
         # made, and nothing is made unasked (2026-11-29).
         typed = p.tmp / "Typed" / "Notes"
         p.call("setupTypePath", str(typed))
-        check(p.wait(lambda: st()["step"] == "missing", 15) and st()["titles"][0] == "Make the folder" and not typed.exists(),
+        check(p.wait(lambda: st()["step"] == "missing", 15) and st()["titles"] == ["Make the folder"] and not typed.exists(),
               f"…a path with no folder: offered to be made, nothing made yet ({st()})")
         s = st()
         check(typed.as_posix() in s["explain"].replace("\\", "/") and not any(typed.name in d for d in s["details"]),
               f"…the path said once ({s['explain']!r}, {s['details']})")
+        check(set(btn()) == {"back"}, f"…and Back, where \"another folder\" was a row ({btn()})")
         p.call("setupKey", esc)
         check(st()["step"] == "path", f"…Esc: back to the path ({st()['step']})")
+        # Continue clicked is Enter: the path looked at, the same answer.
+        check(click("continue") and p.wait(lambda: st()["step"] == "missing", 15), f"…Continue clicked: looked at, as Enter ({st()['step']})")
+        check(click("back") and st()["step"] == "path" and p.wait(lambda: p.call("setupFocus", "setup") == "path", 3),
+              f"…Back clicked: the path again, the keys in it ({st()['step']}, {p.call('setupFocus', 'setup')})")
         p.call("setupPathKey", esc)
         check(st()["step"] == "notes" and st()["pick"] == 0, f"…Esc: back to where the notes are ({st()})")
         p.call("setupKey", enter)
         check(st()["step"] == "daily", f"…daily notes at the vault's top: asked about Obsidian's setting ({st()})")
+        # Back clicked, as Esc: where the notes are, the keys on the list.
+        check(set(btn()) == {"back"} and click("back") and st()["step"] == "notes" and p.call("setupFocus", "setup") == "list",
+              f"…Back clicked: where the notes are again, the keys on the list ({st()['step']}, {p.call('setupFocus', 'setup')})")
+        p.call("setupKey", enter)
         # Obsidian left as it is first, picked: another program's settings
         # change only when asked (2026-11-29).
         s = st()
@@ -863,7 +891,16 @@ def first_run() -> None:
               and "Daily/" in s["explain"], f"…asked where they go, Obsidian left as it is picked ({s})")
         p.call("setupKey", enter)                       # leave Obsidian as it is
         s = st()
-        check(s["step"] == "agent" and "Not now" in s["titles"], f"…then the model, with not now ({s['titles']})")
+        # Not now is a button, with its key, no longer the list's last row.
+        b = btn()
+        check(s["step"] == "agent" and "Not now" not in s["titles"] and set(b) == {"back", "skip"}
+              and b["skip"]["label"] == "Not now" and b["skip"]["key"] == "S", f"…then the model, with Back and Not now (S) ({s['titles']}, {b})")
+        # An error's buttons: Back (as Esc) to the step it came from; Try
+        # again is Enter's (Settings' model, below).
+        p.call("setupFail", "setup", "a test", "agent")
+        check(set(btn()) == {"back", "retry"} and btn()["retry"]["key"] == "Enter" and click("back") and st()["step"] == "agent",
+              f"…an error: Back and Try again; Back clicked, the model's question again ({st()['step']})")
+        s = st()
         # It starts on a program ready to answer, never on one whose Enter
         # opens a sign-in (2026-11-29).
         check(not s["details"][s["pick"]].startswith("not signed in"), f"…picked: one signed in ({s['titles'][s['pick']]}: {s['details'][s['pick']]})")
@@ -880,19 +917,16 @@ def first_run() -> None:
         check(oc == "signed in; Enter picks which model", f"…opencode signed in, naming no model of its own: one to pick ({oc!r})")
         # Each line to install one is picked as a row is; C copies it.
         if s["missing"]:
-            at = s["titles"].index(s["missing"][0].split("   ")[0], s["titles"].index("Not now"))
+            at = next(i for i, t in enumerate(s["titles"]) if t == s["missing"][0].split("   ")[0] and s["details"][i] == s["missing"][0].split("   ")[1])
             for _ in range(len(s["titles"])):
                 if st()["pick"] == at:
                     break
                 p.call("setupKey", down)
             p.call("setupKey", 0x43)                    # C
             check(st()["copied"] == s["missing"][0].split("   ")[1], f"…C on an install line copies it ({st()['copied']!r})")
-        for _ in range(len(s["titles"])):
-            if st()["titles"][st()["pick"]] == "Not now":
-                break
-            p.call("setupKey", down)
-        p.call("setupKey", enter)
-        check(p.wait(lambda: p.cfg_file.is_file(), 15), "…Enter writes the config")
+        # Not now, clicked, as a hand on a Mac takes it.
+        check(click("skip"), "…Not now clicked")
+        check(p.wait(lambda: p.cfg_file.is_file(), 15), "…and the config written")
         cfg = json.loads(p.cfg_file.read_text()) if p.cfg_file.is_file() else {}
         check(cfg.get("vault") == p.notes.resolve().as_posix() and cfg.get("daily", {}).get("dir") == "Daily"
               and cfg.get("model") == "none" and not (p.notes / ".obsidian" / "daily-notes.json").exists(),
@@ -905,9 +939,12 @@ def first_run() -> None:
             check(p.wait(lambda: st()["step"] == "keys", 15) and st()["visible"],
                   f"…then, nothing opening the page from anywhere yet, Hyprland's keys asked about ({st()['step']})")
             s = st()
-            check(s["question"] == "Open Longhand from anywhere with Alt+Super+=?" and s["titles"] == ["Use these keys", "Later (Ctrl+/ → last row)"]
-                  and "Alt+Super+\\" in s["details"][0] and "longhand.lua" in s["details"][0],
+            check(s["question"] == "Open Longhand from anywhere with Alt+Super+=?" and s["titles"] == ["Use these keys"]
+                  and "Alt+Super+\\" in s["details"][0] and "longhand.lua" in s["details"][0] and "(Ctrl+/) adds them any time" in s["explain"],
                   f"…the page's key asked about, the window's and the file in its row, or later from the keys sheet ({s})")
+            b = btn()
+            check(set(b) == {"skip"} and b["skip"]["label"] == "Not now" and b["skip"]["key"] == "Esc",
+                  f"…Not now (Esc) its one button: the config is written, nothing to go back to ({b})")
             check("commented out, not deleted" in s["details"][0], f"…the person's own line for one of them said to be kept ({s['details'][0]!r})")
             check(s["mark"] == "4 of 4", f"…the last of the four steps this run showed ({s['mark']!r})")
             p.call("setupKey", enter)
@@ -961,6 +998,27 @@ def first_run() -> None:
         nm = s["titles"].index("No model") if "No model" in s["titles"] else -1
         check(s["step"] == "agent" and nm >= 0 and s["current"][nm] and s["pick"] == nm,
               f"…no model picked, as it is now ({s})")
+        # From Settings "No model" is a row, an answer: no Not now, and S
+        # is nothing; Back goes back to Settings, as Esc does.
+        b = btn("model")
+        check(set(b) == {"back"} and p.call("modelKey", 0x53) == "false" and ms()["step"] == "agent",
+              f"…from Settings: Back only, S nothing ({b})")
+        check(click("back", "model") and p.wait(lambda: ms()["view"] == "main", 5), f"…Back clicked: Settings again ({ms()['view']})")
+        p.call("settingsPick", "model")
+        p.call("settingsKey", enter, 0)
+        check(p.wait(lambda: ms()["visible"] and ms()["found"] and ms()["step"] == "agent", 15), f"…and the model question again ({ms()})")
+        # An error's Try again clicked runs the step's command again, as
+        # Enter does: `setup model` with the model it had (none, as it is).
+        p.call("setupFail", "model", "a test", "agent")
+        b = btn("model")
+        check(set(b) == {"back", "retry"} and click("retry", "model") and p.wait(lambda: ms()["view"] == "main", 15)
+              and json.loads(p.cfg_file.read_text()).get("model") == "none",
+              f"…an error's Try again clicked: `setup model` again, back in Settings ({b}, {ms()['view']})")
+        cfg = json.loads(p.cfg_file.read_text())
+        p.call("settingsPick", "model")
+        p.call("settingsKey", enter, 0)
+        check(p.wait(lambda: ms()["visible"] and ms()["found"] and ms()["step"] == "agent", 15), f"…the model question once more ({ms()})")
+        s = ms()
         want = next((i for i, t in enumerate(s["titles"]) if t.startswith("opencode")), -1)
         check(want >= 0, f"…opencode offered ({s['titles']})")
         for _ in range(len(s["titles"])):
@@ -1037,6 +1095,11 @@ def first_run() -> None:
         check(p.wait(lambda: ns()["view"] == "main", 5) and read().get("vault") == cfg["vault"], "…Esc: back in Settings, nothing changed")
         p.call("settingsKey", enter, 0)
         check(p.wait(lambda: ns()["visible"] and ns()["step"] == "notes", 15), "…Enter: asked again")
+        # Its first question has Back, as Esc (2026-11-29, the buttons pass).
+        check(set(btn("notes")) == {"back"} and click("back", "notes") and p.wait(lambda: ns()["view"] == "main", 5)
+              and read().get("vault") == cfg["vault"], f"…Back clicked: Settings again, nothing changed ({ns()['view']})")
+        p.call("settingsKey", enter, 0)
+        check(p.wait(lambda: ns()["visible"] and ns()["step"] == "notes", 15), "…Enter: asked again")
         other = ns()["titles"].index("Another folder")
         for _ in range(len(ns()["titles"])):
             if ns()["pick"] == other:
@@ -1053,6 +1116,34 @@ def first_run() -> None:
         check(p.wait(lambda: ns()["view"] == "main" and "moved-notes" in ns()["said"], 10)
               and (moved / "Daily").is_dir() and (p.notes / "agents" / "longhand").is_dir(),
               f"…back in Settings, saying the new folder; the old folder left as it was ({ns()['view']}, {ns()['said']})")
+    finally:
+        p.close()
+
+
+def first_run_keys() -> None:
+    """The first run's Not now by its key (2026-11-29, the buttons pass):
+    S on the model's question, as its button says, writes the config with
+    no model; on Omarchy Esc on Hyprland's keys is their Not now, and
+    nothing is written to Hyprland. first_run clicks them instead."""
+    p = Page(configured=False)
+    try:
+        st = lambda: json.loads(p.call("setupState"))  # noqa: E731
+        enter, esc = 0x01000004, 0x01000000
+        p.call("summon", "{}")
+        check(p.wait(lambda: st()["visible"] and st()["found"], 15), f"no config, by the keys: the setup sheet ({st()['step']})")
+        p.call("setupKey", enter)                       # Obsidian's vault
+        check(p.call("setupKey", 0x53) == "false" and st()["step"] == "daily", "…S on Obsidian's daily notes: nothing, it is no Not now")
+        p.call("setupKey", enter)                       # leave Obsidian as it is
+        check(st()["step"] == "agent", f"…the model's question ({st()['step']})")
+        check(p.call("setupKey", 0x53) == "true", "…S: Not now")
+        check(p.wait(lambda: p.cfg_file.is_file(), 15) and json.loads(p.cfg_file.read_text()).get("model") == "none",
+              "…the config written, no model")
+        if os.name != "nt" and sys.platform != "darwin":
+            check(p.wait(lambda: st()["step"] == "keys", 15), f"…Hyprland's keys asked about ({st()['step']})")
+            p.call("setupKey", esc)
+            check(p.wait(lambda: not st()["visible"], 15) and not (p.hypr / "longhand.lua").exists(),
+                  "…Esc: their Not now, nothing written to Hyprland")
+        check(p.wait(lambda: json.loads(p.call("state"))["ready"] and not st()["visible"], 15), "…and today's note is open")
     finally:
         p.close()
 
@@ -1148,12 +1239,21 @@ def main() -> int:
     ap.add_argument("--host", choices=("auto", "quickshell", "qt"), default="auto",
                     help="host backend: quickshell (Omarchy/Hyprland) or qt (PySide6 offscreen, default on Windows)")
     ap.add_argument("--smoke", action="store_true", help="run only the theme-switch & weekly check-in smoke pass")
+    ap.add_argument("--updates", action="store_true", help="run only the pass of what's new and the update")
+    ap.add_argument("--shots", type=pathlib.Path, help="with --updates: pictures of the line and the card here")
     args = ap.parse_args()
+    global SHOTS
+    SHOTS = args.shots
     HOST = ("qt" if (os.name == "nt" or not shutil.which("quickshell")) else "quickshell") if args.host == "auto" else args.host
+    if args.updates and HOST == "qt":
+        updates_pass()
+        print("PASS" if failures == 0 else f"{failures} FAILED")
+        return 1 if failures else 0
     if HOST == "qt":
         if args.smoke:
             theme_switch()
             first_run()
+            first_run_keys()
             print("PASS" if failures == 0 else f"{failures} FAILED")
             return 1 if failures else 0
         return checks()
@@ -1165,14 +1265,146 @@ def main() -> int:
         if args.smoke:
             theme_switch()
             first_run()
+            first_run_keys()
             print("PASS" if failures == 0 else f"{failures} FAILED")
             return 1 if failures else 0
         return checks()
 
 
+SHOTS = None
+
+
+# The version the page is said to be, for the updates' checks: a release's
+# tag with a CHANGELOG.md section (2026-11-29).
+INSTALLED = "v0.1.0"
+
+
+def updates_pass() -> None:
+    """What's new and the update (2026-11-29; Updates.qml, tools/updates.py):
+    the line under the date when GitHub's newest is newer, once a day at
+    most, put away per version; the card's notes and words; the daily look
+    off asks nothing; what's new in this version once; an update that did
+    not end well said with its log. No update is run: start_app_update and
+    app_update are tests/test_updates.py's."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import updates as upd
+    os.environ["LONGHAND_INSTALLED"] = INSTALLED       # as the page's own (Page.env)
+    try:
+        mine = upd.installed()
+    finally:
+        os.environ.pop("LONGHAND_INSTALLED", None)
+    p = Page()
+    state = p.state / "longhand" / "updates.json"
+
+    def u():
+        return json.loads(p.call("updates"))
+
+    def shot(name):
+        if SHOTS:
+            SHOTS.mkdir(parents=True, exist_ok=True)
+            time.sleep(0.4)
+            p.call("shot", str(SHOTS / f"{name}.png"))
+            time.sleep(0.6)
+
+    def release(tag, body=""):
+        p.release.write_text(json.dumps({"tag_name": tag, "html_url": f"https://example.invalid/{tag}", "body": body,
+                                         "published_at": "2026-12-10T09:00:00Z"}))
+    try:
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Plan for the week.\n")
+        p.open_fresh()
+        check(p.wait(lambda: u()["version"] == mine["version"], 8), f"the page says the version installed ({u()['version']!r}, {mine})")
+        check(p.wait(lambda: state.is_file() and json.loads(state.read_text()).get("latest") == "v0.0.1", 8),
+              "opened, it looked once (the stand-in's v0.0.1, older)")
+        check(not u()["line"], f"…and an older release says nothing under the date ({u()['lineMode']})")
+
+        # Newer, once a day passed: the line.
+        release("v9.0.0", "## Highlights\n- One **thing** you will see\n- Two, in [a link](https://example.invalid)\n")
+        st = json.loads(state.read_text())
+        st["checked"] = time.time() - 2 * 86400
+        state.write_text(json.dumps(st))
+        p.call("updatesDue")
+        check(p.wait(lambda: u()["line"] and u()["lineMode"] == "notice", 8), f"a day later, v9.0.0 is out: the line under the date ({u()['lineMode']})")
+        shot("update-line")
+        release("v9.1.0")
+        p.call("updatesDue")
+        time.sleep(1.5)
+        check(json.loads(state.read_text())["latest"] == "v9.0.0", "…and asked again within the day, GitHub is not asked")
+
+        # The card: the release's notes, and its words.
+        p.call("updateLineDo", "whatsNew")
+        check(p.wait(lambda: u()["cardShown"], 3), "what's new opens the card")
+        x = u()
+        check(x["mode"] == "release" and x["headline"] == "Longhand v9.0.0 is out", f"…the release's ({x['mode']}, {x['headline']!r})")
+        check(x["notes"] == ["Highlights", "One thing you will see", "Two, in a link"], f"…its notes, Markdown's marks off ({x['notes']})")
+        check(x["acts"] == ["whatsNewUpdate", "whatsNewRelease", "whatsNewHide", "Esc"], f"…every word with a key ({x['acts']})")
+        shot("whats-new-release")
+        check(p.call("whatsNewKey", 0x01000007, 0) == "true", "Del in the card")      # Del: not this version
+        check(p.wait(lambda: not u()["card"] and not u()["line"], 3), f"…puts the line away and closes ({u()['line']}, {u()['card']})")
+        check(json.loads(state.read_text()).get("dismissed") == "v9.0.0", "…for v9.0.0 only")
+
+        # Looked for now: a newer one says itself again.
+        p.call("whatsNew", "installed")
+        check(p.wait(lambda: u()["cardShown"] and u()["mode"] == "installed", 3), "the version installed's card")
+        check(u()["notes"][:1] == [upd.section(upd.changelog(), mine["base"]).splitlines()[0]] if mine["base"] else True,
+              f"…its CHANGELOG.md section ({u()['notes'][:1]})")
+        p.call("whatsNewKey", 0x52, 0x04000000)                                # Ctrl+R: look now
+        check(p.wait(lambda: u()["looked"] and u()["status"]["latest"] == "v9.1.0", 8), f"Ctrl+R asks now ({u()['status']['latest']})")
+        check(u()["notice"], "…and v9.1.0, newer than the one put away, has its line again")
+        p.call("whatsNewKey", 0x01000000, 0)                                   # Esc
+        check(p.wait(lambda: not u()["card"] and u()["line"], 3), "Esc closes the card; the line is there")
+
+        # The daily look off: nothing is asked.
+        p.call("settings")
+        p.call("settingsPick", "updateCheck")
+        p.call("settingsKey", 0x01000004, 0)                                   # Enter
+        settings = p.tmp / "config" / "longhand" / "settings.json"
+        check(p.wait(lambda: settings.is_file() and json.loads(settings.read_text()).get("updateCheck") is False, 3),
+              "Settings → Updates, Enter: the daily look off (updateCheck false)")
+        if SHOTS:                    # the rows, scrolled to once Settings has filled in above them
+            time.sleep(1.0)
+            p.call("settingsPick", "version")
+            p.call("settingsPick", "updateCheck")
+        shot("settings-updates")
+        p.call("settings")
+        release("v9.2.0")
+        st = json.loads(state.read_text())
+        st["checked"] = time.time() - 3 * 86400
+        state.write_text(json.dumps(st))
+        p.call("updatesDue")
+        time.sleep(1.5)
+        check(json.loads(state.read_text())["latest"] == "v9.1.0", "…and with it off, a day later, GitHub is not asked")
+
+        # What's new in this version, once (a version seen before this one).
+        if mine["base"]:
+            st = json.loads(state.read_text())
+            st["seen"] = "v0.0.1"
+            state.write_text(json.dumps(st))
+            p.call("updatesRefresh")
+            check(p.wait(lambda: u()["card"] and u()["mode"] == "installed", 5), "after an update, what's new opens by itself")
+            check(p.wait(lambda: json.loads(state.read_text()).get("seen") == mine["base"], 3), "…and is kept as seen")
+            shot("whats-new-installed")
+            p.call("whatsNewKey", 0x01000000, 0)
+            p.call("updatesRefresh")
+            time.sleep(1.0)
+            check(not u()["card"], "…once: not again")
+
+        # An update that did not end well: said, with its log, until seen.
+        (p.state / "longhand" / "update-result.json").write_text(json.dumps(
+            {"ok": False, "from": "v0.1.0", "to": "v0.1.0", "why": "the checkout has changes of yours", "log": str(p.tmp / "update-app.log")}))
+        p.call("updatesRefresh")
+        check(p.wait(lambda: u()["line"] and u()["lineMode"] == "failed", 5), f"a failed update is said under the date ({u()['lineMode']})")
+        shot("update-failed")
+        p.call("updateLineDo", "ack")
+        check(p.wait(lambda: u()["lineMode"] != "failed", 5), "…until it is seen")
+    finally:
+        p.close()
+
+
 def checks() -> int:
     theme_switch()
     first_run()
+    first_run_keys()
+    updates_pass()
     p = Page()
     try:
         # 0. The first open after the shell starts asks the note for the keys
@@ -3367,6 +3599,43 @@ def checks() -> int:
               and p.call("settingsShown", "inboxDir") == ("true" if was_on else "false"),
               "…and back, the folder it had kept")
         p.call("settingsPick", "pointer")
+        # Updates' two rows, a section of their own (2026-11-29, SettingsUpdates.qml;
+        # 2026-11-30, the settings page), before Advanced.
+        p.call("settingsGo", "updates")
+        check(p.call("settingsSection") == "updates" and p.call("settingsPicked") == "version", "Updates' first row: the version")
+        check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "updateCheck", "…and its daily look")
+        check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "languages" and p.call("settingsSection") == "advanced",
+              "…↓ past it is Advanced's first row")
+        # The theme, off Omarchy (2026-11-29, themes/README.md): its list
+        # one key from the row, each theme shown as ↓ reaches it (the shell's
+        # palette told at once), Esc back to the one kept, Enter keeping one
+        # in settings.json. On Omarchy the page is Omarchy's theme: no row.
+        if p.call("themesHere") == "true":
+            th = lambda: json.loads(p.call("themeState"))  # noqa: E731
+            p.call("settingsPick", "theme")
+            check(p.call("settingsPicked") == "theme", "Settings has a theme row off Omarchy")
+            p.call("settingsKey", KEY_RETURN, 0)
+            first = th()
+            check(first["view"] == "theme" and first["shown"] == first["kept"] == first["drawn"],
+                  f"…Enter opens the list, on the theme kept ({first})")
+            check(p.call("themeKey", KEY_DOWN, 0) == "true", "↓ in the list")
+            moved = th()
+            check(moved["shown"] != first["kept"] and moved["drawn"] == moved["shown"] and moved["saved"] == first["saved"],
+                  f"…shows the next theme on the page at once, keeping nothing ({moved})")
+            check(p.call("themeKey", 0x01000000, 0) == "true", "Esc in the list")
+            back = th()
+            check(back["view"] == "main" and back["shown"] == back["drawn"] == first["kept"] and back["saved"] == first["saved"],
+                  f"…goes back to Settings and to the theme kept ({back})")
+            p.call("settingsKey", KEY_RETURN, 0)
+            p.call("themeKey", KEY_DOWN, 0)
+            p.call("themeKey", KEY_DOWN, 0)
+            want = th()["shown"]
+            check(p.call("themeKey", KEY_RETURN, 0) == "true"
+                  and p.wait(lambda: th()["saved"] == want and th()["kept"] == want == th()["drawn"] and th()["view"] == "main"),
+                  f"Enter keeps the theme shown, in settings.json ({th()})")
+            check(p.call("themeKeep", first["kept"]) == first["kept"] and p.wait(lambda: th()["saved"] == first["kept"]),
+                  "…and a click on the first keeps it again")
+            p.call("settingsPick", "sound")
         p.call("settingsType", "w")
         check(p.call("settingsPicked") == "field" and p.call("settingsSection") == "calendars",
               "typing from any row picks the address field, in Calendars")
@@ -4527,7 +4796,10 @@ def checks() -> int:
             return {r["text"]: r["status"] for r in json.loads(p.call("dashRows")) if r["kind"] == "deadline"}
         check(p.wait(lambda: deadline_rows().get("cancelled this morning") == "cancelled"),
               f"a deadline cancelled today keeps its row on the dashboard ({deadline_rows()})")
-        check("cancelled yesterday" not in deadline_rows() and p.deadline(yid)["status"] == "cancelled",
+        # Waited for, as the row above is: the dashboard can still be the one
+        # read before the cancel and the store's rewrite (2026-11-29, macOS CI
+        # twice: "cancelled yesterday" there, still open).
+        check(p.wait(lambda: "cancelled yesterday" not in deadline_rows()) and p.deadline(yid)["status"] == "cancelled",
               f"…one cancelled yesterday is gone from it, and kept in the store ({deadline_rows()}, {p.deadline(yid)})")
         p.call("dash")
 

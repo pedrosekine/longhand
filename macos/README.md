@@ -216,7 +216,12 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
   asks (Downloads, notifications) is asked for Longhand, not for Terminal.
   What it says goes to `~/Library/Logs/Longhand/longhand.log`, as at login.
   A Longhand already running is told over its socket instead, and `longhand
-  quit` never starts one, so there is one Longhand however it is started.
+  quit` never starts one, so there is one Longhand however it is started:
+  the one holding a lock beside the socket (`/tmp/longhand-<uid>-<hash>.lock`,
+  `longhand_host.the_one`), taken before anything else. One started while
+  another is still starting (the login item and the page the install opens,
+  in the same second: two Longhands on 2026-11-29) waits for it to answer,
+  hands it what was asked and ends.
   A Python that cannot be copied so (a framework build) gets the old app: a
   script starting the venv's Python.
 - **Signed as itself**: the ad-hoc signature's designated requirement is
@@ -300,8 +305,11 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
   it watches are looked at again by one timer a second, not one each
   (`qs_io._POLL`). Put away, a PDF in the middle is let go of (its document
   and pictures unloaded, its place kept).
-- **Colours & PDF export**: Follows macOS light/dark appearance and Accent
-  colour live (`macos/palette.py`); PDF export (`Cmd+Shift+E`) discovers
+- **Colours & PDF export**: The theme picked in Settings → Theme
+  ([`themes/README.md`](../themes/README.md); Longhand's own until one
+  is), in macOS's light or dark appearance, followed live; "System" is
+  macOS's own colours and Accent colour (`macos/palette.py`). The title
+  bar, the menu bar's popups and its seal follow it; PDF export (`Cmd+Shift+E`) discovers
   installed fonts via CoreText without needing `fc-list`.
 
 ## Optional tools (Homebrew)

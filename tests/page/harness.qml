@@ -19,6 +19,8 @@ ShellRoot {
     id: fakeShell
     function hide(id) { page.close(); return true }
     property var seenRows: []    // dashDrawn's: the drawn rows seen so far
+    // The first run's sheet, or the one Settings asks again with.
+    function sheetOf(sheet) { return sheet === "model" ? page.modelItem.setupRef : sheet === "notes" ? page.notesItem.setupRef : page.setupItem }
     // What keys put in a line's field. A key inserts characters; `insert`
     // on a rich field reads html — so a row drawn rich for its leading
     // (NoteEditor.leading, 2026-11-19) takes them as text kept as typed:
@@ -58,6 +60,28 @@ ShellRoot {
                               lines: [page.welcomeWrite, page.welcomeAsk, page.welcomePrivate, page.welcomeHold, page.welcomeKeys].filter(function (t) { return t !== "" }) })
     }
     function setupKey(k: int): string { return String(page.setupItem.key({ key: k })) }
+    // The sheet's buttons (2026-11-29, the buttons pass): those shown, and
+    // one clicked through the window as a hand clicks it, at its middle
+    // (false when it is not shown, or not clickable). `sheet` is "setup",
+    // "model" or "notes".
+    function setupButtons(sheet: string): string {
+      var s = fakeShell.sheetOf(sheet)
+      return JSON.stringify(s.buttons.map(function (n) { var b = s.buttonItem(n); return { name: n, label: b.label, key: b.key, on: b.on } }))
+    }
+    function setupClick(sheet: string, name: string): bool {
+      var b = fakeShell.sheetOf(sheet).buttonItem(name)
+      if (!b || !b.visible || !b.on) return false
+      pointer.mouseClick(b, b.width / 2, b.height / 2, Qt.LeftButton)
+      return true
+    }
+    // A step that failed, as a command that fails makes it (its Enter and
+    // Try again run the step's command again; Esc and Back go to `from`).
+    function setupFail(sheet: string, text: string, from: string): void { fakeShell.sheetOf(sheet).fail(text, from) }
+    // Whether the keys are where they were: the list's, or the path's.
+    function setupFocus(sheet: string): string {
+      var s = fakeShell.sheetOf(sheet)
+      return s.pathFocus ? "path" : s.listFocus ? "list" : s.filterFocus ? "filter" : "none"
+    }
     // A key as the sheet's own keys take it on a first run: the window's few first, then the sheet's.
     function setupPageKey(k: int, mods: int): string {
       var ev = { key: k, text: "", modifiers: mods }
@@ -1011,6 +1035,14 @@ ShellRoot {
     function firstDow(): int { return page.firstDow }
     function leftShown(): bool { return page.leftShown }
     function settingsAuthorType(t: string): void { page.settingsSheetItem.authorFieldRef.text = t }
+    // The theme, off Omarchy (2026-11-29): its list, each one shown as it is reached.
+    function themesHere(): bool { return page.themesHere }
+    function themeKey(key: int, mods: int): bool { return page.themeKey({ key: key, text: "", modifiers: mods }) }
+    function themeState(): string {
+      return JSON.stringify({ view: page.settingsView, shown: page.themeShown, kept: page.themeKept, focus: page.themeFocus,
+                              drawn: page.themesHere ? String(Commons.Color.theme) : "", saved: page.readSettings().theme || "" })
+    }
+    function themeKeep(id: string): string { page.openTheme(); page.keepTheme(page.themeAt(id)); return page.themeKept }
     function notebookKey(key: int, mods: int): bool { return page.notebookKey({ key: key, text: "", modifiers: mods }) }
     function notebookRows(): string { return JSON.stringify(page.notebookList) }
     function notebookFocus(i: int): void { page.notebookFocus = i }
@@ -1019,6 +1051,23 @@ ShellRoot {
     function notebookCorrecting(): bool { return page.notebookCorrecting }
     function notebookAsking(): bool { return page.notebookAsking }
     function notebookType(t: string): void { page.notebookSheetItem.notebookFieldRef.text = t }
+
+    // What's new and the update (Updates.qml, UpdateLine.qml, WhatsNewSheet.qml).
+    function updates(): string {
+      var u = page.updates
+      return JSON.stringify({ status: u.status, version: u.version, newer: u.newer, notice: u.notice, looked: u.looked,
+                              looking: u.looking, updating: u.updating, failed: u.failed, startError: u.startError,
+                              line: page.updateLineItem.visible, lineMode: page.updateLineItem.mode,
+                              card: page.whatsNewOpen, mode: page.whatsNewMode, cardShown: page.whatsNewItem.visible,
+                              headline: page.whatsNewItem.headline, standing: page.whatsNewItem.standing,
+                              notes: page.whatsNewItem.notes.map(function (n) { return n.text }),
+                              acts: page.whatsNewItem.acts.map(function (a) { return a.act || a.key }) })
+    }
+    function updatesRefresh(): void { page.updates.refresh() }
+    function updatesDue(): void { page.updates.due() }
+    function whatsNew(mode: string): void { page.showWhatsNew(mode) }
+    function whatsNewKey(key: int, mods: int): bool { return page.whatsNewKey({ key: key, text: "", modifiers: mods }) }
+    function updateLineDo(act: string): void { page.updateLineDo(act) }
 
     // The measure
     function zoom(z: real): void { page.setZoom(z) }

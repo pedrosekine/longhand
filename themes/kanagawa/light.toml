@@ -1,0 +1,39 @@
+# Kanagawa Lotus, in Omarchy's colors.toml words (the keys the page reads).
+# From https://github.com/rebelot/kanagawa.nvim (MIT, themes/NOTICES.md);
+# the upstream name beside each colour.
+#
+# Changed for the page, which tests/test_themes.py holds every theme to:
+#   foreground #545464 -> #444451:
+#     darkened in its own hue to 7:1 on the sunk paper (it read at 6.19:1 on the paper, 5.41:1
+#     on the sunk one): the page's secondary grey had no room under it and came out the ink
+#   accent #4d699b -> #46608e:
+#     darkened along the line the page itself takes (ThemeColors.toward) to 4.60:1 on the
+#     paper and the sunk paper; it read at 4.02:1
+#   red #c84053 -> #aa3646:
+#     darkened along the line the page itself takes (ThemeColors.toward) to 4.60:1 on the
+#     paper and the sunk paper; it read at 3.55:1
+#   orange #cc6d00 -> #cf760f:
+#     the current match is this at 55% under the text; the text (darkened, above) read at
+#     4.41:1 over it, now 4.61:1: a little lighter, toward the paper
+#   green #6f894e -> #53663a:
+#     darkened along the line the page itself takes (ThemeColors.toward) to 4.60:1 on the
+#     paper and the sunk paper; it read at 2.85:1
+#   blue #4d699b -> #46608e:
+#     darkened along the line the page itself takes (ThemeColors.toward) to 4.60:1 on the
+#     paper and the sunk paper; it read at 4.02:1
+name = "Kanagawa"
+background = "#f2ecbc"   # lotusWhite3
+foreground = "#444451"   # lotusInk1, darkened
+accent = "#46608e"   # lotusBlue4
+selection = "#c9cbd1"   # lotusViolet3
+muted = "#8a8980"   # lotusGray3
+dark_foreground = "#716e61"   # lotusGray2
+light_foreground = "#43436c"   # lotusInk2
+dark_background = "#e5ddb0"   # lotusWhite2
+red = "#aa3646"   # lotusRed
+yellow = "#de9800"   # lotusYellow3
+orange = "#cf760f"   # lotusOrange
+green = "#53663a"   # lotusGreen
+cyan = "#4e8ca2"   # lotusTeal1
+blue = "#46608e"   # lotusBlue4
+magenta = "#624c83"   # lotusViolet4

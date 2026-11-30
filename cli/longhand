@@ -8,6 +8,8 @@
   longhand uninstall [--yes]  Longhand off this computer: the notes, the config and the code stay
   longhand doctor             the health check (longhand-doctor)
   longhand tools              how to add the features the doctor lists (pacman's line)
+  longhand version [--json]   which Longhand this is, and a newer one when GitHub was asked
+                              (tools/updates.py: --check asks now, --if-due once a day)
 
 tools/install links it into ~/.local/bin with the others.
 """
@@ -20,11 +22,19 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 def main() -> int:
+    if sys.argv[1:2] == ["version"]:
+        # Its own words (tools/updates.py), the same on every system: the
+        # page asks it which Longhand this is, and whether one is out.
+        sys.path.insert(0, str(ROOT / "tools"))
+        import updates
+        return updates.main(sys.argv[2:])
     ap = argparse.ArgumentParser(prog="longhand", description="Longhand's page on Omarchy",
                                  epilog="update: the newest release (a git pull in a clone) and the install again; "
                                         "uninstall: Longhand off this computer")
-    ap.add_argument("command", nargs="?", choices=("update", "uninstall", "doctor", "tools"))
+    ap.add_argument("command", nargs="?", choices=("update", "uninstall", "doctor", "tools", "version"))
     ap.add_argument("--yes", action="store_true", help="with uninstall: not asked first")
+    ap.add_argument("--from-app", action="store_true",
+                    help="with update: in a process of its own, as the page starts it (update-app.log in the state folder)")
     args = ap.parse_args()
     if args.command is None:
         argv = ["omarchy-shell", "shell", "summon", "longhand.page", '{"shape":"alongside"}']
@@ -43,7 +53,7 @@ def main() -> int:
     sys.path.insert(0, str(ROOT / "tools"))
     import upkeep
     if args.command == "update":
-        return upkeep.update()
+        return upkeep.start_app_update() if args.from_app else upkeep.update()
     return upkeep.uninstall(yes=args.yes)
 
 

@@ -4109,8 +4109,15 @@ def cmd_proposals(cfg: dict, args) -> int:
     lock = planlib.hold(PROPOSALS)
     ledger = planlib.load_ledger(PROPOSALS)
     at = dt.datetime.now().isoformat(timespec="seconds")
-    open_ids = {d["id"] for d in planlib.store_deadlines(STATE_HOME / "deadlines.tsv")} \
-        if (STATE_HOME / "deadlines.tsv").exists() else None    # a store that is not there is not "none open"
+    # A store that is not there is not "none open", and nor is one still
+    # taking the other machines' deadlines in for the first time (no
+    # `deadlines.synced.json` yet): read as it fills, its missing deadlines
+    # would settle their proposals moot, and that would travel to every
+    # machine through the proposal logs.
+    logs_dir = Path(cfg.get("vault") or "/nonexistent") / cfg.get("agentDir", "agents/longhand") / "deadlines"
+    joined = (STATE_HOME / "deadlines.tsv").exists() and (
+        (STATE_HOME / "deadlines.synced.json").exists() or not any(logs_dir.glob("*.jsonl")))
+    open_ids = {d["id"] for d in planlib.store_deadlines(STATE_HOME / "deadlines.tsv")} if joined else None
     changed = planlib.settle_moot(ledger, tasks, at, open_ids)
     changed += planlib.expire(ledger, at)
     trimmed = planlib.trim_to_budget(ledger, at)

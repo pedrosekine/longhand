@@ -141,7 +141,10 @@ Item {
   readonly property string linuxDesktop: !onWindows && !onMac ? (Quickshell.env("LONGHAND_DESKTOP") || "") : ""
   readonly property bool onLinuxDesktop: linuxDesktop !== ""
   onLinuxDesktopChanged: Sc.useDesktop(root.linuxDesktop)
-  readonly property string themeName: onWindows ? "Windows colours" : onMac ? "macOS colours"
+  // The colours the export's other look takes: the theme shown, off
+  // Omarchy (2026-11-29), or the system's under "System".
+  readonly property string themeName: root.themesHere && root.themeShown !== "system" ? root.themeNameOf(root.themeShown) + " theme"
+    : onWindows ? "Windows colours" : onMac ? "macOS colours"
     : onLinuxDesktop ? "desktop's colours" : "Omarchy theme"
   property var shell: null
   property var manifest: null
@@ -153,6 +156,8 @@ Item {
   readonly property alias setupItem: setupSheet   // the first run (tests/page)
   readonly property alias modelItem: modelSheet   // the model, from Settings (tests/page)
   readonly property alias notesItem: notesSheet   // the notes' folder, from Settings (tests/page)
+  readonly property alias updateLineItem: updateLine   // the line under the date (tests/page)
+  readonly property alias whatsNewItem: whatsNewCard   // what's new (tests/page)
   readonly property bool modelChosen: svc.agentModel  // a model chosen: not "none" (Settings' model row)
 
   // The vault's notes and pictures, as paths (Links.js): read when a note
@@ -3368,6 +3373,92 @@ Item {
   property string settingsFieldKind: "add"   // the field adds a calendar, or renames the picked one
   property var settingsData: ({})      // settings.json as last read or written
 
+  // What's new, and the update (2026-11-29; Updates.qml, UpdateLine.qml,
+  // WhatsNewSheet.qml, tools/updates.py). The card is over the middle as
+  // the switcher is; "release" is a newer Longhand's notes, "installed" the
+  // version here (and, once after an update, by itself). The update is
+  // `longhand update`, started in a process of its own: on macOS, Windows
+  // and other Linux desktops Longhand quits for it and opens again; under
+  // Omarchy's shell nothing quits, and the page reloads by itself when the
+  // plugins are copied (the same as `longhand update` in a terminal), so
+  // it is offered there too.
+  readonly property alias updates: updater
+  readonly property bool inShell: !root.onWindows && !root.onMac && !root.onLinuxDesktop
+  property bool whatsNewOpen: false
+  property string whatsNewMode: "installed"
+  property string whatsNewFrom: "center"
+  function showWhatsNew(mode) {
+    if (!root.whatsNewOpen) root.whatsNewFrom = root.here
+    if (root.switcherOpen) root.switcherDone()
+    root.whatsNewMode = mode === "release" && updater.newer ? "release" : "installed"
+    root.whatsNewOpen = true
+    root.used("whats-new", root.whatsNewMode)
+    // The installed version's words are its own; seen, they are not shown again.
+    if (root.whatsNewMode === "installed" && updater.status && updater.status.whatsNew) updater.seen(updater.status.whatsNew.version)
+    Qt.callLater(whatsNewCard.keysRef.forceActiveFocus)
+  }
+  function toggleWhatsNew() {
+    if (root.whatsNewOpen) root.closeWhatsNew()
+    else root.showWhatsNew(updater.newer ? "release" : "installed")
+  }
+  function closeWhatsNew() {
+    if (!root.whatsNewOpen) return
+    root.whatsNewOpen = false
+    if (!root.focusPane(root.whatsNewFrom)) root.focusCenter()
+  }
+  // The menu's Check for Updates… and Settings' look now: the card, saying what it found.
+  function lookForUpdate() {
+    updater.lookNow()
+    if (!root.whatsNewOpen) root.showWhatsNew("installed")
+  }
+  function startUpdate() {
+    if (!updater.newer) return
+    root.flush()                          // what is typed is on the disk before anything quits
+    root.used("update", root.inShell ? "shell" : "host")
+    updater.startUpdate()
+  }
+  function whatsNewDo(act) {
+    if (act === "whatsNewUpdate") root.startUpdate()
+    else if (act === "whatsNewRelease") Qt.openUrlExternally(updater.newer && updater.status.url ? updater.status.url : "https://github.com/pedrosekine/longhand/releases")
+    else if (act === "whatsNewHide") { updater.dismiss(); root.closeWhatsNew() }
+    else if (act === "whatsNewLook") updater.lookNow()
+    else root.closeWhatsNew()
+  }
+  function whatsNewKey(event) {
+    if (Sc.hit(event, "whatsNew")) { root.closeWhatsNew(); return true }
+    if (root.anywhereKey(event)) return true
+    var seq = Sc.fromEvent(event)
+    if (seq === "Esc") { root.closeWhatsNew(); return true }
+    if (Sc.hit(event, "keysHere")) { root.closeWhatsNew(); root.toggleKeys(); return true }
+    if (Sc.hit(event, "whatsNewUpdate")) { if (updater.newer && !updater.updating) root.whatsNewDo("whatsNewUpdate"); return true }
+    if (Sc.hit(event, "whatsNewRelease")) { root.whatsNewDo("whatsNewRelease"); return true }
+    if (Sc.hit(event, "whatsNewHide")) { if (root.whatsNewMode === "release" && updater.notice) root.whatsNewDo("whatsNewHide"); return true }
+    if (Sc.hit(event, "whatsNewLook")) { root.whatsNewDo("whatsNewLook"); return true }
+    return seq !== ""                     // the card keeps the keys: none goes to the note under it
+  }
+  // The line under the date's words (UpdateLine.qml).
+  function updateLineDo(act) {
+    if (act === "whatsNew") root.showWhatsNew("release")
+    else if (act === "update") root.startUpdate()
+    else if (act === "hide") updater.dismiss()
+    else if (act === "log") Qt.openUrlExternally(Links.fileUrl(String(updater.lastUpdate.log)))
+    else if (act === "ack") updater.ack()
+  }
+  // Once after an update (tools/updates.py, whats_new): the version's
+  // words, when the page is there to show them; else the next time it opens.
+  function updatesRead() {
+    var s = updater.status
+    if (!s || !s.whatsNew || root.whatsNewOpen || !root.showing || svc.needsSetup || !svc.configured) return
+    root.showWhatsNew("installed")
+  }
+  // Settings → Updates: the daily look on or off (`updateCheck` in settings.json).
+  function toggleUpdateCheck() {
+    var cur = root.readSettings()
+    cur.updateCheck = cur.updateCheck === false
+    root.used("update-check", cur.updateCheck ? "on" : "off")
+    root.saveSettings(cur, function () { if (cur.updateCheck) updater.due(); else updater.refresh() })
+  }
+
   // The sound of a tick (2026-10-17), kept mindful: short and soft
   // (tick.wav, made by tools/make_tick.py), only for a tick the person makes
   // — never an untick, never a line the page or the check writes itself —
@@ -3851,6 +3942,9 @@ Item {
         reviewProc.command = [svc.runner, "review", "--if-due"]
         reviewProc.running = true
       }
+      // A newer Longhand, when a day has passed since the last look (and
+      // the look is on); what is new in this one, once (Updates.qml).
+      updater.due()
       agent.reload()
       if (goto && svc.configured && goto.stem !== svc.todayStamp()) {
         svc.openDate(goto.stem)
@@ -3993,6 +4087,7 @@ Item {
     if (Sc.hit(event, "zoomReset")) { root.setZoom(1); return true }
     if (Sc.hit(event, "keys")) { root.toggleKeys(); return true }
     if (Sc.hit(event, "settings")) { root.toggleSettings(); return true }
+    if (Sc.hit(event, "whatsNew")) { root.toggleWhatsNew(); return true }
     if (Sc.hit(event, "pane1")) { root.paneKey("left"); return true }
     if (Sc.hit(event, "pane2")) { root.paneKey("center"); return true }
     if (Sc.hit(event, "dashGo")) { root.showDash(); return true }
@@ -4162,6 +4257,7 @@ Item {
       else if (sv === "autonomy") autonomySheet.autonomyKeysRef.forceActiveFocus()
       else if (sv === "search") searchSheet.searchKeysRef.forceActiveFocus()
       else if (sv === "checkin") checkinSheet.checkinKeysRef.forceActiveFocus()
+      else if (sv === "theme") themeSheet.themeKeysRef.forceActiveFocus()
       else settingsSheet.focusActive()
     } else if (v === "dash") (root.dashWhenFor ? dash.dashWhenFieldRef : dash.dashKeysRef).forceActiveFocus()
     else if (root.searchOpen) searchField.forceActiveFocus()
@@ -4504,7 +4600,8 @@ Item {
     if (v === "dash") return dash
     if (v === "keys") return keysSheet
     if (v === "settings") return root.settingsView === "model" ? modelSheet : root.settingsView === "fallback" ? fallbackSheet : root.settingsView === "notes" ? notesSheet : root.settingsView === "notebook" ? notebookSheet : root.settingsView === "autonomy" ? autonomySheet
-      : root.settingsView === "search" ? searchSheet : root.settingsView === "checkin" ? checkinSheet : settingsSheet
+      : root.settingsView === "search" ? searchSheet : root.settingsView === "checkin" ? checkinSheet
+      : root.settingsView === "theme" ? themeSheet : settingsSheet
     return sheet
   }
 
@@ -4568,6 +4665,84 @@ Item {
     root.used("pointer", cur.pointer)
   }
 
+  // The theme, off Omarchy (Settings → Theme, 2026-11-29; themes/README.md).
+  // On a Mac, Windows or another Linux desktop the host's palette
+  // (shim/qs/Commons/Color.qml) draws the theme it is told: the one kept
+  // (`theme` in settings.json; config.json's, by hand; else Longhand's
+  // own), or, while Settings' list is walked, the one the list is on, so
+  // each is seen on the page itself before it is kept. Enter or a click
+  // keeps it; Esc, or leaving the list any other way, goes back to the one
+  // kept. Omarchy's shell has no `useTheme`: there the page is Omarchy's
+  // theme, and Settings only says so.
+  readonly property bool themesHere: typeof Commons.Color.useTheme === "function"
+  readonly property var themeList: root.themesHere ? Commons.Color.themes : []
+  // Omarchy's colors.toml, where one is on this machine: it wins (Settings says so).
+  readonly property string themeFile: root.themesHere ? String(Commons.Color.themeFile || "") : ""
+  function themeAt(id) {
+    for (var i = 0; i < root.themeList.length; i++) if (root.themeList[i].id === id) return i
+    return -1
+  }
+  readonly property string themeKept: {
+    var t = root.settingsData.theme || (svc.config && svc.config.theme) || ""
+    return root.themeAt(t) >= 0 ? t : "longhand"
+  }
+  property string themeTrying: ""      // the theme the list is on, shown and not kept
+  readonly property string themeShown: root.themeTrying !== "" ? root.themeTrying : root.themeKept
+  onThemeShownChanged: if (root.themesHere) Commons.Color.useTheme(root.themeShown)
+  property int themeFocus: 0
+  function themeNameOf(id) { var i = root.themeAt(id); return i >= 0 ? root.themeList[i].name : "Longhand" }
+  // What a theme does with the system's light and dark, in the system's word for it.
+  function sayModes(t) {
+    if (!t) return ""
+    var sys = root.onMac ? "macOS" : root.onWindows ? "Windows" : "your desktop"
+    if (t.id === "system") return sys + "'s own colours and accent, light or dark as it is"
+    var how = t.light && t.dark ? "light and dark, as " + sys + " is" : t.dark ? "dark only" : "light only"
+    return t.own ? how + " · yours" : how
+  }
+  function openTheme() {
+    if (root.themesHere) Commons.Color.reloadThemes()
+    root.settingsView = "theme"
+    root.themeTrying = ""
+    root.themeFocus = Math.max(0, root.themeAt(root.themeKept))
+    root.used("theme")
+    Qt.callLater(themeSheet.themeKeysRef.forceActiveFocus)
+  }
+  function tryTheme(i) {
+    if (i < 0 || i >= root.themeList.length) return
+    root.themeFocus = i
+    var id = root.themeList[i].id
+    root.themeTrying = id === root.themeKept ? "" : id
+  }
+  function keepTheme(i) {
+    if (i !== undefined) root.tryTheme(i)
+    var id = root.themeShown
+    root.themeTrying = ""
+    if (id !== root.themeKept || root.readSettings().theme !== id) {
+      var cur = root.readSettings()
+      cur.theme = id
+      root.saveSettings(cur)
+      root.used("theme", id)
+    }
+    root.closeTheme()
+  }
+  function closeTheme() {
+    root.themeTrying = ""
+    root.closeNotebook()               // to Settings' list
+  }
+  function themeKey(event) {
+    if (root.anywhereKey(event)) return true
+    var seq = Sc.fromEvent(event)
+    if (seq === "Esc") { root.closeTheme(); return true }
+    var to = root.listStep(seq, root.themeFocus, 0, Math.max(0, root.themeList.length - 1), null, 4)
+    if (to !== -2) { root.tryTheme(to); return true }
+    if (Sc.hit(event, "keysHere")) { root.toggleKeys(); return true }
+    if (seq === "Enter" || seq === "Space") { root.keepTheme(); return true }
+    return false
+  }
+  // Settings closed, or another of its views opened, with a theme only
+  // tried: the one kept again.
+  onSettingsOpenChanged: if (!root.settingsOpen) root.themeTrying = ""
+
   // The agent's pane, all of it: the room it was in and the day's.
   function closeRight() {
     var was = root.here
@@ -4618,6 +4793,7 @@ Item {
       if (root.settingsOpen) root.toggleSettings()
     }
     if (root.switcherOpen) root.switcherDone()
+    root.whatsNewOpen = false
     root.leftLine(root.lastLine)
     root.flush()
     pdfPane.keep()
@@ -5437,6 +5613,7 @@ Item {
     root.settingsFinding = false
     root.settingsAgentRead = false
     root.settingsQuiet = !!quiet
+    root.settingsWant = -1
     if (settingsSheet.findFieldRef.text !== "") settingsSheet.findFieldRef.text = ""
     if (root.settingsOpen) {
       root.used("settings")
@@ -5490,10 +5667,12 @@ Item {
     { id: "calendars", title: "Calendars", about: "Classes are matched to your projects by their course code, for the sidebar's next session. Each calendar is fetched when the page or the sidebar opens, at most once an hour; the addresses stay on this machine." },
     { id: "agent", title: "The agent", about: "Who answers when you ask, and what it knows, may do and may search. Nothing here is done for you unasked." },
     { id: "keys", title: "Keys", about: "Every key the page answers to, each one yours to move." },
+    { id: "updates", title: "Updates", about: "Which Longhand this is, and the daily look for a newer one." },
     { id: "advanced", title: "Advanced", about: "Rarer settings, and the files behind all of these." }
   ]
   readonly property var settingsMeta: ({
     calendar: { sec: "calendars", label: "Calendar", words: "calendar timetable classes ical" },
+    theme: { sec: "general", label: "Theme", words: "theme colours colors dark light appearance look" },
     sound: { sec: "general", label: "Tick sound", words: "sound tick audio click checkbox noise" },
     pointer: { sec: "general", label: "The pointer follows the keys", words: "mouse cursor pointer follow" },
     weekStart: { sec: "general", label: "Weeks start on", words: "calendar week monday sunday saturday first day" },
@@ -5515,15 +5694,17 @@ Item {
     search: { sec: "agent", label: "What it may search", words: "search folders horizon privacy private" },
     checkin: { sec: "agent", label: "Weekly check-in", words: "checkin check-in feedback week feel" },
     review: { sec: "agent", label: "Weekly review", words: "review week evals improvement" },
+    version: { sec: "updates", label: "This Longhand", words: "version update release new what's whats new about" },
+    updateCheck: { sec: "updates", label: "Look for a new version daily", words: "update check daily github new version automatic" },
     keys: { sec: "keys", label: "Every key", words: "keys shortcuts keyboard bindings remap change hotkey cheat sheet hyprland" },
     languages: { sec: "advanced", label: "Languages you write in", words: "languages language english german stats detection" },
     shareProposals: { sec: "advanced", label: "Proposals on every machine", words: "proposals sync share machines vault" },
     files: { sec: "advanced", label: "The files behind these", words: "config json settings file edit advanced folder" }
   })
-  readonly property var settingsKinds: ["sound", "pointer", "weekStart", "zoom", "font", "codeFont",
+  readonly property var settingsKinds: ["theme", "sound", "pointer", "weekStart", "zoom", "font", "codeFont",
     "notes", "inbox", "inboxDir", "exportAuthor", "exportLook", "exportDir", "field",
     "model", "effort", "fallback", "notebook", "autonomy", "search", "checkin", "review", "keys",
-    "languages", "shareProposals", "files"]
+    "version", "updateCheck", "languages", "shareProposals", "files"]
   // The rows that type: the keys go to their field while one is picked.
   readonly property var settingsTextKinds: ["field", "exportAuthor", "languages"]
   readonly property int calendarCount: root.settingsState && root.settingsState.configured ? root.settingsState.calendars.length : 0
@@ -5605,6 +5786,7 @@ Item {
   readonly property string settingsSection: {
     var v = root.settingsView
     if (v === "notes") return "notes"
+    if (v === "theme") return "general"
     if (v !== "main") return "agent"
     var m = root.settingsMeta[root.settingsPicked()]
     return m ? m.sec : "general"
@@ -5655,7 +5837,10 @@ Item {
     if (root.settingsOpen) root.settingsLastSection = root.settingsSection
     root.settingsReadAgent()
   }
-  onSettingsViewChanged: root.settingsReadAgent()
+  onSettingsViewChanged: {
+    if (root.settingsView !== "theme") root.themeTrying = ""
+    root.settingsReadAgent()
+  }
   // What the agent's rows say, read once its section (or the find box, or
   // Advanced, which says how its evals went) is first looked at: opening
   // Settings on General asks the runner nothing but the calendars.
@@ -5707,8 +5892,11 @@ Item {
     else if (kind === "search") root.openSearchFolders()
     else if (kind === "checkin") root.openCheckin(false)
     else if (kind === "review") root.openReview()
+    else if (kind === "theme") { if (root.themesHere) root.openTheme(); else root.showHint("the page follows Omarchy's theme: change it there") }
     else if (kind === "sound") root.toggleTickSound()
     else if (kind === "pointer") root.cyclePointer()
+    else if (kind === "version") root.showWhatsNew(updater.newer ? "release" : "installed")
+    else if (kind === "updateCheck") root.toggleUpdateCheck()
     else if (kind === "weekStart") root.stepWeekStart(1, true)
     else if (kind === "zoom") root.setZoom(1)
     else if (kind === "font" || kind === "codeFont") root.openFontPick(kind)
@@ -6045,6 +6233,7 @@ Item {
     if ((seq === "Left" || seq === "Right") && root.stepSetting(kind, seq === "Left" ? -1 : 1)) return true
     // Backspace on a face: back to the page's own.
     if ((kind === "font" || kind === "codeFont") && Sc.hit(event, "settingsForget")) { root.setFont(kind, ""); return true }
+    if ((kind === "version" || kind === "updateCheck") && Sc.hit(event, "settingsFetch")) { root.lookForUpdate(); return true }
     if (Sc.hit(event, "settingsChange")) { root.changeSetting(kind); return true }
     return false
   }
@@ -6852,8 +7041,8 @@ Item {
     var list = root.calendarList()
     if (i < 0 || i >= list.length) return
     var gone = list.splice(i, 1)[0]
+    // The last one gone: the field, once the runner has no calendar (settingsProc).
     if (list.length > 0) root.settingsFocus = Math.max(0, Math.min(i, list.length - 1))
-    else root.settingsWant = 0                 // the field, once the runner has no calendar
     root.writeCalendars(list, [])
     root.settingsNote = "removed “" + gone.name + "”" + (list.length === 0 ? ": the sidebar goes back to the sessions in your project notes" : "")
     root.used("calendar", "removed")
@@ -10718,9 +10907,26 @@ Item {
 
   function scheduleCheck() { checkTimer.restart() }
 
+  // What another machine changed comes through the vault (the deadline and
+  // proposal logs, other days' notes) while the page stays open: a window
+  // on a Mac or Windows is kept for days, and until 2026-11-30 it only
+  // looked again when a note was loaded or edited, so a deadline made on
+  // xmg never showed on the Mac. Now also when the window comes to the
+  // front and every few minutes while the page is showing — at most once
+  // a half-minute, and never over a check already under way.
+  property double checkedAt: 0
+  function lookAgain() {
+    if (!svc.ready || !root.dayNote || Date.now() - root.checkedAt < 30000) return
+    root.startCheck()
+    if (root.dashOpen) { root.refreshTasks(); root.refreshProposals() }
+  }
+  onWindowActiveChanged: if (root.windowActive) root.lookAgain()
+  Timer { interval: 300000; repeat: true; running: root.showing; onTriggered: root.lookAgain() }
+
   function startCheck() {
     checkTimer.stop()
     if (!root.dayNote) return
+    root.checkedAt = Date.now()
     root.checkWanted = true
     root.flush()
     root.runCheck()
@@ -11823,6 +12029,9 @@ Item {
   // before the pointer follows, so it moves once.
   Timer { id: warpTimer; interval: 40; onTriggered: root.warpNow() }
 
+  // Which Longhand this is, and whether a newer one is out (Updates.qml).
+  Updates { id: updater; svc: svc; onStatusRead: root.updatesRead() }
+
   // The weekly review of the agent (docs/agent.md, the improvement loop):
   // written when the page opens and a week has passed, said once.
   Process {
@@ -12279,8 +12488,10 @@ Item {
         // and one removed gives way to the one before it or the field.
         var before = root.settingsPicked()
         try { root.settingsState = JSON.parse(text) } catch (e) { root.settingsNote = "the runner did not answer" }
-        if (root.settingsWant >= 0) {
-          root.settingsFocus = root.calendarCount > 0 ? Math.min(root.settingsWant, root.calendarCount - 1) : root.settingsAt("field")
+        // (A read asked before the calendar was added can land first,
+        // without it: the one wanted waits for a read that has it.)
+        if (root.settingsWant >= 0 && root.settingsWant < root.calendarCount) {
+          root.settingsFocus = root.settingsWant
           root.settingsWant = -1
         } else if (before !== "calendar") root.settingsFocus = root.settingsAt(before)
         else if (root.settingsFocus >= root.calendarCount) root.settingsFocus = root.calendarCount > 0 ? root.calendarCount - 1 : root.settingsAt("field")
@@ -12558,6 +12769,10 @@ Item {
     // What the agent may search: Settings' fourth view. (SearchSheet.qml)
     SearchSheet { id: searchSheet; page: root }
 
+    // The themes, off Omarchy: Settings' list of them, each shown as it
+    // is reached. (ThemeSheet.qml)
+    ThemeSheet { id: themeSheet; page: root }
+
     // The keys sheet (Ctrl+/, or "keys" at the sidebar's foot): every key the page
     // answers to, under where it works, each one movable. A list, so it
     // takes the dashboard's shape rather than the note's measure. (KeysSheet.qml)
@@ -12574,6 +12789,16 @@ Item {
       z: 89
       visible: root.switcherOpen
       onPressed: function (mouse) { mouse.accepted = false; root.closeSwitcher() }
+    }
+
+    // What's new, and the update: a card over the middle, as the switcher
+    // is; a press outside it closes it. (WhatsNewSheet.qml)
+    WhatsNewSheet { id: whatsNewCard; page: root }
+    MouseArea {
+      anchors.fill: parent
+      z: 89
+      visible: root.whatsNewOpen
+      onPressed: function (mouse) { mouse.accepted = false; root.closeWhatsNew() }
     }
 
     BorderSurface {
@@ -13163,11 +13388,21 @@ Item {
           }
         }
 
+        // A newer Longhand, in a quiet line under the date (UpdateLine.qml).
+        UpdateLine {
+          id: updateLine
+          page: root
+          anchors.top: header.bottom
+          anchors.topMargin: visible ? root.sp(14) : 0
+          anchors.left: parent.left
+          anchors.right: parent.right
+        }
+
         // The search line: only there while searching.
         Item {
           id: searchBar
           visible: root.searchOpen
-          anchors.top: header.bottom
+          anchors.top: updateLine.bottom
           anchors.topMargin: root.searchOpen ? root.sp(16) : 0
           anchors.left: parent.left
           anchors.right: parent.right

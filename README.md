@@ -18,7 +18,7 @@ when you ask.
 
 | Part | What it does |
 |------|--------------|
-| **The page** (`plugin-page/`) | Today's note as a full-screen overlay or a window, drawn in the Omarchy theme or the system's colours: headings, checkboxes, emphasis, private callouts. Month calendar and your projects in a sidebar. |
+| **The page** (`plugin-page/`) | Today's note as a full-screen overlay or a window, drawn in the Omarchy theme, or off Omarchy in a theme picked in Settings ([`themes/`](themes/README.md)): headings, checkboxes, emphasis, private callouts. Month calendar and your projects in a sidebar. |
 | **The agent** (`agent/longhand-agent`) | `Ctrl+Enter` sends the block you are in; the reply and the conversation appear beside it. Tool-less, sandboxed opencode, with a cost ledger. |
 | **Deadlines in the notes** | Write `- [ ] essay draft #course due fri 17:00` and the line becomes a deadline, still readable in Obsidian. |
 | **The dashboard** (`Ctrl+T`) | Every open task and deadline across all your notes: by day (the day you work on it, else its deadline), by kind, or by course. |
@@ -185,6 +185,43 @@ the one line made, with its size, about 700 MB with Qt, and the line that
 removes it; from a terminal it asks whether to remove it now, No unless
 you say y, and `--yes` never does), and the copies of `shell.json` it kept.
 
+### Updates
+
+Longhand says when a new version is out, and what changed:
+
+- **The line under the date.** "Longhand v0.2.0 is out · what's new ·
+  update · not now". *What's new* (Ctrl+Shift+N) shows the release's notes
+  before anything changes; *update* (Enter there) runs `longhand update`
+  for you, in a process of its own: on macOS, Windows and other Linux
+  desktops Longhand quits for it (what you typed is saved first) and opens
+  again when it is done; on Omarchy nothing quits and the page reloads by
+  itself. If it does not end well, the line says so and where its log is
+  (`~/.local/state/longhand/update-app.log`). *Not now* puts the line away
+  until the next version. In the menu bar or tray: About Longhand (with
+  the version), Check for Updates…, and Update to v0.2.0… while one is out
+  (on a Mac, About and Check for Updates… in the app menu too).
+- **What's new, once.** The first time the page opens after an update, a
+  small card shows what is new in that version, from
+  [CHANGELOG.md](CHANGELOG.md) (written for people, not for developers);
+  Esc or a click outside closes it.
+- **Which version you have**: Settings → Updates, About Longhand, or
+  `longhand version` in a terminal.
+
+**What the check sends.** Once a day at most, Longhand asks GitHub for its
+newest release: one GET of
+`https://api.github.com/repos/pedrosekine/longhand/releases/latest` (the
+address the one-line install uses), with a User-Agent of "Longhand" and
+nothing else, no version, name or identifier of yours. A failure is
+silent and waits for the next day. What it answered is kept in
+`~/.local/state/longhand/updates.json`. Settings → Updates turns the daily
+look off (`"updateCheck": false` in `~/.config/longhand/settings.json`);
+*look now* and Check for Updates… still ask when you do.
+
+In a git clone the version is `git describe --tags` (v0.1.0-12-gabc1234:
+twelve commits past v0.1.0), and it is compared by its newest tag: a
+clone ahead of the release is not told about it, and is told of the next
+one (its update is `git pull --ff-only`, as `longhand update` does).
+
 Upgrading from **omarchy-student** (Longhand's name until 2026-10-16):
 `tools/migrate-to-longhand` says what it would move, then
 `tools/migrate-to-longhand --apply` and `omarchy restart shell`. It moves
@@ -209,7 +246,11 @@ Omarchy theme: the four heading levels are four kinds of thing — H1 the
 theme's own chroma, H2 that colour halfway to the text, H3 the prose, H4 the
 quiet grey — with highlights, selection and checkboxes from the theme's
 palette, greys only where they stay readable, and body text at the contrast
-the theme chose.
+the theme chose. Off Omarchy (macOS, Windows, other Linux desktops) the
+theme is picked in Settings → Theme, each one shown on the page as the list
+reaches it: Longhand's own (the default), the system's colours, or one of
+seven well-known palettes, each following the system's light and dark
+([themes/README.md](themes/README.md)).
 `Ctrl+B` and `Ctrl+I` wrap the selection — or the word the cursor is in,
 without its punctuation — in
 `**` and `*`, `` Ctrl+` `` in backticks, `Ctrl+Shift+S` in `~~`; the same keys

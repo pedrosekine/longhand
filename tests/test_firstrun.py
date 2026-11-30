@@ -117,6 +117,8 @@ def main() -> int:
     (home / "Longhand").mkdir()
     (home / "Longhand" / "x.md").write_text("mine")
     check(firstrun.new_folder(env) == (home / "Longhand 2").as_posix(), "…and ~/Longhand 2 when that one holds something")
+    (home / "Longhand 2").write_text("a file, not a folder")
+    check(firstrun.new_folder(env) == (home / "Longhand 3").as_posix(), "…and past a file of the name, never stopped by it")
 
     # --- models
     bindir = tmp / "bin"

@@ -1,0 +1,89 @@
+# Themes, off Omarchy
+
+On Omarchy the page is drawn in Omarchy's theme, read from
+`~/.local/state/omarchy/current/theme/colors.toml`, and changes when it does.
+On macOS, Windows and other Linux desktops there is no such file: the host
+(`windows/`) stands in for it, and since 2026-11-29 it says the colors.toml of
+the theme picked in **Settings → Theme** (`windows/themes.py`), in its light
+or its dark as the system's appearance is, followed live.
+
+| Theme | Light | Dark | From |
+| --- | --- | --- | --- |
+| **Longhand** (the default) | paper | ink | Longhand's own |
+| **System** | the system's | the system's | macOS's or Windows' colours and accent (`macos/palette.py`, `windows/palette.py`), as before themes |
+| Catppuccin | Latte | Mocha | MIT |
+| Rosé Pine | Dawn | Main | MIT |
+| Gruvbox | light | dark | MIT |
+| Tokyo Night | Light | Night | MIT |
+| Everforest | light | dark | MIT |
+| Kanagawa | Lotus | Wave | MIT |
+| Nord | — | dark only | MIT |
+
+Sources, licences and notices: [NOTICES.md](NOTICES.md).
+
+## The files
+
+Each theme is a folder, `light.toml` and `dark.toml` in it, or one of the two
+for a theme that is only dark or only light (it is drawn so whatever the
+system's appearance, and the list says so). Each is an Omarchy colors.toml:
+the same keys, read by the same reader (`plugin-page/ThemeColors.qml`), so an
+Omarchy theme's file could stand in for one as it is:
+
+| Key | What the page does with it |
+| --- | --- |
+| `background`, `foreground` | the paper and the ink |
+| `accent` | H1 (the heading ladder starts from it: H2 halfway to the ink), bullets, what the pointer is over, the seal when lit |
+| `dark_background` | the sunk paper: private notes, tips, code. A shade darker than the paper |
+| `dark_foreground`, `muted` | faint words (hints, what is at rest), the first of them that reads at 4.5:1 |
+| `light_foreground` | secondary words (dates, done items), a step above faint |
+| `selection` | behind selected words, opaque |
+| `red` | what is late, the urgent colour |
+| `yellow`, `orange` | a search match (30% under the words), the current one (55%) |
+| `green` | a tick |
+| `blue` | links |
+| `magenta` | the lock on private things |
+| `cyan` | a heading's colour where the accent has none to lend |
+| `name` | the name in the list (not a colour; Omarchy's files have none, and the folder's name stands in) |
+
+`tests/test_themes.py` holds every shipped theme, light and dark, to what the
+page needs: the ink at 4.5:1 on both papers (Longhand's at 7:1), the
+colours set as words at 4.5:1 as the file gives them, H1 plainly coloured and
+not the colour of what is late, the words over a search match, the current
+one and the selection at 4.5:1 with each still to be seen. Where an author's
+colour did not reach that, the file says what it was, what it is and why
+(`# Changed for the page`): moved along the line the page itself would move it
+(`ThemeColors.toward`), or, for the search marks, the same hue made lighter or
+darker until the words over it read.
+
+## Longhand's own
+
+The launcher's seal is cream on a charcoal tile (`#f2efe8` on `#26262b`,
+`launcher/longhand.svg`). Longhand's theme is that icon as paper: in the light,
+the cream is the paper and the charcoal the ink; in the dark, the tile is the
+paper and the seal's cream the ink. So the page, the seal (in the accent when
+lit) and the icon in the theme's colours (`tools/theme_icon.py`, the tray's)
+are one thing. The accent is a rubric, the warm red-brown scribes set headings
+in; red, for what is late, is a cooler crimson (a rose in the dark), so a late
+deadline never reads as a heading.
+
+## Your own
+
+A folder in `~/.config/longhand/themes/` (`$XDG_CONFIG_HOME/longhand/themes/`)
+is in the list after the shipped ones: a `light.toml` and a `dark.toml`, or an
+Omarchy theme's `colors.toml` as it is (light or dark by its paper). One named
+as a shipped theme (`gruvbox/`) is used in its place. They are read when
+Settings opens the list; nothing holds them to the page's contrast but you.
+
+## What follows the theme
+
+On the host, the shell's palette (`windows/shim/qs/Commons/Color.qml`) draws
+with the theme, so everything drawn from it follows: the page and its sheets,
+the chat pane, the window's title bar (`macos/cocoa.py`, `windows/dwm.py`
+blend it into the paper), the timer's and the deadlines' popups, the tray's
+icons and the seal in it, and the PDF export's theme look (`agent/export.py`).
+A real colors.toml at Omarchy's path still wins over all of it, as it did over
+the system's colours, and Settings says so.
+
+The pick is `theme` in `settings.json`, which the Settings sheet writes; a
+`"theme"` in `config.json`, set by hand, is read when settings.json has none.
+No `theme` at all is Longhand's.

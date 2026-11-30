@@ -25,12 +25,24 @@ import "Shortcuts.js" as Sc
 //
 // Keys: ↑↓ choose, Enter takes it, R looks again (a program installed or
 // signed in meanwhile), Esc a step back (and away from the first); C on
-// a program's install line copies it.
+// a program's install line copies it; S is "Not now" on the model's
+// question.
 // In the path: Tab completes it, Ctrl+B opens the system's folder picker
 // (a Mac and Windows), and Enter has `setup check` look at it before going
 // on. While a sign-in runs, Esc stops it. On a first run only the window's
 // own keys reach the page (Page.qml, setupKey): a pane opened over a page
 // with no notes yet had nothing to show (2026-11-29, the onboarding pass).
+//
+// The mouse's way (2026-11-29, the buttons pass: on a Mac nobody found
+// Esc): buttons under the list, each with its key on it, so the hand
+// learns the key. Back on every step but the first; Not now where a step
+// can be left unanswered (the model, Hyprland's keys), in place of the
+// list's last row; Continue only where a path is typed, Try again on an
+// error, Stop waiting while a sign-in runs. A choice step has no Next: a
+// row clicked is the step forward. The buttons stay in reach at any size:
+// the list scrolls above them. Obsidian's daily notes keep their two rows
+// and no Not now: "Leave Obsidian as it is" is that, and the safe answer
+// Enter takes.
 //
 // opencode signed in with no model of its own (its opencode.json names
 // none, as after `opencode auth login`): taking it asks which of its models
@@ -64,6 +76,11 @@ FocusScope {
   property bool writingConfig: false
   visible: shown
   focus: visible
+  // Over the note's own Flickable, which Page.qml lays after this sheet in
+  // the note's place and keeps shown under it: its MouseArea took a click
+  // on the right half of the sheet, so a button there (Continue, Not now,
+  // Try again) did nothing (2026-11-29, the buttons pass).
+  z: 1
   // The system's folder picker (`setup pick`): on a Mac and on Windows,
   // and on a Linux desktop with kdialog or zenity (2026-11-29); its name
   // as `setup detect` says it. Never under Omarchy's shell.
@@ -86,6 +103,10 @@ FocusScope {
   property string signing: ""           // the route whose sign-in runs: codex, claude or opencode
   property var matches: []              // Tab in the path: the folders it could go on to
   property alias pathText: pathField.text
+  // Where the keys are (tests/page: a button's click leaves them there).
+  readonly property bool pathFocus: pathField.activeFocus
+  readonly property bool listFocus: keys.activeFocus
+  readonly property bool filterFocus: filterField.activeFocus
   property string errorFrom: ""         // the step Esc goes back to from an error ("detect": none, look again)
   property bool been: false             // Longhand has written in the folder chosen before
   property var checked: null            // `setup check` of the path typed
@@ -152,12 +173,12 @@ FocusScope {
   }
 
   // The model question starts on the first program ready to answer (signed
-  // in), never on one whose Enter opens a sign-in; with none, on "Not now".
+  // in), never on one whose Enter opens a sign-in; with none, on no row
+  // (-1: Enter does nothing, ↓ the first), "Not now" being a button now.
   function readyPick() {
     var o = setup.options
     for (var i = 0; i < o.length; i++) if (o[i].key === "model" && o[i].m.signedIn !== false) return i
-    for (var j = 0; j < o.length; j++) if (o[j].key === "none") return j
-    return 0
+    return -1
   }
   // The row a step starts on: the first, but on a first run's model
   // question the first ready one.
@@ -248,8 +269,9 @@ FocusScope {
       out.push({ key: "new", title: "A new notes folder", detail: f ? setup.tilde(f.newFolder) : "~/Longhand" })
       out.push({ key: "path", title: "Another folder", detail: "type its path" })
     } else if (setup.step === "missing") {
+      // "Another folder" (type its path again) was Back by another name:
+      // the button says it now.
       out.push({ key: "make", title: "Make the folder", detail: "" })
-      out.push({ key: "other", title: "Another folder", detail: "type its path again" })
     } else if (setup.step === "daily") {
       // Obsidian left as it is comes first: another program's settings
       // change only when asked (2026-11-29, the sheet looked at).
@@ -276,13 +298,15 @@ FocusScope {
                         : "not signed in yet: Enter signs in, in your browser")
                      : "ready" })
       }
-      out.push(setup.fallbackOnly
-        ? { key: "none", current: now === "none", title: "No fallback",
-            detail: now === "none" ? "none now: a pass the model cannot answer waits for it" : "a pass the model cannot answer waits for it" }
-        : setup.modelOnly
-        ? { key: "none", current: now === "none", title: "No model",
-            detail: now === "none" ? "the agent is off now; the page works without it" : "the page works without it; the agent is off until you choose one again" }
-        : { key: "none", title: "Not now", detail: "the page works without it; Settings turns the agent on later" })
+      // From Settings "No model" (or "No fallback") is an answer, kept as a
+      // row; on a first run it is the Not now button (`skip`), not the
+      // list's last row.
+      if (setup.fallbackOnly)
+        out.push({ key: "none", current: now === "none", title: "No fallback",
+                   detail: now === "none" ? "none now: a pass the model cannot answer waits for it" : "a pass the model cannot answer waits for it" })
+      else if (setup.modelOnly)
+        out.push({ key: "none", current: now === "none", title: "No model",
+                   detail: now === "none" ? "the agent is off now; the page works without it" : "the page works without it; the agent is off until you choose one again" })
       // The programs not installed, each with the line that installs it
       // here: picked as the rows are, Enter or C copies the line.
       var miss = setup.missing
@@ -310,7 +334,6 @@ FocusScope {
                    + ", and the timer's and the deadlines' keys. Written to ~/.config/hypr/longhand.lua, loaded by one line"
                    + " added to bindings.lua (backed up first)"
                    + (hk && hk.lines > 0 ? "; your own lines for them are commented out, not deleted" : "") })
-      out.push({ key: "later", title: "Later (" + Sc.label("keys") + " → last row)", detail: "the keys sheet's last row adds them any time" })
     }
     return out
   }
@@ -378,7 +401,8 @@ FocusScope {
     }
     if (setup.step === "keys") {
       if (setup.binding) return "Writing the keys, and reloading Hyprland…"
-      return ""
+      // What the list's "Later" row said, now that Not now is a button.
+      return "Not now: the keys sheet's last row (" + Sc.label("keys") + ") adds them any time."
     }
     if (setup.step === "error") return setup.error
     return ""
@@ -662,6 +686,38 @@ FocusScope {
     writeProc.running = true
   }
 
+  // An error's Enter, and its Try again: what failed, once more.
+  function retry() {
+    if (setup.step !== "error") return
+    if (setup.errorFrom === "detect") { setup.step = setup.modelOnly ? "agent" : "notes"; setup.pick = 0; setup.detect() }
+    else if (setup.modelOnly) setup.setModel()
+    else if (setup.notesOnly && setup.notes) setup.setVault()
+    else if (setup.notes) setup.write()
+    else { setup.step = "notes"; setup.pick = 0; setup.detect() }
+  }
+
+  // The buttons (the buttons pass, 2026-11-29): which this step shows.
+  // Back on every step but a first run's first (where Esc closes only the
+  // overlay); never once the config is written (the keys' question), nor
+  // while a sign-in runs (Stop waiting is its Esc).
+  readonly property bool canBack: setup.signing === "" && setup.step !== "writing" && setup.step !== "keys"
+    && !(setup.step === "notes" && !setup.later)
+  // Not now: the model on a first run, and Hyprland's keys (Esc there,
+  // the config being written already: nothing to go back to).
+  readonly property bool canSkip: !setup.later && setup.signing === "" && (setup.step === "agent" || setup.step === "keys")
+  function skip() {
+    if (setup.step === "agent") setup.choose("none")
+    else if (setup.step === "keys" && !setup.binding) setup.keysLater()
+  }
+  // Each button's action, by its name: a click, and tests/page.
+  function press(name) {
+    if (name === "back") setup.back()
+    else if (name === "skip") setup.skip()
+    else if (name === "continue") setup.takePath()
+    else if (name === "retry") setup.retry()
+    else if (name === "stop") setup.stopSignIn()
+  }
+
   // The path's own keys; the rest are the field's.
   function pathKey(event) {
     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { setup.takePath(); return true }
@@ -688,7 +744,7 @@ FocusScope {
     if (setup.step === "writing" || setup.signing !== "" || setup.checking || setup.binding) return event.key === Qt.Key_Escape
     var n = setup.options.length
     if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab) { if (n) setup.pick = (setup.pick + 1) % n; return true }
-    if (event.key === Qt.Key_Up || event.key === Qt.Key_Backtab) { if (n) setup.pick = (setup.pick + n - 1) % n; return true }
+    if (event.key === Qt.Key_Up || event.key === Qt.Key_Backtab) { if (n) setup.pick = setup.pick < 0 ? n - 1 : (setup.pick + n - 1) % n; return true }
     // opencode's models can be a hundred: a page of them at a time, or the ends.
     if (setup.step === "models" && n) {
       var pageRows = Math.max(1, Math.floor(flick.height / Math.max(1, page.sp(36))))
@@ -698,17 +754,16 @@ FocusScope {
       if (event.key === Qt.Key_End) { setup.pick = n - 1; return true }
     }
     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-      if (setup.step === "error") {
-        if (setup.errorFrom === "detect") { setup.step = setup.modelOnly ? "agent" : "notes"; setup.pick = 0; setup.detect() }
-        else if (setup.modelOnly) setup.setModel()
-        else if (setup.notesOnly && setup.notes) setup.setVault()
-        else if (setup.notes) setup.write()
-        else { setup.step = "notes"; setup.pick = 0; setup.detect() }
-        return true
-      }
+      if (setup.step === "error") { setup.retry(); return true }
       setup.take(setup.pick); return true
     }
     if (event.key === Qt.Key_Escape) { setup.back(); return true }
+    // S: Not now, as its button says.
+    if (event.key === Qt.Key_S && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+        && setup.canSkip && setup.step === "agent") {
+      setup.skip()
+      return true
+    }
     // R: look again, for a program installed or signed in meanwhile.
     if (event.key === Qt.Key_R && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
         && (setup.step === "notes" || setup.step === "agent")) {
@@ -755,7 +810,7 @@ FocusScope {
         setup.detecting = false
         setup.found = { vaults: [], models: [], newFolder: "" }
         setup.fail("Longhand's commands were not found (" + svc.runner + "). Run tools/install from Longhand's folder, "
-          + "then Enter looks again.", "detect")
+          + "then try again.", "detect")
       }
     }
   }
@@ -820,8 +875,7 @@ FocusScope {
     onExited: function (code) {
       if (code === 0) { svc.reloadConfig(); setup.done(); return }
       var said = modelErr.text.trim().split("\n").filter(function (l) { return l.indexOf("longhand-agent:") === 0 })
-      setup.fail((said.length ? said[said.length - 1].replace(/^longhand-agent:\s*/, "") : "the model could not be changed")
-        + ". Enter tries again, Esc goes back.", "agent")
+      setup.fail((said.length ? said[said.length - 1].replace(/^longhand-agent:\s*/, "") : "the model could not be changed") + ".", "agent")
     }
   }
 
@@ -831,8 +885,7 @@ FocusScope {
     onExited: function (code) {
       if (code === 0) { svc.reloadConfig(); setup.done(); return }
       var said = vaultErr.text.trim().split("\n").filter(function (l) { return l.indexOf("longhand-agent:") === 0 })
-      setup.fail((said.length ? said[said.length - 1].replace(/^longhand-agent:\s*/, "") : "the folder could not be changed")
-        + ". Enter tries again, Esc goes back.", "notes")
+      setup.fail((said.length ? said[said.length - 1].replace(/^longhand-agent:\s*/, "") : "the folder could not be changed") + ".", "notes")
     }
   }
 
@@ -877,8 +930,7 @@ FocusScope {
       }
       setup.writingConfig = false
       var said = writeErr.text.trim().split("\n").filter(function (l) { return l.indexOf("longhand-agent:") === 0 })
-      setup.fail((said.length ? said[said.length - 1].replace(/^longhand-agent:\s*/, "") : "the config could not be written")
-        + ". Enter tries again, Esc goes back.", "agent")
+      setup.fail((said.length ? said[said.length - 1].replace(/^longhand-agent:\s*/, "") : "the config could not be written") + ".", "agent")
     }
   }
 
@@ -909,6 +961,7 @@ FocusScope {
   // Flickable, the bar sat flush against the words (2026-11-29, the sheet
   // looked at). The fields' boxes start where the bar does.
   readonly property int inset: page.sp(10)
+  readonly property real colWidth: Math.max(0, Math.min(setup.width - setup.inset * 2, setup.later ? setup.width : Math.round(page.measure * 1.2)))
 
   TextMetrics {
     id: labelWidth
@@ -922,7 +975,12 @@ FocusScope {
     id: flick
     acceptedButtons: Qt.NoButton
     QC.ScrollBar.vertical: ScrollMark { page: setup.page }
-    anchors.fill: parent
+    anchors.top: parent.top
+    anchors.left: parent.left
+    anchors.right: parent.right
+    // As tall as what it holds, so the buttons sit just under the list;
+    // no taller than leaves them room, so they never scroll out of reach.
+    height: Math.max(0, Math.min(setup.height - foot.height, contentHeight))
     clip: true
     contentWidth: width
     contentHeight: col.implicitHeight + page.sp(16)
@@ -930,7 +988,7 @@ FocusScope {
 
     Column {
       id: col
-      width: Math.max(0, Math.min(flick.width - setup.inset * 2, setup.later ? flick.width : Math.round(page.measure * 1.2)))
+      width: setup.colWidth
       x: Math.round((flick.width - width) / 2)
       spacing: page.sp(10)
 
@@ -1178,21 +1236,187 @@ FocusScope {
         width: parent.width
         wrapMode: Text.WordWrap
         textFormat: Text.PlainText
-        text: setup.checking ? "" : setup.step === "path" ? "Tab completes it · Enter takes it · " + (setup.canPick ? Sc.label("setupPick") + " " + setup.pickerName + " · " : "") + "Esc back"
-          : setup.step === "error" ? "Enter tries again · Esc back"
-          : setup.signing !== "" ? "Esc stops waiting"
-          : setup.step === "writing" || setup.binding ? ""
-          : setup.step === "keys" ? choose + "Enter takes it · Esc later"
-          : setup.step === "models" ? (filterField.visible ? choose + "type to narrow · Enter takes it · Esc back"
-                                       : setup.ocModels ? "Enter takes it · Esc back" : "Esc back")
-          : picked && picked.key === "install" ? choose + "Enter or C copies it · R looks again · Esc back"
+        // Only the keys no button names (2026-11-29, the buttons pass):
+        // Back's Esc, Continue's and Try again's Enter, Not now's key and
+        // Stop waiting's Esc are on the buttons.
+        visible: text !== ""
+        text: setup.checking || setup.signing !== "" || setup.binding || setup.step === "writing" || setup.step === "error" ? ""
+          : setup.step === "path" ? "Tab completes it"
+          : setup.step === "keys" ? choose + "Enter takes it"
+          : setup.step === "models" ? (filterField.visible ? choose + "type to narrow · Enter takes it" : setup.ocModels ? "Enter takes it" : "")
+          : picked && picked.key === "install" ? choose + "Enter or C copies it · R looks again"
           : choose + "Enter takes it" + (setup.step === "notes" || setup.step === "agent" ? " · R looks again" : "")
-            + (setup.step === "notes" ? (page.overlayOpen ? " · Esc closes" : "") : " · Esc back")
+            + (setup.step === "notes" && !setup.later && page.overlayOpen ? " · Esc closes" : "")
         color: page.faint
         font.family: page.fontFamily
         font.styleName: page.fontStyle
         font.pixelSize: page.fs(Style.font.caption)
       }
     }
+  }
+
+  // The buttons (2026-11-29, the buttons pass): under the list, out of
+  // the Flickable, so a short window or a large zoom scrolls the list and
+  // never them ("Not now" was out of reach once, as the list's last row).
+  // Their boxes reach as far as the selection bar does, their words in
+  // line with the list's (the padding is `inset`). Back (or Stop waiting)
+  // on the left; the step's way on (Not now, Continue, Try again) on the
+  // right, or under Back when the two do not fit side by side. One of
+  // each side at most, placed by bindings, not a Row: a Row lays out on
+  // the next frame, and a click just after a step changed found Continue
+  // where it was not yet.
+  Item {
+    id: foot
+    readonly property real gap: page.sp(10)
+    readonly property real pad: page.sp(8)
+    readonly property real tall: backButton.implicitHeight
+    readonly property var onLeft: setup.buttons.indexOf("back") >= 0 ? backButton : setup.buttons.indexOf("stop") >= 0 ? stopButton : null
+    readonly property var onRight: setup.buttons.indexOf("skip") >= 0 ? skipButton : setup.buttons.indexOf("continue") >= 0 ? continueButton
+      : setup.buttons.indexOf("retry") >= 0 ? retryButton : null
+    readonly property bool fits: !onLeft || !onRight || onLeft.implicitWidth + onRight.implicitWidth + gap <= width
+    // From what the step shows, not the buttons' own `visible`, which is
+    // false while this is hidden: it was never shown.
+    visible: setup.buttons.length > 0
+    anchors.top: flick.bottom
+    x: Math.round((setup.width - setup.colWidth) / 2) - setup.inset
+    width: setup.colWidth + setup.inset * 2
+    height: visible ? pad + (fits ? tall : tall * 2 + gap) + pad : 0
+    readonly property real rightX: fits ? width - (onRight ? onRight.implicitWidth : 0) : 0
+    readonly property real rightY: pad + (fits ? 0 : tall + gap)
+
+    // A hairline over the buttons while the list runs on under them.
+    Rectangle {
+      visible: flick.contentHeight > flick.height + 1
+      width: parent.width
+      height: 1
+      color: Util.alpha(page.foreground, 0.09)
+    }
+    SheetButton {
+      id: backButton
+      objectName: "back"
+      host: setup.page
+      visible: foot.onLeft === backButton
+      y: foot.pad
+      on: !setup.checking && !setup.binding
+      label: "Back"
+      key: "Esc"
+      tip: setup.later && (setup.step === "notes" || setup.step === "agent") ? "Back to Settings" : ""
+      onHit: setup.press("back")
+    }
+    SheetButton {
+      id: stopButton
+      objectName: "stop"
+      host: setup.page
+      visible: foot.onLeft === stopButton
+      y: foot.pad
+      label: "Stop waiting"
+      key: "Esc"
+      onHit: setup.press("stop")
+    }
+    SheetButton {
+      id: skipButton
+      objectName: "skip"
+      host: setup.page
+      visible: foot.onRight === skipButton
+      x: foot.rightX
+      y: foot.rightY
+      on: !setup.binding
+      label: "Not now"
+      key: setup.step === "keys" ? "Esc" : "S"
+      tip: setup.step === "agent" ? "The page works without it; Settings turns the agent on later" : ""
+      onHit: setup.press("skip")
+    }
+    SheetButton {
+      id: continueButton
+      objectName: "continue"
+      host: setup.page
+      visible: foot.onRight === continueButton
+      x: foot.rightX
+      y: foot.rightY
+      primary: true
+      on: !setup.checking && pathField.text.trim() !== ""
+      label: setup.checking ? "Looking…" : "Continue"
+      key: "Enter"
+      onHit: setup.press("continue")
+    }
+    SheetButton {
+      id: retryButton
+      objectName: "retry"
+      host: setup.page
+      visible: foot.onRight === retryButton
+      x: foot.rightX
+      y: foot.rightY
+      primary: true
+      label: "Try again"
+      key: "Enter"
+      onHit: setup.press("retry")
+    }
+  }
+  // The button behind a name, for tests/page (`setupButtons`, a click).
+  function buttonItem(name) {
+    return name === "back" ? backButton : name === "stop" ? stopButton : name === "skip" ? skipButton
+      : name === "continue" ? continueButton : name === "retry" ? retryButton : null
+  }
+  readonly property var buttons: (setup.canBack ? ["back"] : []).concat(setup.signing !== "" ? ["stop"] : [],
+    setup.canSkip ? ["skip"] : [], setup.step === "path" ? ["continue"] : [], setup.step === "error" ? ["retry"] : [])
+
+  // One of the sheet's buttons: its words and its key on a cap (KeyCaps,
+  // as the margin's and the hints' keys are drawn), quiet as the page is;
+  // the primary one (the step's way on, where one is typed) in the
+  // accent. The hand's marks only while the hand is on the mouse
+  // (`handOn`), as the rows'. It never takes the keys: a click acts and
+  // the keys stay where they were (the list, or the path).
+  component SheetButton: Rectangle {
+    id: btn
+    required property Item host
+    property string label: ""
+    property string key: ""
+    property string tip: ""
+    property bool primary: false
+    property bool on: true
+    signal hit()
+    readonly property bool hot: on && area.containsMouse && host.handOn
+    readonly property color ink: primary ? host.accent : host.foreground
+    // The words and the cap by bindings, not a Row, for the same reason
+    // as the buttons' own places (foot).
+    implicitWidth: host.sp(10) + word.implicitWidth + (key !== "" ? host.sp(8) + caps.implicitWidth : 0) + host.sp(10)
+    implicitHeight: Math.max(word.implicitHeight + host.sp(10), host.sp(30))
+    width: implicitWidth
+    height: implicitHeight
+    radius: Style.cornerRadius
+    opacity: on ? 1 : 0.5
+    color: on && area.pressed ? Util.alpha(ink, primary ? 0.30 : 0.16)
+      : hot ? Util.alpha(ink, primary ? 0.22 : 0.08)
+      : primary ? Util.alpha(ink, 0.12) : "transparent"
+    border.width: 1
+    border.color: Util.alpha(ink, primary ? (hot ? 0.7 : 0.45) : (hot ? 0.32 : 0.18))
+    Text {
+      id: word
+      x: btn.host.sp(10)
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: btn.label
+      color: btn.primary ? btn.host.accent : btn.hot ? btn.host.foreground : btn.host.dim
+      font.family: btn.host.fontFamily
+      font.styleName: btn.host.fontStyle
+      font.pixelSize: btn.host.fs(Style.font.bodySmall)
+    }
+    KeyCaps {
+      id: caps
+      visible: btn.key !== ""
+      x: word.x + word.implicitWidth + btn.host.sp(8)
+      anchors.verticalCenter: parent.verticalCenter
+      page: btn.host
+      key: btn.key
+      size: btn.host.fs(Style.font.caption)
+    }
+    MouseArea {
+      id: area
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: btn.on ? Qt.PointingHandCursor : Qt.ArrowCursor
+      onClicked: if (btn.on) btn.hit()
+    }
+    Tip { host: btn.host; shown: area.containsMouse && btn.tip !== ""; text: btn.tip }
   }
 }

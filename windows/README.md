@@ -172,7 +172,10 @@ Windows whether the session may end, Longhand saves what is typed first
 (`save_at_session_end` in `longhand_host.py`). One runs at a time; a
 second `longhand` tells the first what was asked (`summon` and `toggle` take
 the payload `omarchy-shell shell summon longhand.page` takes, or a bare
-`alongside`).
+`alongside`). The one is whichever holds a lock in the temporary folder
+(`longhand-<hash>.lock`, `longhand_host.the_one`): two started at once
+(the session's start and a click on the Start menu) leave one, the other
+handing it what was asked once it answers.
 
 The tray is the bar's three widgets as one icon: its tip and its menu say
 the timer, the next deadline and — as the page glyph turns urgent on the
@@ -493,13 +496,13 @@ export writes, where pandoc and xelatex are not on PATH (as
 | `Quickshell.Io` — `Process`, `StdioCollector`, `SplitParser`, `FileView`, `FileViewError` | `qs_io.py`, on QProcess and plain files |
 | `Quickshell` — the singleton, `PanelWindow`, `FloatingWindow` | `shim/Quickshell/`, on Qt Quick's `Window` |
 | `Quickshell.Wayland` — layer-shell names | `qs_wayland.py`: accepted, not acted on |
-| `qs.Commons` — `Style`, `Color`, `Border`, `Util` | `shim/qs/Commons/`: Windows' light/dark and accent, live |
+| `qs.Commons` — `Style`, `Color`, `Border`, `Util` | `shim/qs/Commons/`: the theme picked in Settings (`themes.py`, Longhand's own until one is) in Windows' light or dark, live; under "System" Windows' own colours and accent |
 | `qs.Ui` — `BorderSurface`, `TextField`, `PanelToolTip` | `shim/qs/Ui/` |
 | scripts by name or in `~/.local/bin` | `qs_io.resolve`: the repo's own, run by Python or Git's bash |
 | `pomo` (bash, sed, awk, flock, GNU date) | `cli/pomo.py` |
 | `hyprkeys.py` (the keys sheet's six keys from anywhere) | `winkeys.py`, in its words, over `windows-keys.json` and `hotkeys.py` |
 | `hyprctl eval` — raise the window, put the pointer, the keys sheet's submap | `compositor.py`, answered inside the host (`qs_io.INSIDE`): Qt's raise and activate, `QCursor.setPos`, the global keys let go |
-| a theme's `colors.toml` (red, yellow, green, blue…) | `palette.py`: Windows 11's colours for each role, light or dark, under that path where no theme is |
+| a theme's `colors.toml` (red, yellow, green, blue…) | `themes.py`: the picked theme's own colors.toml (`themes/`), light or dark, under that path where no Omarchy theme is; under "System", `palette.py`: Windows 11's colours for each role |
 | `notify-send`, `pw-play --volume=0.6`, `omarchy-shell notifications isDnd` | `notify.py` (the tray, else a toast), `play_sound.py` (scaled to 0.6, after 300 ms of silence for a sleeping sound chip to wake in, not under Do Not Disturb) |
 | Hyprland's frameless windows, rounded and shadowed by the theme | `dwm.py`: the page's window keeps Windows' title bar (Snap, the taskbar, a frame to drag and size by), painted the page's paper and words, its buttons dark or light to match, following the paper as it changes (the private paper too) so the bar reads as the top of the page; a popup by the clock asks for Windows 11's corners, which bring its flyouts' shadow and hairline edge with them. Windows 10 keeps its own look |
 | Qt Quick's text, as on Linux | the host has Qt draw text as Windows draws its own (`NativeTextRendering`: DirectWrite, fitted to the pixel grid), sharper at the 100–125% most Windows screens run at than Qt's distance fields; `LONGHAND_TEXT_RENDERING=qt` goes back |

@@ -19,7 +19,10 @@ qs_io.py, qs_wayland.py).
                                   without Omarchy, the app menu: linux_desktop.py)
     longhand uninstall [--yes]    all of that taken away; says what it leaves (the notes, the config, the code)
     longhand update               the newest release (a git pull in a clone), the install again, Longhand
-                                  started again (tools/upkeep.py)
+                                  started again (tools/upkeep.py; --from-app: in a process of its own,
+                                  as the page and the menu start it)
+    longhand version [--json]     which Longhand this is, and a newer one when GitHub was asked
+                                  (tools/updates.py: --check asks now, --if-due once a day)
     longhand tools                the optional programs the doctor finds missing (PDF export, PDF
                                   reading, OCR), installed with Homebrew or winget (tools/install
                                   --tools-only; the same in a clone and in a one-line install's copy)
@@ -88,6 +91,8 @@ def sandbox(root: Path) -> dict:
         "agentDir": "agents/longhand",
         "runner": (REPO / "agent" / "longhand-agent").as_posix(),
         "read": (REPO / "cli" / "longhand-read").as_posix(),
+        # This checkout's `longhand version`, not an install's.
+        "longhand": (REPO / "windows" / "longhand_host.py").as_posix(),
         "languages": ["English"],
         "weekStart": "monday",
     }
@@ -97,6 +102,9 @@ def sandbox(root: Path) -> dict:
     os.environ["XDG_CONFIG_HOME"] = (root / "config").as_posix()
     os.environ["XDG_STATE_HOME"] = (root / "state").as_posix()
     os.environ["LONGHAND_SILENT"] = "1"
+    # A sandbox never asks GitHub for the newest release (tools/updates.py):
+    # a file that is not there, a look that fails, silent.
+    os.environ.setdefault("LONGHAND_UPDATES_URL", (root / "no-release.json").as_uri())
     return {"vault": vault, "state": root / "state", "note": vault / "daily" / f"{datetime.date.today():%Y-%m-%d}.md"}
 
 
@@ -156,23 +164,25 @@ def say(bridge, title: str, body: str, sound: str = "") -> None:
     bridge.notifyRequested.emit(title, body)
 
 
-def tell_running(message: dict) -> bool:
-    """Hand what was asked to the Longhand already running; False when none is."""
+def tell_running(message: dict | None) -> bool:
+    """Hand what was asked to the Longhand already running; False when none
+    is. None asks nothing: only whether one answers."""
     from PySide6.QtNetwork import QLocalSocket
     sock = QLocalSocket()
     sock.connectToServer(instance_name())
     if not sock.waitForConnected(300):
         return False
-    if os.name == "nt":
-        import ctypes
-        ctypes.windll.user32.AllowSetForegroundWindow(-1)      # it may come to the front: we were asked to
-    sock.write((json.dumps(message) + "\n").encode("utf-8"))
-    sock.waitForBytesWritten(1000)
+    if message is not None:
+        if os.name == "nt":
+            import ctypes
+            ctypes.windll.user32.AllowSetForegroundWindow(-1)      # it may come to the front: we were asked to
+        sock.write((json.dumps(message) + "\n").encode("utf-8"))
+        sock.waitForBytesWritten(1000)
     sock.disconnectFromServer()
     return True
 
 
-def tell_running_mac(message: dict) -> bool:
+def tell_running_mac(message: dict | None) -> bool:
     """tell_running, without Qt: the running Longhand's Unix socket
     (macos/notify.instance_name, which its QLocalServer listens on; on
     Linux linux_desktop.instance_name)."""
@@ -184,10 +194,77 @@ def tell_running_mac(message: dict) -> bool:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             s.settimeout(1.0)
             s.connect(path)
-            s.sendall((json.dumps(message) + "\n").encode("utf-8"))
+            if message is not None:
+                s.sendall((json.dumps(message) + "\n").encode("utf-8"))
         return True
     except OSError:
         return False
+
+
+QUIT = {"do": "quit"}
+# How long a Longhand that finds another starting waits for it to answer:
+# Qt and the page take a few seconds to load, and on a busy Windows more
+# than 15 (tests/page/run.py, 2026-11-26).
+STARTING = 30.0
+
+
+def lock_path() -> str:
+    """The file whose lock makes a Longhand the one for its config: beside
+    its socket on macOS and Linux (/tmp under the uid, XDG_RUNTIME_DIR),
+    under the person's own temporary folder on Windows, where the name is a
+    pipe's. Per person and per config, as the socket is: a sandbox's is
+    its own."""
+    name = instance_name()
+    if os.name == "nt":
+        import tempfile
+        return os.path.join(tempfile.gettempdir(), name + ".lock")
+    return (name[:-len(".sock")] if name.endswith(".sock") else name) + ".lock"
+
+
+def the_one(asked: dict | None, tell) -> tuple[object | None, int | None]:
+    """Whether this process is the Longhand for its config: (the lock, held
+    for as long as it runs, None) when it is; (None, exit code) when another
+    is, once it was handed what was asked.
+
+    Asking the socket first and listening after was a race (2026-11-29): the
+    one-line install on a Mac loaded the login item (RunAtLoad: `--tray`)
+    and opened the page a moment later, neither Longhand was listening yet
+    while Qt and the page loaded, so each found none and listened, the
+    second removing the first's socket: two Longhands, the first unreachable
+    (no `longhand quit`, no timer notifications) with its own menu bar items
+    and keys. Now the lock comes before Qt is listening: one process has it;
+    another hands what was asked over once the one with it answers (`tell`:
+    tell_running_mac before Qt, tell_running after), within STARTING, and
+    ends. `--tray` asks nothing, and ends as soon as one answers. `longhand
+    quit` with the lock free finds none running and starts none. A lock left
+    by a Longhand that crashed is stale (its process is gone: QLockFile
+    looks) and taken over. With no lock to be had (a folder not writable),
+    Longhand goes on without, as before."""
+    import time
+    from PySide6.QtCore import QLockFile
+    lock = QLockFile(lock_path())
+    # Stale only for its process gone, never for its age: a Longhand runs
+    # for days.
+    lock.setStaleLockTime(0)
+    until = time.monotonic() + STARTING
+    while True:
+        if lock.tryLock(0):
+            if asked == QUIT:
+                lock.unlock()
+                return None, 0                  # none was running
+            return lock, None
+        if lock.error() != QLockFile.LockError.LockFailedError:
+            print(f"longhand: no lock at {lock_path()} ({lock.error().name}); going on without one", file=sys.stderr)
+            return None, None
+        if tell(asked):
+            return None, 0
+        if time.monotonic() > until:
+            info = lock.getLockInfo()               # (pid, host, app), as PySide gives it
+            pid = info[0] if isinstance(info, tuple) and info else "?"
+            print(f"longhand: the Longhand holding {lock_path()} (pid {pid}) did not answer in "
+                  f"{STARTING:.0f} s", file=sys.stderr)
+            return None, 1
+        time.sleep(0.1)
 
 
 def to_console() -> None:
@@ -422,10 +499,17 @@ def quit_on_term(app):
 
 
 def main() -> int:
+    if sys.argv[1:2] == ["version"]:
+        # Its own words (tools/updates.py), the same on every system: the
+        # page and the menu ask it which Longhand this is, and whether a
+        # newer one is out. No console made and no Qt: the page reads it.
+        sys.path.insert(0, str(REPO / "tools"))
+        import updates
+        return updates.main(sys.argv[2:])
     ap = argparse.ArgumentParser(prog="longhand", description=(
         "Longhand's page on macOS" if MACOS else "Longhand's page on Linux" if LINUX else "Longhand's page on Windows"))
     ap.add_argument("command", nargs="?", choices=("summon", "toggle", "timer", "deadlines", "quit", "install", "uninstall",
-                                                    "update", "tools", "doctor"),
+                                                    "update", "tools", "doctor", "version"),
                     help=("what to ask of Longhand; timer, deadlines: the popup under the menu bar; "
                           "install: Longhand.app, Longhand started at login, the commands on PATH") if MACOS else
                          ("what to ask of Longhand; timer, deadlines: the popup by the tray; "
@@ -439,6 +523,8 @@ def main() -> int:
     ap.add_argument("--no-path", action="store_true",
                     help="with install: the commands not put on PATH (in ~/.local/bin), and taken off it")
     ap.add_argument("--yes", action="store_true", help="with uninstall: not asked first")
+    ap.add_argument("--from-app", action="store_true",
+                    help="with update: in a process of its own, as the page starts it (update-app.log in the state folder)")
     ap.add_argument("--sandbox", type=Path, help="use a throwaway vault, config and state in this folder")
     ap.add_argument("--check", type=Path, help="drive the page and write what happened to this JSON file")
     ap.add_argument("--shot", type=Path, help="with --check: save a picture of the window here")
@@ -449,10 +535,13 @@ def main() -> int:
     if args.command == "update":
         # The same on every system (2026-11-29): a git pull (or the newest
         # release, in a copy the one-line install made), the install again,
-        # the Longhand running quit and started again.
-        to_console()
+        # the Longhand running quit and started again. From the page, in a
+        # process of its own that outlives this Longhand (upkeep.app_update).
         sys.path.insert(0, str(REPO / "tools"))
         import upkeep
+        if args.from_app:
+            return upkeep.start_app_update()
+        to_console()
         return upkeep.update()
     if args.command == "doctor":
         # The same word on every system (2026-11-29): `longhand doctor`
@@ -541,17 +630,30 @@ def main() -> int:
             print(f"longhand: {problem}", file=sys.stderr)
             linux_desktop.notify("Longhand could not open", problem)
             return 1
+    lock = None                                 # held while this is the Longhand (the_one)
     if (MACOS or LINUX) and resident:
         # On Linux too, before Qt: a key bound to `longhand toggle` starts
         # this each time, and a QApplication connects to the display first.
         if asked is not None and tell_running_mac(asked):
             return 0
-        if asked == {"do": "quit"}:
-            return 0                            # none was running
+        # None answered: one may still be starting (its lock held). Then it
+        # is handed what was asked once it answers, and this one ends; a
+        # `longhand quit` with none running ends here too.
+        lock, code = the_one(asked, tell_running_mac)
+        if code is not None:
+            return code
     if MACOS and resident:
         sys.path.insert(0, str(MACOS_DIR))
         import longhand_launch
+        # From a terminal this becomes Longhand.app, which takes the lock
+        # itself: let go of it first, and taken again when it does not.
+        if lock is not None:
+            lock.unlock()
         longhand_launch.through_app()           # returns only when it does not
+        if lock is not None:
+            lock, code = the_one(asked, tell_running_mac)
+            if code is not None:
+                return code
 
     # The page restyles its controls; the native Windows style refuses that.
     os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
@@ -593,8 +695,13 @@ def main() -> int:
     app.setQuitOnLastWindowClosed(False)       # the page put away is not Longhand gone
 
     if resident and asked is not None and tell_running(asked):
-        return 0
-    if asked == {"do": "quit"}:
+        return 0                                # (on a Mac or Linux: one from before the lock, 2026-11-29)
+    if resident and not (MACOS or LINUX):
+        # Windows: Qt's pipe is asked only with an app made.
+        lock, code = the_one(asked, tell_running)
+        if code is not None:
+            return code
+    if asked == QUIT:
         return 0                                # none was running
 
     import host_api                            # registers LonghandHost
@@ -654,8 +761,15 @@ def main() -> int:
             if w.title():
                 compositor.come_forward(w)
 
+    heard_log = os.environ.get("LONGHAND_HEARD_LOG")
+
     def act(message: dict) -> None:
         do, payload = message.get("do"), str(message.get("payload") or "{}")
+        if heard_log:
+            # What this Longhand was asked, and by whom: a test of the one
+            # Longhand reads which one took it (test_one_longhand.py).
+            with open(heard_log, "a", encoding="utf-8", newline="\n") as f:
+                f.write(json.dumps({"pid": os.getpid(), **message}) + "\n")
         if do == "summon":
             bridge.summonRequested.emit(payload)
             QTimer.singleShot(200, come_forward)
@@ -677,6 +791,9 @@ def main() -> int:
     server = None
     if resident:
         server = QLocalServer()
+        # Only the one with the lock gets here (the_one): what it removes is
+        # a socket left by a Longhand that ended without closing it, never a
+        # live one's.
         QLocalServer.removeServer(instance_name())
 
         def heard() -> None:
@@ -822,6 +939,8 @@ def main() -> int:
         hotkeys.keep_problems({})              # no Longhand holding keys: none refused it
     if server is not None:
         server.close()
+    if lock is not None:
+        lock.unlock()                          # after the socket: a `longhand` now starts one of its own
     if not args.check:
         for w in warnings:
             print(w, file=sys.stderr)

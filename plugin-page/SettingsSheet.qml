@@ -306,6 +306,36 @@ BorderSurface {
             // ================= General
             SectionHead { page: settingsSheet.page; sec: "general" }
 
+            // The theme (2026-11-29; themes/README.md): off Omarchy its list
+            // one key away (ThemeSheet.qml), each theme shown as it is
+            // reached; on Omarchy the page is Omarchy's theme, changed there.
+            SettingRow {
+              page: settingsSheet.page
+              kind: "theme"
+              hint: !page.themesHere ? "The page follows Omarchy's theme: change it there, and the page changes with it."
+                : page.themeFile !== "" ? "Drawn in the colors.toml at " + page.themeFile + ", which wins over the theme picked here."
+                : "The page's colours, its popups' and Longhand's icons. " + page.sayModes(page.themeList[page.themeAt(page.themeKept)])
+              onChosen: settingsSheet.focusActive()
+              onFocused: function (it) { settingsSheet.rowFocused(it) }
+              Text {
+                visible: page.themesHere
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: page.themesHere ? page.themeNameOf(page.themeKept) : ""
+                color: page.foreground
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.body)
+              }
+              SettingLink {
+                visible: page.themesHere
+                page: settingsSheet.page
+                text: "change"
+                tip: page.tip("The themes, each shown as you reach it", "settingsChange")
+                onClicked: { page.settingsFocus = page.settingsAt("theme"); page.openTheme() }
+              }
+            }
+
             SettingRow {
               page: settingsSheet.page
               kind: "sound"
@@ -906,6 +936,10 @@ BorderSurface {
               }
             }
 
+            // ================= Updates
+            SectionHead { page: settingsSheet.page; sec: "updates" }
+            SettingsUpdates { page: settingsSheet.page; sheet: settingsSheet }
+
             // ================= Advanced
             SectionHead { page: settingsSheet.page; sec: "advanced" }
 
@@ -1039,12 +1073,16 @@ BorderSurface {
               + page.keyName("settingsRename") + " renames · " + page.keyName("settingsForget") + " removes it" + around
             : kind === "notes" || kind === "inboxDir" || kind === "exportDir"
               ? "↑↓ · " + page.keyName("settingsChange") + " another folder · " + page.keyName("settingsOpenFolder") + " opens it" + around
+            : kind === "version" || kind === "updateCheck" ? "↑↓ · " + page.keyName("settingsChange") + (kind === "version" ? " what's new" : " turns it on or off")
+              + " · " + page.keyName("settingsFetch") + " looks now" + around
+            : kind === "theme" ? (page.themesHere ? "↑↓ · " + page.keyName("settingsChange") + " the themes" + around : "↑↓" + around)
             : kind === "zoom" ? "↑↓ · ←→ smaller or larger · " + page.keyName("settingsChange") + " back to 100%" + around
             : kind === "font" || kind === "codeFont" ? "↑↓ · " + page.keyName("settingsChange") + " chooses another · " + page.keyName("settingsForget") + " the page's own" + around
             : ["pointer", "weekStart", "exportLook", "effort"].indexOf(kind) >= 0 ? "↑↓ · ←→ or " + page.keyName("settingsChange") + " changes it" + around
             : ["sound", "inbox", "shareProposals"].indexOf(kind) >= 0 ? "↑↓ · " + page.keyName("settingsChange") + " turns it on or off" + around
             : "↑↓ · " + page.keyName("settingsChange") + (kind === "review" ? " reads it" : " opens it") + around
         }
+
       }
     }
   }

@@ -1,0 +1,24 @@
+# Gruvbox light, medium, in Omarchy's colors.toml words (the keys the page reads).
+# From https://github.com/morhetz/gruvbox (MIT, themes/NOTICES.md);
+# the upstream name beside each colour.
+#
+# Changed for the page, which tests/test_themes.py holds every theme to:
+#   green #79740e -> #6d680d:
+#     darkened along the line the page itself takes (ThemeColors.toward) to 4.60:1 on the
+#     paper and the sunk paper; it read at 3.87:1
+name = "Gruvbox"
+background = "#fbf1c7"   # light0
+foreground = "#3c3836"   # dark1
+accent = "#af3a03"   # faded orange
+selection = "#d5c4a1"   # light2
+muted = "#928374"   # gray
+dark_foreground = "#7c6f64"   # dark4
+light_foreground = "#504945"   # dark2
+dark_background = "#f2e5bc"   # light0 soft
+red = "#9d0006"   # faded red
+yellow = "#d79921"   # neutral yellow
+orange = "#d65d0e"   # neutral orange
+green = "#6d680d"   # faded green
+cyan = "#427b58"   # faded aqua
+blue = "#076678"   # faded blue
+magenta = "#8f3f71"   # faded purple
