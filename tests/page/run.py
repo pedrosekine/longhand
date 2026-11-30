@@ -1350,6 +1350,9 @@ def updates_pass() -> None:
         p.call("whatsNewKey", 0x52, 0x04000000)                                # Ctrl+R: look now
         check(p.wait(lambda: u()["looked"] and u()["status"]["latest"] == "v9.1.0", 8), f"Ctrl+R asks now ({u()['status']['latest']})")
         check(u()["notice"], "…and v9.1.0, newer than the one put away, has its line again")
+        x = u()
+        check(x["mode"] == "release" and x["headline"] == "Longhand v9.1.0 is out" and "whatsNewUpdate" in x["acts"],
+              f"…and the card becomes v9.1.0's, not the version installed's under its name ({x['mode']}, {x['headline']!r})")
         p.call("whatsNewKey", 0x01000000, 0)                                   # Esc
         check(p.wait(lambda: not u()["card"] and u()["line"], 3), "Esc closes the card; the line is there")
 

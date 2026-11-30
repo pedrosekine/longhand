@@ -18,10 +18,15 @@ one who wrote them.
                                     (docs/install.md → Making a release)
 
 What is asked, and what is not. The look is one GET of
-https://api.github.com/repos/pedrosekine/longhand/releases/latest, the
-same the one-line install makes: no version, no name, no identifier in
-it; a User-Agent of "Longhand" (GitHub refuses a request without one)
-and the Accept header GitHub documents. At most once a day (`DAY`), and
+https://api.github.com/repos/pedrosekine/longhand/releases?per_page=10,
+GitHub's newest releases: no version, no name, no identifier in it; a
+User-Agent of "Longhand" (GitHub refuses a request without one) and the
+Accept header GitHub documents. The newest published one (not a draft,
+not a pre-release) is the one an update takes, as the one-line install's
+`releases/latest`; the others are there for their notes, so someone a
+few versions behind reads every version they are missing, not only the
+newest's (2026-11-30: v0.2.0 was shown v0.2.2's alone, and v0.2.1's
+notes were nowhere). At most once a day (`DAY`), and
 never when `updateCheck` is false in settings.json (Settings → Updates);
 "Check for Updates…" asks when the person asks, on or off. A failure is
 silent and counts as the day's look: an offline laptop is not asked
@@ -58,11 +63,12 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 REPO = "pedrosekine/longhand"
-LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
+LATEST = f"https://api.github.com/repos/{REPO}/releases?per_page=10"
 RELEASES = f"https://github.com/{REPO}/releases"
 DAY = 24 * 3600
 TIMEOUT = 6                 # seconds: a look that takes longer is a look that failed
 NOTES_KEPT = 12000          # characters of a release's notes kept in updates.json
+RELEASES_KEPT = 10          # releases kept with their notes: what someone that far behind reads
 
 
 def config_home() -> pathlib.Path:
@@ -84,7 +90,8 @@ def result_path() -> pathlib.Path:
 
 def latest_url() -> str:
     """GitHub's answer, or a stand-in for it (LONGHAND_UPDATES_URL, the
-    tests' file:// or local server): never another address in use."""
+    tests' file:// or local server, which may answer one release as
+    `releases/latest` does): never another address in use."""
     return os.environ.get("LONGHAND_UPDATES_URL") or LATEST
 
 
@@ -196,7 +203,7 @@ def enabled() -> bool:
 
 
 def fetch(url: str, timeout: float = TIMEOUT) -> dict:
-    """The one request: GitHub's newest release, as JSON."""
+    """The one request: GitHub's newest releases, as JSON."""
     import urllib.request
     req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "Longhand"})
     with urllib.request.urlopen(req, timeout=timeout) as r:     # noqa: S310 — GitHub's API, or the tests' stand-in
@@ -219,12 +226,12 @@ def look(now: float | None = None, fetcher=None, force: bool = False) -> dict:
         return st
     st["checked"] = now
     try:
-        data = (fetcher or fetch)(latest_url())
-        tag = str(data.get("tag_name") or "")
-        if not parse(tag):
-            raise ValueError(f"no version in the answer ({tag!r})")
-        st.update({"latest": tag, "url": str(data.get("html_url") or f"{RELEASES}/tag/{tag}"),
-                   "notes": str(data.get("body") or "")[:NOTES_KEPT], "published": str(data.get("published_at") or "")[:10]})
+        kept = releases((fetcher or fetch)(latest_url()))
+        if not kept:
+            raise ValueError("no released version in the answer")
+        top = kept[0]
+        st.update({"latest": top["tag"], "url": top["url"], "notes": top["notes"], "published": top["published"],
+                   "releases": kept})
         st.pop("error", None)
     except Exception as e:  # noqa: BLE001 — offline, refused, slow, malformed: silent, and the day's look
         st["error"] = f"could not reach GitHub ({type(e).__name__})"
@@ -233,6 +240,47 @@ def look(now: float | None = None, fetcher=None, force: bool = False) -> dict:
     except OSError:
         pass
     return st
+
+
+def releases(data) -> list[dict]:
+    """GitHub's answer as the releases kept, newest first: a list (the
+    `releases` endpoint) or one release (`releases/latest`, a stand-in's);
+    drafts, pre-releases and what is not a version left out."""
+    out = []
+    for r in data if isinstance(data, list) else [data]:
+        if not isinstance(r, dict) or r.get("draft") or r.get("prerelease"):
+            continue
+        tag = str(r.get("tag_name") or "")
+        if not parse(tag):
+            continue
+        out.append({"tag": tag, "url": str(r.get("html_url") or f"{RELEASES}/tag/{tag}"),
+                    "notes": str(r.get("body") or "")[:NOTES_KEPT], "published": str(r.get("published_at") or "")[:10]})
+    out.sort(key=lambda r: parse(r["tag"])[:3], reverse=True)
+    return out[:RELEASES_KEPT]
+
+
+def missing(st: dict, mine: str) -> list[dict]:
+    """The releases past `mine`, newest first, as the look kept them; the
+    newest alone when the look kept no list (an updates.json from before)."""
+    kept = [r for r in st.get("releases") or [] if isinstance(r, dict) and newer(str(r.get("tag") or ""), mine)]
+    if kept:
+        return kept
+    latest = str(st.get("latest") or "")
+    if not newer(latest, mine):
+        return []
+    return [{"tag": latest, "url": st.get("url") or RELEASES, "notes": st.get("notes", ""), "published": st.get("published", "")}]
+
+
+def gap_notes(behind: list[dict]) -> str:
+    """What the card shows before an update: the newest's notes as they
+    are; several versions, each under its own heading, newest first."""
+    if len(behind) == 1:
+        return str(behind[0].get("notes") or "")
+    parts = []
+    for r in behind:
+        head = f"## {r['tag']}" + (f" — {r['published']}" if r.get("published") else "")
+        parts.append(head + "\n\n" + (str(r.get("notes") or "").strip() or "(no notes came with it)"))
+    return "\n\n".join(parts)
 
 
 def remember(**fields) -> dict:
@@ -311,11 +359,14 @@ def status(st: dict | None = None, root: pathlib.Path = ROOT) -> dict:
     mine = installed(root)
     latest = str(st.get("latest") or "")
     is_newer = newer(latest, mine["base"] or mine["version"])
+    behind = missing(st, mine["base"] or mine["version"]) if is_newer else []
     return {
         "version": mine["version"], "kind": mine["kind"], "base": mine["base"],
         "enabled": enabled(), "checked": st.get("checked"), "error": st.get("error", ""),
         "latest": latest, "newer": is_newer, "url": st.get("url") or RELEASES,
-        "notes": st.get("notes", "") if is_newer else "", "published": st.get("published", ""),
+        # Every version past this one, so v0.2.0 reads v0.2.1's notes too.
+        "notes": gap_notes(behind), "published": st.get("published", ""),
+        "behind": [r["tag"] for r in behind],
         # The line under the date: a newer release, not put away for this one.
         "notice": is_newer and latest != st.get("dismissed"),
         "changes": section(changelog(root), mine["base"]) if mine["base"] else "",

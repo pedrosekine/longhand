@@ -10,7 +10,8 @@ import "Notes.js" as Notes
 // - "release": a newer Longhand is out (the line under the date, the
 //   menu's "Update to …"): its notes as GitHub has them, and the update a
 //   key away — Enter updates, O opens the release on GitHub, Del puts the
-//   line away until the next version.
+//   line away until the next version. A few versions behind, the notes of
+//   every one past yours, newest first (tools/updates.py, gap_notes).
 // - "installed": the version you have (Settings → Updates, About Longhand,
 //   and once by itself after an update): its section of CHANGELOG.md,
 //   whether a newer one is out, and Ctrl+R to look now.
@@ -51,7 +52,9 @@ Rectangle {
   readonly property string standing: {
     if (card.release) {
       var pub = up.status && up.status.published ? up.status.published + ". " : ""
-      return pub + "You have " + up.version + "."
+      // Several versions behind: each one's notes follow, newest first.
+      var behind = up.status && up.status.behind ? up.status.behind.length : 0
+      return pub + "You have " + up.version + (behind > 1 ? ", " + behind + " versions behind: what is new in each." : ".")
     }
     if (up.looking) return "Looking for a newer one (one request to GitHub)…"
     if (up.newer) return up.latest + " is out."

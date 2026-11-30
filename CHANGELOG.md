@@ -6,6 +6,12 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## Unreleased
 
+- A few versions behind, "what's new" shows what is new in each one you
+  are missing, newest first, not only the newest's.
+- "Look now" that finds a newer version shows that version's notes and
+  the update, instead of the notes of the one you already have.
+- A long hint under the mouse wraps instead of running off the window.
+
 ## v0.2.2 — 2026-11-30
 
 - Settings is a page of its own. It takes the whole window (the sidebar
