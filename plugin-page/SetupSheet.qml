@@ -19,6 +19,9 @@ import "Shortcuts.js" as Sc
 // sheet goes back to Settings. The notes' question again (mode "notes",
 // Settings → Your notes, 2026-11-29): `setup vault` changes only the
 // folder and its daily notes, the folder used until now left as it is.
+// The fallback's (mode "fallback", Settings → The agent, 2026-11-30): the
+// same question for the model that answers when the first cannot,
+// `setup set --key fallbackModel` changing only that.
 //
 // Keys: ↑↓ choose, Enter takes it, R looks again (a program installed or
 // signed in meanwhile), Esc a step back (and away from the first); C on
@@ -58,7 +61,8 @@ FocusScope {
   signal done()
 
   property string mode: "first"         // "first": no config yet; "model": the model alone, from Settings; "notes": the folder alone
-  readonly property bool modelOnly: mode === "model"
+  readonly property bool modelOnly: mode === "model" || mode === "fallback"
+  readonly property bool fallbackOnly: mode === "fallback"
   readonly property bool notesOnly: mode === "notes"
   readonly property bool later: mode !== "first"     // from Settings: the page's keys as everywhere, no welcome
   // The keys' question comes after the config is written: the sheet stays
@@ -142,7 +146,8 @@ FocusScope {
 
   // The model in the config now, and its route: what Settings shows as
   // chosen. "" is opencode on its agent definition's own model.
-  readonly property string current: svc.config && svc.config.model !== undefined ? String(svc.config.model) : ""
+  readonly property string current: setup.fallbackOnly ? String((svc.config && svc.config.fallbackModel) || "none")
+    : svc.config && svc.config.model !== undefined ? String(svc.config.model) : ""
   function routeOf(model) {
     return model === "none" ? "none" : model.indexOf("claude-code/") === 0 ? "claude"
       : model.indexOf("codex/") === 0 ? "codex" : model.indexOf("antigravity/") === 0 ? "antigravity" : "opencode"
@@ -293,9 +298,13 @@ FocusScope {
                         : "not signed in yet: Enter signs in, in your browser")
                      : "ready" })
       }
-      // From Settings "No model" is an answer, kept as a row; on a first
-      // run it is the Not now button (`skip`), not the list's last row.
-      if (setup.modelOnly)
+      // From Settings "No model" (or "No fallback") is an answer, kept as a
+      // row; on a first run it is the Not now button (`skip`), not the
+      // list's last row.
+      if (setup.fallbackOnly)
+        out.push({ key: "none", current: now === "none", title: "No fallback",
+                   detail: now === "none" ? "none now: a pass the model cannot answer waits for it" : "a pass the model cannot answer waits for it" })
+      else if (setup.modelOnly)
         out.push({ key: "none", current: now === "none", title: "No model",
                    detail: now === "none" ? "the agent is off now; the page works without it" : "the page works without it; the agent is off until you choose one again" })
       // The programs not installed, each with the line that installs it
@@ -333,10 +342,10 @@ FocusScope {
     : setup.step === "path" ? "Which folder?"
     : setup.step === "missing" ? "No folder there yet"
     : setup.step === "daily" ? "Where should the daily notes go?"
-    : setup.step === "agent" ? "Who answers when you ask?"
+    : setup.step === "agent" ? (setup.fallbackOnly ? "Who answers when the model cannot?" : "Who answers when you ask?")
     : setup.step === "models" ? "Which of opencode's models?"
     : setup.step === "keys" ? "Open Longhand from anywhere with " + setup.ownKey("page") + "?"
-    : setup.step === "writing" ? (setup.modelOnly ? "Changing the model…" : setup.notesOnly ? "Changing the folder…" : "Setting up…")
+    : setup.step === "writing" ? (setup.fallbackOnly ? "Changing the fallback…" : setup.modelOnly ? "Changing the model…" : setup.notesOnly ? "Changing the folder…" : "Setting up…")
     : setup.step === "error" ? "That did not work" : ""
 
   readonly property string explain: {
@@ -365,6 +374,9 @@ FocusScope {
       if (setup.signing !== "")
         return "Signing in to " + setup.labelOf(setup.signing) + " in your browser. Come back here when it says you are signed in."
           + (loginProc.url !== "" ? " No browser opened? Go to " + loginProc.url : "")
+      if (setup.fallbackOnly)
+        return "When the model cannot answer (a usage limit, a sign-in gone, a run dropped for breaking the agent's rule), "
+          + "this one answers in its place, and the first is passed over for half an hour. It is sent what the first would be."
       var before = !setup.modelOnly && setup.been
         ? "Longhand has written in this folder before (on another computer, perhaps): its notes and the agent's are kept as they are. " : ""
       // What goes to the program, said plainly (agent/longhand-agent: the
@@ -573,7 +585,8 @@ FocusScope {
 
   function setModel() {
     setup.step = "writing"
-    modelProc.command = [svc.runner, "setup", "model", "--model", setup.model]
+    modelProc.command = setup.fallbackOnly ? [svc.runner, "setup", "set", "--key", "fallbackModel", "--value", setup.model]
+      : [svc.runner, "setup", "model", "--model", setup.model]
     modelProc.running = true
   }
 

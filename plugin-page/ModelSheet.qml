@@ -19,15 +19,15 @@ BorderSurface {
   property string view: "model"
 
   visible: page.centerView === "settings" && page.settingsView === view
-  x: page.wideX
-  Behavior on x { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
-  y: page.alongside ? 0 : page.sheetMargin
-  width: page.wideWidth
-  height: page.alongside ? content.height : content.height - page.sheetMargin * 2
-  radius: page.alongside ? 0 : page.overlayRadius
+  // In Settings' detail, beside its rail (2026-11-30, the settings page).
+  x: page.settingsSheetItem.panelX
+  y: page.settingsSheetItem.panelY
+  width: page.settingsSheetItem.panelWidth
+  height: page.settingsSheetItem.panelHeight
+  radius: 0
   color: page.background
-  borderSpec: page.cardSpec
-  padding: page.sheetPadding
+  borderSpec: Border.none()
+  padding: 0
 
   MouseArea { anchors.fill: parent; onClicked: modelSetup.focusKeys() }
 
@@ -39,8 +39,7 @@ BorderSurface {
     anchors.leftMargin: modelSheet.contentLeftInset
 
     Item {
-      width: Math.min(parent.width, Math.round(page.measure * 1.45))
-      x: Math.round((parent.width - width) / 2)
+      width: parent.width
       height: parent.height
 
       SettingsCrumb {
@@ -48,7 +47,7 @@ BorderSurface {
         page: modelSheet.page
         anchors.top: parent.top
         anchors.left: parent.left
-        title: modelSheet.view === "notes" ? "YOUR NOTES" : "THE MODEL"
+        title: modelSheet.view === "notes" ? "NOTES FOLDER" : modelSheet.view === "fallback" ? "FALLBACK MODEL" : "THE MODEL"
         onBack: page.closeModel()
       }
 

@@ -389,14 +389,17 @@ whole, and a private line stays in its block (cut and paste moves it out);
 accepts one and runs it through `pomo`), then the chat — and `Esc` comes back
 with the cursor where it was. Drop
 course material into `agents/longhand/curriculum/` and run
-`longhand-agent curriculum` once for PDFs. Set `inbox` (e.g. `~/Downloads`; the first run leaves it empty, so no folder is read until you choose one) and the PDFs there that belong to a course — its code, title or tag in the file name or on the first two pages, or downloaded during or just after one of its classes — are proposed in the dashboard for filing into `<vault>/projects/<tag>/docs/`; nothing else in the folder is ever listed. Or ask the day's conversation to file one ("put today's two papers into hfpi"): asking is the consent, so it is filed at once into the project you name and its dashboard row goes; a PDF the inbox did not match is found only by the name you give it. A course's documents are in its project in the sidebar, and the agent sees their titles on a run about the course. The **day's conversation** — `Ctrl+3` (or `Ctrl+|`) from anywhere, `Ctrl+Shift+Enter` from a block, or the seal at the header's centre — is the agent to talk to about the day rather than one line: one conversation a day in the right pane, seeing today's note and today's other conversations, and able to search your files — the folders you switch on in Settings → what the agent may search, never private notes, `_Secrets` or documents of identity, money, health or contracts — citing what it found as links; the date at the left opens the sidebar. Ask the agent how to do something in Longhand ("how do I reschedule a deadline?") and it answers from its manual
-(`agent/manual.md`), naming your own keys. List your `languages` in the config (the first run writes the system's language, and English); the agent answers in the one the
-block is written in. Add your calendars in **Settings → Calendar** (`Ctrl+,`, or **settings** at the foot of the
+`longhand-agent curriculum` once for PDFs. Turn on **Settings → Notes → File papers from a folder** (or set `inbox`, e.g. `~/Downloads`; the first run leaves it off, so no folder is read until you choose one) and the PDFs there that belong to a course — its code, title or tag in the file name or on the first two pages, or downloaded during or just after one of its classes — are proposed in the dashboard for filing into `<vault>/projects/<tag>/docs/`; nothing else in the folder is ever listed. Or ask the day's conversation to file one ("put today's two papers into hfpi"): asking is the consent, so it is filed at once into the project you name and its dashboard row goes; a PDF the inbox did not match is found only by the name you give it. A course's documents are in its project in the sidebar, and the agent sees their titles on a run about the course. The **day's conversation** — `Ctrl+3` (or `Ctrl+|`) from anywhere, `Ctrl+Shift+Enter` from a block, or the seal at the header's centre — is the agent to talk to about the day rather than one line: one conversation a day in the right pane, seeing today's note and today's other conversations, and able to search your files — the folders you switch on in Settings → what the agent may search, never private notes, `_Secrets` or documents of identity, money, health or contracts — citing what it found as links; the date at the left opens the sidebar. Ask the agent how to do something in Longhand ("how do I reschedule a deadline?") and it answers from its manual
+(`agent/manual.md`), naming your own keys. List your `languages` in Settings → Advanced, or the config (the first run writes the system's language, and English); the agent answers in the one the
+block is written in. Add your calendars in **Settings → Calendars** (`Ctrl+,`, or **settings** at the foot of the
 sidebar): paste an `.ics` or `webcal://` address and each calendar is fetched at once and says whether it works. Classes are
 matched to your projects by course code, so the sidebar's next session follows them; and for each calendar you choose
 what the agent sees — its classes only (the default), or everything in it (titles, times and places, never descriptions).
 They are fetched when the page or sidebar opens, at most hourly; the addresses stay in `settings.json` on your machine. A tick
-makes a short, soft sound — never an untick, never while notifications are silenced — which Settings can turn off. Needs `~/.config/longhand/config.json` (copy
+makes a short, soft sound — never an untick, never while notifications are silenced — which Settings can turn off. Settings
+(`Ctrl+,`) takes the whole window: a rail of sections (General, Notes, Calendars, The agent, Keys, Advanced) and a find box
+over all of them (`Ctrl+F` or `/`); there you set the week's first day, the text size, the writing and code fonts, the papers'
+folder, the exports' name, look and folder, the model, its effort and its fallback, and open the files behind them. Needs `~/.config/longhand/config.json` (copy
 `config.example.json`) pointing at your vault; the note lives at
 `<vault>/<daily.dir>/<date>.md` exactly where Obsidian's daily notes would.
 
@@ -413,7 +416,7 @@ An accent frame, like Omarchy's active border, is drawn around a side pane
 while it has the keys (none around the middle: there the cursor says so); Esc backs out one level, and a pane that closes gives the keys
 back where they came from, at the very place you left (the note's cursor
 where it was). The mouse pointer follows the keys on pane changes by default,
-as Hyprland's follows windows (Settings → The pointer: pane changes only, every
+as Hyprland's follows windows (Settings → General → The pointer: pane changes only, every
 selection, or off).
 The whole model: [docs/navigation.md](docs/navigation.md).
 

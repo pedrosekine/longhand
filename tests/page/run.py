@@ -3370,7 +3370,16 @@ def checks() -> int:
         # settings.json; a citation in an answer opens the note at its line.
         KEY_F, KEY_SPACE = 0x46, 0x20
         p.call("settings")
-        check(p.call("settingsKey", KEY_F, CTRL) == "false", "Ctrl+F in settings is no longer a key of its own")
+        # Ctrl+F in Settings finds a setting (2026-11-30, the settings page);
+        # until then it was no key of its own there.
+        check(p.call("settingsKey", KEY_F, CTRL) == "true" and p.call("settingsFinding") == "true", "Ctrl+F in settings finds a setting")
+        p.call("settingsFind", "may search")
+        check(p.wait(lambda: p.call("settingsPicked") == "search") and p.call("settingsShown", "search") == "true"
+              and p.call("settingsShown", "sound") == "false",
+              f"…what is typed picks the first it finds, and only what it finds is drawn ({p.call('settingsPicked')})")
+        check(p.call("settingsFindKey", KEY_ESC, 0) == "true" and p.call("settingsFinding") == "false"
+              and p.call("settingsShown", "sound") == "false" and p.call("settingsSection") == "agent",
+              "…Esc empties the box, on the row it found, in its section")
         p.call("settingsPick", "search")
         check(p.call("settingsKey", KEY_RETURN, 0) == "true" and p.call("settingsView") == "search",
               "Enter on what the agent may search opens it")
@@ -3538,16 +3547,65 @@ def checks() -> int:
         p.call("settingsKey", KEY_SPACE, 0)
         check(p.wait(lambda: p.call("tickSoundOn") == was), "…and back")
         check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "pointer", "↓ walks on to the pointer")
+        check(p.call("settingsSection") == "general" and p.call("settingsShown", "pointer") == "true"
+              and p.call("settingsShown", "notes") == "false", "…both in General, the section drawn alone")
         mode = p.call("pointerMode")
         p.call("settingsKey", KEY_RETURN, 0)
         check(p.wait(lambda: p.call("pointerMode") != mode), f"…and Enter changes it ({mode} → {p.call('pointerMode')})")
         p.call("settingsKey", KEY_RETURN, 0)
         p.call("settingsKey", KEY_RETURN, 0)
         check(p.wait(lambda: p.call("pointerMode") == mode), "…round to where it was")
-        # Updates' two rows come after it (2026-11-29, SettingsUpdates.qml).
-        check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "version", "↓ walks on to Updates' version")
+        # Sections (2026-11-30): ↓ past a section's last row is the next
+        # one's first; Tab and Shift+Tab a section at a time; End the last.
+        KEY_TAB, KEY_BACKTAB, KEY_END, KEY_LEFT, KEY_RIGHT = 0x01000001, 0x01000002, 0x01000011, 0x01000012, 0x01000014
+        check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "weekStart", "↓ walks on to the week's first day")
+        before = p.call("firstDow")
+        p.call("settingsKey", KEY_RIGHT, 0)
+        check(p.wait(lambda: p.call("firstDow") != before and "weekStart" in json.loads(settings_json.read_text())),
+              f"…→ changes it, kept in settings.json ({before} → {p.call('firstDow')})")
+        p.call("settingsKey", KEY_LEFT, 0)
+        check(p.wait(lambda: p.call("firstDow") == before), "…← back")
+        p.call("settingsPick", "codeFont")
+        check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "notes" and p.call("settingsSection") == "notes",
+              "↓ past General's last row is Notes' first, Notes drawn")
+        check(p.call("settingsKey", KEY_TAB, 0) == "true" and p.call("settingsSection") == "calendars",
+              "Tab: the next section")
+        check(p.call("settingsKey", KEY_BACKTAB, SHIFT) == "true" and p.call("settingsSection") == "notes"
+              and p.call("settingsPicked") == "notes", "…Shift+Tab: the one before, on its first row")
+        p.call("settingsGo", "advanced")
+        check(p.call("settingsSection") == "advanced" and p.call("settingsPicked") == "languages", "a section from the rail, on its first row")
+        check(p.call("settingsKey", KEY_END, 0) == "false", "…a row that types keeps End for its field")
+        p.call("settingsPick", "shareProposals")
+        check(p.call("settingsKey", KEY_END, 0) == "true" and p.call("settingsPicked") == "files", "End: the last row")
+        check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "files", "…the last row stays the last")
+        p.call("settingsPick", "exportAuthor")
+        p.call("settingsAuthorType", "Ada Lovelace")
+        p.call("settingsKey", KEY_DOWN, 0)
+        check(p.wait(lambda: json.loads(settings_json.read_text()).get("export", {}).get("author") == "Ada Lovelace"),
+              "a name typed for the exports, kept when its row is left")
+        p.call("settingsPick", "shareProposals")
+        p.call("settingsKey", KEY_SPACE, 0)
+        check(p.wait(lambda: json.loads(settings_json.read_text()).get("shareProposals") is False), "Space turns proposals on every machine off")
+        p.call("settingsKey", KEY_SPACE, 0)
+        check(p.wait(lambda: json.loads(settings_json.read_text()).get("shareProposals") is True), "…and on")
+        p.call("settingsPick", "inbox")
+        was_on = p.call("settingsShown", "inboxDir") == "true"
+        p.call("settingsKey", KEY_SPACE, 0)
+        check(p.wait(lambda: bool(json.loads(settings_json.read_text()).get("inbox")) != was_on)
+              and p.call("settingsShown", "inboxDir") == ("false" if was_on else "true"),
+              f"papers filed from a folder: Space turns it {'off' if was_on else 'on'}, its folder's row with it")
+        p.call("settingsKey", KEY_SPACE, 0)
+        check(p.wait(lambda: bool(json.loads(settings_json.read_text()).get("inbox")) == was_on)
+              and p.call("settingsShown", "inboxDir") == ("true" if was_on else "false"),
+              "…and back, the folder it had kept")
+        p.call("settingsPick", "pointer")
+        # Updates' two rows, a section of their own (2026-11-29, SettingsUpdates.qml;
+        # 2026-11-30, the settings page), before Advanced.
+        p.call("settingsGo", "updates")
+        check(p.call("settingsSection") == "updates" and p.call("settingsPicked") == "version", "Updates' first row: the version")
         check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "updateCheck", "…and its daily look")
-        check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "updateCheck", "…the last row stays the last")
+        check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "languages" and p.call("settingsSection") == "advanced",
+              "…↓ past it is Advanced's first row")
         # The theme, off Omarchy (2026-11-29, themes/README.md): its list
         # one key from the row, each theme shown as ↓ reaches it (the shell's
         # palette told at once), Esc back to the one kept, Enter keeping one
@@ -3579,7 +3637,8 @@ def checks() -> int:
                   "…and a click on the first keeps it again")
             p.call("settingsPick", "sound")
         p.call("settingsType", "w")
-        check(p.call("settingsPicked") == "field", "typing from any row picks the address field")
+        check(p.call("settingsPicked") == "field" and p.call("settingsSection") == "calendars",
+              "typing from any row picks the address field, in Calendars")
         check(p.call("settingsKey", KEY_SPACE, 0) == "false", "…where Space is typed")
         p.call("settingsType", "")
         # ? over Settings (2026-11-28, the settings pass): the keys over
@@ -3592,6 +3651,19 @@ def checks() -> int:
         check(p.wait(lambda: p.call("keysOpen") == "false") and json.loads(p.call("panes"))["center"] == "settings"
               and p.call("settingsPicked") == "sound", "…and Esc comes back to settings, on the row it was on")
         check(p.call("settingsKey", 0x01000000, 0) == "true" and p.call("settingsOpen") == "false", "Esc goes back")
+        # The whole window (2026-11-30, the settings page): the sidebar steps
+        # aside while Settings is open, and Ctrl+1 closes Settings onto it.
+        if p.call("sidebarOpen") == "false":
+            p.call("sidebar")
+        check(p.wait(lambda: p.call("leftShown") == "true"), "the sidebar open")
+        p.call("settings")
+        check(p.call("settingsOpen") == "true" and p.call("leftShown") == "false" and p.call("sidebarOpen") == "true",
+              "…Settings open: the sidebar steps aside, still open behind it")
+        p.call("settingsKey", 0x31, CTRL)
+        check(p.wait(lambda: p.call("settingsOpen") == "false" and p.call("leftShown") == "true"),
+              "…Ctrl+1: Settings closes, the sidebar is there")
+        p.call("sidebar")
+        check(p.wait(lambda: p.call("sidebarOpen") == "false"), "…and closed again")
         uni.shutdown()
 
         # 12c'. the calendars and the first pass of the day (2026-10-18): what

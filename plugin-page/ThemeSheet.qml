@@ -19,16 +19,15 @@ BorderSurface {
   property alias themeKeysRef: themeKeys
 
   visible: page.centerView === "settings" && page.settingsView === "theme"
-  x: page.wideX
-  // Making room for the sidebar slides, as Settings' main sheet does.
-  Behavior on x { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
-  y: page.alongside ? 0 : page.sheetMargin
-  width: page.wideWidth
-  height: page.alongside ? content.height : content.height - page.sheetMargin * 2
-  radius: page.alongside ? 0 : page.overlayRadius
+  // In Settings' detail, beside its rail (2026-11-30, the settings page).
+  x: page.settingsSheetItem.panelX
+  y: page.settingsSheetItem.panelY
+  width: page.settingsSheetItem.panelWidth
+  height: page.settingsSheetItem.panelHeight
+  radius: 0
   color: page.background
-  borderSpec: page.cardSpec
-  padding: page.sheetPadding
+  borderSpec: Border.none()
+  padding: 0
 
   Item {
     id: themeKeys
@@ -54,8 +53,7 @@ BorderSurface {
     anchors.leftMargin: themeSheet.contentLeftInset
 
     Item {
-      width: Math.min(parent.width, Math.round(page.measure * 1.45))
-      x: Math.round((parent.width - width) / 2)
+      width: parent.width
       height: parent.height
 
       SettingsCrumb {

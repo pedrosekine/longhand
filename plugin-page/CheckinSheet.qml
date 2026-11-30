@@ -18,16 +18,16 @@ BorderSurface {
   property alias checkinKeysRef: checkinKeys
 
   visible: page.centerView === "settings" && page.settingsView === "checkin"
-  x: page.wideX
+  // In Settings' detail, beside its rail (2026-11-30, the settings page).
+  x: page.settingsSheetItem.panelX
   // Making room for the sidebar slides, as Settings' main sheet does.
-  Behavior on x { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
-  y: page.alongside ? 0 : page.sheetMargin
-  width: page.wideWidth
-  height: page.alongside ? content.height : content.height - page.sheetMargin * 2
-  radius: page.alongside ? 0 : page.overlayRadius
+  y: page.settingsSheetItem.panelY
+  width: page.settingsSheetItem.panelWidth
+  height: page.settingsSheetItem.panelHeight
+  radius: 0
   color: page.background
-  borderSpec: page.cardSpec
-  padding: page.sheetPadding
+  borderSpec: Border.none()
+  padding: 0
 
   Item {
     id: checkinKeys
@@ -47,8 +47,7 @@ BorderSurface {
 
     Item {
       id: body
-      width: Math.min(parent.width, Math.round(page.measure * 1.45))
-      x: Math.round((parent.width - width) / 2)
+      width: parent.width
       height: parent.height
       // The words beside the steps take what the steps leave, in a narrow
       // pane too: sized by the measure alone, they ran off the card.
@@ -62,7 +61,7 @@ BorderSurface {
         anchors.left: parent.left
         title: "HOW IT FEELS" + (page.checkinData ? " · " + page.checkinData.week.replace("-W", " WEEK ") : "")
         // Opened from the dashboard, it goes back there, as Esc does.
-        backTo: page.checkinFromDash ? "DASHBOARD" : "SETTINGS"
+        backTo: page.checkinFromDash ? "DASHBOARD" : page.settingsSectionTitle("agent").toUpperCase()
         onBack: page.closeCheckin()
       }
 

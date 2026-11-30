@@ -129,7 +129,13 @@ class Fail(Exception):
 # What the page's Settings sheet may set (settings.json, beside the config,
 # written by the page only). Read over config.json, and nothing else: a
 # file the page writes never moves the vault or the daily folder.
-SETTABLE = ("timetable", "calendars", "autonomy", "searchFolders", "horizon", "export")
+# What the page may set over config.json, in its own settings.json (the
+# calendars, what the agent may do and search, the horizon, the export's
+# name and look); since 2026-11-30 (the settings page) also the Downloads
+# folder papers are filed from (`inbox`, "" off), whether proposals are
+# shared between machines, and the languages written in.
+SETTABLE = ("timetable", "calendars", "autonomy", "searchFolders", "horizon", "export", "inbox",
+            "shareProposals", "languages")
 
 
 def load_config() -> dict:
@@ -7167,6 +7173,15 @@ def cmd_setup(args) -> int:
             return firstrun.in_terminal([m["path"], "auth", "login"])
         except OSError as e:
             raise Fail(str(e))
+    if args.what == "set":
+        # The model's effort and fallback, from Settings (2026-11-30): only
+        # that key changes in config.json, a copy kept first.
+        try:
+            said = firstrun.set_key(CONFIG_PATH, args.key, args.value)
+        except (OSError, ValueError) as e:
+            raise Fail(str(e))
+        print(json.dumps({"config": str(CONFIG_PATH), **said}))
+        return 0
     if args.what == "model":
         if args.model is None:
             raise Fail('setup model needs --model (a model as the config names one, or "none")')
@@ -7367,7 +7382,9 @@ def main(argv: list[str]) -> int:
     p.add_argument("--tag", required=True)
     p.add_argument("--name", default="", help="its name; the tag when left out")
     p = sub.add_parser("setup", help="the first run: detect, write the config, sign in; the model and the notes folder changed later")
-    p.add_argument("what", choices=("detect", "check", "write", "login", "model", "models", "complete", "pick", "vault"))
+    p.add_argument("what", choices=("detect", "check", "write", "login", "model", "models", "complete", "pick", "vault", "set"))
+    p.add_argument("--key", default="", help="set: variant (the model's effort) or fallbackModel")
+    p.add_argument("--value", default="", help='set: its value; "" takes it out')
     p.add_argument("--vault", default="")
     p.add_argument("--create", action="store_true", help="make the notes folder")
     p.add_argument("--daily-dir", default="")

@@ -38,7 +38,8 @@ BorderSurface {
 
   onVisibleChanged: if (!visible) page.addingProject = false
 
-  visible: page.sidebarOpen && page.problem === ""
+  // Not while Settings is open: it takes the whole window (2026-11-30).
+  visible: page.sidebarOpen && page.problem === "" && !page.settingsOpen
   // Against the window's left edge, as the right pane is against its
   // right, whatever is in the middle (the student, 2026-10-24: no dead
   // strip outside a pane). The note is centred in the room between them
@@ -1054,7 +1055,7 @@ BorderSurface {
         model: [{ icon: "\udb80\udcf6", win: "\ue8bf", mac: "\u2302", act: "today", tip: "Today's note" },
                 { icon: "\udb81\udd6e", win: "\uf246", mac: "\u229e", act: "dashGo", tip: "The dashboard: every open task and deadline" },
                 { icon: "\udb80\udf0c", win: "\ue765", mac: "\u2328", act: "keys", tip: "Every key the page answers to, and moving one" },
-                { icon: "\udb81\udc93", win: "\ue713", mac: "\u2699", act: "settings", tip: "Settings: your calendars, the agent, sound" }]
+                { icon: "\udb81\udc93", win: "\ue713", mac: "\u2699", act: "settings", tip: "Settings: the page, your notes, calendars, the agent, keys" }]
         Rectangle {
           id: footButton
           required property var modelData

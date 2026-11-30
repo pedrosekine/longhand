@@ -2,7 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Ui
 
-// The top line of Settings' four other sheets: "SETTINGS · WHAT IT KNOWS",
+// The top line of Settings' other sheets: "THE AGENT · WHAT IT KNOWS",
 // its first word the way back for the mouse, as Esc is for the keys
 // (2026-11-28, the settings pass: a mouse had no way back but to close
 // Settings).
@@ -10,7 +10,9 @@ Row {
   id: crumb
   required property Item page
   required property string title
-  property string backTo: "SETTINGS"          // where its first word goes back to
+  // Where its first word goes back to: the section it is in (2026-11-30,
+  // the settings page: Settings' rail is beside it), or the dashboard.
+  property string backTo: crumb.page.settingsSectionTitle(crumb.page.settingsSection).toUpperCase()
   signal back()                               // each sheet says where: Settings, or the dashboard
   spacing: 0
 
@@ -28,7 +30,7 @@ Row {
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       onClicked: crumb.back()
-      Tip { host: crumb.page; shown: parent.containsMouse; text: "Back to " + (crumb.backTo === "SETTINGS" ? "Settings" : "the dashboard") + "   Esc" }
+      Tip { host: crumb.page; shown: parent.containsMouse; text: "Back to " + (crumb.backTo === "DASHBOARD" ? "the dashboard" : crumb.page.settingsSectionTitle(crumb.page.settingsSection)) + "   Esc" }
     }
   }
   Text {

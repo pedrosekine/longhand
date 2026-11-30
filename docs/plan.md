@@ -1313,6 +1313,14 @@ list, analytics (`history`) and a daily counter.
 Kept here (2026-10-19) so "what could we build next?" has its answer:
 this list, with *Open, in order* above. Each says why it waits.
 
+- **Settings for the rest of config.json** (2026-11-30, the settings
+  page): the programs' paths (`claude`, `codex`, `opencode`, `runner`…),
+  the daily notes' name format and template, `agentDir`, the planner's own
+  model (`planModel`), `curriculum`, `projectsDir`. Each is set once, by
+  someone who knows what it does, and a wrong one breaks the page or loses
+  old notes; Settings → Advanced opens the file and says what is in it.
+  The timer's lengths stay the timer's own (its plugin, `pomo`).
+
 - **A block-selection mode on Esc** (Notion's: Esc selects the block,
   arrows move between blocks, Enter edits again; 2026-10-23): Esc is the
   only way out of the overlay, a mode would cost presses to leave, and
@@ -1368,6 +1376,23 @@ this list, with *Open, in order* above. Each says why it waits.
 
 No work unless they bite; each says what would tell. The first four came
 from 2026-09/10 and still stand.
+
+- **Settings as a page** (built 2026-11-30, from "make the settings page a
+  great page"): the whole window (the sidebar steps aside), a rail of six
+  sections with a find box (`Ctrl+F`, `/`), rows of a name, a line and a
+  control (switches, choices, buttons), the sheets of their own drawn in the
+  detail beside the rail, the agent's state read only once its section is
+  looked at. New there: the week's first day, the text size, the writing
+  and code fonts (a list of the faces installed), the papers' folder, the
+  exports' name, look and folder, the model's effort and fallback
+  (`setup set`, config.json), the languages, proposals on every machine,
+  and the files behind them. ↑↓ still walk every row, the section following;
+  Tab goes a section at a time. What would tell: `usage.tsv`'s
+  `settings-section` and `settings-find` — whether the rail or the find box
+  is how settings are reached, and whether ↓ crossing into the next section
+  surprises (then ↑↓ would stop at a section's edge). The keys sheet stays
+  one list (`Ctrl+/` anywhere, Settings → Keys): watch for a want of a
+  read-only cheat sheet apart from where keys are moved.
 
 - **The deadlines pass** (built 2026-11-28, the README's last part without
   a pass: a line that becomes a deadline, and stays one). What it found,

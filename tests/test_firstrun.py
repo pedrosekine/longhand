@@ -279,6 +279,38 @@ def main() -> int:
         check((tmp / "broken.json").read_text() == "{nope" and not (tmp / "broken.json.bak").exists(),
               "a config that does not read: refused, left as it is")
 
+    # --- the effort and the fallback, later (Settings → The agent, 2026-11-30)
+    kp = tmp / "k1" / "config.json"
+    firstrun.write(kp, str(top), {}, "claude-code/sonnet")
+    mine = json.loads(kp.read_text())
+    said = firstrun.set_key(kp, "variant", "low")
+    after = json.loads(kp.read_text())
+    check(said["changed"] and said["was"] == "high" and after["variant"] == "low"
+          and {k: v for k, v in after.items() if k != "variant"} == {k: v for k, v in mine.items() if k != "variant"}
+          and json.loads((tmp / "k1" / "config.json.bak").read_text()) == mine,
+          f"the effort alone changed, the config as it was kept first ({said})")
+    check(not firstrun.set_key(kp, "variant", "low")["changed"], "…the same effort again: nothing written")
+    for key, value, why in (("variant", "ultra", "an effort the route does not know"), ("vault", "/x", "a key Settings does not set"),
+                            ("fallbackModel", "a\nb", "a value over two lines")):
+        try:
+            firstrun.set_key(kp, key, value)
+            check(False, f"{why}: refused")
+        except ValueError:
+            check(json.loads(kp.read_text())["variant"] == "low", f"{why}: refused, nothing written")
+    firstrun.set_key(kp, "fallbackModel", "codex/gpt-test")
+    check(json.loads(kp.read_text())["fallbackModel"] == "codex/gpt-test", "a fallback model set")
+    firstrun.set_key(kp, "fallbackModel", "none")
+    check("fallbackModel" not in json.loads(kp.read_text()), "…and none: taken out")
+    firstrun.set_model(kp, "prov/m-1")
+    try:
+        firstrun.set_key(kp, "variant", "high")
+        check(False, "an opencode model takes no effort from here")
+    except ValueError:
+        check("variant" not in json.loads(kp.read_text()), "an opencode model takes no effort from here")
+    check(firstrun.efforts_for("antigravity/gemini") == ("low", "medium", "high", "xhigh")
+          and firstrun.efforts_for("codex/x#low") == () and firstrun.efforts_for("none") == (),
+          "the efforts each route knows; none for a model naming its own")
+
     # --- the notes, later (Settings → Your notes, 2026-11-29)
     vp = tmp / "v1" / "config.json"
     firstrun.write(vp, str(top), {}, "codex/gpt-test")
@@ -480,6 +512,38 @@ def main() -> int:
     r = subprocess.run([sys.executable, str(AGENT), "setup", "vault"], env=run_env, capture_output=True, text=True,
                        stdin=subprocess.DEVNULL, timeout=60)
     check(r.returncode == 2 and "needs --vault" in r.stderr, "`setup vault` with no folder: refused")
+    # The fallback and the effort, from Settings (2026-11-30): `setup set`.
+    r = subprocess.run([sys.executable, str(AGENT), "setup", "set", "--key", "fallbackModel", "--value", "codex/gpt-test"],
+                       env=run_env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    out = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 and r.stdout.strip() else {}
+    cfg = json.loads((xdg / "config" / "longhand" / "config.json").read_text())
+    check(r.returncode == 0 and out.get("changed") and cfg["fallbackModel"] == "codex/gpt-test" and cfg["model"] == "prov/m-1",
+          f"`setup set`: the fallback set, said in one line of JSON ({r.stdout[-200:]} {r.stderr[-200:]})")
+    r = subprocess.run([sys.executable, str(AGENT), "setup", "set", "--key", "variant", "--value", "high"],
+                       env=run_env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    check(r.returncode == 2 and "takes no effort" in r.stderr and "variant" not in json.loads((xdg / "config" / "longhand" / "config.json").read_text()),
+          f"…an effort for an opencode model: refused, said why ({r.stderr.strip()})")
+    # What the page sets in settings.json for the runner, over config.json:
+    # the papers' folder, the languages, proposals kept on one machine.
+    loader = importlib.machinery.SourceFileLoader("longhand_agent_settable", str(AGENT))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    la = importlib.util.module_from_spec(spec)
+    saved_cfg = os.environ.get("LONGHAND_CONFIG")
+    os.environ["LONGHAND_CONFIG"] = str(xdg / "config" / "longhand" / "config.json")
+    try:
+        loader.exec_module(la)
+        (xdg / "config" / "longhand" / "settings.json").write_text(json.dumps(
+            {"inbox": "~/Papers", "languages": ["Deutsch"], "shareProposals": False, "vault": "/elsewhere"}))
+        got = la.load_config()
+        check(got["inbox"] == "~/Papers" and got["languages"] == ["Deutsch"] and got["shareProposals"] is False
+              and got["vault"] == moved.resolve().as_posix(),
+              "settings.json's papers' folder, languages and proposals reach the runner; its vault does not")
+        (xdg / "config" / "longhand" / "settings.json").unlink()
+    finally:
+        if saved_cfg is None:
+            os.environ.pop("LONGHAND_CONFIG", None)
+        else:
+            os.environ["LONGHAND_CONFIG"] = saved_cfg
     r = subprocess.run([sys.executable, str(AGENT), "setup", "complete", "--path", base + "/B"], env=run_env, capture_output=True,
                        text=True, stdin=subprocess.DEVNULL, timeout=60)
     check(r.returncode == 0 and json.loads(r.stdout)["text"] == base + "/Beta/", f"`setup complete` ({r.stdout.strip()})")

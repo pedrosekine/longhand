@@ -1024,6 +1024,17 @@ ShellRoot {
     function settingsLines(): string { return JSON.stringify(page.settingsLines().map(function (l) { return l.text })) }
     function settingsNote(): string { return page.settingsNote }
     function settingsView(): string { return page.settingsView }
+    // Settings in sections, with a find box (2026-11-30, the settings page).
+    function settingsSection(): string { return page.settingsSection }
+    function settingsFind(t: string): void { page.settingsSheetItem.findFieldRef.text = t }
+    function settingsFinding(): bool { return page.settingsFinding }
+    function settingsFindKey(key: int, mods: int): bool { return page.settingsFindKey({ key: key, text: "", modifiers: mods }) }
+    function settingsShown(kind: string): bool { return page.settingsShown(kind, -1) }
+    function settingsGo(sec: string): void { page.settingsGo(sec) }
+    function settingsJson(): string { return JSON.stringify(page.settingsData) }
+    function firstDow(): int { return page.firstDow }
+    function leftShown(): bool { return page.leftShown }
+    function settingsAuthorType(t: string): void { page.settingsSheetItem.authorFieldRef.text = t }
     // The theme, off Omarchy (2026-11-29): its list, each one shown as it is reached.
     function themesHere(): bool { return page.themesHere }
     function themeKey(key: int, mods: int): bool { return page.themeKey({ key: key, text: "", modifiers: mods }) }
