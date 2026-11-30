@@ -181,12 +181,29 @@ says where it goes; a picked mark in the PDF gets a pill of its keys
 on words gives a menu of their edits, each with its key
 ([navigation.md](navigation.md), "The mouse").
 
-### G. Hints that graduate
+### G. Hints that graduate — the lines under the chat boxes, built 2026-11-30
 
 Once a key has been used for an action some number of times, its hover
 hint drops the key, or the hint goes quiet for that action. This needs the
 usage log and a threshold. Watch A–C in use before building it: it may not
 be needed.
+
+Built for the line under the day's box and the margin's, from the
+student: "there is so much text in there that I don't read anything …
+even if just hiding everything behind the keys panel". `page.footKeys`
+takes the line as `[words, action]` pairs and says each key until it has
+been used three times (C's count, `taught.json`, folded in every 15 s
+while the page shows), then leaves it to the keys sheet. What is not a
+key stays (how many replies), and the way to the keys sheet always stays:
+someone new reads what the box can do, someone who knows it reads
+`Ctrl+/ keys` and nothing else. Typed signs count as keys: an `@` or `^`
+picked from its list, a chip let go with Backspace (`page.learnt`). A key
+that applies only now is said only now: Backspace at the box's start
+while there is a chip, and "Backspace again lets it go" once one is
+marked, which is a state, so it is always said. Hover hints are not
+graduated: the mouse is how a key is learnt (C), and they show only for
+the hand. Next, if the chat's line reads right in use: the dashboard's and
+Settings' feet.
 
 ## The look (2026-10-30)
 
@@ -208,4 +225,5 @@ the keyboard gets Hold Ctrl.
 
 ## Recommendation
 
-A to F are built. G waits on use.
+A to F are built. G is built for the chat boxes' lines; the other feet
+wait on how that reads in use.

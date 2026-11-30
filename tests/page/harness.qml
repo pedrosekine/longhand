@@ -618,6 +618,13 @@ ShellRoot {
     function dayTurns(): string { return JSON.stringify(page.dayTurns.map(function (t) { return t.role + ": " + t.text })) }
     function dayBlockText(): string { return page.dayBlockText }
     function dayChips(): string { return JSON.stringify(page.dayChips) }
+    // The chips by keys and the lines that graduate (Page.chipKey, footKeys).
+    function dayCursor(n: int): void { page.dayFieldItem().cursorPosition = n }
+    function dayText(): string { return page.dayFieldItem().text }
+    function dayFoot(): string { return page.dayPaneItem.dayFootRef.text }
+    function marginFoot(): string { return page.marginItem.footRef.text }
+    function chipMarked(): string { return page.chipMarked }
+    function learn(id: string, n: int): void { var t = page.taught[id] || {}; t.keys = n; page.taught[id] = t; page.taughtTick++ }
     function dayRefs(): string { return JSON.stringify(page.dayRefs) }
     // The agent's pane as the middle moves (2026-11-22): open or not, the
     // middle's own chat or the day's, what it is about, where the keys are.
