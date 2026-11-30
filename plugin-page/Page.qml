@@ -3387,6 +3387,11 @@ Item {
   property bool whatsNewOpen: false
   property string whatsNewMode: "installed"
   property string whatsNewFrom: "center"
+  // The card was opened (or asked) to look now: when the look finds a
+  // newer one, the card becomes that release's (2026-11-30: it stayed on
+  // the version installed, its notes under "v0.2.2 is out", and read as
+  // what the update brings).
+  property bool whatsNewLooking: false
   function showWhatsNew(mode) {
     if (!root.whatsNewOpen) root.whatsNewFrom = root.here
     if (root.switcherOpen) root.switcherDone()
@@ -3404,12 +3409,14 @@ Item {
   function closeWhatsNew() {
     if (!root.whatsNewOpen) return
     root.whatsNewOpen = false
+    root.whatsNewLooking = false
     if (!root.focusPane(root.whatsNewFrom)) root.focusCenter()
   }
   // The menu's Check for Updates… and Settings' look now: the card, saying what it found.
   function lookForUpdate() {
     updater.lookNow()
     if (!root.whatsNewOpen) root.showWhatsNew("installed")
+    root.whatsNewLooking = true
   }
   function startUpdate() {
     if (!updater.newer) return
@@ -3421,7 +3428,7 @@ Item {
     if (act === "whatsNewUpdate") root.startUpdate()
     else if (act === "whatsNewRelease") Qt.openUrlExternally(updater.newer && updater.status.url ? updater.status.url : "https://github.com/pedrosekine/longhand/releases")
     else if (act === "whatsNewHide") { updater.dismiss(); root.closeWhatsNew() }
-    else if (act === "whatsNewLook") updater.lookNow()
+    else if (act === "whatsNewLook") root.lookForUpdate()
     else root.closeWhatsNew()
   }
   function whatsNewKey(event) {
@@ -3447,6 +3454,10 @@ Item {
   // Once after an update (tools/updates.py, whats_new): the version's
   // words, when the page is there to show them; else the next time it opens.
   function updatesRead() {
+    if (root.whatsNewOpen && root.whatsNewLooking && !updater.looking) {
+      root.whatsNewLooking = false
+      if (updater.newer && root.whatsNewMode !== "release") root.whatsNewMode = "release"
+    }
     var s = updater.status
     if (!s || !s.whatsNew || root.whatsNewOpen || !root.showing || svc.needsSetup || !svc.configured) return
     root.showWhatsNew("installed")

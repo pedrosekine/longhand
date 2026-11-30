@@ -26,6 +26,10 @@ PanelToolTip {
 
   readonly property color edge: Qt.rgba(host.foreground.r, host.foreground.g, host.foreground.b, 0.16)
   readonly property int size: host.fs(Style.font.bodySmall)
+  // The words wrap at a short paragraph's width, and never past the
+  // window (2026-11-30: a Settings section's sentence was one line wider
+  // than the window, cut at both edges).
+  readonly property real wordsMax: Math.max(host.sp(160), Math.min(host.sp(420), host.width - host.sp(140)))
   // Each line as cells for the grid: the words, then the key's caps.
   readonly property var cells: {
     var out = []
@@ -72,6 +76,8 @@ PanelToolTip {
       spacing: tip.host.sp(1)
       Text {
         visible: text !== ""
+        width: Math.min(implicitWidth, tip.wordsMax)
+        wrapMode: Text.Wrap
         textFormat: Text.PlainText
         text: parent.parent.cell.words
         color: tip.host.foreground
@@ -81,6 +87,8 @@ PanelToolTip {
       }
       Text {
         visible: text !== ""
+        width: Math.min(implicitWidth, tip.wordsMax)
+        wrapMode: Text.Wrap
         textFormat: Text.PlainText
         text: parent.parent.cell.more
         color: tip.host.faint

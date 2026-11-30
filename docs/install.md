@@ -956,8 +956,9 @@ was in commit messages.
   system): a release copy's RELEASE (`tag=v0.1.0`), a clone's `git
   describe --tags`. Settings → Updates says it, and the menu's "About
   Longhand (v0.1.0)".
-- **The look**: one GET of GitHub's `releases/latest` (the one-line
-  install's own), a User-Agent of "Longhand" and nothing else; at most
+- **The look**: one GET of GitHub's `releases?per_page=10` (its newest
+  published one, not a draft or a pre-release, is the one-line install's
+  `releases/latest`; the rest are kept for their notes), a User-Agent of "Longhand" and nothing else; at most
   once a day (when the page opens, and hourly while Longhand runs, which
   asks nothing until a day has passed); a failure is silent and counts as
   the day's look. Kept in the state folder's `updates.json`. Settings →
@@ -968,7 +969,9 @@ was in commit messages.
 - **Saying it**: a quiet line under the date ("Longhand v0.2.0 is out ·
   what's new · update · not now", `UpdateLine.qml`), put away per version.
   What's new (Ctrl+Shift+N, `WhatsNewSheet.qml`) is a small card over the
-  middle, as the switcher is: the release's notes from the API's answer,
+  middle, as the switcher is: the release's notes from the API's answer
+  (several versions behind, each one's under its heading, newest first;
+  a "look now" that finds one turns the card into that release's),
   Enter updates, O the release on GitHub, Del not this version, Esc or a
   click outside closes. The host's menu: About Longhand (v…), Check for
   Updates…, Update to v…; on a Mac About and Check for Updates… are in

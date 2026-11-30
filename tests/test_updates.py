@@ -127,7 +127,7 @@ def looking():
     now = 1_800_000_000.0
     st = updates.look(now=now, fetcher=fetcher)
     check(calls == [updates.LATEST] and st["latest"] == "v9.0.0" and st["checked"] == now and st["published"] == "2026-12-01",
-          "never looked: GitHub's releases/latest asked, once, and kept")
+          "never looked: GitHub's releases asked, once, and kept")
     updates.look(now=now + 3600, fetcher=fetcher)
     updates.look(now=now + 23 * 3600, fetcher=fetcher)
     check(len(calls) == 1, "within the day: not asked again")
@@ -160,12 +160,15 @@ def looking():
     srv = http.server.HTTPServer(("127.0.0.1", 0), Server)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        Server.answer = json.dumps({"tag_name": "v0.4.0", "html_url": "https://example.invalid/v0.4.0", "body": "notes"}).encode()
-        os.environ["LONGHAND_UPDATES_URL"] = f"http://127.0.0.1:{srv.server_port}/repos/pedrosekine/longhand/releases/latest"
+        Server.answer = json.dumps([{"tag_name": "v0.4.0", "html_url": "https://example.invalid/v0.4.0", "body": "notes"},
+                                    {"tag_name": "v0.3.0", "body": "older"}]).encode()
+        os.environ["LONGHAND_UPDATES_URL"] = f"http://127.0.0.1:{srv.server_port}/repos/pedrosekine/longhand/releases?per_page=10"
         st = updates.look(now=time.time())
         path, headers = Server.seen[-1]
-        check(st.get("latest") == "v0.4.0", "the request answered")
-        check(path == "/repos/pedrosekine/longhand/releases/latest", f"nothing in the address but the release asked for ({path})")
+        check(st.get("latest") == "v0.4.0" and [r["tag"] for r in st.get("releases", [])] == ["v0.4.0", "v0.3.0"],
+              "the request answered: the newest, and the releases with their notes")
+        check(path == "/repos/pedrosekine/longhand/releases?per_page=10", f"nothing in the address but the releases asked for ({path})")
+        check(updates.LATEST.endswith("/repos/pedrosekine/longhand/releases?per_page=10"), f"…GitHub's own the same ({updates.LATEST})")
         check(headers.get("user-agent") == "Longhand" and headers.get("accept") == "application/vnd.github+json",
               f"a User-Agent of Longhand, GitHub's Accept ({headers})")
         check(set(headers) <= {"host", "user-agent", "accept", "accept-encoding", "connection"},
@@ -193,6 +196,43 @@ def the_line():
     updates.remember(latest="v0.1.0")
     s = updates.status(root=root)
     check(not s["newer"] and not s["notice"] and s["notes"] == "", "the newest already: nothing")
+
+
+def several_behind():
+    """A few versions behind: the card reads every one past this, not only
+    the newest's (2026-11-30, v0.2.0 shown v0.2.2's notes and not v0.2.1's)."""
+    answer = [{"tag_name": "v0.3.0-rc1", "prerelease": True, "body": "not yet"},
+              {"tag_name": "v0.2.1", "body": "- sync", "published_at": "2026-11-30T08:00:00Z"},
+              {"tag_name": "v0.2.2", "body": "- settings", "published_at": "2026-11-30T12:00:00Z", "html_url": "https://example.invalid/v0.2.2"},
+              {"tag_name": "v0.2.0", "body": "- themes"},
+              {"tag_name": "v0.4.0", "draft": True, "body": "a draft"},
+              {"tag_name": "nightly", "body": "no version"}]
+    kept = updates.releases(answer)
+    check([r["tag"] for r in kept] == ["v0.2.2", "v0.2.1", "v0.2.0"], f"newest first; no pre-release, draft or non-version ({[r['tag'] for r in kept]})")
+    check(updates.releases({"tag_name": "v0.2.2", "body": "x"})[0]["tag"] == "v0.2.2", "one release (releases/latest's answer) reads too")
+
+    fresh_state()
+    st = updates.look(now=1_900_000_000.0, fetcher=lambda u: answer)
+    check(st["latest"] == "v0.2.2" and st["url"] == "https://example.invalid/v0.2.2" and st["notes"] == "- settings",
+          "the newest released one is the update's")
+    root = TMP / "app020"
+    root.mkdir(exist_ok=True)
+    (root / "RELEASE").write_text("tag=v0.2.0\n")
+    s = updates.status(root=root)
+    check(s["newer"] and s["behind"] == ["v0.2.2", "v0.2.1"], f"v0.2.0: two behind ({s['behind']})")
+    check(s["notes"] == "## v0.2.2 — 2026-11-30\n\n- settings\n\n## v0.2.1 — 2026-11-30\n\n- sync",
+          f"…each one's notes under its heading, newest first ({s['notes']!r})")
+    (root / "RELEASE").write_text("tag=v0.2.1\n")
+    s = updates.status(root=root)
+    check(s["behind"] == ["v0.2.2"] and s["notes"] == "- settings", "one behind: its notes as they are, no heading")
+    (root / "RELEASE").write_text("tag=v0.2.2\n")
+    s = updates.status(root=root)
+    check(not s["newer"] and s["behind"] == [] and s["notes"] == "", "the newest: nothing")
+    # An updates.json from before the list: the newest's notes, as then.
+    updates.write_json(updates.state_path(), {"checked": 1.0, "latest": "v0.2.2", "notes": "old", "url": "u"})
+    (root / "RELEASE").write_text("tag=v0.2.0\n")
+    s = updates.status(root=root)
+    check(s["behind"] == ["v0.2.2"] and s["notes"] == "old", "kept before the list: the newest's notes alone")
 
 
 def whats_new():
@@ -336,6 +376,7 @@ def main() -> int:
     which()
     looking()
     the_line()
+    several_behind()
     whats_new()
     changelog()
     from_the_app()

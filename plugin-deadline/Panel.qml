@@ -416,6 +416,8 @@ Panel {
       cursorShape: Qt.PointingHandCursor
     }
     PanelToolTip {
+      // Wraps past a short paragraph: a long deadline's title stays on screen.
+      width: Math.min(implicitWidth, 360)
       id: handButtonTip
       visible: handButton.tooltipText !== "" && handButtonArea.containsMouse && root.handOn
       text: handButton.tooltipText

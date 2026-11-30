@@ -259,6 +259,8 @@ Panel {
       cursorShape: Qt.PointingHandCursor
     }
     PanelToolTip {
+      // Wraps past a short paragraph: a long deadline's title stays on screen.
+      width: Math.min(implicitWidth, 360)
       id: handButtonTip
       visible: handButton.tooltipText !== "" && handButtonArea.containsMouse && root.handOn
       text: handButton.tooltipText
@@ -277,6 +279,7 @@ Panel {
       cursorShape: Qt.PointingHandCursor
     }
     PanelToolTip {
+      width: Math.min(implicitWidth, 360)
       id: handActionTip
       visible: handAction.tooltipText !== "" && handActionArea.containsMouse && root.handOn
       text: handAction.tooltipText
@@ -432,6 +435,7 @@ Panel {
             }
           }
           PanelToolTip {
+            width: Math.min(implicitWidth, 360)
             visible: timerMouse.containsMouse && root.handOn
             text: svc.phase === "idle" ? "Type the minutes · Enter starts" : root.playTip
             fontFamily: root.fontFamily

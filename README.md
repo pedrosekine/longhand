@@ -191,7 +191,8 @@ Longhand says when a new version is out, and what changed:
 
 - **The line under the date.** "Longhand v0.2.0 is out · what's new ·
   update · not now". *What's new* (Ctrl+Shift+N) shows the release's notes
-  before anything changes; *update* (Enter there) runs `longhand update`
+  before anything changes, and every version's you are missing when you
+  are more than one behind; *update* (Enter there) runs `longhand update`
   for you, in a process of its own: on macOS, Windows and other Linux
   desktops Longhand quits for it (what you typed is saved first) and opens
   again when it is done; on Omarchy nothing quits and the page reloads by
@@ -208,9 +209,10 @@ Longhand says when a new version is out, and what changed:
   `longhand version` in a terminal.
 
 **What the check sends.** Once a day at most, Longhand asks GitHub for its
-newest release: one GET of
-`https://api.github.com/repos/pedrosekine/longhand/releases/latest` (the
-address the one-line install uses), with a User-Agent of "Longhand" and
+newest releases: one GET of
+`https://api.github.com/repos/pedrosekine/longhand/releases?per_page=10`
+(the newest of them is the one the one-line install takes; the others
+are there for their notes, so a few versions behind you read each), with a User-Agent of "Longhand" and
 nothing else, no version, name or identifier of yours. A failure is
 silent and waits for the next day. What it answered is kept in
 `~/.local/state/longhand/updates.json`. Settings → Updates turns the daily
