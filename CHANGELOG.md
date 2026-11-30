@@ -6,6 +6,25 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## Unreleased
 
+## v0.2.2 — 2026-11-30
+
+- Settings is a page of its own. It takes the whole window (the sidebar
+  steps aside and comes back as it was), its settings in sections on the
+  left: General, Notes, Calendars, The agent, Keys, Updates, Advanced.
+  Each setting is a line with its switch, choices or button beside it,
+  and a find box (Ctrl+F or /) looks through all of them at once.
+- New in Settings, where a file had to be edited before: the day your
+  weeks start on, the text size, the font you write in and the one for
+  code (picked from the fonts on your computer, each shown in its own
+  face), papers filed from a folder of your choosing, your name, look and
+  folder for exported PDFs, how hard the agent thinks, a second model for
+  when the first cannot answer, the languages you write in, and whether
+  the agent's proposals are shared between your computers.
+- The model's, the notebook's and the other settings that open a list of
+  their own now open beside the sections, so another one is a click away.
+- Switching a folder the agent may search, or what it may do, twice in a
+  row no longer sometimes flips it back.
+
 ## v0.2.1 — 2026-11-30
 
 - Deadlines reach a computer set up afresh. One with no deadlines of its
