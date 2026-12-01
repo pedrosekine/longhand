@@ -2798,7 +2798,8 @@ def checks() -> int:
         # week, the board and by course; by date and by kind are still drawn
         # for a page.json that asks for them, and offered no more.
         p.call("dashType", "w")
-        check(strip()["order"] == "week" and any(r["kind"] == "band" and r.get("today") for r in json.loads(p.call("dashRows"))),
+        check(strip()["order"] == "week" and any(r["kind"] == "band" and r["id"] == "d0" and r["text"].endswith("today")
+                                                 for r in json.loads(p.call("dashRows"))),
               f"W shows the week, a band a day, today first ({strip()})")
         p.call("dashType", "b")
         check(strip()["order"] == "board", "B shows the board")
