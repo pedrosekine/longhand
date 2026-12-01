@@ -3670,6 +3670,22 @@ def checks() -> int:
             moved = th()
             check(moved["shown"] != first["kept"] and moved["drawn"] == moved["shown"] and moved["saved"] == first["saved"],
                   f"…shows the next theme on the page at once, keeping nothing ({moved})")
+            # Beside the list, a note in the theme the list is on
+            # (2026-12-01): in the page's mode, and Tab shows it in the
+            # theme's other one, the page itself unchanged.
+            # Here the window is narrow (701 px): the list alone; the
+            # note itself is seen on a wide one, below.
+            ts = lambda: json.loads(p.call("themeSample"))  # noqa: E731
+            sm = ts()
+            check(not sm["shown"] and sm["dark"] == sm["shownDark"],
+                  f"…on a narrow window the list alone, no note beside it ({sm})")
+            if sm["both"]:
+                check(p.call("themeKey", 0x01000001, 0) == "true", "Tab in the list")
+                fl = ts()
+                check(fl["dark"] != fl["shownDark"] and fl["paper"] != fl["page"] and th()["drawn"] == moved["shown"],
+                      f"…shows the note in the theme's other mode, the page as it was ({fl})")
+                p.call("themeKey", 0x01000001, 0)
+                check(ts()["dark"] == ts()["shownDark"], "…and Tab again, back to the page's mode")
             check(p.call("themeKey", 0x01000000, 0) == "true", "Esc in the list")
             back = th()
             check(back["view"] == "main" and back["shown"] == back["drawn"] == first["kept"] and back["saved"] == first["saved"],
@@ -4453,6 +4469,20 @@ def checks() -> int:
         # Wide enough for both side panes beside a >= 420 px note:
         p.resize(1150, 850)
         p.call("closePanes")
+        # Settings → Theme on a wide window (2026-12-01): beside the list,
+        # a note in the theme the list is on, in the page's own colours.
+        if p.call("themesHere") == "true":
+            p.call("settings")
+            p.call("settingsPick", "theme")
+            p.call("settingsKey", KEY_RETURN, 0)
+            p.call("themeKey", KEY_DOWN, 0)
+            sm = json.loads(p.call("themeSample"))
+            check(sm["shown"] and sm["paper"] == sm["page"] and sm["dark"] == sm["shownDark"],
+                  f"Settings → Theme on a wide window: a note beside the list, in the theme it is on ({sm})")
+            p.call("themeKey", 0x01000000, 0)
+            p.call("settings")
+            check(p.wait(lambda: p.call("settingsOpen") == "false"), "…and Esc, then Settings closed again")
+            p.call("closePanes")
         check(p.call("pageKey", KEY_1, CTRL) == "true" and panes()["panes"] == ["left", "center"] and panes()["here"] == "left",
               f"Ctrl+1 opens the sidebar on a wide window ({panes()})")
         space = json.loads(p.call("files"))["space"]

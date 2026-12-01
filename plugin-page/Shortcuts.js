@@ -60,6 +60,7 @@ var places = {
   folders: "in the folders the agent may search",
   checkin: "in the check-in",
   whatsnew: "in what's new",
+  theme: "in Settings → Theme",
   setup: "in the first run's questions, and the model's from Settings",
   daytasks: "in the day's tasks (For today, above the note)"
 }
@@ -297,6 +298,7 @@ var actions = [
   // time, and a find box over all of them.
   { id: "settingsSection", group: "settings", places: ["settings"], does: "The next section of Settings", keys: ["Tab"] },
   { id: "settingsSectionBack", group: "settings", places: ["settings"], does: "The section before", keys: ["Shift+Tab"] },
+  { id: "themeFlip", group: "settings", places: ["theme"], does: "The sample note in the theme's other mode, light or dark", keys: ["Tab"] },
   { id: "settingsFind", group: "settings", places: ["settings"], does: "Find a setting, in every section", keys: ["Ctrl+F", "/"] },
   // F2 renames and Backspace removes wherever something can be renamed or
   // removed, as on the dashboard (2026-11-25, the keyboard pass).

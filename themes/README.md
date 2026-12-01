@@ -6,6 +6,9 @@ On macOS, Windows and other Linux desktops there is no such file: the host
 (`windows/`) stands in for it, and since 2026-11-29 it says the colors.toml of
 the theme picked in **Settings → Theme** (`windows/themes.py`), in its light
 or its dark as the system's appearance is, followed live.
+Each theme is shown on the page as the list reaches it, and beside the list
+a note is drawn in it (2026-12-01), in the page's mode or, after Tab, the
+theme's other one, its roles worked out by the same `ThemeColors.qml`.
 
 | Theme | Light | Dark | From |
 | --- | --- | --- | --- |

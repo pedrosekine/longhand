@@ -18,15 +18,19 @@ Item {
   id: root
 
   property var keys: ({})
-  readonly property string path: Quickshell.env("HOME") + "/.local/state/omarchy/current/theme/colors.toml"
+  // A theme's colours given, not read (Settings → Theme's sample note in
+  // the other of light and dark, 2026-12-01): `keys` is that theme's, its
+  // ground and ink come from it, and no file is watched.
+  property bool given: false
+  readonly property string path: root.given ? "" : Quickshell.env("HOME") + "/.local/state/omarchy/current/theme/colors.toml"
 
   function pick(name, fallback) {
     var v = root.keys[name]
     return v ? v : fallback
   }
 
-  readonly property color foreground: Commons.Color.menu.text
-  readonly property color background: Commons.Color.menu.background
+  readonly property color foreground: root.given ? pick("foreground", Commons.Color.menu.text) : Commons.Color.menu.text
+  readonly property color background: root.given ? pick("background", Commons.Color.menu.background) : Commons.Color.menu.background
   readonly property color accent: pick("accent", Commons.Color.accent)
 
   // Contrast, WCAG's way: what decides whether a colour can carry text.
@@ -239,7 +243,7 @@ Item {
 
   FileView {
     id: hyprFile
-    path: Quickshell.env("HOME") + "/.local/state/omarchy/current/theme/hyprland.lua"
+    path: root.given ? "" : Quickshell.env("HOME") + "/.local/state/omarchy/current/theme/hyprland.lua"
     watchChanges: true
     printErrors: false
     onLoaded: root.activeBorder = Theme.activeBorder(text())
@@ -252,6 +256,7 @@ Item {
   // the palette again.
   Connections {
     target: Commons.Color
+    enabled: !root.given
     function onForegroundChanged() { file.reload(); hyprFile.reload() }
     function onBackgroundChanged() { file.reload(); hyprFile.reload() }
     function onAccentChanged() { file.reload(); hyprFile.reload() }
