@@ -5271,6 +5271,7 @@ def checks() -> int:
               and p.wait(lambda: any(t.startswith("agent: ") for t in json.loads(p.call("dayTurns"))), 15),
               f"…answered in today's chat, the turn keeping the note it was about ({asked_about()}, {p.call('dayTurns')})")
         check((course / "Session 1.md").read_text() == before, "…and the note is not written")
+        p.wait(lambda: p.call("agentBusy", "day") == "false", 8)    # a run still ending takes Esc to stop it
         p.call("dayKey", KEY_ESC, 0)
         check(p.wait(lambda: not nt()["shown"] and nt()["here"] == "center"), f"Esc closes it, the keys back in the note ({nt()})")
         p.call("cursor", p.call("text").index("Notes from") + 3)
