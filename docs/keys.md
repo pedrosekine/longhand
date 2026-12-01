@@ -26,11 +26,11 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | The sidebar: go there, opening it; in it, Time ↔ Files | `Ctrl+1` | everywhere |
 | The middle: go there; in it, the note ↔ the dashboard | `Ctrl+2` | everywhere |
 | The dashboard, from anywhere (pressed on it, it stays) | `Ctrl+Alt+2` | everywhere |
-| The agent's pane: go there, opening it; in it, the whole chat ↔ this block's or task's chat | `Ctrl+3` | everywhere |
+| The agent's pane: go there, opening it; in it, the chat ↔ a paper's or a task's own (beside a note: the block under the cursor attached) | `Ctrl+3` | everywhere |
 | The sidebar: open or close | `Ctrl+\` | everywhere |
 | The agent's pane: open (on the day's chat) or close | `Ctrl+|` | everywhere |
 | The open pane to the left | `Alt+←` | everywhere |
-| The open pane to the right (in the note, with none: this block's chat) | `Alt+→` | everywhere |
+| The open pane to the right (in the note, with none: the chat, this block attached) | `Alt+→` | everywhere |
 | The agent's pane: reading (the middle wide) ↔ discussing (the chat wide); each remembers where you left it | `Alt+Z` | everywhere |
 | The agent's pane wider, about 100 px (a drag on its edge too) | `Alt+Shift+←` | everywhere |
 | The agent's pane narrower, about 100 px | `Alt+Shift+→` | everywhere |
@@ -89,8 +89,8 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 
 | | Keys | Works |
 |---|---|---|
-| Chat about this block (with a sign for the agent: it answers first) | `Ctrl+Enter` | in the note |
-| The day's chat (in a note from Files: the note's) | `Ctrl+Shift+Enter` | everywhere |
+| Chat about this block (with a sign for the agent: it answers first; else the agent's pane, the block attached) | `Ctrl+Enter` | in the note |
+| The agent's chat (beside a PDF: the paper's) | `Ctrl+Shift+Enter` | everywhere |
 | In the agent's pane: its last answer was helpful (again: take it back) | `Alt+=` | in the chat's box |
 | In the agent's pane: its last answer was not helpful (again: take it back) | `Alt+-` | in the chat's box |
 | In the agent's pane: the question you asked before (the first time, your last); before the first, the earlier sessions unfold | `Alt+↑` | in the chat's box |

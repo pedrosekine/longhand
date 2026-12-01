@@ -183,6 +183,40 @@ BorderSurface {
               }
             }
           }
+          // Attached on purpose (2026-12-01): whether a day before it may
+          // go with a message as a chip; Space or Enter on the row, or a
+          // click on the word, switches it.
+          Row {
+            spacing: page.sp(8)
+            Text {
+              textFormat: Text.PlainText
+              text: page.horizonAttach ? "on" : "off"
+              color: page.horizonAttach ? page.accent : page.faint
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.caption)
+              MouseArea {
+                id: attachArea
+                anchors.fill: parent
+                anchors.margins: -page.sp(4)
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: { page.searchFocus = -1; searchKeys.forceActiveFocus(); page.setHorizonAttach(!page.horizonAttach) }
+                Tip { host: page; shown: parent.containsMouse; text: (page.horizonAttach ? "Never attach one" : "Let one be attached") + "   Space" }
+              }
+            }
+            Text {
+              width: Math.min(implicitWidth, horizonCol.width - page.sp(40))
+              wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
+              text: page.horizonAttach ? "one may still be attached to a message on purpose, as a chip"
+                : "never attached either, as a private note"
+              color: page.faint
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.caption)
+            }
+          }
         }
       }
 
@@ -312,7 +346,7 @@ BorderSurface {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         keys: "↑↓ pick a folder · Space or Enter (or a click) switches it · on the horizon, ←→ a month, "
-          + "Shift a year, Backspace the default · Esc back to settings"
+          + "Shift a year, Backspace the default, Space whether one may be attached · Esc back to settings"
       }
     }
   }

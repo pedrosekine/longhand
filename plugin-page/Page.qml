@@ -866,8 +866,9 @@ Item {
   // The agent's pane when the middle moves (the student's rule,
   // 2026-11-22). It never opens by itself: closed, it stays closed. Open,
   // it follows what is in the middle: beside a paper, the paper's chat
-  // (its "about this", docs/agent.md "One conversation"); beside a note
-  // from Files, the note's; beside a day, the day's. A paper or note the
+  // (its "about this", docs/agent.md "One conversation"); beside anything
+  // else, the one chat (a note from Files had its own until 2026-12-01). A
+  // paper or note the
   // agent may not be given (private, a PDF with no words) has the day's
   // chat beside it, never its own. Words typed in the box and not sent
   // keep the pane where it is: nothing is switched under the hand. The
@@ -877,7 +878,7 @@ Item {
   // the note loaded): until then the pane is left as it was.
   readonly property string paneFits: root.pdfShown
     ? (!root.paper.shown ? "day" : pdfPane.read.pdf !== root.pdfRel ? "" : root.paper.askable ? "room" : "day")
-    : root.dayNote ? "day" : !svc.ready || root.noteRel === "" ? "" : root.noteAskable && !svc.notePrivate ? "room" : "day"
+    : root.dayNote ? "day" : !svc.ready || root.noteRel === "" ? "" : "day"      // a note has no chat of its own (2026-12-01)
   property bool paneFollows: false      // the middle moved with the pane open: it follows once paneFits is known
   // A paper's or note's chat with words in its box, the middle moved
   // away: the chat it was, held (its path), until the middle comes back
@@ -1304,6 +1305,25 @@ Item {
     d.horizon = iso === "" ? d["default"] : iso
     d.set = iso !== ""
     d.before = -1                     // counted again by the runner; the old count beside the new day was wrong
+    root.horizonData = d
+    root.saveSettings(cur, root.loadHorizon)
+  }
+
+  // Whether a day before the horizon may be attached to a message on
+  // purpose, as a chip (2026-12-01, the student: "add on the settings a
+  // toggle so new users can decide"): on by default, kept as
+  // `horizonAttach: false` in settings.json when off. Never the chip that
+  // follows the cursor, never search; the runner holds the rule.
+  function setHorizonAttach(on) {
+    if (!root.horizonData || root.horizonAttach === on) return
+    var cur = root.readSettings()
+    if (on) delete cur.horizonAttach
+    else cur.horizonAttach = false
+    root.used("horizon-attach", on ? "on" : "off")
+    root.showHint(on ? "a day before the horizon may be attached to a message on purpose"
+                     : "a day before the horizon is never attached, as a private note")
+    var d = JSON.parse(JSON.stringify(root.horizonData))
+    d.attach = on
     root.horizonData = d
     root.saveSettings(cur, root.loadHorizon)
   }
@@ -1768,7 +1788,7 @@ Item {
   // for that message, and can be let go like any other.
   property var dayRefs: []
   function refKey(r) { return !r ? "" : r.file ? "f:" + r.file : (r.date || "") + ":" + (r.hash || ("L" + r.line)) }
-  function refToday(r) { return !!r && !!r.hash && (!r.date || r.date === svc.noteDate) }
+  function refToday(r) { return !!r && !!r.hash && (!r.date || r.date === root.todayStamp) }
   readonly property string dayBlock: { for (var i = 0; i < root.dayRefs.length; i++) if (root.refToday(root.dayRefs[i])) return root.dayRefs[i].hash; return "" }
   readonly property string dayBlockText: { for (var i = 0; i < root.dayRefs.length; i++) if (root.refToday(root.dayRefs[i])) return root.dayRefs[i].head; return "" }
   property bool dayAutoOff: false       // the automatic chip was let go, until the selection moves
@@ -1780,6 +1800,10 @@ Item {
       var t = !row ? null : row.kind === "task" ? row.task : row.kind === "deadline" ? root.taskOfAnchor(row.deadline.id) : null
       return t && t.key && !t.private && t.date ? { date: t.date, line: t.line, head: root.taskName(t), kind: "task", auto: true } : null
     }
+    // A note from Files the agent may see: the note itself (2026-12-01: it
+    // has no chat of its own any more).
+    if (root.centerView === "note" && !root.dayNote && !root.pdfShown && root.noteAskable)
+      return { file: root.noteRel, kind: "note", head: root.fileName(root.noteRel), auto: true }
     if (root.centerView !== "note" || !root.dayNote || root.currentHash === "" || !root.agentOn) return null
     // The block under the cursor, whatever it is (the student's call,
     // 2026-11-18: a paragraph too, not only a box) — never an empty one, a
@@ -1861,7 +1885,7 @@ Item {
   // after each answer.
   property var convoView: null
   property string dayFoldKey: ""        // the folded line the keys are on; "": the box
-  readonly property bool convoShown: root.dayShown && !root.noteRoom && !root.paper.room && svc.isToday && svc.configured
+  readonly property bool convoShown: root.dayShown && !root.noteRoom && !root.paper.room && svc.configured
   onConvoShownChanged: {
     root.dayFoldKey = ""
     root.historyShown = root.historyStep
@@ -1934,7 +1958,13 @@ Item {
         rows.push({ at: String(g.at || ""), n: 1000 + i, row: { kind: "fold", g: g, key: "g:" + d.date + ":" + g.thread } })
       })
       rows.sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : a.n - b.n })
-      rows.forEach(function (x) { out.push(x.row) })
+      var last = 0
+      rows.forEach(function (x) {
+        var ms = root.sittingMs(x.at)
+        if (last > 0 && ms - last > root.sittingGapMs) out.push({ kind: "sitting", label: root.sittingLabel(ms) })
+        if (ms > last) last = ms
+        out.push(x.row)
+      })
     })
     return out
   }
@@ -2127,15 +2157,18 @@ Item {
   // What was written goes with it, after what the day's box held — and
   // the chips and replies too (2026-11-28: the day's own draft was written
   // over, and the rest dropped).
-  function aboutToDay() {
+  // `block`: a block's reply open in the margin, whose box sends into the
+  // one chat with the block attached (2026-12-01: a block has no chat of
+  // its own); `send`: and sends what was written there.
+  function aboutToDay(block, send) {
     if (root.marginReplying) root.cancelReply("margin")
     var text = String(margin.chatFieldRef.text || "")
     var refs = root.marginRefs.slice(), replies = root.marginReplies.slice()
     margin.chatFieldRef.text = ""
     root.marginRefs = []
     root.setReplies("margin", [])
-    root.used("chip", "about-removed")
-    root.openDay("")
+    root.used("chip", block ? "about-to-chat" : "about-removed")
+    root.openDay(block || "")
     Qt.callLater(function () {
       root.dayAutoHeld = null
       root.dayAutoOff = true
@@ -2147,6 +2180,7 @@ Item {
       }
       if (refs.length > 0) root.giveBackSent("day", { raw: "", savedRefs: refs })
       if (replies.length > 0) root.setReplies("day", root.dayReplies.concat(replies))
+      if (send && root.sendDay(f.text)) { f.text = ""; dayPane.toFoot() }
     })
   }
 
@@ -2467,8 +2501,15 @@ Item {
   property bool noteRoom: false
   readonly property string noteRel: svc.filePath !== "" ? svc.filePath
     : svc.noteDate !== "" && svc.configured ? String(svc.config.daily.dir).replace(/^\/+|\/+$/g, "") + "/" + svc.noteDate + ".md" : ""
+  // Since 2026-12-01 a note has no chat of its own: it is a chip in the
+  // one chat. One the agent may see, from Files (as `conversation --files`
+  // lists it, once read), or a day before the horizon when Settings allows
+  // it; a private note never ("no agentic access").
   readonly property bool noteAskable: root.paper.shown ? root.paper.askable
-    : svc.ready && root.noteRel !== "" && !root.pageOutside && (!root.dayNote || root.beforeHorizon || svc.notePrivate)
+    : svc.ready && root.noteRel !== "" && !root.pageOutside && !svc.notePrivate
+      && (!root.dayNote ? root.refFiles.length === 0 || root.refNames[root.noteRel] !== undefined
+                        : root.beforeHorizon && root.horizonAttach)
+  readonly property bool horizonAttach: !root.horizonData || root.horizonData.attach !== false
   // A note written outside the vault (a project's page): read, never asked
   // about or exported — it is gathered from notes that are.
   readonly property bool pageOutside: Links.isAbs(svc.filePath)
@@ -2485,23 +2526,90 @@ Item {
 
   // Read through the function, never the binding, from a handler of the
   // state (AgentState.qml): there the binding is still the state before.
-  function dayStateNow() { return root.noteRoom ? root.noteTalk : agent.state && agent.state.day ? agent.state.day : null }
+  // The one chat is today's, whatever the middle shows (docs/agent.md, "One
+  // chat, a paper's room, and sittings", 2026-12-01): another day's note,
+  // a note from Files and the dashboard have no chat of their own.
+  readonly property string todayStamp: agent.stamp
+  readonly property bool oneStateShared: svc.isToday && root.dayNote
+  function oneStateNow() { return root.oneStateShared ? agent.state : todayAgent.state }
+  function dayStateNow() {
+    if (root.noteRoom) return root.noteTalk
+    var st = root.oneStateNow()
+    return st && st.day ? st.day : null
+  }
   readonly property var dayState: root.dayStateNow()
   readonly property var dayTurns: {
     var t = root.dayState && root.dayState.turns ? root.dayState.turns.slice() : []
     // Only in the chat it was sent in: switching from one note's chat to
     // another's drew it in both.
     var p = root.dayPending
-    if (p && p.room === root.roomHash && (svc.isToday || root.noteRoom))
+    if (p && p.room === root.roomHash)
       t.push({ role: "student", text: p.text, block: p.block, marks: p.marks, refs: p.refs })
     return t
   }
   // The morning's observation is the conversation's opening line, waiting.
   readonly property var dayOpening: {
     if (root.noteRoom) return []
-    var obs = agent.state && agent.state.observations ? agent.state.observations : []
+    var st = root.oneStateNow()
+    var obs = st && st.observations ? st.observations : []
     return obs.filter(function (o) { return o && o.text && o.trigger === "open" }).map(function (o) { return { text: o.text, at: String(o.at || "") } })
   }
+  // Sittings (docs/agent.md, "One chat, a paper's room, and sittings",
+  // 2026-12-01; the student: the chat opened "crowded from a previous
+  // session"): where an hour passes between two turns of the one chat, a
+  // new sitting begins under a rule with its time, and the pane opens at
+  // the newest, the earlier ones above it, reached by scrolling up —
+  // nothing hidden or folded. Only the screen starts fresh: the model's
+  // session stays one a day. The clock is read when the pane shows or the
+  // window comes back, so a sitting begins when the student does.
+  readonly property int sittingGapMs: 60 * 60 * 1000
+  property double sittingClock: Date.now()
+  function seeSittingClock() { root.sittingClock = Date.now() }
+  Connections {
+    target: root
+    function onDayShownChanged() { if (root.dayShown) root.seeSittingClock() }
+    function onWindowActiveChanged() { if (root.windowActive) root.seeSittingClock() }
+    function onOverlayOpenChanged() { if (root.overlayOpen) root.seeSittingClock() }
+  }
+  function sittingMs(at) {
+    var m = String(at || "").match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/)
+    return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)).getTime() : 0
+  }
+  function sittingLabel(ms) { return Qt.formatTime(new Date(ms), "HH:mm") }
+  // Today's items in the order drawn: each opening line before the turn it
+  // precedes, then the turn. A turn not written yet is now.
+  readonly property var sittingItems: {
+    if (root.noteRoom) return []
+    var turns = root.dayTurns, out = []
+    for (var i = 0; i <= turns.length; i++) {
+      root.openingBefore(i).forEach(function (o) { out.push({ key: "o:" + o.at, ms: root.sittingMs(o.at) }) })
+      if (i < turns.length) out.push({ key: "t:" + i, ms: turns[i].at ? root.sittingMs(turns[i].at) : root.sittingClock })
+    }
+    return out.filter(function (x) { return x.ms > 0 })
+  }
+  // { key: "HH:mm" } where a sitting begins; the first of the day has
+  // today's rule.
+  readonly property var sittingStarts: {
+    var out = {}, last = 0
+    root.sittingItems.forEach(function (x) {
+      if (last > 0 && x.ms - last > root.sittingGapMs) out[x.key] = root.sittingLabel(x.ms)
+      last = Math.max(last, x.ms)
+    })
+    return out
+  }
+  // A sitting not begun yet: the last word is more than an hour old.
+  readonly property string sittingPending: {
+    var items = root.sittingItems
+    var last = items.length > 0 ? items[items.length - 1].ms : 0
+    return last > 0 && root.sittingClock - last > root.sittingGapMs ? root.sittingLabel(root.sittingClock) : ""
+  }
+  // The rule the pane opens at: the pending one, else the last begun.
+  readonly property string sittingNewest: {
+    if (root.sittingPending !== "") return "pending"
+    var keys = root.sittingItems.map(function (x) { return x.key }).filter(function (k) { return root.sittingStarts[k] !== undefined })
+    return keys.length > 0 ? keys[keys.length - 1] : ""
+  }
+
   // What the agent said unasked on opening the page, in its place among
   // the day's turns (slice 3 of "One conversation": one voice, every word of
   // it a turn to answer): before turn `i`, after the one before it; `i`
@@ -2520,7 +2628,7 @@ Item {
   readonly property string roomHash: root.noteRoom ? "note:" + root.roomRel : "day"
   readonly property bool dayThinking: (root.runningHash === root.roomHash && !root.runAnswered)
     || root.queued.some(function (q) { return q.hash === root.roomHash })
-  readonly property bool dayCanSend: !svc.agentModel ? false : root.noteRoom ? root.paneHeld !== "" || root.noteAskable : svc.isToday && root.agentDay && !root.beforeHorizon
+  readonly property bool dayCanSend: !svc.agentModel || !svc.configured ? false : root.noteRoom ? root.paneHeld !== "" || root.noteAskable : root.todayStamp !== ""
   readonly property bool dayShown: root.dayOpen && !root.marginOpen && !root.talkOpen && !root.keysOpen && !root.settingsOpen
   readonly property bool dayBesideNote: root.dayShown && !root.dashOpen
   readonly property bool dayBesideDash: root.dayShown && root.dashOpen
@@ -2530,9 +2638,34 @@ Item {
     root.openDay(block)
   }
 
-  // A file has no day: its pane is its own conversation.
+  // The one chat, whatever the middle shows; only a paper has a chat of
+  // its own beside it (2026-12-01).
   function openDay(block) {
-    root.openRoom(block, root.paper.shown ? root.paper.askable : !root.dayNote)
+    root.openRoom(block, root.paper.shown && root.paper.askable)
+  }
+  // A note in the one chat, as its chip: a note from Files, or a day before
+  // the horizon whole (the header's "chat about this note").
+  function chatAboutNote() {
+    if (root.pdfShown) return
+    if (svc.notePrivate) { root.showHint("private: the agent sees nothing of this note"); return }
+    if (root.dayNote && root.beforeHorizon && !root.horizonAttach) { root.showHint("before the horizon · Settings says it is never attached"); return }
+    if (!root.noteAskable) { root.showHint(root.pageOutside ? "a page outside the vault is never given to the agent" : "the agent may not see this note"); return }
+    root.openRoom("", false)
+    if (root.rightView === "day") root.addDayRef({ file: root.noteRel, kind: "note", head: root.fileName(root.noteRel) || root.noteLabel })
+  }
+  // The block under the cursor in the one chat, as its chip (2026-12-01:
+  // a block's chat is a chip now). Nothing is sent until the student
+  // writes. A day before the horizon only when Settings allows it.
+  function chatAboutBlock() {
+    if (root.pdfShown) return
+    if (!root.dayNote) { root.chatAboutNote(); return }
+    if (root.currentHash === "") { root.showHint("no block under the cursor"); return }
+    if (svc.notePrivate) { root.showHint("private: the agent sees nothing of this note"); return }
+    if (root.blockPrivate(root.currentHash)) { root.showHint("private: the agent sees nothing of this block"); return }
+    if (root.beforeHorizon && !root.horizonAttach) { root.showHint("before the horizon · Settings says it is never attached"); return }
+    if (!svc.agentModel) { root.showHint(root.agentOffWhy("note")); return }
+    root.used("chat", "chip")
+    root.openRoom(root.currentHash, false)
   }
 
   // "ask about this note" in the header, and the agent's pane on a file.
@@ -2792,7 +2925,11 @@ Item {
     var q = m[2].toLowerCase()
     // Beside the dashboard the note in the sheet is not what is talked
     // about: its blocks are offered only from the note.
-    var noteBlocks = !inMargin || (root.marginOpen && root.centerView === "note" && root.dayNote)
+    // Only a day's note's blocks (a note from Files goes whole, as a file),
+    // never a private note's, a day before the horizon's only while
+    // Settings allows it (2026-12-01).
+    var noteBlocks = (!inMargin || (root.marginOpen && root.centerView === "note")) && (root.dayNote || root.noteRoom)
+      && !svc.notePrivate && (!root.beforeHorizon || root.horizonAttach)
     var blockCap = q === "" ? (root.noteRoom ? 5 : 4) : (root.noteRoom ? 8 : 5)
     var items = (noteBlocks ? Blocks.split(editor.text) : []).filter(function (b) {
       return !b.private && b.kind !== "frontmatter" && b.text.trim() !== "" && (q === "" || b.text.toLowerCase().indexOf(q) >= 0)
@@ -3004,7 +3141,7 @@ Item {
   // The day's answers and a note's (its room) are rated alike: the word
   // shows at once, and the runner keeps it on the turn.
   property var dayRatingNow: ({})       // "<note date>#<turn>" or "note:<path>#<turn>" -> "up" | "down" | "none", until the state says so
-  function ratingKey(i) { return (root.noteRoom ? "note:" + root.roomRel : svc.noteDate) + "#" + i }
+  function ratingKey(i) { return (root.noteRoom ? "note:" + root.roomRel : root.todayStamp) + "#" + i }
   function dayRatingOf(i) {
     var now = root.dayRatingNow[root.ratingKey(i)]
     if (now !== undefined) return now === "none" ? "" : now
@@ -3022,7 +3159,7 @@ Item {
     m[root.ratingKey(i)] = v
     root.dayRatingNow = m
     if (root.noteRoom) root.runInTurn(rateProc, [svc.runner, "rate", v, "--note", root.roomRel, "--turn", String(i)])
-    else root.runInTurn(rateProc, [svc.runner, "rate", v, "--day", String(i), "--date", svc.noteDate])
+    else root.runInTurn(rateProc, [svc.runner, "rate", v, "--day", String(i), "--date", root.todayStamp])
     root.used("rate", (root.noteRoom ? "note-" : "day-") + v)
   }
 
@@ -4302,7 +4439,13 @@ Item {
   function blipContext() {
     if (root.centerView !== "note" || !svc.ready || root.pdfShown) return
     var what = ""
-    if (root.dayShown) what = root.dayBlock !== "" ? root.dayBlock : ((root.noteRoom && root.paneHeld === "") || (svc.isToday && root.agentOn)) ? "sheet" : ""
+    if (root.dayShown) {
+      // A block of the note in the middle pointed at, else the note whole
+      // when it goes as a chip (a note from Files, 2026-12-01) or is today's.
+      var pointed = root.dayChips.filter(function (r) { return !!r.hash && (r.date || "") === svc.noteDate })[0]
+      what = pointed ? pointed.hash
+        : root.dayChips.some(function (r) { return !!r.file && r.file === root.noteRel }) || (svc.isToday && root.agentOn) ? "sheet" : ""
+    }
     else if (root.rightView === "margin" || root.rightView === "talk") what = root.currentRec || root.currentHash
     if (what === "") return
     var r = null
@@ -4455,12 +4598,8 @@ Item {
     } else if (root.paper.shown) {
       if (!root.paper.askable) root.showHint(pdfPane.read.private ? "private: this PDF is never given to the agent" : "this PDF has no words for the agent to read")
       else root.openRoom("", true)
-    } else if (root.centerView === "note" && root.dayNote && !root.pdfShown) {
-      if (root.currentHash === "") root.showHint("no block under the cursor")
-      else if (!root.agentOn) root.showHint(root.agentOffWhy("note"))
-      else if (root.blockPrivate(root.currentHash)) root.showHint("private: the agent sees nothing of this block")
-      else root.openBlockChat("pane")
-    } else root.showHint(root.dayNote ? "nothing here has a chat of its own" : "a note from Files has one chat: its own")
+    } else if (root.centerView === "note" && !root.pdfShown) root.chatAboutBlock()
+    else root.showHint("nothing here has a chat of its own")
   }
 
   // Alt+←/→: the next open pane that way, as Hyprland moves between
@@ -4469,11 +4608,11 @@ Item {
     var i = root.panes.indexOf(root.here) + d
     if (i >= 0 && i < root.panes.length) { root.focusPane(root.panes[i]); return }
     // The one opening: at the right edge, in the note, Alt+→ steps into the
-    // block's own conversation, as it did before the panes (the student
-    // missed it, 2026-10-25). It opens without sending, to be asked in
-    // your own words; Ctrl+Enter is the key that sends.
+    // one chat with the block attached (it stepped into the block's own
+    // conversation until 2026-12-01; the student missed it, 2026-10-25).
+    // Nothing is sent: it is asked in your own words.
     if (d > 0 && root.here === "center" && root.centerView === "note"
-        && root.currentHash !== "" && root.marginWidth > 0 && !root.pdfShown) { root.diveIn(); return }
+        && root.currentHash !== "" && root.marginWidth > 0 && !root.pdfShown) { root.chatAboutBlock(); return }
     // Beside a paper, Alt+→ opens its room, as a block's chat beside a note.
     if (d > 0 && root.here === "center" && root.paper.askable && root.marginWidth > 0) { root.openRoom("", true); return }
     root.showHint(d < 0 ? "nothing to the left · " + root.keyName("pane1") + " opens the sidebar"
@@ -5137,13 +5276,17 @@ Item {
   // agent speaks first; any other block opens its chat with the box ready,
   // and you do (2026-10-27: a block without a sign used to be refused, while
   // Alt+→ opened the same chat). One answered already is not asked again.
+  // Ctrl+Enter in the note (2026-12-01): a block with a sign for the agent
+  // (a box, a date, a question) is sent as before, the agent answering
+  // first, its reply in the margin and its gutter bar; any other block, or
+  // one answered already, goes to the one chat as a chip (a block has no
+  // chat of its own any more). The gutter bar opens a reply
+  // (`openBlockReply`).
   function sendCurrent() {
-    if (!root.dayNote) return
+    if (!root.dayNote) { root.chatAboutNote(); return }
     if (root.currentHash === "") { root.showHint("no block under the cursor"); return }
-    if (!root.agentOn) { root.showHint(root.agentOffWhy("note")); return }
+    if (!root.agentOn || Queue.answered(root.currentRecord) || root.currentTrigger === "") { root.chatAboutBlock(); return }
     if (root.blockPrivate(root.currentHash)) { root.showHint("private: the agent sees nothing of this block"); return }
-    if (Queue.answered(root.currentRecord)) { root.openBlockChat("reopen"); return }
-    if (root.currentTrigger === "") { root.openBlockChat("open"); return }
     // A dated item may still be binding. The agent has to see its dates as
     // deadlines, never as words to propose a second time (2026-10-13), so
     // the send waits for the queue — as the prompt used to before it went.
@@ -5152,10 +5295,16 @@ Item {
       var h = root.hashNearLine(root.lineIndexAt(editor.cursorPosition))
       if (h === "") { root.doneSending(); return }
       var trigger = root.triggerForBlock(h)
-      if (trigger === "") { root.doneSending(); root.openBlockChat("open"); return }
+      if (trigger === "") { root.doneSending(); root.chatAboutBlock(); return }
       // A list of boxes is one submission however it is sent.
       root.send(trigger, trigger === "checkbox" || trigger === "tick" ? Queue.listAround(Blocks.split(editor.text), h) : [h], h)
     })
+  }
+  function openBlockReply() {
+    if (root.currentHash === "" || !Queue.answered(root.currentRecord)) { root.chatAboutBlock(); return }
+    if (root.marginWidth <= 0) { root.showHint("the window is too narrow for the chat"); return }
+    root.used("reopen", "reply")
+    root.diveIn(true)
   }
 
   // `hashes` is the submission — a run of list items goes as one — but only
@@ -5170,24 +5319,35 @@ Item {
     root.requestRun(trigger, hashes.join(","))
   }
 
-  function openBlockChat(how) {
-    if (root.marginWidth <= 0) { root.showHint("the window is too narrow for the chat"); return }
-    root.used(how === "reopen" ? "reopen" : "chat", how)
-    root.diveIn(true)
-  }
-
   // The header's "chat" (2026-11-26, the header pass): what Ctrl+Enter
-  // does, the keys left where it leaves them — in the chat's box when the
-  // chat opens, in the note when the block was sent and the agent answers
-  // first. Lit while the chat is open, it closes it, as Esc there does.
+  // does, the keys left where it leaves them — in the one chat's box with
+  // the block attached, in the note when the block was sent and the agent
+  // answers first. Lit while a block's reply is open in the margin, it
+  // closes it, as Esc there does.
   function chatClicked() {
     if (root.marginOpen) {
       root.backToNote()
       editor.focusNote()
       return
     }
+    if (root.chatOnBlock) { root.closeDay(); editor.focusNote(); return }
     root.sendCurrent()
-    if (!root.marginOpen) editor.focusNote()
+    if (root.rightView !== "day") editor.focusNote()
+  }
+  // The one chat is open with the block under the cursor attached: the
+  // header's "chat" is lit, and a click closes it.
+  readonly property bool chatOnBlock: root.dayShown && !root.noteRoom && root.currentHash !== ""
+    && root.dayRefs.some(function (r) { return r.hash === root.currentHash })
+  // A note made private lets go of the chips of its blocks, and of itself
+  // (2026-12-01: "no agentic access").
+  Connections {
+    target: svc
+    function onNotePrivateChanged() {
+      if (!svc.notePrivate) return
+      var rel = root.noteRel, day = svc.noteDate
+      root.dayRefs = root.dayRefs.filter(function (r) { return !(r.file && r.file === rel) && !(r.hash && (r.date || "") === day) })
+      root.dayAutoHeld = null
+    }
   }
 
   // The header's "a reply": the first block whose answer is unread, its
@@ -5199,7 +5359,7 @@ Item {
       var r = editor.rows[p[i].line]
       if (!r) return
       editor.setCursor(r.start + r.prefixLen, true)
-      root.sendCurrent()
+      root.openBlockReply()
       return
     }
   }
@@ -6786,7 +6946,8 @@ Item {
       if (seq === "Left" || seq === "Right") { root.moveHorizon(seq === "Left" ? -1 : 1); return true }
       if (seq === "Shift+Left" || seq === "Shift+Right") { root.moveHorizon(seq === "Shift+Left" ? -12 : 12); return true }
       if (seq === "Backspace" || seq === "Del") { root.setHorizon(""); return true }
-      return seq === "Space" || seq === "Enter"
+      if (seq === "Space" || seq === "Enter") { root.setHorizonAttach(!root.horizonAttach); return true }
+      return false
     }
     if (seq === "Space" || seq === "Enter") { root.toggleSearchFolder(root.searchFocus); return true }
     return false
@@ -11564,6 +11725,9 @@ Item {
   }
 
   function sendChat() {
+    // A block's reply in the margin: what is written goes to the one chat,
+    // the block attached (2026-12-01).
+    if (root.marginOpen && !root.talkOpen && root.currentHash !== "") { root.aboutToDay(root.currentHash, true); return }
     var raw = String(margin.chatFieldRef.text || "")
     if (root.answering && raw.trim() !== "") {
       root.showHint("the agent is still answering · " + root.keyName("marginBack") + " stops it")
@@ -11721,6 +11885,14 @@ Item {
     date: svc.noteDate
     off: !root.dayNote
     onStateChanged: { root.scheduleRepaint(); root.checkAccept(); root.settleChat(); root.settleDay() }
+  }
+  // Today's state, for the one chat whatever the middle shows (2026-12-01):
+  // read only while the middle is not today's note, which `agent` reads.
+  AgentState {
+    id: todayAgent
+    config: svc.config
+    off: root.oneStateShared
+    onStateChanged: root.settleDay()
   }
 
   Process {
@@ -13446,21 +13618,21 @@ Item {
               }
             }
 
-            // Ask about this note (docs/files.md): for what the agent does
-            // not otherwise see — a file, a day before the horizon, a day
-            // marked private. Asking is the consent; the note's own
-            // conversation opens beside it, and the word says one exists.
+            // Chat about this note: a note from Files, or a day before the
+            // horizon when Settings allows it, as a chip in the one chat
+            // (2026-12-01; until then the note's own conversation, and a
+            // private note had one too).
             Text {
               id: noteAsk
               visible: headerRight.askFits
               anchors.verticalCenter: parent.verticalCenter
               textFormat: Text.PlainText
-              readonly property string full: root.noteTalkTurns > 0 ? "this note's chat · " + Math.ceil(root.noteTalkTurns / 2) : "chat about this note"
-              readonly property string short: root.noteTalkTurns > 0 ? "chat · " + Math.ceil(root.noteTalkTurns / 2) : "chat"
+              readonly property string full: "chat about this note"
+              readonly property string short: "chat"
               TextMetrics { id: noteAskFull; font: noteAsk.font; text: noteAsk.full }
               TextMetrics { id: noteAskShort; font: noteAsk.font; text: noteAsk.short }
               text: headerRight.askFull ? full : short
-              color: noteAskArea.containsMouse && root.handOn ? root.accent : root.noteRoom && root.dayShown ? root.foreground : root.faint
+              color: noteAskArea.containsMouse && root.handOn ? root.accent : root.dayShown && !root.noteRoom ? root.foreground : root.faint
               font.family: root.fontFamily
               font.styleName: root.fontStyle
               font.pixelSize: root.fs(Style.font.bodySmall)
@@ -13484,12 +13656,12 @@ Item {
                 anchors.leftMargin: -root.sp(3); anchors.rightMargin: -root.sp(3)
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: root.noteRoom && root.dayShown ? root.closeDay() : root.openRoom("", true)
+                onClicked: root.dayShown && !root.noteRoom ? root.closeDay() : root.chatAboutNote()
                 Tip {
                   host: root
                   act: root.dayNote ? "" : "dayChat"
                   shown: parent.containsMouse
-                  text: root.tip(root.noteTalkTurns > 0 ? "This note's chat" : "Chat about this note: chatting shares it, for this chat only", root.dayNote ? "" : "dayChat")
+                  text: root.tip("Chat about this note: it goes with your next message, as a chip", root.dayNote ? "" : "dayChat")
                 }
               }
             }
@@ -13509,7 +13681,7 @@ Item {
               // One word, whatever the chat holds (2026-10-27).
               text: "chat"
               color: askArea.containsMouse && root.handOn ? root.accent
-                : root.marginOpen ? root.foreground
+                : root.marginOpen || root.chatOnBlock ? root.foreground
                 : (root.currentTrigger !== "" || Queue.answered(root.currentRecord) ? root.dim : root.faint)
               font.family: root.fontFamily
               font.styleName: root.fontStyle
@@ -13525,7 +13697,7 @@ Item {
                 cursorShape: Qt.PointingHandCursor
                 // Read on the press: by the click, the chat it closes is gone.
                 property bool closing: false
-                onPressed: closing = root.marginOpen
+                onPressed: closing = root.marginOpen || root.chatOnBlock
                 onClicked: root.chatClicked()
                 Tip {
                   host: root
@@ -13534,11 +13706,12 @@ Item {
                   // Asked only under the hand: whether the block is private
                   // is read from the whole note.
                   text: !parent.containsMouse ? ""
-                    : root.marginOpen ? root.tip("Close this block's chat", "marginBack")
+                    : root.marginOpen ? root.tip("Close this block's reply", "marginBack")
+                    : root.chatOnBlock ? root.tip("Close the chat", "")
                     : root.currentHash === "" ? root.tip("Chat about the block the cursor is in", "ask")
                     : root.blockPrivate(root.currentHash) ? root.tip("Private: the agent sees nothing of this block", "privateBlock")
-                    : root.tip(Queue.answered(root.currentRecord) ? "This block's chat"
-                      : root.currentTrigger !== "" ? "Chat about this block: the agent answers first" : "Chat about this block", "ask")
+                    : root.tip(root.agentOn && root.currentTrigger !== "" && !Queue.answered(root.currentRecord)
+                      ? "Chat about this block: the agent answers first" : "Chat about this block: it goes with your next message, as a chip", "ask")
                 }
               }
             }
@@ -14127,10 +14300,10 @@ Item {
                 var r = editor.rows[barArea.modelData.line]
                 if (!r) return
                 editor.setCursor(r.start + r.prefixLen, true)
-                root.sendCurrent()
+                root.openBlockReply()
                 root.mouseDid("ask")
               }
-              Tip { host: root; shown: parent.containsMouse; text: root.tip("Its chat", "ask") }
+              Tip { host: root; shown: parent.containsMouse; text: root.tip("The agent's reply to it", "") }
             }
           }
 

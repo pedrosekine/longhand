@@ -1720,3 +1720,19 @@ only the window and the panels around it differ.
   the agent's steps kept in the space (marked as its own, never in the
   note), then its tools there, one at a time. `Page.qml` (`openFocused`),
   `Margin.qml`, `Shortcuts.js` (`dashLine`), `longhand-agent` (`thread`).
+- **2026-12-01: one chat, and sittings.** Seven chat screens over one log
+  were confusing ("I am confused"), and the chat opened "crowded from a
+  previous session" — the morning's, the same day. Now one chat for
+  everything but a paper and a task's space, which keep theirs only while
+  open, their turns never drawn in it; it is today's whatever the middle
+  shows. A block or a note from Files is a chip in it (`Ctrl+Enter`,
+  `Alt+→`, `Ctrl+3`, the header's "chat"), a block with a sign for the
+  agent still sent as before. After an hour without a turn a new sitting
+  opens the pane clean under a rule with its time, the earlier ones above,
+  nothing hidden; only the screen starts fresh. A private note has no chat
+  and cannot be mentioned; a day before the horizon is a chip attached on
+  purpose, unless Settings → what the agent may search says never.
+  `docs/agent.md` ("One chat, a paper's room, and sittings"), `Page.qml`
+  (`sittingStarts`, `chatAboutBlock`, `chatAboutNote`, `todayAgent`),
+  `DayPane.qml`, `DayRule.qml`, `SearchSheet.qml`, `longhand-agent`
+  (`one_chat_turn`, `horizon_attach`).

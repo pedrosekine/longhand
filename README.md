@@ -409,11 +409,11 @@ folder, the exports' name, look and folder, the model, its effort and its fallba
 
 The page is three panes at most, and the digit keys are the three, left to
 right: `Ctrl+1` the sidebar (Time ↔ Files), `Ctrl+2` the middle (the note ↔
-the dashboard), `Ctrl+3` the agent's pane (the day's chat ↔ this block's or
-task's chat). `Ctrl+\` and `Ctrl+|` open and close the side panes; `Ctrl+[`
+the dashboard), `Ctrl+3` the agent's pane (the one chat ↔ a paper's or a
+task's own). `Ctrl+\` and `Ctrl+|` open and close the side panes; `Ctrl+[`
 and `Ctrl+]` walk back and forward through what the middle showed.
 `Alt+←/→` move between the panes that are open and never close one; in the
-note with nothing to its right, `Alt+→` opens the block's own conversation.
+note with nothing to its right, `Alt+→` opens the chat with the block attached.
 An accent frame, like Omarchy's active border, is drawn around a side pane
 while it has the keys (none around the middle: there the cursor says so); Esc backs out one level, and a pane that closes gives the keys
 back where they came from, at the very place you left (the note's cursor

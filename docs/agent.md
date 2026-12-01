@@ -866,9 +866,13 @@ about what kind of information I am offered."
   in its box: `Ctrl+Enter`, `Alt+→` at the right edge, `Ctrl+3` in the
   pane, the header's "chat". Nothing is sent until the student writes. No
   new key.
-- A block the margin's own pass answered unasked keeps that reply and its
-  cards in the margin, opened from its gutter bar, as before (one block in
-  the two weeks before); nothing else opens a block's margin.
+- **Except a block with a sign for the agent** (a box, a date, a
+  question, not answered yet): `Ctrl+Enter` still sends it, the agent
+  answering first, as agreed. That answer, and any the margin's own pass
+  gives unasked, stays the block's, in the margin, opened from its gutter
+  bar (one block in the two weeks before); what is written there goes to
+  the one chat with the block attached. Nothing else opens a block's
+  margin.
 - **A paper's chat exists only while its paper is open.** Beside a paper,
   `Ctrl+|` and `Alt+→` open its chat and `Ctrl+3` goes to the one chat and
   back. Its turns are never drawn in the one chat, today's or the days
