@@ -4714,7 +4714,7 @@ def file_ref(cfg: dict, paths: Paths, rel: str, chosen: bool = False) -> dict | 
 
 
 def chosen_file(cfg: dict, paths: Paths, rel: str) -> bool:
-    """A note or a paper attached on purpose (a chip the student chose, not
+    """A note attached on purpose (a chip the student chose, not
     the one that followed the cursor), which the agent would not otherwise
     see: in a folder switched off, or a day before the horizon. Asking is
     the consent (docs/files.md, 2026-10-27), as a note's own chat was; never
