@@ -144,23 +144,32 @@ the dashboard alike: {key:marginUp} from the empty box goes onto the cards,
 task's row says "a card in its chat". Asked again for the same thing, the
 agent's card is the same one, or replaces it.
 
-## The day's chat
+## The chat
 
-{key:dayChat} opens the day's chat in the right pane, from anywhere in the
+{key:dayChat} opens the chat in the right pane, from anywhere in the
 page — about the day, not one line: the tasks, the courses, what was
-written (in a note from Files, the same key opens that note's chat). {key:day}
-opens and closes the pane; {key:pane3} goes there, and in it switches
-between the day's chat and the chat of what is selected in the middle. The seal at the centre of the header opens and
-closes it; the date at the left opens the sidebar. One chat a day: the morning's
-observation waits at the top, it sees today's other conversations, and a
-past day's note shows that day's conversation, read-only — talking happens
-in today's. Above today's chat are the days before, one chat that scrolls
-up into them, a rule with each day's name between; their other chats (a
-task's, a paper's) a line each. The agent starts each day fresh: when a
+written. It is one chat, today's, whatever the middle shows: another day's
+note, a note from Files, the dashboard. Only a paper and a task's space have
+a chat of their own, shown only while you are in them, never in this one.
+{key:day} opens and closes the pane; {key:pane3} goes there, and in it
+switches to the paper's or the task's own chat and back; beside a note it
+attaches the block under the cursor. The seal at the centre of the header
+opens and closes it; the date at the left opens the sidebar. What the next
+message is about is a row of chips above the box: what you are looking at
+attaches itself, dimmer (the block under the cursor, the selected task, a
+note from Files), and {key:ask} on a block, or "chat about this note" in a
+file's header, attaches it for good. After an hour without a word a new
+sitting begins: the pane opens clean under a rule with its time, the earlier
+sittings above it, a scroll away. The morning's observation is a turn in it.
+Above today's chat are the days before, one chat that scrolls up into them,
+a rule with each day's name between. The agent starts each day fresh: when a
 message points back at something said before ("like we said yesterday"),
 it looks it back up itself, and says so under its answer ("looked back at
 Fri 20 Nov"); replying to an earlier answer ({key:chatAnswer} on words
-selected in it) brings those words into the message. A private day still has it, seeing nothing of the note. It can
+selected in it) brings those words into the message. A private note has no
+chat and cannot be mentioned. A daily note before the agent's horizon is
+attached only on purpose, and not at all once Settings → what the agent may
+search says never. It can
 search your files — the folders switched on in Settings → what the agent
 may search — and cites where it found
 things as links that open the note at that line. Never private notes or
@@ -173,8 +182,8 @@ dashboard's row, under the same "what the agent may do" levels.
 {key:marginUp} from the empty box goes onto the cards; {key:marginAccept}
 does what one says, {key:marginDecline} declines it. Under each answer,
 "helpful" and "not helpful" say whether it was ({key:dayHelpful} and
-{key:dayNotHelpful} on the last one; again takes it back), in a note's chat
-as in the day's. The morning after, it
+{key:dayNotHelpful} on the last one; again takes it back), in a paper's chat
+as in this one. The morning after, it
 writes what the day's conversation came to — a few lines, the day's brief
 — into what the agent knows, where each line can be corrected or
 forgotten like any other; the next days read the last three. A private day
@@ -187,12 +196,13 @@ writing to offer it: {key:ask}, or the "chat" in the header, on the block
 the cursor is in. A block with a sign for the agent (a checkbox, or a line
 ending in `?`) is sent, and you stay in the note: the answer comes as the
 block's mark in the gutter, and {key:ask} again opens it ("nothing to add"
-in the header when the agent has nothing). Any other block opens its chat
-with the box ready, for you to start. A block already answered opens on its
-chat. A run that fails says why, and where to fix it (a sign-in: Settings
-{key:settings} → the model); the block's chat keeps "could not answer". {key:margin} goes into
-the margin, where `+` and `-` say whether a reply helped. Asked in a block's
-chat, it can move a deadline, give a box a day to work on, or drop a box or
+in the header when the agent has nothing); a click on that mark opens the
+answer in the margin. Any other block, or one already answered, goes to the
+chat as a chip, the box ready for you to start. A run that fails says why,
+and where to fix it (a sign-in: Settings {key:settings} → the model); the
+block's mark keeps "could not answer". {key:margin} goes into the margin,
+where `+` and `-` say whether a reply helped. Asked about a block, it can
+move a deadline, give a box a day to work on, or drop a box or
 a duplicate deadline: each comes as a card under its answer, and nothing
 changes until you accept it. A box that has a day already, one gone late
 too, gets another when you ask ("move my late tasks to today"); undoing

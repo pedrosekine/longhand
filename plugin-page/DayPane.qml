@@ -24,8 +24,18 @@ BorderSurface {
   // scrolled, where today's rule is, the room under today, the header.
   function viewState() {
     return { y: dayFlick.contentY, top: historyColumn.visible ? historyColumn.y + todayRule.y : -1, h: dayFlick.height,
-             ch: dayFlick.contentHeight, room: todayRoom.height, title: dayTitle.text, foot: dayFlick.atFoot }
+             ch: dayFlick.contentHeight, room: todayRoom.height, title: dayTitle.text, foot: dayFlick.atFoot,
+             sitting: dayPane.sittingTop, sittingLabel: dayPane.sittingRule ? dayPane.sittingRule.label : "" }
   }
+  // The newest sitting's rule (DayRule tells it) and where it stands in
+  // the column: the room under today is measured from it.
+  property Item sittingRule: null
+  property real sittingTop: -1
+  function measureSitting() {
+    var r = dayPane.sittingRule
+    dayPane.sittingTop = r && r.visible ? r.mapToItem(dayColumn, 0, 0).y : -1
+  }
+  onSittingRuleChanged: Qt.callLater(dayPane.measureSitting)
   property alias paperKeysRef: paperKeys
   property alias flickRef: dayFlick
   // To the conversation's foot, and kept there: after sending, and on
@@ -187,13 +197,13 @@ BorderSurface {
     anchors.rightMargin: page.sp(10)
     elide: Text.ElideRight
     textFormat: Text.PlainText
-    // Today's whole chat has no header (2026-11-21): its first line is
-    // today's rule, which says where and when. A past day, a note's and a
-    // paper's chat still say whose they are.
+    // The one chat has no header (2026-11-21): its first line is today's
+    // rule, which says where and when, whatever day the middle shows
+    // (2026-12-01). A paper's chat still says whose it is.
     visible: text !== ""
     text: page.paper.room ? (dayPane.listing ? "MARKS · " : "CHAT · ") + (page.roomLabel || "").toUpperCase()
       : page.noteRoom ? "ABOUT " + (page.roomLabel || "").toUpperCase()
-      : page.noteService.isToday ? "" : (page.dateLabel || "").toUpperCase()
+      : ""
     color: page.dim
     font.family: page.fontFamily
     font.styleName: page.fontStyle
@@ -598,6 +608,7 @@ BorderSurface {
 
     Column {
       id: dayColumn
+      onHeightChanged: Qt.callLater(dayPane.measureSitting)
       // At the chat's measure, against the left (2026-11-22): a wide pane
       // keeps its lines readable, and beside a paper the room past them
       // holds the rail of the words an answer quotes (ChatTurn).
@@ -620,7 +631,7 @@ BorderSurface {
             id: hrow
             required property var modelData
             width: historyColumn.width
-            sourceComponent: modelData.kind === "day" ? dayRuleRow : modelData.kind === "fold" ? foldRow : turnRow
+            sourceComponent: modelData.kind === "day" || modelData.kind === "sitting" ? dayRuleRow : modelData.kind === "fold" ? foldRow : turnRow
           }
         }
         DayRule {
@@ -714,6 +725,13 @@ BorderSurface {
               required property var modelData
               width: turn.width
               spacing: page.sp(2)
+              DayRule {
+                page: dayPane.page
+                pane: dayPane
+                width: parent.width
+                sittingKey: "o:" + parent.modelData.at
+                label: page.sittingStarts[sittingKey] || ""
+              }
               Text {
                 textFormat: Text.PlainText
                 text: "when you opened the page" + (modelData.at ? " · " + modelData.at.slice(11, 16) : "")
@@ -748,6 +766,14 @@ BorderSurface {
               tail: page.sayFoldLast(modelData)
               onAct: page.convoAct(rowKey)
             }
+          }
+          // A sitting begins with this turn: an hour since the last word.
+          DayRule {
+            page: dayPane.page
+            pane: dayPane
+            width: turn.width
+            sittingKey: "t:" + turn.index
+            label: page.sittingStarts[sittingKey] || ""
           }
           // The marks a message about a paper pointed at, over its bubble — clickable to jump to the mark.
           TurnRef {
@@ -854,6 +880,13 @@ BorderSurface {
           required property var modelData
           width: dayColumn.width
           spacing: page.sp(2)
+          DayRule {
+            page: dayPane.page
+            pane: dayPane
+            width: parent.width
+            sittingKey: "o:" + parent.modelData.at
+            label: page.sittingStarts[sittingKey] || ""
+          }
           Text {
             textFormat: Text.PlainText
             text: "when you opened the page" + (modelData.at ? " · " + modelData.at.slice(11, 16) : "")
@@ -891,6 +924,16 @@ BorderSurface {
             onAct: page.convoAct(rowKey)
           }
         }
+      }
+
+      // A sitting not begun yet (2026-12-01): the last word is more than an
+      // hour old, so the pane opens here, clean, the earlier ones above.
+      DayRule {
+        page: dayPane.page
+        pane: dayPane
+        width: dayColumn.width
+        sittingKey: "pending"
+        label: page.sittingPending
       }
 
       // How long (2026-11-18); the box below has the square that stops it,
@@ -962,11 +1005,15 @@ BorderSurface {
       // today's turns so that, kept to its foot, the pane opens at today's
       // rule, the days before above it, out of sight until scrolled to.
       // Once today fills the pane it is no room at all.
+      // A new sitting likewise (2026-12-01): the room is measured from its
+      // rule, so the pane opens at it, the earlier sittings above.
       Item {
         id: todayRoom
         width: 1
-        readonly property real below: historyColumn.visible ? todayRoom.y - (historyColumn.y + todayRule.y) : 0
-        height: historyColumn.visible ? Math.max(0, dayFlick.height - below) : 0
+        readonly property real from: dayPane.sittingTop >= 0 ? dayPane.sittingTop
+          : historyColumn.visible ? historyColumn.y + todayRule.y : -1
+        readonly property real below: from >= 0 ? todayRoom.y - from : 0
+        height: from >= 0 ? Math.max(0, dayFlick.height - below) : 0
       }
     }
   }

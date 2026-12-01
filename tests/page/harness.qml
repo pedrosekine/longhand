@@ -350,7 +350,9 @@ ShellRoot {
       return JSON.stringify({ room: page.noteRoom, shown: page.dayShown, askable: page.noteAskable, turns: page.noteTalkTurns,
         blip: page.blipWhat, here: page.here, path: page.noteTalkPath })
     }
-    function askNote(): void { page.openRoom("", true) }
+    // "chat about this note" (2026-12-01: the note as a chip in the one chat;
+    // beside a PDF, its paper's chat).
+    function askNote(): void { if (page.pdfShown) page.openRoom("", true); else page.chatAboutNote() }
     // How private looks (B · Paper).
     function privateLook(): string { return JSON.stringify({ sunk: page.sheetSunk, blocks: page.privatePaint.length }) }
     // A PDF in the middle (step 5).
@@ -602,6 +604,15 @@ ShellRoot {
     function linkCitations(text: string): string { return page.linkCitations(text) }
     function openCitation(link: string): void { page.openCitation(link) }
     function dive(): void { page.diveIn(true) }
+    // The one chat (2026-12-01): Ctrl+Enter's block as a chip, a note's,
+    // the sittings, the horizon's switch.
+    function askBlock(): void { page.sendCurrent() }
+    function openReply(): void { page.openBlockReply() }
+    function sittings(): string { return JSON.stringify({ starts: page.sittingStarts, pending: page.sittingPending, newest: page.sittingNewest }) }
+    function setSittingClock(ms: real): void { page.sittingClock = ms }
+    function horizonAttach(): bool { return page.horizonAttach }
+    function setHorizonAttach(on: bool): void { page.setHorizonAttach(on) }
+    function noteAskable(): bool { return page.noteAskable }
     function back(): void { page.backToNote() }
     function dayShown(): bool { return page.dayShown }
     // Whether the agent still runs for a pane ("day", "margin", "talk"):
@@ -685,6 +696,7 @@ ShellRoot {
     function historyRows(): string {
       return JSON.stringify(page.historyRows.map(function (r) {
         return r.kind === "day" ? { kind: "day", label: r.label, date: r.date }
+          : r.kind === "sitting" ? { kind: "sitting", label: r.label }
           : r.kind === "fold" ? { kind: "fold", key: r.key, head: page.sayFold(r.g) }
           : { kind: "turn", role: r.t.role, text: r.t.text, at: r.t.at, chips: (r.t.refs || []).map(function (x) { return page.sayChip(x) }) }
       }))

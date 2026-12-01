@@ -20,6 +20,7 @@ vault, state and logs to read after a failure.
 """
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 import pathlib
@@ -1405,11 +1406,84 @@ def updates_pass() -> None:
         p.close()
 
 
+def one_chat_pass() -> None:
+    """The one chat (2026-12-01, docs/agent.md "One chat, a paper's room, and
+    sittings"): a new sitting after an hour without a turn, the pane
+    opening at it and the earlier ones above; today's chat beside another
+    day's note; Ctrl+Enter attaching the block as a chip, nothing sent; a
+    day before the horizon attached on purpose only while Settings allows;
+    the switch kept in settings.json."""
+    CTRL = 0x04000000
+    p = Page()
+    try:
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Plan for the week.\n\nA paragraph about the method.\n")
+        (p.daily / f"{YDAY}.md").write_text(header(YDAY) + "Yesterday's thought.\n")
+        iso = TODAY_ISO
+        turns = [{"role": "student", "text": "first sitting, a question", "at": f"{iso}T00:01:00"},
+                 {"role": "agent", "text": "first sitting, an answer", "at": f"{iso}T00:01:05"},
+                 {"role": "student", "text": "second sitting, a question", "at": f"{iso}T02:30:00"},
+                 {"role": "agent", "text": "second sitting, an answer", "at": f"{iso}T02:30:06"}]
+        st = p.vault / "agents" / "longhand" / "daily"
+        st.mkdir(parents=True, exist_ok=True)
+        (st / f"{TODAY}.json").write_text(json.dumps({"date": TODAY, "blocks": {}, "day": {"session": "", "turns": turns}}))
+        p.open_fresh()
+        sit = lambda: json.loads(p.call("sittings"))  # noqa: E731
+        view = lambda: json.loads(p.call("dayView"))  # noqa: E731
+        midday = dt.datetime.combine(dt.date.today(), dt.time(2, 45)).timestamp() * 1000
+        p.call("pageKey", 0x7c, CTRL)                  # Ctrl+|: the agent's pane
+        check(p.wait(lambda: p.call("dayShown") == "true"), "Ctrl+| opens the one chat")
+        p.call("setSittingClock", str(midday))
+        check(p.wait(lambda: sit()["starts"] == {"t:2": "02:30"} and sit()["pending"] == "" and sit()["newest"] == "t:2"),
+              f"an hour between two turns begins a new sitting, under a rule with its time ({sit()})")
+        check(p.wait(lambda: view()["sitting"] > 0 and abs(view()["y"] - view()["sitting"]) <= 2 and view()["room"] > 0),
+              f"…the pane opens at it, the first sitting above, out of sight until scrolled to ({view()})")
+        later = dt.datetime.combine(dt.date.today(), dt.time(4, 0)).timestamp() * 1000
+        p.call("setSittingClock", str(later))
+        check(p.wait(lambda: sit()["pending"] == "04:00" and sit()["newest"] == "pending"),
+              f"coming back after an hour: a sitting not begun yet, at the clock's time ({sit()})")
+        check(p.wait(lambda: view()["sittingLabel"] == "04:00" and abs(view()["y"] - view()["sitting"]) <= 2),
+              f"…the pane opens clean at it, the earlier sittings above, nothing hidden ({view()})")
+        check(json.loads(p.call("dayTurns"))[:2] == ["student: first sitting, a question", "agent: first sitting, an answer"],
+              "…the earlier turns still in the chat, to scroll up to")
+        # Beside another day's note the chat is still today's.
+        p.call("openDay", YDAY)
+        check(p.wait(lambda: "Yesterday's thought." in p.call("text")) and p.wait(lambda: p.call("dayShown") == "true")
+              and "student: second sitting, a question" in json.loads(p.call("dayTurns")) and view()["title"] == "",
+              f"beside another day's note the one chat is today's, with no header ({p.call('dayTurns')}, {view()['title']!r})")
+        p.call("openDay", TODAY)
+        p.wait(lambda: "A paragraph about the method." in p.call("text"))
+        # Ctrl+Enter on a block: the one chat with the block attached, nothing sent.
+        p.call("closePanes")
+        p.call("cursor", p.call("text").index("A paragraph about") + 4)
+        n = len(json.loads(p.call("dayTurns")))
+        p.call("askBlock")
+        refs = lambda: json.loads(p.call("dayRefs"))  # noqa: E731
+        check(p.wait(lambda: p.call("dayShown") == "true") and p.wait(lambda: [r.get("head", "")[:11] for r in refs()] == ["A paragraph"])
+              and not json.loads(p.call("panel"))["margin"],
+              f"Ctrl+Enter on a block: the one chat, the block attached as a chip, no chat of the block's own ({refs()})")
+        check(len(json.loads(p.call("dayTurns"))) == n and p.call("ask") == "null", "…and nothing is sent until you write")
+        # The horizon's switch: on by default, kept as horizonAttach: false when off.
+        settings = p.tmp / "config" / "longhand" / "settings.json"
+        p.call("closePanes")
+        p.wait(lambda: json.loads(p.call("horizon"))["data"] is not None, 8)
+        check(p.call("horizonAttach") == "true", "a day before the horizon may be attached on purpose, by default")
+        p.call("setHorizonAttach", "false")
+        check(p.wait(lambda: settings.is_file() and json.loads(settings.read_text()).get("horizonAttach") is False)
+              and p.wait(lambda: json.loads(p.call("horizon"))["data"].get("attach") is False, 8),
+              "Settings may say never: kept in settings.json, the runner reading it")
+        p.call("setHorizonAttach", "true")
+        check(p.wait(lambda: "horizonAttach" not in json.loads(settings.read_text()))
+              and p.wait(lambda: json.loads(p.call("horizon"))["data"].get("attach") is True, 8), "…and back to the default")
+    finally:
+        p.close()
+
+
 def checks() -> int:
     theme_switch()
     first_run()
     first_run_keys()
     updates_pass()
+    one_chat_pass()
     p = Page()
     try:
         # 0. The first open after the shell starts asks the note for the keys
@@ -1906,8 +1980,9 @@ def checks() -> int:
         p.call("cursor", 1)
         check(p.wait(lambda: p.call("sign") == ""), "a line with no sign offers nothing")
         p.call("askNow")
-        check(p.wait(lambda: json.loads(p.call("panes"))["right"] == "margin") and p.call("ask") == "null",
-              f"…and chatting anyway opens its chat, the box ready, nothing sent ({p.call('panes')})")
+        check(p.wait(lambda: json.loads(p.call("panes"))["right"] == "day") and p.call("ask") == "null"
+              and len(json.loads(p.call("dayRefs"))) == 1,
+              f"…and chatting anyway opens the one chat, the block attached, nothing sent ({p.call('panes')}, {p.call('dayRefs')})")
         p.call("closePanes")
 
         # 10d. one line, one deadline: the page's own binding and the agent's
@@ -2039,27 +2114,30 @@ def checks() -> int:
         check(p.wait(lambda: hw()[-3:] == ["private", "chat", "●"] or hw()[-5:-2] == ["private", "chat", "|"]),
               f"the header reads private, chat, the saved dot ({hw()})")
         check("pin" not in hw() and "window" not in hw(), f"…and in the window, no word for the shape ({hw()})")
-        # "chat" clicked does what Ctrl+Enter does: the block's chat opens
-        # and the keys are in its box, not back in the note.
+        # "chat" clicked does what Ctrl+Enter does: on a block with no sign
+        # for the agent, the one chat opens with the block attached and the
+        # keys in its box, not back in the note (2026-12-01).
         p.call("cursorEnd")
         p.call("chatClick")
-        check(p.wait(lambda: json.loads(p.call("panel"))["margin"] is True and p.call("chatHasKeys") == "true"),
-              f"a click on chat opens the block's chat, the keys in its box ({p.call('panel')}, {p.call('chatHasKeys')})")
+        check(p.wait(lambda: json.loads(p.call("panes"))["right"] == "day" and json.loads(p.call("panes"))["here"] == "right"
+                     and len(json.loads(p.call("dayRefs"))) == 1),
+              f"a click on chat opens the one chat, the block attached, the keys in its box ({p.call('panes')}, {p.call('dayRefs')})")
         p.call("chatClick")
-        check(p.wait(lambda: json.loads(p.call("panel"))["margin"] is False), "…and, lit, a click closes it")
-        # Made private with the block's chat open, the chat closes: it could
-        # not send.
+        check(p.wait(lambda: json.loads(p.call("panes"))["right"] == ""), "…and, lit, a click closes it")
+        # Made private with the one chat open on its block, the block's chip
+        # is let go: the agent sees nothing of it.
         p.call("chatClick")
-        p.wait(lambda: json.loads(p.call("panel"))["margin"] is True)
+        p.wait(lambda: len(json.loads(p.call("dayRefs"))) == 1)
         p.call("togglePrivate")
         check(p.wait(lambda: p.call("isPrivate") == "true"), "the header's word marks the note private")
         check(p.wait(lambda: p.note().startswith("---\nagent: false\n---\n")),
               f"…by writing the line the runner reads ({p.note()[:40]!r})")
         check("Dear diary." in p.note() and "|agent]]" in p.note(), "…leaving the note and its link line alone")
         check(p.call("agentOn") == "false", "…and the page stops offering the agent at all")
-        check(p.wait(lambda: json.loads(p.call("panel"))["margin"] is False), "…and the block's chat open on it closes")
-        check(p.wait(lambda: "private" in " ".join(hw()) and any(w in ("chat", "chat about this note") for w in hw())),
-              f"…the header offers the note's chat in place of the block's ({hw()})")
+        check(p.wait(lambda: json.loads(p.call("dayRefs")) == []), f"…and the chip of its block is let go ({p.call('dayRefs')})")
+        p.call("closePanes")
+        check(p.wait(lambda: "private" in " ".join(hw()) and not any(w in ("chat", "chat about this note") for w in hw())),
+              f"…the header offers no chat at all: a private note has none (2026-12-01) ({hw()})")
         # The plan and the briefs are passes of their own, started when the
         # page opened; one may still be writing its payload a second later
         # (on Windows, where the agent is slower to start, it was): not an
@@ -2304,10 +2382,10 @@ def checks() -> int:
               f"a failed ask says why in plain words, and where to fix it ({p.call('hint')!r})")
         check(p.wait(lambda: "failed" in p.call("marks"), 4), f"…its block keeps a mark in the gutter ({p.call('marks')})")
         (p.stub / "run-fail").unlink()
-        p.call("askNow")
+        p.call("openReply")
         check(p.wait(lambda: json.loads(p.call("panel"))["margin"] is True, 4)
               and any(t.startswith("agent: could not answer: its model sign-in was refused") for t in json.loads(p.call("chat"))),
-              f"…and Ctrl+Enter there opens its conversation, the failure in it ({p.call('chat')})")
+              f"…and its gutter bar opens what came of it, the failure in it ({p.call('chat')})")
         p.call("marginOpen", "false")
         p.wait(lambda: json.loads(p.call("panel"))["margin"] is False)
         # The model's words, as each route says them, in plain ones.
@@ -2411,16 +2489,20 @@ def checks() -> int:
         after = len(list((p.state / "longhand" / "payloads").glob("*"))) \
             if (p.state / "longhand" / "payloads").is_dir() else 0
         check(after == before, f"asking an answered block runs nothing again ({before} → {after})")
-        check(json.loads(p.call("panel"))["margin"] is True, "…it opens the conversation instead")
-        check(p.call("chatFocused") == "true", "…with the cursor in the box")
-        # Alt+→ in the note with nothing to its right: the block's own
-        # conversation, as before the panes (brought back 2026-10-25), and
-        # nothing sent.
+        check(p.wait(lambda: json.loads(p.call("panes"))["right"] == "day" and len(json.loads(p.call("dayRefs"))) == 1)
+              and json.loads(p.call("panes"))["here"] == "right",
+              f"…it opens the one chat instead, the block attached, the keys in its box ({p.call('panes')}, {p.call('dayRefs')})")
+        # Alt+→ in the note with nothing to its right: the one chat with the
+        # block attached (until 2026-12-01 the block's own conversation),
+        # and nothing sent.
+        p.call("closePanes")
         p.call("marginOpen", "false")
         p.call("cursor", p.call("cursorAt"))
-        check(p.wait(lambda: json.loads(p.call("panel"))["margin"] is False), "the margin closed")
-        check(p.call("keyPage", 0x01000014, 0x08000000) == "true" and json.loads(p.call("panel"))["margin"] is True,
-              "Alt+→ in the note, nothing to its right: the block's conversation opens")
+        check(p.wait(lambda: json.loads(p.call("panes"))["right"] == ""), "the pane closed")
+        check(p.call("keyPage", 0x01000014, 0x08000000) == "true" and p.wait(lambda: json.loads(p.call("panes"))["right"] == "day")
+              and not json.loads(p.call("panel"))["margin"],
+              "Alt+→ in the note, nothing to its right: the one chat, the block attached")
+        p.call("closePanes")
         after2 = len(list((p.state / "longhand" / "payloads").glob("*")))
         check(after2 == after, f"…without asking anything ({after} → {after2})")
 
@@ -3334,16 +3416,18 @@ def checks() -> int:
         check(len(days) == 3 and days[-1]["date"] == back[-1] and h[0]["kind"] == "day"
               and [r["text"] for r in h if r["kind"] == "turn"][:2] == ["question of day 2", "answer of day 2: the second option is the short one."],
               f"…the last three days, each under its rule, the oldest first ({[d['label'] for d in days]})")
-        check(yrow["chips"] == ["task · ask the dean"] and any(r["kind"] == "fold" and r["head"].startswith("paper · dean2024") for r in h)
+        check(yrow["chips"] == ["task · ask the dean"] and not any(r["kind"] == "fold" for r in h)
+              and not any(r["kind"] == "turn" and r["text"] in ("what is the sample?", "Twelve interviews.") for r in h)
               and p.call("todayLabel").startswith("Today · "),
-              f"…a message keeps what it pointed at; another place is a line; today has its rule ({yrow['chips']}, {p.call('todayLabel')!r})")
+              f"…a message keeps what it pointed at; a paper's chat is no part of it (2026-12-01); today has its rule "
+              f"({yrow['chips']}, {p.call('todayLabel')!r})")
         view = lambda: json.loads(p.call("dayView"))  # noqa: E731
         check(view()["title"] == "", f"today's whole chat has no header: its first line is today's rule ({view()['title']!r})")
         check(p.wait(lambda: view()["top"] > 0 and view()["y"] >= view()["top"] - 2
                      and (view()["room"] == 0 or abs(view()["y"] - view()["top"]) <= 2)),
               f"at rest the days before are out of sight: a short day opens at today's rule, a long one at its foot ({view()})")
-        check(any(r["key"] == f"g:{back[-1]}:{paper_s}" for r in json.loads(p.call("convoRows"))),
-              "…and ↑ from the box goes through yesterday's other places too")
+        check(not any(r["key"].startswith("g:") and r["key"] != "g::asks" for r in json.loads(p.call("convoRows"))),
+              f"…and ↑ from the box finds no other place's line ({p.call('convoRows')})")
         check(p.call("moreHistory") == "true" and len([r for r in hist() if r["kind"] == "day"]) == 5
               and p.call("moreHistory") == "false",
               "scrolling to the top brings the days before, until there are no more")
@@ -3356,22 +3440,20 @@ def checks() -> int:
         check(p.wait(lambda: p.call("litPassage") == yans["at"] + "|day"),
               f"…and a quote of it is followed back to yesterday's answer ({p.call('litPassage')!r})")
 
-        # "Everything": today's other places, folded to a line each, among
-        # the day's turns; ↑ from the empty box goes to them, Enter opens.
-        check(p.wait(lambda: len(json.loads(p.call("convoRows"))) > 0, timeout=10),
-              f"the pane reads the one conversation's view: today's other chats, a line each ({p.call('convoRows')})")
-        p.call("dayType", "")
-        rows = json.loads(p.call("convoRows"))
-        check(p.call("dayKey", 0x01000013, 0) == "true" and p.call("dayFoldKey") == rows[-1]["key"],
-              f"↑ from the empty box goes to the last folded line ({p.call('dayFoldKey')!r})")
-        check(p.call("dayKey", 0x01000000, 0) == "true" and p.call("dayFoldKey") == "" and p.call("dayShown") == "true",
-              "…Esc goes back to the box, the pane still open")
+        # The one chat draws only its own turns (2026-12-01): today's other
+        # places — a task's space, a paper's chat — are no lines of it.
+        p.call("loadConvo")
+        time.sleep(1)
+        check(not any(r["key"].startswith("g::") and r["key"] != "g::asks" for r in json.loads(p.call("convoRows"))),
+              f"today's other places are no lines of the one chat ({p.call('convoRows')})")
+        # A block's chat is a chip in it: Ctrl+Enter on a task's line attaches it.
         p.call("cursor", p.offset_of_line(p.line_of("ask the dean")) + 6)
-        p.call("dive")
-        check(p.wait(lambda: p.call("dayShown") == "false") and json.loads(p.call("panel"))["margin"],
-              "a block's own conversation is a room stepped into from the day")
-        p.call("back")
-        check(p.wait(lambda: p.call("dayShown") == "true"), "…and leaving it comes back to the day")
+        p.call("askBlock")
+        check(p.wait(lambda: p.call("dayShown") == "true" and any("ask the dean" in r.get("head", "") for r in json.loads(p.call("dayRefs"))))
+              and not json.loads(p.call("panel"))["margin"],
+              f"Ctrl+Enter on a block: the one chat, the block attached, no room of its own ({p.call('dayRefs')})")
+        p.call("dayType", "")
+        p.call("dayKey", 0x01000003, 0)       # Backspace in the empty box lets go of it
         p.call("dayKey", 0x01000000, 0)
         # "About this" (slice 2, the rest): a task's chat beside the
         # dashboard is one stream, its own turns and what the day's chat said
@@ -4896,25 +4978,21 @@ def checks() -> int:
               f"…one cancelled yesterday is gone from it, and kept in the store ({deadline_rows()}, {p.deadline(yid)})")
         p.call("dash")
 
-        # A past day's conversation is read, not talked in (docs/plan.md,
-        # 0): the pane follows the note to yesterday, its turns shown, its
-        # box read-only, and nothing sent from it.
+        # Beside a past day's note the pane is the one chat, today's
+        # (2026-12-01): a past day has no chat of its own; its turns are
+        # above today's, a scroll up, and the box takes words.
         (p.vault / "agents" / "longhand" / "daily").mkdir(parents=True, exist_ok=True)
         (p.vault / "agents" / "longhand" / "daily" / f"{YDAY}.json").write_text(json.dumps(
             {"date": YDAY, "blocks": {}, "day": {"turns": [{"role": "student", "text": "what was yesterday for?"},
                                                          {"role": "agent", "text": "the outline"}]}}))
+        today_turns = json.loads(p.call("dayTurns"))
         p.call("openDay", YDAY)
         p.wait(lambda: "yesterday's words" in p.call("text"))
         p.call("pageKey", KEY_3, CTRL)
-        check(p.wait(lambda: p.call("dayShown") == "true" and json.loads(p.call("dayTurns")) == ["student: what was yesterday for?", "agent: the outline"]),
-              f"yesterday's note: the agent's pane shows yesterday's conversation ({p.call('dayTurns')})")
-        check(p.call("dayReadOnly") == "true", "…its box read-only")
-        sent = p.calls.read_text().count("start day")
-        p.call("dayType", "can I still ask?")
-        p.call("dayKey", KEY_RETURN, 0)
-        time.sleep(1)
-        check(p.calls.read_text().count("start day") == sent and len(json.loads(p.call("dayTurns"))) == 2,
-              f"…and Enter there sends nothing ({p.call('dayTurns')})")
+        check(p.wait(lambda: p.call("dayShown") == "true" and json.loads(p.call("dayTurns")) == today_turns
+                     and "student: what was yesterday for?" not in json.loads(p.call("dayTurns"))),
+              f"yesterday's note: the agent's pane is the one chat, today's ({p.call('dayTurns')[:120]})")
+        check(p.call("dayReadOnly") == "false", "…its box takes words")
         p.call("dayType", "")
         p.call("openDay", TODAY)
         check(p.wait(lambda: p.call("dayReadOnly") == "false"), "back on today's note, the box takes words again")
@@ -5164,38 +5242,57 @@ def checks() -> int:
         check(p.wait(lambda: "Notes from the first session.\n More." in (course / "Session 1.md").read_text()),
               "what is typed in it is saved to it")
         check("More." not in p.note(), "…and not to the day")
-        # A note's own conversation (step 3): asked about in the header, the
-        # file lit as the keys go to the pane, answered beside it, never
-        # written; Ctrl+Shift+Enter points at a part of it.
+        # A note from Files has no chat of its own (2026-12-01, docs/agent.md
+        # "One chat, a paper's room, and sittings"): it is a chip in the one
+        # chat — by the header's "chat about this note", or attached by
+        # itself while it is open — and the note is never written.
         nt = lambda: json.loads(p.call("noteTalk"))
-        check(nt()["askable"] and not nt()["room"], f"a file can be asked about ({nt()})")
+        refs = lambda: json.loads(p.call("dayRefs"))  # noqa: E731
+        rel = "Studies/Course A/Session 1.md"
+        check(nt()["askable"] and not nt()["room"], f"a file can be talked about ({nt()})")
         p.call("blipReset")
         p.call("askNote")
-        check(p.wait(lambda: nt()["room"] and nt()["shown"] and nt()["here"] == "right"),
-              f"ask about this note: its own conversation opens beside it, the keys in it ({nt()})")
-        check(p.wait(lambda: nt()["blip"] == "sheet"), f"…and the whole note lights as they go ({nt()})")
+        check(p.wait(lambda: not nt()["room"] and nt()["shown"] and nt()["here"] == "right"),
+              f"chat about this note: the one chat opens beside it, no chat of the note's own ({nt()})")
+        check(p.wait(lambda: [r.get("file") for r in refs()] == [rel]), f"…the note attached as a chip ({refs()})")
+        check(p.wait(lambda: nt()["blip"] == "sheet"), f"…and the whole note lights as the keys go ({nt()})")
         before = (course / "Session 1.md").read_text()
+        today_state = p.vault / "agents" / "longhand" / "daily" / f"{TODAY}.json"
+
+        def asked_about():
+            try:
+                turns = json.loads(today_state.read_text())["day"]["turns"]
+            except (OSError, ValueError, KeyError):
+                return None
+            t = next((x for x in turns if x.get("text") == "what was the first session about?"), None)
+            return t.get("refs") if t else None
         p.call("daySend", "what was the first session about?")
-        check(p.wait(lambda: nt()["turns"] == 2 and any(t.startswith("agent: ") for t in json.loads(p.call("dayTurns"))), 15),
-              f"…answered there, kept by the note's path ({nt()}, {p.call('dayTurns')})")
+        check(p.wait(lambda: asked_about() and asked_about()[0].get("file") == rel, 15)
+              and p.wait(lambda: any(t.startswith("agent: ") for t in json.loads(p.call("dayTurns"))), 15),
+              f"…answered in today's chat, the turn keeping the note it was about ({asked_about()}, {p.call('dayTurns')})")
         check((course / "Session 1.md").read_text() == before, "…and the note is not written")
-        # Helpful or not, as in the day's chat: Alt+- on the last answer,
-        # kept on its turn of the note's conversation.
-        import hashlib
-        talk_file = p.vault / "agents" / "longhand" / "notes" / (hashlib.md5(b"Studies/Course A/Session 1.md").hexdigest()[:16] + ".json")
-        note_rating = lambda: (json.loads(talk_file.read_text())["turns"][-1].get("rating") or {}).get("value") if talk_file.is_file() else None
-        check(p.call("dayKey", 0x2d, 0x08000000) == "true" and p.wait(lambda: note_rating() == "down"),
-              f"Alt+- says the note's last answer was not helpful, kept on its turn ({note_rating()})")
-        p.call("dayKey", 0x2d, 0x08000000)
-        check(p.wait(lambda: note_rating() is None), "…and again takes it back")
+        p.wait(lambda: p.call("agentBusy", "day") == "false", 8)    # a run still ending takes Esc to stop it
         p.call("dayKey", KEY_ESC, 0)
         check(p.wait(lambda: not nt()["shown"] and nt()["here"] == "center"), f"Esc closes it, the keys back in the note ({nt()})")
         p.call("cursor", p.call("text").index("Notes from") + 3)
         p.call("blipReset")
         p.call("pageKey", KEY_RETURN, CTRL | SHIFT)
-        check(p.wait(lambda: nt()["room"] and nt()["shown"]) and p.call("dayBlockText") == "",
-              f"Ctrl+Shift+Enter in a file: the note's chat, the whole of it ({nt()}, {p.call('dayBlockText')!r})")
-        check(p.wait(lambda: nt()["blip"] == "sheet"), f"…and the whole note lights ({nt()})")
+        chips = lambda: json.loads(p.call("dayChips"))  # noqa: E731
+        check(p.wait(lambda: nt()["shown"] and not nt()["room"]) and not any(c.get("file") == rel and c.get("auto") for c in chips()),
+              f"Ctrl+Shift+Enter in a file: the one chat; a note in a folder the agent does not search is attached "
+              f"only on purpose, never by itself ({nt()}, {chips()})")
+        # A note marked private has no chat and is never attached.
+        (course / "Mine.md").write_text("---\nagent: false\n---\nOnly mine.\n")
+        p.call("dayKey", KEY_ESC, 0)
+        p.call("openFile", "Studies/Course A/Mine.md", "false")
+        check(p.wait(lambda: "Only mine." in p.call("text")) and p.wait(lambda: not nt()["askable"]),
+              f"a note marked private cannot be talked about ({nt()})")
+        p.call("askNote")
+        check(p.wait(lambda: "private" in p.call("hint")) and not any(r.get("file", "").endswith("Mine.md") for r in refs()),
+              f"…chat about it says so, and attaches nothing ({p.call('hint')!r})")
+        p.call("pageKey", KEY_RETURN, CTRL | SHIFT)
+        check(p.wait(lambda: nt()["shown"]) and not any(c.get("file", "").endswith("Mine.md") for c in chips()),
+              f"…nor does the chat attach it by itself ({chips()})")
         p.call("dayKey", KEY_ESC, 0)
         p.call("pageKey", KEY_1, CTRL)
         p.call("filesKey", KEY_SLASH, 0)
@@ -5687,11 +5784,12 @@ def checks() -> int:
               and p.wait(lambda: pn()["shown"] and not pn()["room"] and pn()["words"] == "about the day", 3),
               f"…in the day's chat, a paper opened: still the day's ({pn()})")
         p.call("dayType", "")
-        # Notes: a note from Files, its own chat; a note marked private and a
-        # day, the day's chat. Closing the paper is a move too.
+        # Notes: a note from Files, a note marked private and a day, the one
+        # chat (a note has no chat of its own since 2026-12-01). Closing the
+        # paper is a move too.
         p.call("openFile", "Studies/Course A/Session 1.md", "false")
-        check(p.wait(lambda: pn()["room"] and pn()["about"] == "Studies/Course A/Session 1.md" and pn()["shown"]),
-              f"open, a note from Files opened: the note's chat ({pn()})")
+        check(p.wait(lambda: not pn()["room"] and pn()["note"] == "Studies/Course A/Session 1.md" and pn()["fits"] == "day" and pn()["shown"]),
+              f"open, a note from Files opened: the one chat ({pn()})")
         p.call("openFile", "Studies/Course A/Locked.md", "false")
         check(p.wait(lambda: pn()["note"] == "Studies/Course A/Locked.md" and pn()["fits"] == "day" and pn()["shown"] and not pn()["room"]),
               f"…a note marked private: the day's ({pn()})")

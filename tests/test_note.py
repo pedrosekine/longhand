@@ -2,7 +2,8 @@
 about a note", 2026-10-27): one conversation per note, kept by its path in
 the agent's folder; the note whole on the first message and again only when
 it changed; a block pointed at; asking is the consent for a note marked
-private or a day before the horizon, but never for a private callout, a
+a day before the horizon (unless Settings says never), but never for a note
+marked private (2026-12-01: it has no chat at all), a private callout, a
 never-shared file, or a secret; the note itself is never written — against
 a stub model and a throwaway vault.
 
@@ -55,7 +56,7 @@ def main() -> int:
     course = vault / "human" / "Studies" / "FHOÖ"
     course.mkdir(parents=True)
     note = course / "Session 1.md"
-    text = ("---\ndate: 2023-03-01\nagent: false\n---\n# Session 1\n\nReflexive thematic analysis: themes are built.\n\n"
+    text = ("---\ndate: 2023-03-01\n---\n# Session 1\n\nReflexive thematic analysis: themes are built.\n\n"
             "> [!private]\n> SECRET-CALLOUT not for the agent\n\n- [ ] read Braun and Clarke\n")
     note.write_text(text)
     old_day = vault / "human" / "Daily" / "2022-05-04.md"
@@ -95,7 +96,7 @@ def main() -> int:
           "the first message carries the note whole, by its path")
     check("not today's note" in pay and "Propose only what the student asks for" in pay and "# What you may propose" in pay,
           "…told what this conversation is, and what it may propose when asked (slice 4 of One conversation)")
-    check("SECRET-CALLOUT" not in pay and "agent: false" not in pay, "…never its private callout, nor its frontmatter")
+    check("SECRET-CALLOUT" not in pay and "date: 2023-03-01" not in pay, "…never its private callout, nor its frontmatter")
     check(pay.rstrip().endswith("what did I say about themes?"), "…and what the student says")
     t = json.loads(talk.read_text())
     check(t["path"] == rel and t["session"] == "ses_note" and [x["role"] for x in t["turns"]] == ["student", "agent"]
@@ -117,6 +118,16 @@ def main() -> int:
     check("# The note as it reads now" in calls()[-1]["argv"][-1] and "not found" in calls()[-1]["argv"][-1],
           "changed since, it is sent again")
 
+    (course / "Diary.md").write_text("---\nagent: false\n---\n# Diary\n\nMINE-ALONE.\n")
+    n = len(calls())
+    r = agent("note", "--file", "human/Studies/FHOÖ/Diary.md", "--message", "what is in it?", ok=False)
+    check(r.returncode != 0 and "private" in r.stderr and len(calls()) == n,
+          f"a note marked private has no chat: refused, no model asked ({r.stderr.strip()})")
+    (cfgdir / "longhand" / "settings.json").write_text(json.dumps({"horizonAttach": False}))
+    r = agent("note", "--file", "human/Daily/2022-05-04.md", "--message", "how was that day?", ok=False)
+    check(r.returncode != 0 and "horizon" in r.stderr and len(calls()) == n,
+          f"…nor a day before the horizon when Settings says never ({r.stderr.strip()})")
+    (cfgdir / "longhand" / "settings.json").unlink()
     agent("note", "--file", "human/Daily/2022-05-04.md", "--message", "how was that day?")
     check("a long walk by the river" in calls()[-1]["stdin"], "a day before the horizon: asking about it is the consent")
     r = agent("note", "--file", "human/Personal/Kontoauszug.md", "--message", "x", ok=False)

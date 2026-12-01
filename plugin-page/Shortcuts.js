@@ -134,11 +134,11 @@ var actions = [
   { id: "pane1", group: "page", places: ["any"], does: "The sidebar: go there, opening it; in it, Time ↔ Files", keys: ["Ctrl+1"] },
   { id: "pane2", group: "page", places: ["any"], does: "The middle: go there; in it, the note ↔ the dashboard", keys: ["Ctrl+2"] },
   { id: "dashGo", group: "page", places: ["any"], does: "The dashboard, from anywhere (pressed on it, it stays)", keys: ["Ctrl+Alt+2"] },
-  { id: "pane3", group: "page", places: ["any"], does: "The agent's pane: go there, opening it; in it, the whole chat ↔ this block's or task's chat", keys: ["Ctrl+3"] },
+  { id: "pane3", group: "page", places: ["any"], does: "The agent's pane: go there, opening it; in it, the chat ↔ a paper's or a task's own (beside a note: the block under the cursor attached)", keys: ["Ctrl+3"] },
   { id: "sidebar", group: "page", places: ["any"], does: "The sidebar: open or close", keys: ["Ctrl+\\"] },
   { id: "day", group: "page", places: ["any"], does: "The agent's pane: open (on the day's chat) or close", keys: ["Ctrl+|"] },
   { id: "paneLeft", group: "page", places: ["any"], does: "The open pane to the left", keys: ["Alt+Left"] },
-  { id: "paneRight", group: "page", places: ["any"], does: "The open pane to the right (in the note, with none: this block's chat)", keys: ["Alt+Right"] },
+  { id: "paneRight", group: "page", places: ["any"], does: "The open pane to the right (in the note, with none: the chat, this block attached)", keys: ["Alt+Right"] },
   // The agent's pane sized by hand (2026-11-22, docs/explorations/
   // chat-width): Z as tmux's zoom, the nudge as Omarchy's Super+−/= for a
   // window, on the arrows Alt+←/→ already move between panes with.
@@ -228,11 +228,12 @@ var actions = [
   { id: "linkForward", group: "move", places: ["any"], does: "On again, after going back", keys: ["Ctrl+]", "Ctrl+Alt+Right"] },
 
   // One word for talking with the agent, "chat", and one key for this
-  // block's, Ctrl+Enter: the "send" every app knows, and Craft's key for its
-  // assistant. The Shift of it is the whole: the day's chat (a note from
-  // Files: the note's). docs/keys-proposal.md, rule 6 (2026-10-27).
-  { id: "ask", group: "agent", places: ["note"], does: "Chat about this block (with a sign for the agent: it answers first)", keys: ["Ctrl+Enter"] },
-  { id: "dayChat", group: "agent", places: ["any"], does: "The day's chat (in a note from Files: the note's)", keys: ["Ctrl+Shift+Enter"] },
+  // block, Ctrl+Enter: the "send" every app knows, and Craft's key for its
+  // assistant. The Shift of it is the whole: the one chat (beside a PDF:
+  // the paper's). docs/keys-proposal.md, rule 6 (2026-10-27); one chat
+  // since 2026-12-01 (docs/agent.md), a block a chip in it.
+  { id: "ask", group: "agent", places: ["note"], does: "Chat about this block (with a sign for the agent: it answers first; else the agent's pane, the block attached)", keys: ["Ctrl+Enter"] },
+  { id: "dayChat", group: "agent", places: ["any"], does: "The agent's chat (beside a PDF: the paper's)", keys: ["Ctrl+Shift+Enter"] },
   { id: "dayHelpful", group: "agent", places: ["chat"], does: "In the agent's pane: its last answer was helpful (again: take it back)", keys: ["Alt+="] },
   { id: "dayNotHelpful", group: "agent", places: ["chat"], does: "In the agent's pane: its last answer was not helpful (again: take it back)", keys: ["Alt+-"] },
   // A long chat (2026-11-22): your own questions one after another, as

@@ -323,24 +323,29 @@ def runner(tmp: pathlib.Path) -> None:
           and "note:human/Studies/open.md" in said["subjects"] and "task:" + key in said["subjects"],
           f"…the turn keeps it, and the log files the message under the task and the note ({said['subjects']})")
 
-    # The pane's "everything": earlier days a line each with their places,
-    # today's places other than the day's own chat.
+    # The one chat's history (2026-12-01, "One chat, a paper's room, and
+    # sittings"): an earlier day's own chat said whole; a task's space and
+    # a paper's chat are seen in their own room only, never a line of it.
+    with open(log / "here.jsonl", "a") as fh:
+        for i, (where, subj, text) in enumerate((("margin", f"block:{yday}:abcd1234", "is this paragraph clear?"),
+                                                 ("paper", "paper:human/Studies/paper.pdf", "what is figure 2?"))):
+            fh.write(json.dumps({"id": f"view{i}", "at": f"{yday - dt.timedelta(days=1)}T23:5{i}:00", "role": "student", "text": text,
+                                 "where": where, "thread": f"{where}:x{i}", "subjects": [subj],
+                                 "names": {subj: "a paragraph" if where == "margin" else "paper"}}) + "\n")
     v = convo_("--view")
     yd = v["days"][-1]
-    names = {(g["kind"], g["name"]): g for g in yd["groups"]}
-    check(v["today"] == str(today) and yd["date"] == str(yday) and yd["turns"] == 10
-          and ("day", "the day's chat") not in names and names[("task", "write the intro")]["open"]["kind"] == "task"
-          and names[("task", "write the intro")]["open"]["key"] == key,
-          f"everything: an earlier day's other places a line each, saying how to open what it is about ({sorted(names)})")
+    blk = [t for d in v["days"] for t in d["said"] if t["where"] in ("margin", "paper")]
+    check([t["text"] for t in blk] == ["is this paragraph clear?"] and blk[0]["refs"][0]["kind"] == "block",
+          f"a block's chat of before is drawn in the one chat under its chip; a paper's never ({blk})")
+    check(v["today"] == str(today) and yd["date"] == str(yday) and yd["groups"] == [],
+          f"the one chat: an earlier day's other places are no lines of it ({yd['groups']})")
     check([(t["where"], t["role"], t["text"]) for t in yd["said"]]
           == [("open", "agent", "The essay is due Friday."), ("day", "student", "what did I miss?"), ("day", "agent", "Nothing due.")]
-          and "refs" in yd["said"][1] and "refs" not in yd["said"][2],
-          f"…and its own chat said whole, what was said on opening too, a message with what it pointed at, "
-          f"for the page to draw above today's ({yd['said']})")
-    tg = {(g["kind"], g["name"]): g for g in v["groups"]}
-    check(("note", "Methods") in tg and tg[("note", "Methods")]["open"] == {"kind": "file", "rel": "human/Studies/open.md"}
-          and tg[("note", "Methods")]["role"] == "agent" and not any(g["where"] == "day" for g in v["groups"]),
-          f"…and today's other places, never the day's own chat ({sorted(tg)})")
+          and "refs" in yd["said"][1] and "refs" not in yd["said"][2] and yd["turns"] == 3,
+          f"…its own chat said whole, what was said on opening too, a message with what it pointed at, "
+          f"never a task's turns ({yd['said']})")
+    check(not any(g["kind"] in ("note", "paper", "task") for g in v["groups"]),
+          f"…and today's other places are no lines of it either ({v['groups']})")
     # Slice 3, one voice: what planning proposed, still open, is a line of
     # the conversation of its own, opening the dashboard's list.
     led_path = pathlib.Path(here["XDG_STATE_HOME"]) / "longhand" / "proposals.json"
@@ -382,6 +387,49 @@ def runner(tmp: pathlib.Path) -> None:
           and not any(w == "planner" or x in ("is mine too long?", "Yes: cut the second paragraph.") for w, x in said)
           and e["turns"][0]["place"] == "in the day's chat",
           f"about this: what the day's chat said about a task, not its own margin or the planner ({said})")
+
+    # A day before the horizon (2026-12-01): a chip attached on purpose is
+    # seen, unless Settings says never; the chip that followed the cursor
+    # never. A private note has no chat and cannot be pointed at.
+    early = today - dt.timedelta(days=40)
+    (daily_notes / f"{early}.md").write_text("# Old\n\nAn OLD-DAY thought about the method.\n")
+    eh = next(b for b in blocks.split((daily_notes / f"{early}.md").read_text()) if "OLD-DAY" in b["text"])["hash"]
+    horizon = json.loads(agent("horizon").stdout)
+    check(horizon["horizon"] > str(early) and horizon["attach"] is True,
+          f"the old day is before the horizon, and may be attached by default ({horizon})")
+
+    def asked(refs, text):
+        agent("day", "--message", text, "--refs", json.dumps(refs))
+        return next(c for c in reversed(calls()) if text in (c["stdin"] or c["argv"][-1]))
+    m = asked([{"date": str(early), "hash": eh}], "what did I think then?")
+    m = m["stdin"] or m["argv"][-1]
+    check("OLD-DAY" in m, "a day before the horizon, attached on purpose, is given with the message")
+    m = asked([{"date": str(early), "hash": eh, "auto": True}], "and now?")
+    m = m["stdin"] or m["argv"][-1]
+    check("OLD-DAY" not in m, "…the chip that followed the cursor never brings it")
+    m = asked([{"file": f"human/Daily/{early}.md"}], "the whole day?")
+    m = m["stdin"] or m["argv"][-1]
+    check("OLD-DAY" in m, "…nor does the note whole, attached on purpose")
+    (cfgdir / "longhand" / "settings.json").write_text(json.dumps({"horizonAttach": False}))
+    check(json.loads(agent("horizon").stdout)["attach"] is False, "Settings may say never")
+    for refs, text in (([{"date": str(early), "hash": eh}], "then, once more?"), ([{"file": f"human/Daily/{early}.md"}], "whole, again?")):
+        m = asked(refs, text)
+        m = m["stdin"] or m["argv"][-1]
+        check("OLD-DAY" not in m and "cannot be shown to you" in m, f"…and then it is never given, only counted ({text})")
+    (cfgdir / "longhand" / "settings.json").unlink()
+    # A note in a folder switched off: attached on purpose it is seen
+    # (asking is the consent), never by the chip that followed the cursor.
+    (vault / "human" / "Personal").mkdir(parents=True, exist_ok=True)
+    (vault / "human" / "Personal" / "ideas.md").write_text("# Ideas\n\nOFF-FOLDER thought.\n")
+    m = asked([{"file": "human/Personal/ideas.md"}], "this one?")
+    check("OFF-FOLDER" in (m["stdin"] or m["argv"][-1]), "a note in a folder switched off, attached on purpose, is given")
+    m = asked([{"file": "human/Personal/ideas.md", "auto": True}], "and by itself?")
+    check("OFF-FOLDER" not in (m["stdin"] or m["argv"][-1]), "…never by the chip that followed the cursor")
+    m = asked([{"file": "human/Studies/closed.md"}], "the private one, on purpose?")
+    check("Something of my own" not in (m["stdin"] or m["argv"][-1]), "…and a private note never, on purpose or not")
+    r = agent("note", "--file", "human/Studies/closed.md", "--message", "what is in it?", ok=False)
+    check(r.returncode != 0 and "private" in (r.stderr + r.stdout),
+          f"a private note has no chat: the runner refuses it ({(r.stderr + r.stdout).strip()[:80]})")
 
 
 def main() -> int:
