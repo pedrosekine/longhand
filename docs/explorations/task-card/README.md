@@ -136,6 +136,51 @@ series, then the agent making one (its prompt changes, so the evals).
 
 ![a line being written under the task](built-card-line.png)
 
+## As built (slice 3: links, documents, series)
+
+Decided by the student on 2026-12-01 (late), on top of "The card is the
+agent's sandbox" above: what the agent makes stays readable in Files as
+the agent's folder is today (read only), and every version is kept
+("think of a great way to do this versioning").
+
+- **Links.** The links on the task's line and on the lines under it show
+  in the card, under its fields. `L` (or "a link" beside "a line under
+  it") picks a note or a paper by a few letters of its name and writes
+  `[[its name]]` on a line under the task; a web address is written as a
+  link named by its site. Enter on a link opens it.
+- **Documents: the task's shelf** (`agent/shelf.py`). In a card's chat
+  the agent may make documents without asking (`"documents"` in its
+  answer; `chat --card`). Local code writes them, and only into
+  `agents/longhand/tasks/t-<the task's id>/` or its series' folder; a name
+  that is a path is still only a name. The answer says "◇ made …" with a
+  click to read it. They are plain markdown files.
+- **Series.** Tasks of one project whose words differ only by one number
+  alone ("Reflective Research Diary 3") are a series. What is made "for
+  the series" is on the card of every one of them
+  (`tasks/s-<project>-<name>/`), and so are the links the earlier ones
+  were given, and the earlier ones themselves. A task the agent may not
+  see (private, or before its horizon) gives nothing to a series.
+- **Versions.** Every version is kept whole
+  (`.history/<name>/0001.md …` and a log of one line a version: when,
+  who, the words that asked for it, lines added and taken out). Going
+  back to a version makes a new one, so nothing after it is lost and
+  going back can be taken back. A change made by hand in Obsidian is kept
+  as a version of the student's before the agent writes over it. The same
+  words again make no version. Taking a document off the shelf keeps its
+  history. In the card: Enter on a document reads it, `←` `→` its
+  versions, `R` back to the one shown, `Del` off the shelf, Esc the card.
+- **No prompt file changed.** How a document is made is said in the
+  card's own payload, so no other chat is told and none can make one: an
+  answer outside a card that tries is told "only made in a task's card".
+  Tried once with a real model (Opus 5.5, a throwaway vault): asked for
+  last semester's template, it searched, found none in the folders
+  switched on and said so, making nothing up; with the old template
+  attached (`@`) it made the series' template, the sections kept, the
+  header for this semester from today's note.
+
+![a document read in the card](built-card-document.png)
+![an earlier version of it](built-card-version.png)
+
 **Not built yet:**
 
 - A due date on a line bound as a deadline (`^dN`) is not changed from the
@@ -143,6 +188,9 @@ series, then the agent making one (its prompt changes, so the evals).
   (`docs/tasks.md`). `D` says so and where to change it.
 - Project and "takes" are shown, not changed (`m` is not built).
 - The agent's steps (◇) and "what happened".
+- Taking a document out of the shelf into your own notes (a copy, an
+  export): today it is read in the card and in Files.
+- An eval case for making a document (it was tried by hand, above).
 - The card from a task's line in the note: `Ctrl+Enter` there still
   answers in the margin. It needs the card to open over the note (it
   opens over the dashboard now), and a decision on what becomes of the

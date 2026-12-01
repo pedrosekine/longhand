@@ -110,11 +110,12 @@ def series_folder(agent_dir: Path, project: str, title: str) -> Path | None:
 
 def clean_title(title: str) -> str:
     """A document's name as a file's: no path, no dots at its ends."""
-    t = re.sub(r"[\x00-\x1f/\\:*?\"<>|#^\[\]]+", " ", str(title or ""))
-    t = re.sub(r"\s+", " ", t).strip(" .")
+    t = re.sub(r"\s*[/\\]+\s*", "-", str(title or ""))          # "2026/27" stays one word: 2026-27
+    t = re.sub(r"[\x00-\x1f:*?\"<>|#^\[\]]+", " ", t)
+    t = re.sub(r"\s+", " ", t).strip(" .-")
     if t.lower().endswith(".md"):
-        t = t[:-3].strip(" .")
-    return t[:TITLE_MAX].strip(" .")
+        t = t[:-3].strip(" .-")
+    return t[:TITLE_MAX].strip(" .-")
 
 
 # ----------------------------------------------------------------- history

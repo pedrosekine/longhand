@@ -69,7 +69,8 @@ def units(tmp: pathlib.Path) -> None:
     check(shelf.series_key("studio", "Reflective Research Diary 3") == shelf.series_key("studio", "reflective research diary 12")
           != shelf.series_key("thesis", "Reflective Research Diary 3") and shelf.series_key("studio", "Book the plotter") == "",
           "the tasks of one series share its key, in their project only")
-    check(shelf.clean_title("  ../a/b: Diary *template*.md ") == "a b Diary template"
+    check(shelf.clean_title("  ../a/b: Diary *template*.md ") == "a-b Diary template"
+          and shelf.clean_title("template (winter 2026/27)") == "template (winter 2026-27)"
           and shelf.clean_title("x" * 200) == "x" * shelf.TITLE_MAX and shelf.clean_title("/..") == "",
           f"a document's name is a file's, never a path ({shelf.clean_title('  ../a/b: Diary *template*.md ')!r})")
 
@@ -242,7 +243,7 @@ def runner(tmp: pathlib.Path) -> None:
           and any("more than 3" in x for x in tp["turns"][-1].get("unoffered", [])),
           f"three documents an answer at most, the rest said ({[x['title'] for x in tp['shelf']['task']]})")
     agent("chat", "--hash", hp, "--message", "ESCAPE", "--date", day, "--card")
-    check(not (vault / "Daily" / "owned.md").exists() and (tasks / "t-plot01" / "Daily owned.md").exists()
+    check(not (vault / "Daily" / "owned.md").exists() and (tasks / "t-plot01" / "Daily-owned.md").exists()
           and sorted(p.name for p in (vault / "Daily").iterdir()) == [f"{yday}.md", f"{day}.md"],
           "a name that is a path is a name: nothing is written outside the shelf")
 

@@ -12,6 +12,13 @@ it opens after an update; a release's notes on GitHub are its section here.
   its chat. `T`, `P` and `D` change the day, the priority and the due
   date; `N` writes a line under it, into your note; `Tab` goes into the
   chat; Esc leaves. Today's chat stays in its pane.
+- Links and documents in a task's card. The links on a task's line and
+  under it show in its card; `L` links a note or a paper by its name. In
+  a card's chat the agent can make documents for the task (a template, a
+  checklist, a draft): they stay in the agent's folder, show in the card,
+  and every version is kept, so `←` `→` look back and `R` goes back.
+  Tasks that differ only by a number ("Diary 3") share what is made for
+  the series.
 - From today's chat to a task's card: with a task attached to what you
   are writing, `Ctrl+Enter` opens its card and sends your words there.
 
