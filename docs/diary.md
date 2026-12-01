@@ -1681,3 +1681,28 @@ only the window and the panels around it differ.
   pointer is on when shown again from another, and maximized if it was
   left so. `Page.qml` (`togglePin`, `fillScreen`, `amongCards`,
   `cardSpec`, `open`), `FloatingWindow.qml`, `compositor.py`.
+- **2026-12-01: the dashboard becomes a week.** The student found the three
+  panes the wrong shape for tasks, and it was measurable: at 1100 px with
+  the sidebar and a task's chat open the titles had a third of the width,
+  the calendar beside them said nothing about them, and at 1440 px ten of
+  22 tasks fit. Four rounds of mockups and then the real page drawn as a
+  prototype (`docs/explorations/dashboard-week`, every shot there) settled
+  it. **The week** (`w`): a band a day for seven days, today first with
+  what is late in it, then "Not planned" and "Later"; a run of empty days
+  is one band. **The board** (`b`): the same days a column each, a rail
+  for the two others at the left; a column is never narrower than 150 px
+  (five columns in 700 px left Friday unreadable in the first mockup), the
+  days that do not fit wait past the edge and follow the keys, and the
+  rail gives its room while a pane stands beside the board (with it, a
+  laptop kept three cramped days). ← → go to the day before and after;
+  on the board ↑ ↓ stay in the day. By day and by kind are no longer
+  offered: the week covers them; a page that used them opens on the week,
+  once (`dashViews` in page.json). **One line a row**: the box, the words,
+  the course and the dates each in a column; where a box was written is
+  said in the foot for the row the keys are on, and a day the band says
+  is not said again on its rows. **The head is one line**: the week's
+  dates, the views, ⌕, the courses without counts, the agent's ◇ count;
+  the check-in waits in the foot with four keys. The chat stays the right
+  pane (the student's rule): beside the week the list keeps every title
+  whole. `Next.js` (`byWeek`), `WeekBoard.qml`, `Dashboard.qml`,
+  `Page.qml` (`weekColumns`, `weekKey`), `Shortcuts.js`.

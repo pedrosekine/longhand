@@ -3666,13 +3666,16 @@ Item {
   property var dashLens: []           // the courses shown; [] every one, "" no project
   property string dashQuery: ""       // what is typed into ⌕
   // By date since 2026-11-03: the order the student kept it in.
-  property string dashOrder: "date"   // "ask" (what it asks of you), "course", "date"
+  // "week" (a band a day), "board" (a column a day), "course" (2026-12-01,
+  // docs/explorations/dashboard-week); "date" and "ask" are still drawn for
+  // a page.json that asks for them, never offered.
+  property string dashOrder: "week"
   // By date, the bands folded or unfolded (Next.bandOpen): a band's id to
   // open or not, "*" for all at once. Kept in page.json.
   property var dashFolds: ({})
   // As drawn on the title row, by day first (2026-11-15); O goes round
   // them in this order.
-  readonly property var dashOrders: ["date", "ask", "course"]
+  readonly property var dashOrders: ["week", "board", "course"]
   property int stripAt: -1            // the strip's cursor: 0 ⌕, 1 All, the chips, then the order; -1 the list
   property bool stripOpen: false      // unfolded
   property int stripPick: 0           // unfolded: 0 ⌕, then a row per chip, then the orders
@@ -3792,7 +3795,57 @@ Item {
   // nothing to fold.
   function rowActs(row) {
     return !!row && row.kind !== "head" && row.kind !== "month"
-      && !(row.kind === "band" && (row.count === 0 || row.fixed))
+      && !(row.kind === "band" && (row.count === 0 || row.fixed || row.day))
+  }
+
+  // The week and the board (2026-12-01): the rows of each day, in order —
+  // on the board the rail of what has no day and what is past the week
+  // first, as it is drawn; on the board only the boxes, which are its cards.
+  function weekColumns() {
+    var rows = root.taskRows, groups = [], cur = null
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i]
+      if (r.kind === "band") { cur = { id: String(r.id), items: [] }; groups.push(cur); continue }
+      if (!cur || !root.rowActs(r)) continue
+      if (root.dashOrder === "board" && r.kind !== "task" && r.kind !== "deadline") continue
+      cur.items.push(i)
+    }
+    var days = groups.filter(function (g) { return g.id.charAt(0) === "d" || g.id.indexOf("free") === 0 })
+    var rail = groups.filter(function (g) { return g.id === "none" || g.id === "later" })
+    var railItems = [].concat.apply([], rail.map(function (g) { return g.items }))
+    if (root.dashOrder !== "board") return days.concat(rail).map(function (g) { return g.items })
+    return (dash.boardRail ? [railItems] : []).concat(days.map(function (g) { return g.items }))
+  }
+  // ← → to the day before or after (its first row in the week; on the
+  // board, the row as far down); ↑ ↓ on the board stay in the day.
+  function weekKey(e) {
+    if (root.dashOrder !== "week" && root.dashOrder !== "board") return false
+    var board = root.dashOrder === "board"
+    var dx = Sc.hit(e, "dashFold") ? -1 : Sc.hit(e, "dashUnfold") ? 1 : 0
+    var dy = board && Sc.hit(e, "dashUp") ? -1 : board && Sc.hit(e, "dashDown") ? 1 : 0
+    if (dx === 0 && dy === 0) return false
+    var cols = root.weekColumns()
+    var c = -1, at = 0
+    for (var k = 0; k < cols.length && c < 0; k++) {
+      var j = cols[k].indexOf(root.taskFocus)
+      if (j >= 0) { c = k; at = j }
+    }
+    if (c < 0) {
+      var first = cols.filter(function (x) { return x.length > 0 })[0]
+      if (first) root.taskFocus = first[0]
+      return true
+    }
+    if (dy !== 0) {
+      if (dy < 0 && at === 0) return false            // the strip, as from the list's first row
+      root.taskFocus = cols[c][Math.max(0, Math.min(cols[c].length - 1, at + dy))]
+      return true
+    }
+    for (var n = c + dx; n >= 0 && n < cols.length; n += dx) {
+      if (cols[n].length === 0) continue
+      root.taskFocus = cols[n][board ? Math.min(at, cols[n].length - 1) : 0]
+      return true
+    }
+    return true
   }
   // The cursor where a row can be: in the list, on a row that acts —
   // nearest below, else above (2026-11-27: the last proposal declined took
@@ -4112,7 +4165,7 @@ Item {
 
   function savePageState() {
     zoomFile.setText(JSON.stringify({ zoom: root.zoom, dashSeen: root.dashSeenId, chatSeen: root.chatSeen,
-                                      dashLens: root.dashLens, dashOrder: root.dashOrder, dashFolds: root.dashFolds,
+                                      dashLens: root.dashLens, dashOrder: root.dashOrder, dashFolds: root.dashFolds, dashViews: 1,
                                       welcome: root.welcome ? true : undefined }) + "\n")
   }
 
@@ -9323,7 +9376,7 @@ Item {
     var step = d === 0 ? 1 : d
     var i = root.taskFocus + d
     while (i >= 0 && i < rows.length && (rows[i].kind === "head" || rows[i].kind === "month"
-                                         || (rows[i].kind === "band" && (rows[i].count === 0 || rows[i].fixed)))) i += step
+                                         || (rows[i].kind === "band" && (rows[i].count === 0 || rows[i].fixed || rows[i].day)))) i += step
     if (i >= 0 && i < rows.length) root.taskFocus = i
   }
 
@@ -9787,9 +9840,12 @@ Item {
     if (Sc.hit(e, "dashStrip")) { root.enterStrip(root.lensChip()); return true }
     if (Sc.hit(e, "dashCourse")) { root.lensDigit(e); return true }
     if (Sc.hit(e, "dashAll")) { root.setLens([]); root.dashQuery = ""; return true }
+    if (Sc.hit(e, "dashWeek")) { root.setOrder("week"); return true }
+    if (Sc.hit(e, "dashBoard")) { root.setOrder("board"); return true }
     if (Sc.hit(e, "dashOrder")) { root.cycleOrder(); return true }
     if (Sc.hit(e, "dayPrev")) { root.stepDay(-1); return true }
     if (Sc.hit(e, "dayNext")) { root.stepDay(1); return true }
+    if (root.weekKey(e)) return true
     if (Sc.hit(e, "dashUp")) {
       // Up from the first row: onto the strip, on the course shown.
       var was = root.taskFocus
@@ -10027,6 +10083,8 @@ Item {
     if (Sc.hit(e, "dashSearch")) { root.stripAt = 0; return true }
     if (Sc.hit(e, "dashCourse")) { root.lensDigit(e); return true }
     if (Sc.hit(e, "dashAll")) { root.setLens([]); root.stripAt = 1; return true }
+    if (Sc.hit(e, "dashWeek")) { root.setOrder("week"); return true }
+    if (Sc.hit(e, "dashBoard")) { root.setOrder("board"); return true }
     if (Sc.hit(e, "dashOrder")) { root.cycleOrder(); return true }
     return true
   }
@@ -12656,7 +12714,10 @@ Item {
         if (typeof st.dashSeen === "number") root.dashSeenId = st.dashSeen
         if (st.chatSeen && typeof st.chatSeen === "object") root.chatSeen = st.chatSeen
         if (Array.isArray(st.dashLens)) root.dashLens = st.dashLens.filter(function (t) { return typeof t === "string" })
-        if (root.dashOrders.indexOf(st.dashOrder) >= 0) root.dashOrder = st.dashOrder
+        // By day and by kind gave way to the week and the board (2026-12-01):
+        // a page that used them opens on the week, once (`dashViews`).
+        var known = st.dashViews === 1 ? root.dashOrders.concat(["date", "ask"]) : root.dashOrders
+        if (known.indexOf(st.dashOrder) >= 0) root.dashOrder = st.dashOrder
         if (st.welcome === true) root.welcome = true     // never put out by a read: only by typing
         // A month gone by takes its band's fold with it.
         if (st.dashFolds && typeof st.dashFolds === "object") {

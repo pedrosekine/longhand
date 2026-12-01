@@ -356,6 +356,37 @@ TestCase {
 
   // A band for a tag the curriculum does not name takes its heading from a
   // box under its own course — never from one written inside another's.
+  // The week (2026-12-01): a band a day for seven days, today first, with
+  // what is late and what was closed today in it; each row on its do-date,
+  // else its due day; then what has no day, and what is past the week. In
+  // the week a run of empty days is one band; on the board each day keeps
+  // its own, a column each.
+  function weekState(order) {
+    return state({
+      order: order,
+      deadlines: [deadline(1, "open", sec(11, 2)), deadline(2, "open", sec(10, 15)),
+                  deadline(3, "done", sec(10, 12), { doneAt: sec(10, 13, 8, 0) }),
+                  deadline(4, "open", sec(10, 11)), deadline(5, "open", sec(10, 30))],
+      tasks: [task("essay", { anchor: 1, when: "2026-10-14" }), task("talk", { anchor: 2 }),
+              task("plan", { when: "2026-10-16" }), task("loose")] })
+  }
+  function test_the_week_a_band_a_day() {
+    var rows = Next.rows(weekState("week"))
+    compare(said(rows), ["band:Tuesday 13  ·  today 2", "d4", "d3", "band:Wednesday 14 1", "d1",
+                         "band:Thursday 15 1", "d2", "band:Friday 16 1", "plan",
+                         "band:Sat 17  ·  Sun 18  ·  Mon 19 0", "band:Not planned 1", "loose", "band:Later 1", "d5"])
+    var bands = rows.filter(function (r) { return r.kind === "band" })
+    compare(bands.map(function (b) { return !!b.day && b.open }), [true, true, true, true, true, true, true])
+    compare([bands[0].today, bands[0].ms], [true, new Date(2026, 9, 13).getTime()])
+    compare(bands[4].free, true)
+  }
+  function test_the_board_a_column_a_day() {
+    var rows = Next.rows(weekState("board"))
+    compare(said(rows).filter(function (w) { return w.indexOf("band:") === 0 }),
+            ["band:Tuesday 13  ·  today 2", "band:Wednesday 14 1", "band:Thursday 15 1", "band:Friday 16 1",
+             "band:Saturday 17 0", "band:Sunday 18 0", "band:Monday 19 0", "band:Not planned 1", "band:Later 1"])
+  }
+
   function test_a_band_named_by_its_own_heading() {
     var stray = task("confirm the scope", { project: "thesis", claimed: "dtm", path: ["Speculative Environments"] })
     var own = task("read Martin's thesis", { project: "thesis", claimed: "thesis", path: ["Master Thesis"] })

@@ -43,6 +43,46 @@ BorderSurface {
   property alias dashWhenFieldRef: dashWhenField
   property alias dashWhenRowRef: dashWhenRow   // a press outside it closes it (Page.pressedAt)
   property alias dashColumnRef: dashColumn    // the drawn rows, for the tests
+  property alias weekBoardRef: weekBoard      // the board, for the tests
+  // The week and the board (2026-12-01, docs/explorations/dashboard-week):
+  // the head says the week's dates where it said "DASHBOARD".
+  readonly property bool weekly: page.dashOrder === "week" || page.dashOrder === "board"
+  readonly property string weekWords: {
+    var a = new Date(page.dashNow), b = new Date(page.dashNow + 6 * 86400000)
+    return a.getMonth() === b.getMonth() ? Qt.formatDate(a, "d") + " – " + Qt.formatDate(b, "d MMMM")
+      : Qt.formatDate(a, "d MMM") + " – " + Qt.formatDate(b, "d MMM")
+  }
+  // The board's rail (what has no day, what is past the week) gives its
+  // room to the days while a pane stands beside the board: with it, on a
+  // laptop, three days were left, cramped (the exploration's shots).
+  readonly property bool boardRail: !(page.talkOpen || page.dayBesideDash)
+  // The head, the strip and the rows share one left edge: the list's, or
+  // the board's when it is shown.
+  readonly property int headX: page.dashOrder === "board" ? weekBoard.x : dashFlick.x + dashColumn.x
+  readonly property int headW: page.dashOrder === "board" ? weekBoard.width : dashColumn.width
+  // A row is one line: its box, its words, its course and its dates, each
+  // in a column of its own (2026-12-01; where it was written is said for
+  // the row the keys are on, in the foot).
+  readonly property int pillCol: page.sp(104)
+  readonly property int courseCol: page.sp(62)
+  // In the week and on the board a day the band already says is not said
+  // again: no "do" pill unless it is late, and "due" alone on its own day.
+  function weekPills(row, pills) {
+    if (!dash.weekly) return pills
+    var line = row.kind === "task" ? row.task : row.kind === "deadline" ? page.taskOfAnchor(row.deadline.id) : null
+    var today = Qt.formatDate(new Date(page.dashNow), "yyyy-MM-dd")
+    var weekEnd = Qt.formatDate(new Date(page.dashNow + 7 * 86400000), "yyyy-MM-dd")
+    var when = line && line.when ? String(line.when).split(" ")[0] : ""
+    var due = row.kind === "deadline" ? Qt.formatDate(new Date(row.deadline.due * 1000), "yyyy-MM-dd")
+      : line && line.due ? String(line.due).split(" ")[0] : ""
+    var placed = when || due
+    if (placed < today) placed = today
+    return pills.filter(function (p) { return !(p.tone === "do" && when >= today) }).map(function (p) {
+      if (p.tone !== "due" || due !== placed || placed >= weekEnd) return p
+      var m = String(p.text).match(/(\d{1,2}:\d{2})$/)
+      return { text: "due" + (m ? " " + m[1] : ""), tone: p.tone }
+    })
+  }
   property alias orderRowRef: orderRow        // the three orders, for the tests
   property alias unfoldedRef: unfoldCard      // the strip unfolded: a press outside it folds it (Page.pressedAt)
 
@@ -324,22 +364,22 @@ BorderSurface {
     Item {
       id: dashTitle
       anchors.top: parent.top
-      x: strip.x
-      width: strip.width
+      x: dash.headX
+      width: dash.headW
       height: orderRow.height
       Text {
         id: dashName
         x: page.sp(8)
-        width: Math.max(0, (foldAllRow.visible ? foldAllRow.x : orderRow.x) - x - page.sp(16))
+        width: page.sp(360)
         anchors.verticalCenter: parent.verticalCenter
         elide: Text.ElideRight
         textFormat: Text.PlainText
-        text: "DASHBOARD" + (page.dashStatus === "" ? "" : "   ·   " + page.dashStatus)
-        color: page.dim
+        text: (dash.weekly ? dash.weekWords : page.dashOrder === "course" ? "Courses" : "Dashboard")
+          + (page.dashStatus === "" ? "" : "   ·   " + page.dashStatus)
+        color: page.foreground
         font.family: page.fontFamily
         font.styleName: page.fontStyle
-        font.pixelSize: page.fs(Style.font.caption)
-        font.letterSpacing: 0.8
+        font.pixelSize: page.fs(Style.font.body)
         // Why the agent could not plan, whole, when it is cut short.
         MouseArea {
           anchors.fill: parent
@@ -352,11 +392,10 @@ BorderSurface {
       // change nothing is faint.
       Row {
         id: foldAllRow
+        x: orderRow.x + orderRow.width + page.sp(18)
         visible: page.dashOrder === "date" && page.taskRows.some(function (r) { return r.kind === "band" && r.count > 0 && !r.fixed })
         readonly property bool anyShut: page.taskRows.some(function (r) { return r.kind === "band" && r.count > 0 && !r.fixed && !r.open })
         readonly property bool anyOpen: page.taskRows.some(function (r) { return r.kind === "band" && r.count > 0 && !r.fixed && r.open })
-        anchors.right: orderRow.left
-        anchors.rightMargin: page.sp(14)
         anchors.verticalCenter: parent.verticalCenter
         spacing: page.sp(6)
         Repeater {
@@ -389,10 +428,11 @@ BorderSurface {
       // unfolds them; a click picks one.
       Row {
         id: orderRow
-        anchors.right: parent.right
+        x: dashName.x + Math.min(dashName.implicitWidth, dashName.width) + page.sp(18)
         anchors.verticalCenter: parent.verticalCenter
         spacing: 0
         Text {
+          visible: false
           anchors.verticalCenter: parent.verticalCenter
           rightPadding: page.sp(4)
           textFormat: Text.PlainText
@@ -425,17 +465,20 @@ BorderSurface {
     // the orders. ↑ from the first row climbs onto it.
     Item {
       id: strip
-      readonly property var orderWords: ({ date: "day", ask: "kind", course: "course" })
+      readonly property var orderWords: ({ week: "week", board: "board", course: "course", date: "day", ask: "kind" })
       readonly property var orderTips: ({
+        week: "The next seven days, a band each, then what has no day",
+        board: "The next seven days, a column each, what has no day beside them",
         date: "One timeline: each on the day you work on it (do), else the day it is due",
         ask: "By kind: due, doing, to schedule, then notes by course",
         course: "Each course, with what it holds inside" })
-      anchors.top: dashTitle.bottom
-      anchors.topMargin: page.sp(10)
-      // The list's column, gutters and all, so the title, the strip and the
-      // rows share one left edge in a narrow pane too (2026-11-27).
-      width: dashColumn.width
-      x: Math.round((parent.width - width) / 2)
+      // On the head's line, after the views (2026-12-01: three lines of
+      // words and counts over the list were one too many).
+      anchors.top: dashTitle.top
+      anchors.topMargin: Math.round((dashTitle.height - searchChip.height) / 2)
+      readonly property int fromX: dashTitle.x + Math.max(orderRow.x + orderRow.width, foldAllRow.visible ? foldAllRow.x + foldAllRow.width : 0) + page.sp(28)
+      width: Math.max(0, dashTitle.x + dashTitle.width - fromX)
+      x: fromX
       height: stripCol.implicitHeight
 
       Column {
@@ -467,8 +510,9 @@ BorderSurface {
               page: dash.page
               keys: dash.keysHere
               at: 1
-              label: "All"
-              count: String(page.dashCourses.total)
+              // Shown once the list is narrowed: the way back to all.
+              visible: page.dashLens.length > 0
+              label: "all"
               on: page.dashLens.length === 0
               tip: page.tip("Every course" + (page.dashQuery !== "" ? ", and the search cleared" : ""), "dashAll")
             }
@@ -484,7 +528,6 @@ BorderSurface {
                 keys: dash.keysHere
                 at: index + 2
                 label: modelData.label
-                count: String(modelData.count)
                 on: page.dashLens.indexOf(modelData.tag) >= 0
                 // Its whole name, and its digit (the mouse teaches the keys).
                 tip: (modelData.name || modelData.label) + (index < 9 ? "  ·  " + (index + 1) : "")
@@ -500,8 +543,7 @@ BorderSurface {
               at: -2
               visible: page.dashAgent.asks > 0
               alert: page.dashAgent.fresh > 0
-              label: "◇ from the agent"
-              count: page.dashAgent.asks + (page.dashAgent.fresh > 0 ? " · " + page.dashAgent.fresh + " new" : "")
+              label: "◇ " + page.dashAgent.asks + (page.dashAgent.fresh > 0 ? " · " + page.dashAgent.fresh + " new" : "")
               tip: page.tip("Go to the next thing the agent asks", "dashNextAsk")
               action: page.clickAgentChip
             }
@@ -536,30 +578,6 @@ BorderSurface {
             cursorShape: Qt.PointingHandCursor
             onClicked: { dashKeys.forceActiveFocus(); page.dashQuery = ""; page.setLens([]) }
             Tip { host: page; shown: parent.containsMouse; text: page.tip("Show all", "dashAll") }
-          }
-        }
-
-        // Once a week, how Longhand feels (2026-11-18): said here, quietly,
-        // never asked in a pop-up; F or a click opens it.
-        Text {
-          visible: page.checkinDue
-          x: page.sp(8)
-          width: parent.width - page.sp(8)
-          elide: Text.ElideRight
-          textFormat: Text.PlainText
-          text: "How does Longhand feel this week?  A minute, eight answers  ·  " + page.keyName("dashCheckin")
-          color: checkinArea.containsMouse && page.handOn ? page.accent : page.faint
-          font.family: page.fontFamily
-          font.styleName: page.fontStyle
-          font.pixelSize: page.fs(Style.font.caption)
-          MouseArea {
-            id: checkinArea
-            anchors.left: parent.left
-            width: parent.implicitWidth
-            height: parent.height
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: page.openCheckin(true)
           }
         }
 
@@ -658,8 +676,24 @@ BorderSurface {
       }
     }
 
+    WeekBoard {
+      id: weekBoard
+      page: dash.page
+      dash: dash
+      visible: page.dashOrder === "board"
+      anchors.top: strip.bottom
+      anchors.topMargin: page.sp(18)
+      anchors.left: parent.left
+      anchors.leftMargin: page.sp(8)
+      anchors.right: parent.right
+      anchors.rightMargin: page.sp(8)
+      anchors.bottom: dashFoot.top
+      anchors.bottomMargin: page.sp(10)
+    }
+
     Flickable {
       id: dashFlick
+      visible: page.dashOrder !== "board"
       acceptedButtons: Qt.NoButton
       QC.ScrollBar.vertical: ScrollMark { page: dash.page }
       anchors.top: strip.bottom
@@ -818,8 +852,9 @@ BorderSurface {
             width: dashColumn.width
             // The space above a row comes from what it is and what came
             // before it, the way the note's own rhythm works (Rows.js).
-            height: inner.implicitHeight + page.sp(16)
+            height: inner.implicitHeight + page.sp(8)
               + (kind === "head" ? page.sp(30) : kind === "month" ? page.sp(16)
+                 : kind === "band" && modelData.day ? (modelData.free ? page.sp(14) : page.sp(22))
                  // A run of folded bands reads as one list of headings.
                  : kind === "band" ? (entry && entry.afterBand ? page.sp(10) : page.sp(30)) : 0)
             color: "transparent"
@@ -1014,7 +1049,7 @@ BorderSurface {
                   Shape {
                     id: bandArrow
                     anchors.fill: parent
-                    visible: dashRow.kind === "band" && !modelData.fixed && !bandRow.empty
+                    visible: dashRow.kind === "band" && !modelData.fixed && !bandRow.empty && !modelData.day
                     rotation: dashRow.kind === "band" && modelData.open ? 90 : 0
                     layer.enabled: true
                     layer.samples: 8
@@ -1033,7 +1068,9 @@ BorderSurface {
                   id: bandName
                   textFormat: Text.PlainText
                   text: dashRow.kind === "band" ? modelData.text : ""
-                  color: bandRow.empty ? page.faint
+                  color: dashRow.kind === "band" && modelData.free ? page.faint
+                    : dashRow.kind === "band" && modelData.today ? page.accent
+                    : bandRow.empty ? page.faint
                     : dashRow.kind === "band" && modelData.fixed ? page.urgent
                     : pal.headings.length > 0 ? pal.headings[0] : page.accent
                   font.family: page.fontFamily
@@ -1044,7 +1081,7 @@ BorderSurface {
                   id: bandCount
                   anchors.baseline: bandName.baseline
                   textFormat: Text.PlainText
-                  text: dashRow.kind !== "band" ? "" : bandRow.empty ? "nothing due" : String(modelData.count)
+                  text: dashRow.kind !== "band" ? "" : bandRow.empty ? (modelData.day ? "" : "nothing due") : String(modelData.count)
                   color: page.faint
                   font.family: page.fontFamily
                   font.styleName: page.fontStyle
@@ -1168,13 +1205,31 @@ BorderSurface {
                 font.pixelSize: page.fs(Style.font.caption)
               }
 
+              // Its course, short, in a column of its own before the dates.
+              Text {
+                id: courseTag
+                visible: dashRow.boxed
+                anchors.right: parent.right
+                anchors.rightMargin: Math.max(dash.pillCol, pills.width) + page.sp(12)
+                width: dash.courseCol
+                elide: Text.ElideRight
+                y: Math.round((inner.lineH - implicitHeight) / 2)
+                textFormat: Text.PlainText
+                text: dashRow.line && dashRow.line.project ? dashRow.line.project
+                  : dashRow.deadline && dashRow.deadline.project ? dashRow.deadline.project : ""
+                color: page.faint
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.caption)
+              }
+
               Row {
                 id: pills
                 anchors.right: parent.right
                 y: Math.round((inner.lineH - height) / 2)
                 spacing: page.sp(6)
                 Repeater {
-                  model: page.pillsFor(dashRow.modelData)
+                  model: dash.weekPills(dashRow.modelData, page.pillsFor(dashRow.modelData))
                   Rectangle {
                     id: pill
                     required property var modelData
@@ -1261,7 +1316,7 @@ BorderSurface {
               Column {
                 id: texts
                 anchors.left: parent.left
-                anchors.right: pills.left
+                anchors.right: courseTag.visible ? courseTag.left : pills.left
                 anchors.rightMargin: page.sp(12)
                 anchors.leftMargin: (dashRow.boxed
                   ? box.size + page.sp(10) + (prioMark.visible ? prioMark.implicitWidth + page.sp(5) : 0)
@@ -1287,7 +1342,7 @@ BorderSurface {
                   width: parent.width
                   textFormat: Text.PlainText
                   elide: Text.ElideRight
-                  maximumLineCount: 2
+                  maximumLineCount: 1
                   wrapMode: Text.WordWrap
                   text: dashRow.kind === "proposal" || dashRow.kind === "told" ? Say.sayAsk(modelData.item, !!modelData.nested)
                     : dashRow.kind === "question" ? modelData.item.question
@@ -1347,8 +1402,11 @@ BorderSurface {
 
                 // The reason line; what the agent proposed since the
                 // dashboard was last left says so first, in the accent.
+                // A box's place is said in the foot for the row the keys are
+                // on; what the agent proposed or raised keeps its reason here.
                 Row {
-                  visible: freshMark.visible || cardMark.visible || caption.text !== ""
+                  visible: (freshMark.visible || cardMark.visible || caption.text !== "")
+                           && !((dashRow.kind === "task" || dashRow.kind === "deadline") && !cardMark.visible)
                   width: parent.width
                   spacing: page.sp(8)
 
@@ -1496,13 +1554,40 @@ BorderSurface {
         }
       }
 
+      // Where the row the keys are on was written (its course, its heading,
+      // when): each row said it on a second line until 2026-12-01; one line
+      // a row now, it is said here, for the one row it is about.
+      Text {
+        id: dashPlace
+        readonly property var row: page.taskRows[page.taskFocus] || null
+        visible: dashHint.visible && dashHint.plain && text !== ""
+        anchors.left: parent.left
+        anchors.right: dashHint.left
+        anchors.rightMargin: page.sp(24)
+        anchors.baseline: dashHint.baseline
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+        text: !row ? "" : row.kind === "task" ? Say.taskWhere(row.task, row.under, page.projects)
+          : row.kind === "deadline" ? page.deadlineWhere(row.deadline) : ""
+        color: page.dim
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.caption)
+      }
+
       Text {
         id: dashHint
-        anchors.left: parent.left
+        // The list's own keys, short, at the right; the strip's, whole.
+        readonly property bool plain: !page.stripOpen && page.stripAt < 0
+        anchors.left: plain ? undefined : parent.left
         anchors.right: parent.right
+        width: plain ? Math.min(implicitWidth, parent.width * 0.6) : undefined
+        horizontalAlignment: plain ? Text.AlignRight : Text.AlignLeft
         visible: !page.dashWhenFor && !page.ctrlShown && page.status === ""   // Ctrl held: its strip says it
         textFormat: Text.PlainText
-        wrapMode: Text.WordWrap
+        wrapMode: plain ? Text.NoWrap : Text.WordWrap
+        // One line: what is said first (the check-in) gives way first.
+        elide: plain ? Text.ElideLeft : Text.ElideNone
         text: page.stripOpen
           ? page.keyName("stripUp") + page.keyName("stripDown") + " move · " + page.keyName("stripAdd") + " add a course · "
             + page.keyName("stripUnfold") + " only this one · " + page.keyName("dashCourse") + "… a course · typing searches · "
@@ -1516,15 +1601,13 @@ BorderSurface {
             + page.keyName("stripUnfold") + " unfold · " + page.keyName("stripDown") + " the list · " + page.keyName("dashOrder") + " order · "
             + page.keyName("stripClear") + " clear"
           // The few keys the list is worked with (2026-11-17: twenty in a
-          // row read as none); the rest are in `?`, and each row's hover
-          // hint names its own.
-          : page.keyName("dashUp") + page.keyName("dashDown") + " move · "
-          + (page.dashOrder === "date" ? page.keyName("dashFold") + page.keyName("dashUnfold") + " fold · " : "")
-          + page.keyName("dashOpen") + " open · "
-          + page.keyName("dashDone") + " done · " + page.keyName("dashWhen") + " when · "
-          + page.keyName("dashTalk") + " chat · "
-          + page.keyName("dashSearch") + " search · "
-          + page.keyName("keysHere") + " every key"
+          // row read as none; 2026-12-01: four); the rest are in `?`, and
+          // each row's hover hint names its own. The weekly check-in waits
+          // here, quietly (2026-11-18; over the list until 2026-12-01).
+          : (page.checkinDue ? "how does Longhand feel this week?  " + page.keyName("dashCheckin") + "      " : "")
+          + page.keyName("dashOpen") + " open  ·  " + page.keyName("dashDone") + " done  ·  "
+          + page.keyName("dashWeek") + " week  ·  " + page.keyName("dashBoard") + " board  ·  "
+          + page.keyName("keysHere") + " keys"
         color: page.faint
         font.family: page.fontFamily
         font.styleName: page.fontStyle

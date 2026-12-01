@@ -71,7 +71,8 @@ function rows(s) {
   var now = s.now || new Date()
   var f = narrowed(s)
   var b = buckets(f, now)
-  var order = s.order === "course" ? byCourse : s.order === "date" ? byDate : byAsk
+  var order = s.order === "course" ? byCourse : s.order === "date" ? byDate
+    : s.order === "week" || s.order === "board" ? byWeek : byAsk
   var out = order(b, f, now)
   folded(out, b, f)
   return withProposals(out, f.proposals, s.tasks)
@@ -278,6 +279,69 @@ function byDate(b, s, now) {
                                 ms: nextMs > 0 ? nextMs : 0 } : null })
     if (open) for (var r = 0; r < gr.items.length; r++) rows.push(gr.items[r].row)
   }
+  return rows
+}
+
+// The week (2026-12-01, docs/explorations/dashboard-week): a band for
+// each of the next seven days, today first, each row on the day it is to
+// be worked on (⏳), else the day it is due, as by date; what is late is
+// today's, as is what was closed today (after what is open). Then what has
+// no day ("Not planned") and what is past the week ("Later"). In the week
+// a run of empty days is one band; on the board (`order` "board") every
+// day keeps its own, a column each (WeekBoard.qml).
+function byWeek(b, s, now) {
+  var y = now.getFullYear(), m = now.getMonth(), d = now.getDate()
+  function dayStart(k) { return new Date(y, m, d + k).getTime() }
+  var N = 7
+  var foldFree = s.order !== "board"
+  var days = []
+  for (var k = 0; k < N; k++) days.push({ k: k, ms: dayStart(k), open: [], shut: [] })
+  var later = []
+  function dayOf(dl) {
+    var t = dl.status === "open" ? taskOfAnchor(s.tasks, dl.id) : null
+    return t && t.when ? Say.taskMs({ when: t.when }) : dl.due * 1000
+  }
+  function put(ms, row, shut) {
+    if (shut) { days[0].shut.push({ ms: ms, row: row }); return }
+    if (ms >= dayStart(N)) { later.push({ ms: ms, row: row }); return }
+    var at = 0
+    for (var j = N - 1; j >= 0; j--) if (ms >= days[j].ms) { at = j; break }
+    days[at].open.push({ ms: ms, row: row })
+  }
+  for (var i = 0; i < b.due.length; i++) put(dayOf(b.due[i]), { kind: "deadline", deadline: b.due[i] }, b.due[i].status !== "open")
+  for (var w = 0; w < b.waiting.length; w++) put(b.waiting[w].due * 1000, { kind: "deadline", deadline: b.waiting[w] }, false)
+  for (var n = 0; n < b.doing.length; n++) put(Say.taskMs(b.doing[n]), { kind: "task", task: b.doing[n] }, closed(b.doing[n]))
+  var rest = b.later.concat(b.notes)
+  for (var c = 0; c < rest.length; c++) if (closed(rest[c])) put(dayStart(0), { kind: "task", task: rest[c] }, true)
+  rest = rest.filter(function (t) { return !closed(t) })
+  function byMs(a, z) { return a.ms - z.ms }
+  later.sort(byMs)
+  var rows = []
+  function band(id, text, items, extra) {
+    var r = { kind: "band", id: id, text: text, count: items.length, open: true, fixed: false, forced: true, day: true, next: null }
+    for (var key in (extra || {})) r[key] = extra[key]
+    rows.push(r)
+    for (var q = 0; q < items.length; q++) rows.push(items[q].row)
+  }
+  var run = []
+  function flush() {
+    if (run.length === 0) return
+    band("free" + run[0].k, run.map(function (x) { return Qt.formatDate(new Date(x.ms), "ddd d") }).join("  ·  "), [],
+         { free: true, ms: run[0].ms })
+    run = []
+  }
+  for (var e = 0; e < N; e++) {
+    var dd = days[e]
+    dd.open.sort(byMs)
+    var items = dd.open.concat(dd.shut)
+    if (foldFree && items.length === 0 && e > 0) { run.push(dd); continue }
+    flush()
+    band("d" + e, Qt.formatDate(new Date(dd.ms), "dddd d") + (e === 0 ? "  ·  today" : ""), items,
+         { today: e === 0, ms: dd.ms, free: items.length === 0 })
+  }
+  flush()
+  if (rest.length > 0) band("none", "Not planned", rest.map(function (t) { return { row: { kind: "task", task: t } } }))
+  if (later.length > 0) band("later", "Later", later)
   return rows
 }
 
