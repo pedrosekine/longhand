@@ -845,6 +845,29 @@ def thread(ledger: dict, key: str, _seen: frozenset = frozenset()) -> dict:
     return {"title": th.get("title") or "", "turns": merged}
 
 
+def _turn_key(u: dict) -> tuple:
+    return (u.get("at", ""), u.get("role", ""), u.get("text", ""), u.get("about"))
+
+
+def task_thread(ledger: dict, key: str, tasks: list[dict]) -> dict:
+    """A box's conversation under every key it answers to (lifespan.keys_of):
+    the id's, and the words' it had, even before `adopt_ids` has joined
+    them (the moment after its id is written, say), each turn once."""
+    t = task_index(tasks).get(key)
+    keys = lifespan.keys_of(t) if t else [key]
+    th = thread(ledger, keys[0])
+    turns, seen = [], set()
+    for k in keys:
+        for u in thread(ledger, k)["turns"]:
+            if _turn_key(u) not in seen:
+                seen.add(_turn_key(u))
+                turns.append(u)
+    if len(keys) == 1:
+        return th
+    turns.sort(key=lambda u: str(u.get("at") or ""))
+    return {"title": th.get("title") or "", "turns": turns}
+
+
 def adopt_ids(ledger: dict, tasks: list[dict]) -> int:
     """Each box given an id since the last look: its id's conversation is
     joined to its words' (`AKA`). A box whose words another box shares is

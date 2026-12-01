@@ -4479,7 +4479,7 @@ def box_thread(cfg: dict, paths: Paths, block: dict) -> tuple[str, list[dict], l
     key = lifespan.key_of(box)
     ledger = planlib.load_ledger(PROPOSALS)
     open_ = [x for x in planlib.open_items(ledger) if x.get("key") == key]
-    return key, planlib.thread(ledger, key)["turns"], open_
+    return key, planlib.task_thread(ledger, key, [box])["turns"], open_
 
 
 def cmd_thread(cfg: dict, args) -> int:
@@ -4497,7 +4497,7 @@ def cmd_thread(cfg: dict, args) -> int:
     else:
         key = planlib.root_key(args.key, tasks)
     task = next((t for t in tasks if t["key"] == key), None)
-    title = (task or {}).get("title") or planlib.thread(ledger, key).get("title") or (item or {}).get("title", "") \
+    title = (task or {}).get("title") or planlib.task_thread(ledger, key, tasks).get("title") or (item or {}).get("title", "") \
         or (item or {}).get("question", "")
     margin, chat = [], None
     found = box_block(cfg, task) if task else None
@@ -4505,7 +4505,7 @@ def cmd_thread(cfg: dict, args) -> int:
         paths, visible, block = found
         h, rec = block_record(paths, visible, block, load_state(paths)["blocks"])
         margin, chat = margin_turns(rec), {"date": task["date"], "hash": h}
-    turns = merged_turns(margin, planlib.thread(ledger, key)["turns"])
+    turns = merged_turns(margin, planlib.task_thread(ledger, key, tasks)["turns"])
     print(json.dumps({"thread": key, "title": title, "chat": chat,
                       "turns": [dict({k: t.get(k, "") for k in ("role", "text", "at", "who", "about", "revised", "settled", "error")},
                                      cards=t.get("cards") or [],
@@ -4540,7 +4540,7 @@ def task_chats(cfg: dict, tasks: list[dict]) -> None:
             margin = margin_turns(rec)
             if rec and margin and margin[-1]["role"] == "agent":
                 margin[-1]["read"] = bool(rec.get("read"))
-        turns = merged_turns(margin, planlib.thread(ledger, key)["turns"])
+        turns = merged_turns(margin, planlib.task_thread(ledger, key, tasks)["turns"])
         if not turns:
             continue
         last = turns[-1]
@@ -5157,6 +5157,13 @@ def convo_elsewhere(cfg: dict, turns: list[dict], key: str, stamp: str, h: str) 
         own.add(margin_thread(stamp, rec, h))
     if key and "task:" + key not in subjects:
         subjects.insert(0, "task:" + key)
+    # A task given an id (docs/tasks.md) is still the one its words were:
+    # what was said about it before the id is its too.
+    if key:
+        t = planlib.task_index(plan_tasks(cfg)).get(key)
+        for k in lifespan.keys_of(t) if t else []:
+            if "task:" + k not in subjects:
+                subjects.append("task:" + k)
     own |= {"planner:" + s[5:] for s in subjects if s.startswith("task:")}
     # Every margin chat of the same task is its chat, whatever the day.
     today = dt.date.today().isoformat()
@@ -6329,7 +6336,7 @@ def talk_payload(cfg: dict, item: dict, ledger: dict, key: str, tasks: list[dict
         parts += ["", "# Your other proposals about this box, and what came of them", ""]
         parts += [f"- #{x['id']} {x['kind']}" + (f" {x['date']}" if x.get("date") else "")
                   + f": {x['status']}" + (f" — they said: {x['reason']}" if x.get("reason") else "") for x in others]
-    task = next((t for t in tasks if t["key"] == item.get("key")), None) if item.get("key") else None
+    task = planlib.task_index(tasks).get(item["key"]) if item.get("key") else None
     parts += ["", "# The box as it stands", ""]
     parts.append(f"{task['text']} (in the note of {task['date']})" if task
                  else "(a question about no box in particular)" if item["kind"] == "question"
@@ -6338,7 +6345,7 @@ def talk_payload(cfg: dict, item: dict, ledger: dict, key: str, tasks: list[dict
     # the day's chat — and elsewhere today (the one conversation's memory,
     # 2026-11-18; a talk is a session of its own each time, so all of it).
     parts += convo_memory(cfg, [planner_subject(key)], f"planner:{key}")[0]
-    turns = planlib.thread(ledger, key)["turns"][-planlib.TALK_TURNS:]
+    turns = planlib.task_thread(ledger, key, tasks)["turns"][-planlib.TALK_TURNS:]
     if turns:
         parts += ["", "# Your conversation about this box so far", ""]
         parts += [f"{'you' if t['role'] == 'agent' else 'student'}: {t['text']}" for t in turns]

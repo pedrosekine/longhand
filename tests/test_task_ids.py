@@ -84,10 +84,17 @@ def main() -> int:
     ledger = {"items": [], "threads": {wk: {"title": "reread", "turns": [
         {"role": "student", "text": "what is the buffer?", "at": "2026-11-30T09:00:00"},
         {"role": "agent", "text": "20 m around each route.", "at": "2026-11-30T09:00:05"}]}}}
+    # The moment after its id is written, before anything joined them: still one conversation.
+    early = plan.task_thread(ledger, "^tk3f9q2", [with_id])["turns"]
+    check([t["text"] for t in early] == ["what is the buffer?", "20 m around each route."],
+          "read before the joining, the id's conversation is the words' already")
+    check(plan.task_thread(ledger, wk, [with_id])["turns"] == early, "…read by the words' key, the same")
     check(plan.adopt_ids(ledger, [with_id]) == 1, "a box given an id is joined to its words' conversation")
     check(plan.adopt_ids(ledger, [with_id]) == 0, "…once")
     plan.add_turns(ledger, "^tk3f9q2", "reread", [{"role": "student", "text": "and the 50 m one?", "at": "2026-12-01T10:00:00"}])
     turns = plan.thread(ledger, "^tk3f9q2")["turns"]
+    check([t["text"] for t in plan.task_thread(ledger, "^tk3f9q2", [with_id])["turns"]] == [t["text"] for t in turns],
+          "joined, each turn is read once")
     check([t["text"] for t in turns] == ["what is the buffer?", "20 m around each route.", "and the 50 m one?"],
           f"the id's conversation reads the words' too, in order ({[t['text'] for t in turns]})")
     check(all(t["role"] != plan.AKA for t in turns), "the joining turn is never shown")
