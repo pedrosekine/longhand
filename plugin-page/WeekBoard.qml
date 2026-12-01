@@ -95,7 +95,7 @@ Item {
         if (mouse.button !== Qt.LeftButton) return
         dash.dashKeysRef.forceActiveFocus()
         dash.pointAt(card.index)
-        page.activateTask()
+        page.openFocused()
       }
     }
     Column {

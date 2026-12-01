@@ -9488,6 +9488,18 @@ Item {
     }
   }
 
+  // Enter on the dashboard (2026-12-01, docs/explorations/dashboard-week):
+  // a task opens its space beside the list — what it is, what its note says
+  // under it, its one conversation — and its line is Shift+Enter. What has
+  // no space keeps what Enter did: a private box goes to its line, a
+  // deadline no note holds yet is written into today's, and what the agent
+  // offers, a band and a raised row are as they were.
+  function openFocused() {
+    var row = root.taskRows[root.taskFocus]
+    if (row && (row.kind === "task" || row.kind === "deadline") && root.noChatWhy(row) === "") root.talkFocused()
+    else root.activateTask()
+  }
+
   function focusedTask() {
     var row = root.taskRows[root.taskFocus]
     return row && row.kind === "task" ? row.task : null
@@ -9866,7 +9878,8 @@ Item {
     // settles it. Decided 2026-10-15, and it ends Enter meaning "done" in
     // the deadline popup and "go to it" here.
     if (Sc.hit(e, "dashDone")) { root.tickFocused(); return true }
-    if (Sc.hit(e, "dashOpen")) { root.activateTask(); return true }
+    if (Sc.hit(e, "dashLine")) { root.activateTask(); return true }
+    if (Sc.hit(e, "dashOpen")) { root.openFocused(); return true }
     if (Sc.hit(e, "dashFollow")) { root.followRowLink(); return true }
     if (Sc.hit(e, "dashDrop")) { root.dropFocused(); return true }
     if (Sc.hit(e, "dashUndo")) { root.untickLast(); return true }

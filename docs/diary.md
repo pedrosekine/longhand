@@ -1706,3 +1706,17 @@ only the window and the panels around it differ.
   pane (the student's rule): beside the week the list keeps every title
   whole. `Next.js` (`byWeek`), `WeekBoard.qml`, `Dashboard.qml`,
   `Page.qml` (`weekColumns`, `weekKey`), `Shortcuts.js`.
+- **2026-12-01: Enter opens the task.** On the dashboard the thing the keys
+  are on is the task, so Enter opening it keeps the rule of 2026-10-15
+  ("Enter opens the thing you are on"); going to its line, which took the
+  student out of the plan on every Enter, is Shift+Enter (elsewhere already
+  "open it the other way"). The space is the right pane, where a task's
+  chat already was: what it is (its course, its days, its priority), the
+  lines its note has under it (`detail_lines`, in the chat's reply), and
+  its one conversation; opening it gives the task its lasting id
+  (`docs/tasks.md`). What has no space keeps what Enter did: a private box
+  goes to its line, a deadline no note holds is written into today's, the
+  agent's proposals open their talk. A click does what Enter does. Next:
+  the agent's steps kept in the space (marked as its own, never in the
+  note), then its tools there, one at a time. `Page.qml` (`openFocused`),
+  `Margin.qml`, `Shortcuts.js` (`dashLine`), `longhand-agent` (`thread`).

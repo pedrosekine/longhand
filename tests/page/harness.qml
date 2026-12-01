@@ -886,6 +886,7 @@ ShellRoot {
     function talkKey(key: int, mods: int): bool { return page.talkKey({ key: key, text: "", modifiers: mods }) }
     function dash(): void { page.toggleDash() }
     function setOrder(o: string): void { page.setOrder(o) }
+    function talkDetails(): string { return JSON.stringify(page.talkData && page.talkData.details ? page.talkData.details : []) }
     // The week and the board (2026-12-01): each day's rows, as the arrows go;
     // on the board, the days shown.
     function weekCols(): string {

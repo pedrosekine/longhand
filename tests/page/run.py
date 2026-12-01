@@ -2849,8 +2849,8 @@ def checks() -> int:
         check(strip()["lens"] == [], "0 shows every course again")
 
         row("read the paper")
-        p.call("dashKey", KEY_RETURN, 0)
-        check(p.wait(lambda: p.call("dashOpen") == "false"), "Enter leaves the dashboard for the line")
+        p.call("dashKey", KEY_RETURN, 0x02000000)            # Shift+Enter (Enter opens its space, 2026-12-01)
+        check(p.wait(lambda: p.call("dashOpen") == "false"), "Shift+Enter leaves the dashboard for the line")
         check(int(p.call("cursorLine")) == p.line_of("read the paper"),
               f"…with the cursor on it (cursor {p.call('cursorLine')}, line {p.line_of('read the paper')}, text {p.call('text')!r})")
 
@@ -2861,9 +2861,9 @@ def checks() -> int:
         KEY_E = 0x45
         p.call("dash")
         row("ask about the rubric")
-        p.call("dashKey", KEY_RETURN, 0)
+        p.call("dashKey", KEY_RETURN, 0x02000000)            # Shift+Enter
         check(p.wait(lambda: p.call("dashOpen") == "false" and "ask about the rubric" in p.call("text")),
-              "Enter on a task written on another day opens that day's note")
+              "Shift+Enter on a task written on another day opens that day's note")
         check(p.wait(lambda: int(p.call("cursorLine")) == p.line_of("ask about the rubric")),
               f"…with the cursor on its line ({p.call('cursorLine')})")
         p.call("openDay", TODAY)
@@ -6196,8 +6196,8 @@ def checks() -> int:
         check(p.wait(lambda: panes()["center"] == "dash" and other_row() >= 0), "a task on another day, to go to")
         other = other_row()
         p.call("dashFocus", other)
-        p.call("dashKey", KEY_RETURN, 0)
-        check(p.wait(lambda: panes()["center"] == "note" and fs()["label"] != today_label), f"Enter: its line, on its day ({fs()['label']!r})")
+        p.call("dashKey", KEY_RETURN, 0x02000000)            # Shift+Enter
+        check(p.wait(lambda: panes()["center"] == "note" and fs()["label"] != today_label), f"Shift+Enter: its line, on its day ({fs()['label']!r})")
         p.call("pageKey", KEY_LB, CTRL)
         check(p.wait(lambda: panes()["center"] == "dash"),
               f"…one Ctrl+[: the dashboard, the move made of two (closing it, opening the day) one step ({panes()}, {fs()['label']!r})")
@@ -6482,7 +6482,8 @@ def checks() -> int:
         KEY_LEFT_W, KEY_UP_W, KEY_RIGHT_W, KEY_DOWN_W = 0x01000012, 0x01000013, 0x01000014, 0x01000015
         dd = lambda n: (dt.date.today() + dt.timedelta(days=n)).isoformat()
         (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "\n".join([
-            f"- [ ] wk one ⏳ {dd(0)}", f"- [ ] wk two ⏳ {dd(0)}", f"- [ ] wk three ⏳ {dd(1)}", f"- [ ] wk four ⏳ {dd(2)}"]) + "\n")
+            f"- [ ] wk one ⏳ {dd(0)}", "  - start with section 2", f"- [ ] wk two ⏳ {dd(0)}",
+            f"- [ ] wk three ⏳ {dd(1)}", f"- [ ] wk four ⏳ {dd(2)}"]) + "\n")
         p.open_fresh()
         p.call("dash")
         wrows = lambda: json.loads(p.call("dashRows"))
@@ -6515,7 +6516,22 @@ def checks() -> int:
         p.call("dashType", "w")
         check(json.loads((p.state / "longhand" / "page.json").read_text()).get("dashOrder") == "week",
               "the view is kept in page.json")
-        p.call("dash")
+        # Enter opens the task's space beside the list (2026-12-01): its
+        # conversation, and what its note says under it; it is given its id.
+        p.call("dashFocus", w_at("wk one"))
+        p.call("dashKey", KEY_RETURN, 0)
+        check(p.wait(lambda: json.loads(p.call("talk"))["open"] and p.call("dashOpen") == "true", 6),
+              f"Enter opens the task's space beside the list ({p.call('talk')[:200]})")
+        check(p.wait(lambda: "start with section 2" in " ".join(json.loads(p.call("talkDetails"))), 8),
+              f"…with what its note says under it ({p.call('talkDetails')})")
+        check(p.wait(lambda: re.search(r"wk one ⏳ \S+ \^t[a-z0-9]{6}", p.note()) is not None, 6),
+              "…and the task is given its id, on its line")
+        p.call("talkKey", KEY_ESC, 0)
+        check(p.wait(lambda: not json.loads(p.call("talk"))["open"]), "Esc: back to the list")
+        p.call("dashFocus", w_at("wk one"))
+        p.call("dashKey", KEY_RETURN, 0x02000000)
+        check(p.wait(lambda: p.call("dashOpen") == "false" and p.lines()[int(p.call("cursorLine"))].startswith("- [ ] wk one")),
+              "Shift+Enter: its line in the note")
 
         # 13. the usage log: written on close, event names only
         p.call("closeAll")

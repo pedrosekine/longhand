@@ -1490,7 +1490,7 @@ BorderSurface {
                 dash.pointAt(index)
                 // A raised row only comes under the keys: dismissing it is
                 // its own word, or Enter (2026-11-25, the mouse pass).
-                if (dashRow.kind !== "raised") page.activateTask()
+                if (dashRow.kind !== "raised") page.openFocused()
               }
               Tip {
                 host: page
@@ -1604,8 +1604,9 @@ BorderSurface {
           // row read as none; 2026-12-01: four); the rest are in `?`, and
           // each row's hover hint names its own. The weekly check-in waits
           // here, quietly (2026-11-18; over the list until 2026-12-01).
-          : (page.checkinDue ? "how does Longhand feel this week?  " + page.keyName("dashCheckin") + "      " : "")
-          + page.keyName("dashOpen") + " open  ·  " + page.keyName("dashDone") + " done  ·  "
+          // The check-in only where there is room for it and the keys whole.
+          : (page.checkinDue && dash.width > page.sp(1000) ? "how does Longhand feel this week?  " + page.keyName("dashCheckin") + "      " : "")
+          + page.keyName("dashOpen") + " open  ·  " + page.keyName("dashLine") + " its line  ·  " + page.keyName("dashDone") + " done  ·  "
           + page.keyName("dashWeek") + " week  ·  " + page.keyName("dashBoard") + " board  ·  "
           + page.keyName("keysHere") + " keys"
         color: page.faint

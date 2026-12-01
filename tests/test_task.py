@@ -307,6 +307,10 @@ def main() -> int:
     for line in ("- [ ] not an id, capitals ^tK3F9Q2", "- [ ] not an id, too short ^tabc",
                  "- [ ] not an id, in the words ^tk3f9q2 and more"):
         check(task.parse(line)["tid"] == "", f"no id in {line!r}")
+    # A task's space shows its lines of detail, as the note has them.
+    note = ["- [ ] essay", "  - start with section 2", "", "  - [ ] find the cohort size", "- [ ] next"]
+    check(task.detail_lines(note, 0, 0) == ["  - start with section 2", "  - [ ] find the cohort size"]
+          and task.details(note, 0, 0) == 2, "a box's lines of detail, and how many")
     ids = other["newIds"]
     check(all(len(i) == 6 and i.isalnum() and i == i.lower() for i in ids) and len(set(ids)) == len(ids),
           f"new ids are six letters or digits, and {len(ids)} drawn are all different")
