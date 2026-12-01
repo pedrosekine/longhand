@@ -209,6 +209,33 @@ TestCase {
     compare(Bound.numbered(spaced, 9, false), "- [ ] outline   📅 2026-10-20 ^d9")  // still in it: as typed
   }
 
+  // A task's lasting id (2026-12-01, docs/tasks.md): hidden as a deadline's
+  // tag is, kept before the `^dN` when its line is bound, and written back
+  // by every rewrite of the date tail.
+  function test_a_task_id_hidden_and_kept_through_binding() {
+    var r = Rows.derive("- [ ] reread section 3.2 ^tk3f9q2")[0]
+    compare(r.body, "reread section 3.2")
+    compare(r.suffix, " ^tk3f9q2")
+    compare(r.tid, "k3f9q2")
+    compare(r.deadline, 0)
+    compare(Rows.derive("- [ ] reread ^tk3f9q2 and more")[0].suffix, "")       // in the words: no id
+    var rows = Rows.derive("- [ ] outline 📅 2026-10-20 ^tk3f9q2")
+    var ms = new Date(2026, 9, 20, 23, 59).getTime()
+    compare(Bound.tabBound(rows, { ms: ms, line: 0 }), 0)                       // an id is no number
+    compare(Bound.numbered(rows[0], 9, false), "- [ ] outline 📅 2026-10-20 ^tk3f9q2 ^d9")
+    compare(Bound.numbered(Rows.derive("- [ ] outline   📅 2026-10-20 ^tk3f9q2")[0], 9, true), "- [ ] outline 📅 2026-10-20 ^tk3f9q2 ^d9")
+    var both = Rows.derive("- [ ] outline 📅 2026-10-20 ^tk3f9q2 ^d9")[0]
+    compare(both.tid, "k3f9q2")
+    compare(both.deadline, 9)
+    compare(both.body, "outline")
+    compare(Bound.tail(ms, 9, "k3f9q2"), " 📅 2026-10-20 ^tk3f9q2 ^d9")
+    var base = both.raw.slice(0, both.raw.length - both.dateTail.length)
+    compare(base + Bound.tail(new Date(2026, 9, 22, 23, 59).getTime(), 9, both.tid), "- [ ] outline 📅 2026-10-22 ^tk3f9q2 ^d9")
+    var done = { id: 9, status: "done", due: new Date(2026, 9, 20, 23, 59).getTime() / 1000, doneAt: new Date(2026, 9, 21, 12, 0).getTime() / 1000 }
+    compare(Bound.caughtUp(both, done), "- [x] outline 📅 2026-10-20 ✅ 2026-10-21 ^tk3f9q2 ^d9")
+    compare(Bound.caughtUp(both, null), "- [ ] outline 📅 2026-10-20 ^tk3f9q2")   // the store lost it: the id stays
+  }
+
   function test_a_line_caught_up_with_the_store() {
     var r = Rows.derive("- [ ] essay draft #intsem 📅 2026-10-16 17:00 ^d6  ")[0]
     var d = { id: 6, status: "open", due: sec(2026, 10, 16, 17, 0), doneAt: 0 }

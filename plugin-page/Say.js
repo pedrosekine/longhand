@@ -246,7 +246,7 @@ function plainLine(line) {
   var s = String(line || "")
   var box = Task.parse(s)
   if (!box) return plainWords(s.replace(/^\s*(?:>[ \t]?)*/, "").replace(/^\s*(?:[-*+]|\d+[.)])\s+/, ""))
-  var words = box.text.replace(Task.ANCHOR_RE, "")
+  var words = box.text.replace(Task.ANCHOR_RE, "").replace(Task.TID_RE, "")
   Task.MARK_RE.lastIndex = 0
   var m = Task.MARK_RE.exec(words)
   if (m) words = words.slice(0, m.index)

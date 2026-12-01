@@ -40,7 +40,7 @@ var FENCE_RE = /^[ \t]*(?:>[ \t]?)*[ \t]*(```|~~~)/
 // cancelled, ✅ done), then the anchor. The priority and the do-date are
 // drawn in the pill beside the due date (2026-11-17: a do-date accepted from
 // the planner read "⏫ ⏳ 2026-10-26" in the middle of the person's words).
-var TAIL_RE = /^([\s\S]*?)((?:\s+(⏫|🔼|🔺|🔽|⏬))?(?:\s+➕\s*\d{4}-\d{2}-\d{2})?(?:\s+🛫\s*\d{4}-\d{2}-\d{2})?(?:\s+⏳\s*(\d{4}-\d{2}-\d{2}))?(?:\s+📅\s*(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2}))?)?(?:\s+[❌✅]\s*(\d{4}-\d{2}-\d{2}))?(?:\s+\^d(\d+))?\s*)$/
+var TAIL_RE = /^([\s\S]*?)((?:\s+(⏫|🔼|🔺|🔽|⏬))?(?:\s+➕\s*\d{4}-\d{2}-\d{2})?(?:\s+🛫\s*\d{4}-\d{2}-\d{2})?(?:\s+⏳\s*(\d{4}-\d{2}-\d{2}))?(?:\s+📅\s*(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2}))?)?(?:\s+[❌✅]\s*(\d{4}-\d{2}-\d{2}))?(?:\s+\^t[a-z0-9]{6})?(?:\s+\^d(\d+))?\s*)$/
 var MARKS_RE = /^(?:\s+(?:⏫|🔼|🔺|🔽|⏬))?(?:\s+➕\s*\d{4}-\d{2}-\d{2})?(?:\s+🛫\s*\d{4}-\d{2}-\d{2})?(?:\s+⏳\s*\d{4}-\d{2}-\d{2})?/
 var DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -61,7 +61,7 @@ function make(kind, indent, marker, body) {
     kind: kind, indent: indent, marker: marker, body: body,
     prefixLen: indent.length + marker.length, level: levelOf(indent),
     checked: false, cancelled: false, ordinal: "", headingLevel: 0, callout: "",
-    suffix: "", marks: "", dateTail: "", deadline: 0, dueLabel: "", dueAt: 0, doDay: "", cueAt: -1, cueEnd: -1, cueLabel: "", cueBad: false,
+    suffix: "", marks: "", dateTail: "", deadline: 0, tid: "", dueLabel: "", dueAt: 0, doDay: "", cueAt: -1, cueEnd: -1, cueLabel: "", cueBad: false,
     tableRow: -1, tableStart: -1, tableLen: 0,
     quoteLead: "", quoteDepth: 0, outerLevel: 0
   }
@@ -146,7 +146,7 @@ function parseLine(raw) {
 // body that merely ends in spaces keeps them (they are being typed).
 function liftTail(t) {
   var m = t.body.match(TAIL_RE)
-  if (!m || !(m[3] || m[4] || m[5] || m[7] || m[8])) return
+  if (!m || !(m[3] || m[4] || m[5] || m[7] || m[8] || /\^t[a-z0-9]{6}\s*$/.test(m[2]))) return
   t.body = m[1]
   t.suffix = m[2]
   // The tail owns one space before it; more are the words' own — a space
@@ -162,6 +162,9 @@ function liftTail(t) {
   t.marks = t.suffix.match(MARKS_RE)[0]
   t.dateTail = t.suffix.substring(t.marks.length)
   t.deadline = m[8] ? parseInt(m[8], 10) : 0
+  // A task's id (docs/tasks.md), in the tail before a deadline's tag.
+  var tm = t.suffix.match(/\s\^t([a-z0-9]{6})(?:\s+\^d\d+)?\s*$/)
+  t.tid = tm ? tm[1] : ""
   if (m[5]) {
     var d = m[5].split("-")
     var hm = m[6] ? m[6].split(":") : ["23", "59"]

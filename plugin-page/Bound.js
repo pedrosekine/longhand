@@ -178,10 +178,13 @@ function two(n) { return (n < 10 ? "0" : "") + n }
 
 // The tail written after the words: ` 📅 2026-10-16 17:00 ^d6`. The time is
 // left out when the deadline is the end of the day.
-function tail(ms, id) {
+function tail(ms, id, tid) {
   var d = new Date(ms)
   var s = " 📅 " + d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate())
   if (!(d.getHours() === 23 && d.getMinutes() === 59)) s += " " + two(d.getHours()) + ":" + two(d.getMinutes())
+  // A task's id (docs/tasks.md) is part of the tail a date rewrite takes
+  // off, so it is written back, before the deadline's tag.
+  if (tid) s += " ^t" + tid
   return id > 0 ? s + " ^d" + id : s
 }
 
@@ -318,10 +321,10 @@ function numbered(r, id, left) {
 // without the number.
 function caughtUp(r, d, now) {
   var base = r.raw.slice(0, r.raw.length - (r.dateTail || "").length)
-  if (!d) return base + (r.dueAt > 0 ? tail(r.dueAt, 0) : "")
+  if (!d) return base + (r.dueAt > 0 ? tail(r.dueAt, 0, r.tid) : r.tid ? " ^t" + r.tid : "")
   var box = d.status === "open" ? " " : d.status === "cancelled" ? "-" : "x"
   base = Task.setState(base, box).replace(/\s*[❌✅]\s*\d{4}-\d{2}-\d{2}/g, "")
   var closed = box === " " ? "" : (box === "-" ? " ❌ " : " ✅ ")
     + Qt.formatDate(new Date(d.doneAt > 0 ? d.doneAt * 1000 : (now || new Date()).getTime()), "yyyy-MM-dd")
-  return base + tail(d.due * 1000, 0) + closed + " ^d" + d.id
+  return base + tail(d.due * 1000, 0) + closed + (r.tid ? " ^t" + r.tid : "") + " ^d" + d.id
 }

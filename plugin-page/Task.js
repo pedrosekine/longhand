@@ -38,6 +38,10 @@ var QUOTED_RE = /^(\s*)((?:>[ \t]?)*)([\s\S]*)$/
 var PRIVATE_HEAD_RE = /^\s*>\s*\[!private\]/i
 var CALLOUT_HEAD_RE = /^\s*>\s*\[![^\]]+\]/
 var ANCHOR_RE = /\s\^d(\d+)\s*$/
+// A task's lasting id (2026-12-01, docs/tasks.md): `^t` and six letters or
+// digits, at the end of its line; a deadline's `^dN`, when it is one too,
+// stays last after it, where Obsidian links to it.
+var TID_RE = /\s\^t([a-z0-9]{6})\s*$/
 var TAG_RE = /(^|\s)#([\w\/-]+)/g
 var FIELD_RE = /\[([a-z]+)::\s*([^\]]*)\]/g
 var DATE_RE = /^(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2}))?/
@@ -78,12 +82,14 @@ function parse(line) {
     done: m[3] === "x" || m[3] === "X", started: m[3] === "/", cancelled: m[3] === "-",
     text: body, title: "", tags: [], project: "", due: "", when: "", start: "",
     created: "", doneAt: "", cancelledAt: "", recur: "", priority: 0, est: "",
-    anchor: 0, kind: "note"
+    anchor: 0, tid: "", kind: "note"
   }
 
   var rest = body
   var a = rest.match(ANCHOR_RE)
   if (a) { t.anchor = parseInt(a[1], 10); rest = rest.slice(0, a.index) }
+  var ti = rest.match(TID_RE)
+  if (ti) { t.tid = ti[1]; rest = rest.slice(0, ti.index) }
 
   // Each marker owns the words after it, up to the next marker.
   var found = [], mm
@@ -227,6 +233,8 @@ function pieces(line) {
   var tailAnchor = ""
   var a = body.match(ANCHOR_RE)
   if (a) { tailAnchor = " ^d" + a[1]; body = body.slice(0, a.index) }
+  var ti = body.match(TID_RE)
+  if (ti) { tailAnchor = " ^t" + ti[1] + tailAnchor; body = body.slice(0, ti.index) }
 
   var found = [], mm
   MARK_RE.lastIndex = 0
@@ -319,6 +327,25 @@ function setPriority(line, level) {
   return render(p)
 }
 
+// A new task id: six letters or digits, drawn at random so two machines
+// never give one id to two tasks (2026-11-24: deadline numbers, handed
+// out by each machine, did).
+function newTaskId() {
+  var abc = "abcdefghijklmnopqrstuvwxyz0123456789", s = ""
+  for (var i = 0; i < 6; i++) s += abc.charAt(Math.floor(Math.random() * abc.length))
+  return s
+}
+
+// A box line with its task id written at its end, before a deadline's
+// `^dN`; a line that has one already, or is no box, is given back as it is.
+function withTaskId(line, id) {
+  var t = parse(line)
+  if (!t || t.tid !== "" || !/^[a-z0-9]{6}$/.test(String(id))) return line
+  var p = pieces(line)
+  p.anchor = " ^t" + id + p.anchor
+  return render(p)
+}
+
 // Three levels are offered where five are read: none → high → low → none.
 // One key walks the scale, and a level that is only read (🔺 🔼 ⏬, from
 // Obsidian) walks on from the offered one nearest it.
@@ -355,6 +382,8 @@ function identity(text) {
     var rest = m[2].replace(/\s+$/, "")
     var a = rest.match(ANCHOR_RE)
     if (a) rest = rest.slice(0, a.index)
+    var ti = rest.match(TID_RE)
+    if (ti) rest = rest.slice(0, ti.index)
     MARK_RE.lastIndex = 0
     var mm = MARK_RE.exec(rest)
     if (mm) rest = rest.slice(0, mm.index)
