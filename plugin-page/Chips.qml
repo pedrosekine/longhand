@@ -5,13 +5,15 @@ import qs.Ui
 // What the next message is about (docs/agent.md, "One conversation",
 // slice 2, 2026-11-18): a chip each, saying its kind and its name, seen
 // before the message is sent. The automatic one — what the student is
-// looking at — is drawn dimmer. A click on a chip's × lets it go (Backspace
-// in the empty box lets go of the last).
+// looking at — is drawn dimmer. A click on a chip's × lets it go; so does
+// Backspace at the box's start, the last one (Page.chipKey: with words in
+// the box the first press marks it, `marked`, and the second lets it go).
 Flow {
   id: chips
   required property Item page
   property var refs: []           // [{ kind, head, auto }]
   property bool fixed: false      // a chat about one thing: its chip is what the chat is, × leaves for the day's
+  property int marked: -1         // the chip the next Backspace lets go of
   signal drop(int index)
 
   spacing: page.sp(6)
@@ -24,12 +26,13 @@ Flow {
       required property var modelData
       required property int index
       readonly property bool hot: dropArea.containsMouse && page.handOn
+      readonly property bool marked: chip.index === chips.marked
       width: Math.min(chips.width, label.implicitWidth + cross.implicitWidth + Math.round(page.textSize * 1.5))
       height: label.implicitHeight + Math.round(page.textSize * 0.3)
       radius: Style.cornerRadius
-      color: "transparent"
+      color: chip.marked ? Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.16) : "transparent"
       border.width: 1
-      border.color: chip.hot ? page.accent : page.faint
+      border.color: chip.hot || chip.marked ? page.accent : page.faint
       Text {
         id: label
         anchors.left: parent.left

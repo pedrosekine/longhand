@@ -475,6 +475,8 @@ var fixed = [
   // The conversation box wraps and grows (ChatField, 2026-10-25): Enter
   // sends, so a new line in a message is Shift+Enter.
   { group: "typing", places: ["chat"], does: "New line in what you write", show: ["Shift+Enter"], keys: ["Shift+Enter"] },
+  // A chip says what the next message is about (Page.chipKey, 2026-11-30).
+  { group: "typing", places: ["chat"], does: "At the box's start: let go of the last chip (with words after the cursor, the first press marks it)", show: ["Backspace"], keys: ["Backspace"] },
   { group: "typing", places: ["note"], does: "Nest or un-nest the line (or every line selected)", show: ["Tab", "Shift+Tab"], keys: ["Tab", "Shift+Tab"] },
   { group: "typing", places: ["note", "search", "chat", "switcher", "mention", "cue"],
     does: onMac ? "Move; by word with Opt, to the line's ends with Cmd" : "Move; by word with Ctrl",

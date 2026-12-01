@@ -1805,6 +1805,31 @@ Item {
       : r.file ? root.dayRefs.concat([r]).slice(-6)
       : root.dayRefs.filter(function (x) { return !!x.file }).concat([r])
   }
+  // The chips the day's box shows: a note's own chat shows only what was
+  // pointed at, never the automatic one (DayPane's Chips).
+  readonly property var dayChipsShown: root.noteRoom ? root.dayRefs : root.dayChips
+  // The chips by keys (2026-11-30, "how can we unselect a block without
+  // clicking the pill?"). Backspace at the start of the box: in an empty
+  // box it lets go of the last chip at once (as since 2026-11-18); with
+  // words after the cursor the first press marks the chip and the second
+  // lets it go, so a stray Backspace never loses one unseen (Gmail's and
+  // Slack's recipient chips). Any other key takes the mark back.
+  property string chipMarked: ""        // "day" or "margin": that box's last chip is marked
+  function chipKey(pane, event, field, count, drop) {
+    if (event.key !== Qt.Key_Backspace || (event.modifiers || 0) !== Qt.NoModifier || count === 0) return false
+    if (field.readOnly || field.cursorPosition !== 0 || field.selectedText !== "") return false
+    if (field.text !== "" && root.chipMarked !== pane) { root.chipMarked = pane; return true }
+    root.chipMarked = ""
+    drop()
+    root.learnt("chipDrop")
+    return true
+  }
+  function unmarkChip(pane, event) {
+    var k = event.key
+    if (root.chipMarked !== pane || k === Qt.Key_Backspace || k === Qt.Key_Shift || k === Qt.Key_Control
+        || k === Qt.Key_Alt || k === Qt.Key_Meta) return
+    root.chipMarked = ""
+  }
   // A click on a chip: it goes, and its name from the sentence (ChatField).
   function dropDayChipAt(i) {
     var r = (root.noteRoom ? root.dayRefs : root.dayChips)[i]
@@ -2807,6 +2832,7 @@ Item {
     var m = root.dayMention
     var it = m && m.items[i]
     if (!it) return
+    root.learnt(it.mark ? "paperMark" : "mention")
     if (it.mark && !m.margin) {
       dayPane.dayFieldRef.remove(m.start, dayPane.dayFieldRef.cursorPosition)
       root.paper.attach(it.mark)
@@ -3162,6 +3188,7 @@ Item {
 
   function dayKey(event) {
     root.keysSeen(event)
+    root.unmarkChip("day", event)
     if (root.copyChatSelection(event, dayPane.dayFieldRef)) return true
     if (root.answerSelected(event)) return true
     if (Sc.hit(event, "dayHelpful")) { root.rateDay(-1, "up"); return true }
@@ -3233,10 +3260,9 @@ Item {
     if (event.key === Qt.Key_Backspace && dayPane.dayFieldRef.text === "" && root.paper.marks.length > 0) {
       root.paper.marks = root.paper.marks.slice(0, -1); return true
     }
-    // Backspace in an empty box lets go of the block pointed at.
-    if (event.key === Qt.Key_Backspace && dayPane.dayFieldRef.text === "" && root.dayChips.length > 0) {
-      root.dropDayChip(root.dayChips.length - 1); return true
-    }
+    // Backspace at the box's start lets go of the last chip shown (chipKey).
+    if (root.chipKey("day", event, dayPane.dayFieldRef, root.dayChipsShown.length,
+                     function () { root.dropDayChipAt(root.dayChipsShown.length - 1) })) return true
     return false
   }
 
@@ -4516,8 +4542,41 @@ Item {
       root.taught[id] = t
       any = true
     }
+    if (any) root.taughtTick++
     return any
   }
+
+  // Key lines that graduate (2026-11-30, docs/hints.md G; the student: "so
+  // much text in there that I don't read anything"). A line under a box
+  // names each key until it has been used three times, the count C uses,
+  // then drops it: someone new reads what the box can do, someone who
+  // knows it reads nothing but the way to every key (`keys`, always
+  // there). Words that are not a key (how many replies) always stay.
+  property int taughtTick: 0            // `taught` changed inside: a line reads it again
+  // A use that is no action's key (an @ picked, a chip let go): counted
+  // as a key is.
+  function learnt(id) {
+    var t = root.taught[id] || {}
+    t.keys = (t.keys || 0) + 1
+    root.taught[id] = t
+    root.taughtTick++
+    root.writeTaught()
+  }
+  function knows(id) {
+    root.taughtTick
+    var t = root.taught[id]
+    return !!t && (t.keys || 0) >= 3
+  }
+  // [[words, id], …] → the words still worth saying, joined: an id of ""
+  // is not a key (always said), "keys" is the door (always said).
+  function footKeys(items) {
+    return items.filter(function (it) { return it && it[0] !== "" && (!it[1] || it[1] === "keys" || !root.knows(it[1])) })
+      .map(function (it) { return it[0] }).join(" · ")
+  }
+  function foldKeys() { if (root.countKeys()) root.writeTaught() }
+  // What came by key, folded in while the page shows, so a line drops a
+  // key soon after it is learnt (not only after a click, as C needs).
+  Timer { interval: 15000; running: root.showing; repeat: true; onTriggered: root.foldKeys() }
   function writeTaught() { taughtFile.setText(JSON.stringify(root.taught) + "\n") }
   function tipOpened() { root.tipsOpen++; root.tipWarm = true; tipCool.stop() }
   function tipClosed() {
@@ -11400,11 +11459,13 @@ Item {
       if (Sc.hit(event, "mentionClose")) { root.dayMention = null; return true }
     }
     if (root.mentionNothing(event)) return true
-    if (event.key === Qt.Key_Backspace && margin.chatFieldRef.text === "" && root.marginRefs.length > 0) {
+    root.unmarkChip("margin", event)
+    if (root.chipKey("margin", event, margin.chatFieldRef, root.marginRefs.length, function () {
+      var r = root.marginRefs[root.marginRefs.length - 1]
+      if (r) margin.chatFieldRef.dropMention(root.refKey(r))
       root.marginRefs = root.marginRefs.slice(0, -1)
       root.used("chip", "removed")
-      return true
-    }
+    })) return true
     return false
   }
 

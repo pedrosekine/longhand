@@ -3135,6 +3135,48 @@ def checks() -> int:
         p.call("dayType", "x")
         p.call("dayType", "")
         check(chips() == [], "…and it stays let go while the selection has not moved")
+
+        # Backspace at the box's start with words after it (2026-11-30): the
+        # first press marks the chip, the second lets it go, the words kept;
+        # the line under the box says so while it applies.
+        p.call("dayType", "@Should")
+        p.wait(lambda: json.loads(p.call("dayMention")))
+        p.call("dayKey", KEY_ENTER, 0)
+        check(p.wait(lambda: [c["kind"] for c in chips()] == ["block"]), f"@ puts a chip back ({chips()})")
+        p.call("dayType", "about this")
+        p.call("dayCursor", 0)
+        check(p.wait(lambda: "Backspace marks the chip" in p.call("dayFoot")), f"at the box's start, the line names Backspace ({p.call('dayFoot')!r})")
+        check(p.call("dayKey", 0x01000003, 0) == "true" and [c["kind"] for c in chips()] == ["block"] and p.call("chipMarked") == "day"
+              and p.wait(lambda: "Backspace again lets it go" in p.call("dayFoot")),
+              f"…Backspace there marks the last chip, and lets go of nothing yet ({chips()}, {p.call('dayFoot')!r})")
+        check(p.call("dayKey", 0x01000003, 0) == "true" and chips() == [] and p.call("chipMarked") == ""
+              and p.call("dayText") == "about this",
+              f"…again lets it go, the words still in the box ({chips()}, {p.call('dayText')!r})")
+        p.call("dayType", "@Should")
+        p.wait(lambda: json.loads(p.call("dayMention")))
+        p.call("dayKey", KEY_ENTER, 0)
+        p.wait(lambda: len(chips()) == 1)
+        p.call("dayType", "about this")
+        p.call("dayCursor", 0)
+        p.call("dayKey", 0x01000003, 0)
+        p.call("dayKey", 0x41, 0)                         # any other key
+        check(p.call("chipMarked") == "" and len(chips()) == 1, "…and another key takes the mark back, the chip kept")
+        p.call("dayType", "")
+        p.call("dayKey", 0x01000003, 0)
+
+        # The line under the box graduates (docs/hints.md G): a key used three
+        # times is no longer said; the keys sheet always is.
+        p.call("learn", "chatSend", 0)
+        check(p.wait(lambda: " sends" in p.call("dayFoot")), f"a key not yet learnt is said under the box ({p.call('dayFoot')!r})")
+        p.call("learn", "chatSend", 3)
+        foot = p.call("dayFoot")
+        check(" sends" not in foot and foot.endswith(" keys"), f"…used three times, it is not, and the keys sheet still is ({foot!r})")
+        for k in ("mention", "chatAnswer", "paneFlip"):
+            p.call("learn", k, 3)
+        foot = p.call("dayFoot")
+        check("·" not in foot and foot.endswith(" keys"), f"…all learnt, the line is only the way to every key ({foot!r})")
+        for k in ("chatSend", "mention", "chatAnswer", "paneFlip"):
+            p.call("learn", k, 0)
         p.call("dayKey", 0x01000000, 0)
         p.call("cursor", p.offset_of_line(p.line_of("ask the dean")) + 6)
         p.call("cursor", p.offset_of_line(p.line_of("email the dean")) + 8)

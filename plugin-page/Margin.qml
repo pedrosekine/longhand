@@ -24,6 +24,7 @@ BorderSurface {
   required property Item page
   readonly property var sheet: page.sheetItem
   property alias chatFieldRef: chatField
+  property alias footRef: foot             // the line under the box (tests/page)
   property alias mentionListRef: marginMentionList
   readonly property bool busy: margin.talk ? page.talking || page.thinkHeld === "talk" : page.answering || page.thinkHeld === "margin"
   readonly property string thinkingText: thinking.text
@@ -708,6 +709,7 @@ BorderSurface {
         width: parent.width
         visible: chatField.visible && page.marginRefs.length > 0
         refs: page.marginRefs
+        marked: page.chipMarked === "margin" ? refs.length - 1 : -1
         onDrop: function (i) { if (page.marginRefs[i]) chatField.dropMention(page.refKey(page.marginRefs[i])); page.marginRefs = page.marginRefs.filter(function (r, k) { return k !== i }); chatField.forceActiveFocus() }
       }
     }
@@ -775,10 +777,17 @@ BorderSurface {
       anchors.bottom: parent.bottom
       textFormat: Text.PlainText
       elide: Text.ElideRight
-      text: page.marginReplies.length > 0 ? page.marginReplies.length + (page.marginReplies.length === 1 ? " reply" : " replies")
-          + " · " + page.keyName("chatSend") + " sends · " + page.keyName("chatAnswer") + " more"
-        : page.keyName("chatSend") + " sends · " + (page.marginCanPoint ? "@ attach · " : "") + page.keyName("chatAnswer") + " reply · "
-          + page.keyName("marginBack") + (margin.talk ? " the list" : " back") + " · " + page.keyName("keys") + " keys"
+      // Each key said until used three times, the keys sheet always
+      // (page.footKeys, docs/hints.md G); a chip's Backspace while it can be used.
+      readonly property var chip: page.chipMarked === "margin" ? ["Backspace again lets it go", ""]
+        : page.marginRefs.length > 0 && chatField.cursorPosition === 0 && !chatField.readOnly
+          ? ["Backspace " + (chatField.text === "" ? "lets go of the chip" : "marks the chip"), "chipDrop"] : null
+      text: page.footKeys(page.marginReplies.length > 0
+        ? [[page.marginReplies.length + (page.marginReplies.length === 1 ? " reply" : " replies"), ""],
+           [page.keyName("chatSend") + " sends", "chatSend"], [page.keyName("chatAnswer") + " more", "chatAnswer"], [page.keyName("keys") + " keys", "keys"]]
+        : [chip, [page.keyName("chatSend") + " sends", "chatSend"], page.marginCanPoint ? ["@ attach", "mention"] : null,
+           [page.keyName("chatAnswer") + " reply", "chatAnswer"], [page.keyName("marginBack") + (margin.talk ? " the list" : " back"), "marginBack"],
+           [page.keyName("keys") + " keys", "keys"]])
       color: page.faint
       font.family: page.fontFamily
       font.styleName: page.fontStyle

@@ -18,6 +18,7 @@ BorderSurface {
   required property Item page
   readonly property var sheet: page.sheetItem
   property alias dayFieldRef: dayField
+  property alias dayFootRef: dayFoot      // the line under the box (tests/page)
   property alias mentionListRef: dayMentionList
   // Where the pane stands (the live suite reads it): how far it is
   // scrolled, where today's rule is, the room under today, the header.
@@ -1013,7 +1014,8 @@ BorderSurface {
     Chips {
       page: dayPane.page
       width: parent.width
-      refs: page.noteRoom ? page.dayRefs : page.dayChips
+      refs: page.dayChipsShown
+      marked: page.chipMarked === "day" ? refs.length - 1 : -1
       onDrop: function (i) { page.dropDayChipAt(i); dayField.forceActiveFocus() }
     }
 
@@ -1070,16 +1072,26 @@ BorderSurface {
       onCursorPositionChanged: Qt.callLater(page.updateDayMention)
     }
 
-    // Calm 1-line footer matching Longhand's editorial voice (P2 #16).
+    // Calm 1-line footer matching Longhand's editorial voice (P2 #16). Each
+    // key is said until it has been used three times, then left to the
+    // keys sheet, which is always named (page.footKeys, docs/hints.md G).
+    // A chip at the cursor gets its Backspace while it can be used.
+    readonly property bool chipAtHand: page.dayChipsShown.length > 0 && dayField.cursorPosition === 0 && !dayField.readOnly
     Text {
+      id: dayFoot
       width: parent.width
       textFormat: Text.PlainText
       elide: Text.ElideRight
-      text: page.dayReplying ? page.keyName("chatSend") + " attaches reply · " + page.keyName("marginBack") + " cancels"
-        : page.dayReplies.length > 0 ? page.dayReplies.length + (page.dayReplies.length === 1 ? " reply" : " replies")
-          + " · " + page.keyName("chatSend") + " sends · " + page.keyName("chatAnswer") + " more"
-        : page.paper.room ? page.keyName("chatSend") + " sends · ^ mark · @ paper · " + dayPane.flipHint + page.keyName("marginBack") + " marks · " + page.keyName("keys") + " keys"
-        : page.keyName("chatSend") + " sends · @ attach · " + page.keyName("chatAnswer") + " reply · " + dayPane.flipHint + page.keyName("keys") + " keys"
+      readonly property var chip: page.chipMarked === "day" ? ["Backspace again lets it go", ""]
+        : dayBox.chipAtHand ? ["Backspace " + (dayField.text === "" ? "lets go of the chip" : "marks the chip"), "chipDrop"] : null
+      readonly property var flip: dayPane.flipHint === "" ? null : [dayPane.flipHint.replace(/ · $/, ""), "paneFlip"]
+      text: page.footKeys(page.dayReplying ? [[page.keyName("chatSend") + " attaches reply", "chatSend"], [page.keyName("marginBack") + " cancels", "marginBack"], [page.keyName("keys") + " keys", "keys"]]
+        : page.dayReplies.length > 0 ? [[page.dayReplies.length + (page.dayReplies.length === 1 ? " reply" : " replies"), ""],
+            [page.keyName("chatSend") + " sends", "chatSend"], [page.keyName("chatAnswer") + " more", "chatAnswer"], [page.keyName("keys") + " keys", "keys"]]
+        : page.paper.room ? [chip, [page.keyName("chatSend") + " sends", "chatSend"], ["^ mark", "paperMark"], ["@ paper", "mention"], flip,
+            [page.keyName("marginBack") + " marks", "marginBack"], [page.keyName("keys") + " keys", "keys"]]
+        : [chip, [page.keyName("chatSend") + " sends", "chatSend"], ["@ attach", "mention"], [page.keyName("chatAnswer") + " reply", "chatAnswer"], flip,
+            [page.keyName("keys") + " keys", "keys"]])
       color: page.faint
       font.family: page.fontFamily
       font.styleName: page.fontStyle
