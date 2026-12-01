@@ -3,6 +3,7 @@ import QtQuick.Controls as QC
 import qs.Commons
 import qs.Ui
 import "Dates.js" as Dates
+import "Links.js" as Links
 import "Task.js" as Task
 import "Say.js" as Say
 
@@ -60,6 +61,90 @@ Item {
     { id: "project", label: "Project", value: card.projectSaid, none: "none", tone: "", act: "" },
     { id: "est", label: "Takes", value: t.est || "", none: "not said", tone: "", act: "" }
   ]
+  // What the card holds beside its fields, in the order the keys walk it:
+  // the links on the task's line and under it (the student's own), the
+  // documents made for it and for its series (the agent's, agent/shelf.py),
+  // what the series' other tasks were given, and those tasks themselves.
+  readonly property var shelf: page.talkData && page.talkData.shelf ? page.talkData.shelf : ({ task: [], series: [], name: "" })
+  readonly property var series: page.talkData && page.talkData.series ? page.talkData.series : null
+  function linksIn(lines, date, from, seen) {
+    var out = []
+    for (var i = 0; i < lines.length; i++) {
+      var found = Links.inLine(lines[i])
+      for (var k = 0; k < found.length; k++) {
+        var l = found[k]
+        if (l.url === "" && l.target === "") continue
+        var key = (l.url || l.target).toLowerCase()
+        if (seen[key]) continue
+        seen[key] = true
+        var inner = String(lines[i]).substring(l.inner[0], l.inner[1])
+        out.push({ kind: "link", link: l, say: inner !== "" ? inner : (l.url || l.target), date: date, from: from })
+      }
+    }
+    return out
+  }
+  readonly property var groups: {
+    if (!t) return []
+    var seen = {}
+    var own = card.linksIn([t.text || ""].concat(card.details), t.date, "", seen)
+    var docs = (card.shelf.task || []).map(function (d) { return { kind: "doc", doc: d, say: d.title } })
+    var shared = (card.shelf.series || []).map(function (d) { return { kind: "doc", doc: d, say: d.title } })
+    var others = card.series ? card.series.others || [] : []
+    for (var i = 0; i < others.length; i++) shared = shared.concat(card.linksIn(others[i].links || [], others[i].date, others[i].title, seen))
+    var earlier = others.slice(0, 5).map(function (o) { return { kind: "task", title: o.title, date: o.date, line: o.line, done: o.done || o.cancelled, say: o.title } })
+    var out = []
+    if (own.length > 0) out.push({ head: "Links", items: own })
+    if (docs.length > 0) out.push({ head: "Documents", items: docs })
+    if (shared.length > 0 || earlier.length > 0)
+      out.push({ head: "Every “" + (card.series ? card.series.name : card.shelf.name) + "”", items: shared.concat(earlier) })
+    return out
+  }
+  readonly property var items: {
+    var out = []
+    for (var g = 0; g < card.groups.length; g++) out = out.concat(card.groups[g].items)
+    return out
+  }
+  // The same, with its headings, as the side draws it: { head } or { item, at }.
+  readonly property var sideRows: {
+    var out = [], at = 0
+    for (var g = 0; g < card.groups.length; g++) {
+      out.push({ head: card.groups[g].head })
+      for (var i = 0; i < card.groups[g].items.length; i++) out.push({ item: card.groups[g].items[i], at: at++ })
+    }
+    return out
+  }
+  // A link being picked (L): the notes and papers named like the words typed.
+  property int linkAt: 0
+  readonly property var linkMatches: {
+    if (card.editKind !== "link") return []
+    var q = String(page.dashWhenText).toLowerCase().split(/\s+/).filter(function (w) { return w !== "" })
+    var out = []
+    for (var i = 0; i < page.refFiles.length && out.length < 7 && q.length > 0; i++) {
+      var f = page.refFiles[i]
+      var hay = (String(f.name || "") + " " + String(f.file || "")).toLowerCase()
+      if (q.every(function (w) { return hay.indexOf(w) >= 0 })) out.push(f)
+    }
+    return out
+  }
+  readonly property var linkPick: card.linkMatches.length > 0 ? card.linkMatches[Math.min(card.linkAt, card.linkMatches.length - 1)] : null
+  // A document read in the card.
+  readonly property var doc: page.cardDoc
+  readonly property var docVersion: {
+    if (!card.doc) return null
+    for (var i = 0; i < card.doc.versions.length; i++) if (card.doc.versions[i].n === card.doc.n) return card.doc.versions[i]
+    return null
+  }
+  readonly property bool docNow: !!card.doc && card.doc.versions.length > 0 && card.doc.n === card.doc.versions[card.doc.versions.length - 1].n
+  function scrollDoc(dir, whole) {
+    var step = whole ? Math.round(docFlick.height * 0.85) : page.sp(60)
+    docFlick.contentY = Math.max(0, Math.min(Math.max(0, docFlick.contentHeight - docFlick.height), docFlick.contentY + dir * step))
+  }
+  function sayWhen(at) {
+    var d = new Date(String(at))
+    if (isNaN(d.getTime())) return ""
+    var today = new Date()
+    return (d.toDateString() === today.toDateString() ? "today" : Qt.formatDate(d, "d MMM")) + " " + Qt.formatTime(d, "HH:mm")
+  }
   readonly property bool editing: !!page.dashWhenFor
   readonly property string editKind: card.editing ? page.dashFieldKind : ""
 
@@ -185,7 +270,7 @@ Item {
           anchors.margins: -page.sp(6)
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
-          onClicked: page.leaveTalk()
+          onClicked: { if (card.doc) page.closeCardDoc(); else page.leaveTalk() }
         }
       }
       Text {
@@ -308,19 +393,19 @@ Item {
         width: left.width
         height: Math.round(page.fs(Style.font.bodySmall) * 1.35) + page.sp(8)
         Text {
-          visible: card.editKind !== "under"
+          visible: !field.wide
           x: page.sp(18)
           anchors.verticalCenter: parent.verticalCenter
           textFormat: Text.PlainText
           text: (card.details.length > 0 ? "a line under it" : "a line under it, in its note")
-            + (addArea.containsMouse && page.handOn ? "  ·  " + page.keyName("cardLine") : "")
+            + (addArea.containsMouse && page.handOn ? "  ·  " + page.keyName("cardLine") + "    a link  ·  " + page.keyName("cardLink") : "")
           color: addArea.containsMouse && page.handOn ? page.accent : page.faint
           font.family: page.fontFamily
           font.styleName: page.fontStyle
           font.pixelSize: page.fs(Style.font.bodySmall)
         }
         Text {
-          visible: card.editKind !== "under"
+          visible: !field.wide
           anchors.verticalCenter: parent.verticalCenter
           textFormat: Text.PlainText
           text: "+"
@@ -443,6 +528,250 @@ Item {
       }
     }
 
+    // Under the fields: its links, its documents, its series.
+    Flickable {
+      id: shelfFlick
+      acceptedButtons: Qt.NoButton
+      QC.ScrollBar.vertical: ScrollMark { page: card.page }
+      TouchScroll { flickable: shelfFlick }
+      x: side.x
+      y: side.y + fieldsCol.height + (fieldSays.visible ? fieldSays.height + page.sp(8) : 0) + page.sp(16)
+      width: side.width
+      height: Math.max(0, side.y + side.height - y)
+      contentWidth: width
+      contentHeight: shelfCol.implicitHeight
+      clip: true
+      boundsBehavior: Flickable.StopAtBounds
+      Column {
+        id: shelfCol
+        width: shelfFlick.width
+        Repeater {
+          model: card.sideRows
+          Item {
+            id: shelfRow
+            required property var modelData
+            readonly property var it: modelData.item || null
+            readonly property bool on: !!it && page.cardField === page.cardFields.length + modelData.at && keysCatch.activeFocus
+            width: shelfCol.width
+            height: it ? side.rowH : Math.round(page.fs(Style.font.caption) * 1.4) + page.sp(12)
+            onOnChanged: if (on) {
+              if (y < shelfFlick.contentY) shelfFlick.contentY = y
+              else if (y + height > shelfFlick.contentY + shelfFlick.height) shelfFlick.contentY = y + height - shelfFlick.height
+            }
+            Text {
+              visible: !shelfRow.it
+              x: page.sp(10)
+              anchors.bottom: parent.bottom
+              anchors.bottomMargin: page.sp(3)
+              width: parent.width - x
+              elide: Text.ElideRight
+              textFormat: Text.PlainText
+              text: shelfRow.modelData.head || ""
+              color: page.faint
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.caption)
+            }
+            Rectangle {
+              visible: !!shelfRow.it
+              anchors.fill: parent
+              radius: Style.cornerRadius
+              color: shelfRow.on ? Style.selectedFill : itemArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+              Rectangle { visible: shelfRow.on; width: page.sp(2); height: parent.height; color: page.accent }
+              Text {
+                id: glyph
+                x: page.sp(10)
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: !shelfRow.it ? "" : shelfRow.it.kind === "doc" ? "◇" : shelfRow.it.kind === "link" ? "↗" : shelfRow.it.done ? "✓" : "□"
+                color: shelfRow.it && shelfRow.it.kind === "doc" ? page.accent : page.dim
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.caption)
+              }
+              Text {
+                id: meta
+                anchors.right: parent.right
+                anchors.rightMargin: page.sp(8)
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: !shelfRow.it ? "" : shelfRow.it.kind === "doc" ? (shelfRow.it.doc.n > 1 ? "v" + shelfRow.it.doc.n : "")
+                  : shelfRow.on ? page.keyName("cardAct") : ""
+                color: page.faint
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.caption)
+              }
+              Text {
+                x: glyph.x + glyph.implicitWidth + page.sp(8)
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - x - meta.implicitWidth - page.sp(14)
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                text: shelfRow.it ? shelfRow.it.say : ""
+                font.strikeout: !!shelfRow.it && shelfRow.it.kind === "task" && !!shelfRow.it.done
+                color: shelfRow.it && shelfRow.it.kind === "task" && shelfRow.it.done ? page.faint : page.foreground
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.bodySmall)
+              }
+              MouseArea {
+                id: itemArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: { keysCatch.forceActiveFocus(); page.cardField = page.cardFields.length + shelfRow.modelData.at; page.cardOpenItem(shelfRow.it) }
+                Tip {
+                  host: card.page
+                  shown: parent.containsMouse && !!shelfRow.it && (shelfRow.it.kind !== "task")
+                  text: !shelfRow.it ? "" : shelfRow.it.kind === "doc"
+                    ? "Made by the agent in this card" + (shelfRow.it.doc.scope === "series" ? ", for every task of the series" : "") + " · version " + shelfRow.it.doc.n
+                    : shelfRow.it.from ? "Linked under “" + shelfRow.it.from + "”" : "Linked in your note"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // The names a link being picked matches, in the conversation's place.
+    Rectangle {
+      visible: card.editKind === "link"
+      x: left.x
+      y: left.y + chatHost.y
+      width: left.width
+      height: chatHost.height
+      z: 2
+      color: page.background
+      Column {
+        width: parent.width
+        Repeater {
+          model: card.linkMatches
+          Rectangle {
+            required property var modelData
+            required property int index
+            readonly property bool on: index === Math.min(card.linkAt, card.linkMatches.length - 1)
+            width: parent.width
+            height: side.rowH
+            radius: Style.cornerRadius
+            color: on ? Style.selectedFill : "transparent"
+            Text {
+              x: page.sp(10)
+              anchors.verticalCenter: parent.verticalCenter
+              width: parent.width - x - kindSays.implicitWidth - page.sp(20)
+              elide: Text.ElideRight
+              textFormat: Text.PlainText
+              text: modelData.name || modelData.file
+              color: page.foreground
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.bodySmall)
+            }
+            Text {
+              id: kindSays
+              anchors.right: parent.right
+              anchors.rightMargin: page.sp(10)
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: modelData.kind || ""
+              color: page.faint
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.caption)
+            }
+            MouseArea { anchors.fill: parent; onClicked: { card.linkAt = index; page.commitDashWhen() } }
+          }
+        }
+        Text {
+          x: page.sp(10)
+          topPadding: page.sp(6)
+          width: parent.width - x
+          wrapMode: Text.WordWrap
+          textFormat: Text.PlainText
+          text: page.dashWhenError !== "" ? page.dashWhenError
+            : String(page.dashWhenText).trim() === "" ? "Type a few letters of a note's or a paper's name. Enter links it under the task, in its note."
+            : card.linkMatches.length === 0 ? "nothing by that name among your notes and papers" : "↑ ↓ choose  ·  Enter links it  ·  Esc leaves"
+          color: page.dashWhenError !== "" ? page.urgent : page.faint
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.caption)
+        }
+      }
+    }
+
+    // A document, read in the card: as it is, or as a version had it.
+    Rectangle {
+      id: docView
+      visible: !!card.doc
+      x: left.x
+      y: left.y
+      width: left.width
+      height: left.height
+      z: 3
+      color: page.background
+      MouseArea { anchors.fill: parent; onClicked: keysCatch.forceActiveFocus(); onWheel: function (wheel) { wheel.accepted = false } }
+      Text {
+        id: docTitle
+        width: parent.width
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+        text: card.doc ? "◇ " + card.doc.title + "    version " + card.doc.n + " of " + (card.doc.versions.length > 0 ? card.doc.versions[card.doc.versions.length - 1].n : card.doc.n) : ""
+        color: page.foreground
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.bodySmall)
+      }
+      Text {
+        id: docSays
+        y: docTitle.implicitHeight + page.sp(3)
+        width: parent.width
+        wrapMode: Text.WordWrap
+        maximumLineCount: 2
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+        text: {
+          var v = card.docVersion
+          if (!v) return ""
+          var parts = [card.sayWhen(v.at), v.who === "you" ? "you" : "the agent"]
+          if (v.why !== "") parts.push("“" + v.why + "”")
+          if (v.n > 1) parts.push("+" + v.added + " −" + v.removed + " lines")
+          return (card.docNow ? "" : "An earlier version  ·  ") + parts.filter(function (x) { return x !== "" }).join("  ·  ")
+        }
+        color: card.docNow ? page.faint : page.accent
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.caption)
+      }
+      Rectangle { id: docRule; y: docSays.y + docSays.implicitHeight + page.sp(8); width: parent.width; height: 1; color: page.faint; opacity: 0.45 }
+      Flickable {
+        id: docFlick
+        acceptedButtons: Qt.NoButton
+        QC.ScrollBar.vertical: ScrollMark { page: card.page }
+        TouchScroll { flickable: docFlick }
+        y: docRule.y + page.sp(10)
+        width: parent.width
+        height: parent.height - y
+        contentWidth: width
+        contentHeight: docText.implicitHeight + page.sp(12)
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        Text {
+          id: docText
+          width: docFlick.width - page.sp(14)
+          wrapMode: Text.WordWrap
+          textFormat: Text.MarkdownText
+          text: card.doc ? card.doc.text : ""
+          color: card.docNow ? page.foreground : page.dim
+          linkColor: page.accent
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.bodySmall)
+          onTextChanged: docFlick.contentY = 0
+        }
+      }
+    }
+
     // The one field of the card: the task's words (rename), or a date,
     // over the thing it changes.
     TextField {
@@ -450,20 +779,31 @@ Item {
       id: field
       readonly property int rowAt: card.editKind === "due" ? 0 : 1
       visible: card.editing
-      x: card.editKind === "rename" ? head.x + title.x : card.editKind === "under" ? left.x : side.x + side.labelW - page.sp(6)
+      readonly property bool wide: card.editKind === "under" || card.editKind === "link"
+      x: card.editKind === "rename" ? head.x + title.x : wide ? left.x : side.x + side.labelW - page.sp(6)
       y: card.editKind === "rename" ? head.y - page.sp(4)
-        : card.editKind === "under" ? left.y + addRow.y + Math.round((addRow.height - height) / 2)
+        : wide ? left.y + addRow.y + Math.round((addRow.height - height) / 2)
         : side.y + fieldsCol.y + rowAt * side.rowH + Math.round((side.rowH - height) / 2)
       width: card.editKind === "rename" ? head.width - title.x - leave.width - page.sp(12)
-        : card.editKind === "under" ? left.width : side.width - side.labelW
+        : wide ? left.width : side.width - side.labelW
       z: 2
-      placeholderText: card.editKind === "rename" ? "its words" : card.editKind === "under" ? "a line under it, in its note" : ""
+      placeholderText: card.editKind === "rename" ? "its words" : card.editKind === "under" ? "a line under it, in its note"
+        : card.editKind === "link" ? "a note's or a paper's name, or a web address" : ""
       font.family: page.fontFamily
       font.styleName: page.fontStyle
       font.pixelSize: page.fs(card.editKind === "rename" ? Style.font.body : Style.font.bodySmall)
       foreground: page.foreground
-      onTextChanged: if (card.visible) page.dashWhenText = text
-      Keys.onPressed: function (event) { if (page.anywhereKey(event)) event.accepted = true }
+      onTextChanged: if (card.visible) { page.dashWhenText = text; card.linkAt = 0 }
+      Keys.onPressed: function (event) {
+        // A link being picked: ↑↓ among the names it matches.
+        if (card.editKind === "link" && (event.key === Qt.Key_Down || event.key === Qt.Key_Up)) {
+          var n = card.linkMatches.length
+          if (n > 0) card.linkAt = (Math.min(card.linkAt, n - 1) + (event.key === Qt.Key_Down ? 1 : n - 1)) % n
+          event.accepted = true
+          return
+        }
+        if (page.anywhereKey(event)) event.accepted = true
+      }
       Keys.onReturnPressed: function (event) { event.accepted = true; page.commitDashWhen() }
       Keys.onEnterPressed: function (event) { event.accepted = true; page.commitDashWhen() }
       Keys.onEscapePressed: function (event) { event.accepted = true; page.dashWhenFor = null; page.dashWhenText = "" }
@@ -486,11 +826,16 @@ Item {
       textFormat: Text.PlainText
       elide: Text.ElideRight
       text: page.hint !== "" ? page.hint
+        : card.doc ? page.footKeys([[page.keyName("cardDocOlder") + " " + page.keyName("cardDocNewer") + " versions", "cardDocOlder"],
+                                    card.docNow ? null : [page.keyName("cardDocRestore") + " back to this version", "cardDocRestore"],
+                                    [page.keyName("cardDocRemove") + " off the shelf", "cardDocRemove"],
+                                    [page.keyName("marginBack") + " the card", ""], [page.keyName("keys") + " keys", "keys"]])
         : page.footKeys([[page.keyName("cardNext") + " " + page.keyName("cardPrev") + " fields", "cardNext"],
                          [page.keyName("cardAct") + " change", "cardAct"],
                          [page.keyName("dashDone") + " done", "dashDone"],
                          [page.keyName("dashRename") + " rename", "dashRename"],
                          [page.keyName("cardLine") + " a line", "cardLine"],
+                         [page.keyName("cardLink") + " a link", "cardLink"],
                          [page.keyName("cardChat") + " chat", "cardChat"],
                          [page.keyName("dashLine") + " its line", "dashLine"],
                          [page.keyName("marginBack") + " leave", "marginBack"],

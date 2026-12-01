@@ -90,6 +90,9 @@ BorderSurface {
   readonly property rect cardRect: page.taskCardItem.chatRect
   visible: talk || (page.marginWidth > 0 && page.problem === "" && page.marginOpen && !page.wideOpen)
   z: inCard ? 97 : 0
+  // A document read in the card takes the conversation's place for a while.
+  opacity: inCard && (page.cardDoc || page.cardPicking) ? 0 : 1
+  enabled: !(inCard && (page.cardDoc || page.cardPicking))
   // Against the window's right edge, beside the note or the dashboard;
   // past it while one at a time the middle is shown (Page.paneTucked).
   x: inCard ? cardRect.x

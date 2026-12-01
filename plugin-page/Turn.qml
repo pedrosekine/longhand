@@ -392,6 +392,33 @@ Column {
       }
     }
   }
+  // A document it made or changed in the task's card (agent/shelf.py): its
+  // name, its version, how many lines came and went; a click reads it there.
+  Repeater {
+    model: turn.t.role === "agent" && !turn.away ? (turn.t.made || []) : []
+    Text {
+      required property var modelData
+      width: turn.width
+      textFormat: Text.PlainText
+      elide: Text.ElideRight
+      text: "◇ " + (modelData.new ? "made" : "changed") + " “" + modelData.title + "”"
+        + (modelData.scope === "series" ? " for the series" : "")
+        + (modelData.new ? "" : "  ·  version " + modelData.n + "  ·  +" + modelData.added + " −" + modelData.removed)
+      color: madeArea.containsMouse && page.handOn && page.cardOpen ? page.accent : page.dim
+      font.family: page.fontFamily
+      font.styleName: page.fontStyle
+      font.pixelSize: page.fs(Style.font.caption)
+      font.underline: madeArea.containsMouse && page.handOn && page.cardOpen
+      MouseArea {
+        id: madeArea
+        anchors.fill: parent
+        hoverEnabled: true
+        enabled: page.cardOpen
+        cursorShape: Qt.PointingHandCursor
+        onClicked: page.openCardDoc(modelData.rel, 0)
+      }
+    }
+  }
   // What it proposed that local code did not offer: said, so a reply
   // pointing at a card that is not there is not the last word.
   Text {

@@ -168,6 +168,13 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Due: the day it is owed (📅) | `d` | in a task's card |
 | Take its due date off | `Shift+D` | in a task's card |
 | Write a line under the task, in its note | `n` | in a task's card |
+| Link a note or a paper under the task, picked by its name | `l` | in a task's card |
+| The version before | `←` · `h` | in a document of a task's card |
+| The version after | `→` · `l` | in a document of a task's card |
+| Back to the version shown, as a new version (nothing after it is lost) | `r` | in a document of a task's card |
+| Off the shelf (its versions are kept) | `Del` | in a document of a task's card |
+| Scroll down | `↓` · `j` | in a document of a task's card |
+| Scroll up | `↑` · `k` | in a document of a task's card |
 | In today's chat, one task attached: its card, what you wrote sent there | `Ctrl+Enter` | in the chat's box |
 | Export its section as a PDF, named after it (it stays open) | `Ctrl+Shift+E` | in the dashboard |
 | Take back the last change made here (it says which); in the sidebar, a deadline ticked | `Ctrl+Z` | in the dashboard, in a task's card, in the sidebar's lists |

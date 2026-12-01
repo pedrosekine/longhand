@@ -47,6 +47,7 @@ var places = {
   dash: "in the dashboard",
   strip: "on the dashboard's course strip",
   card: "in a task's card",
+  doc: "in a document of a task's card",
   calendar: "in the calendar",
   lists: "in the sidebar's lists",
   files: "in the files",
@@ -339,6 +340,13 @@ var actions = [
   { id: "cardDue", group: "dash", places: ["card"], does: "Due: the day it is owed (📅)", keys: ["D"] },
   { id: "cardNoDue", group: "dash", places: ["card"], does: "Take its due date off", keys: ["Shift+D"] },
   { id: "cardLine", group: "dash", places: ["card"], does: "Write a line under the task, in its note", keys: ["N"] },
+  { id: "cardLink", group: "dash", places: ["card"], does: "Link a note or a paper under the task, picked by its name", keys: ["L"] },
+  { id: "cardDocOlder", group: "dash", places: ["doc"], does: "The version before", keys: ["Left", "H"] },
+  { id: "cardDocNewer", group: "dash", places: ["doc"], does: "The version after", keys: ["Right", "L"] },
+  { id: "cardDocRestore", group: "dash", places: ["doc"], does: "Back to the version shown, as a new version (nothing after it is lost)", keys: ["R"] },
+  { id: "cardDocRemove", group: "dash", places: ["doc"], does: "Off the shelf (its versions are kept)", keys: ["Del"] },
+  { id: "cardDocDown", group: "dash", places: ["doc"], does: "Scroll down", keys: ["Down", "J"] },
+  { id: "cardDocUp", group: "dash", places: ["doc"], does: "Scroll up", keys: ["Up", "K"] },
   { id: "dayToCard", group: "dash", places: ["chat"], does: "In today's chat, one task attached: its card, what you wrote sent there", keys: ["Ctrl+Enter"] },
   // Its section found among its course's, the PDF named after it; the
   // deadline stays open — handing it in is the person's (plan.md item 13).

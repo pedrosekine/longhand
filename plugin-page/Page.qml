@@ -9193,8 +9193,10 @@ Item {
   // Back to the rows (Esc), or the dashboard closed with it.
   function closeTalk(focusRows) {
     if (root.talkThread === "") return
-    // A card's field left open goes with the card.
+    // A card's field left open goes with the card, and the document read in it.
     if (root.cardOpen && root.dashWhenFor) { root.dashWhenFor = null; root.dashWhenText = "" }
+    root.cardDoc = null
+    root.cardDocWant = null
     root.talkId = -1
     root.talkTask = ""
     root.talkThread = ""
@@ -9235,6 +9237,7 @@ Item {
     talkProc.command = root.talkToPlanner ? [svc.runner, "talk", "--id", String(root.talkId), "--message", msg]
       : [svc.runner, "chat", "--hash", c.hash, "--message", msg, "--date", c.date]
         .concat(refs.length > 0 ? ["--refs", JSON.stringify(refs)] : [])
+        .concat(root.cardOpen ? ["--card"] : [])      // in its card the agent may make documents (agent/shelf.py)
     talkProc.running = true
     root.holdThinking("talk")
     root.used("talk", root.talkToPlanner ? "send" : "chat")
@@ -9341,17 +9344,24 @@ Item {
   }
   function cardKey(e) {
     if (!root.cardOpen || root.dashWhenFor) return false
+    if (root.cardDoc) return root.cardDocKey(e)
     if (Sc.hit(e, "marginBack") && root.stopAgent("talk")) return true
     if (Sc.hit(e, "marginBack")) { root.leaveTalk(); return true }
     if (Sc.hit(e, "keysHere")) { root.toggleKeys(); return true }
     var t = root.cardTask
     if (!t) return false
-    var n = root.cardFields.length
+    var n = root.cardFields.length + taskCard.items.length
+    if (root.cardField >= n) root.cardField = 0
     if (Sc.hit(e, "dashLine")) { root.goToSpaceTask(t); return true }
     if (Sc.hit(e, "cardChat") || Sc.hit(e, "dashTalk")) { root.cardChat(); return true }
     if (Sc.hit(e, "cardNext")) { root.cardField = (root.cardField + 1) % n; return true }
     if (Sc.hit(e, "cardPrev")) { root.cardField = (root.cardField + n - 1) % n; return true }
-    if (Sc.hit(e, "cardAct")) { root.cardAct(root.cardFields[root.cardField]); return true }
+    if (Sc.hit(e, "cardAct")) {
+      if (root.cardField < root.cardFields.length) root.cardAct(root.cardFields[root.cardField])
+      else root.cardOpenItem(taskCard.items[root.cardField - root.cardFields.length])
+      return true
+    }
+    if (Sc.hit(e, "cardLink")) { root.startCardLink(t); return true }
     if (Sc.hit(e, "dashDone")) { root.tickSpaceTask(t); return true }
     if (Sc.hit(e, "dashWhen")) { root.cardField = 1; root.startDashWhen(t); return true }
     if (Sc.hit(e, "dashNoDate")) { root.noDateFocused(t); return true }
@@ -9480,6 +9490,162 @@ Item {
     root.addUnderTask(t, words)
     root.showHint("written under it, in its note · " + root.keyName("dashLine") + " goes there")
     root.used("card", "line")
+  }
+
+  // What a card holds beside its fields (TaskCard.items): the links on the
+  // task's line and under it, the documents the agent made for it or for
+  // its series (agent/shelf.py), and what the earlier tasks of the series
+  // were given. Enter on one opens it.
+  function cardOpenItem(it) {
+    var t = root.cardTask
+    if (!it || !t) return
+    if (it.kind === "doc") { root.openCardDoc(it.doc.rel, 0); return }
+    if (it.kind === "link") {
+      var daily = svc.configured ? String(svc.config.daily.dir).replace(/^\/+|\/+$/g, "") : ""
+      var day = it.date || t.date
+      var from = day && daily !== "" ? daily + "/" + day + ".md" : ""
+      root.pdfFromTagNext = t.project || ""
+      // A web address opens beside the card; a note or a paper is where
+      // the keys go, so the card is left for it.
+      if (!it.link.url) root.closeTalk(false)
+      root.followLink(it.link, from)
+      return
+    }
+    if (it.kind === "task") {
+      for (var i = 0; i < root.tasks.length; i++) {
+        var o = root.tasks[i]
+        if (o.date === it.date && o.line === it.line) {
+          if (o.private || !o.key) break
+          root.openTaskTalk(o, false)
+          return
+        }
+      }
+      root.closeTalk(false)
+      root.goToTask({ text: it.title, line: it.line, date: it.date })
+      root.showHint("“" + it.title + "” is closed: this is its line")
+    }
+  }
+  // A link being picked in the card: its matches take the chat's place.
+  readonly property bool cardPicking: root.cardOpen && !!root.dashWhenFor && root.dashFieldKind === "link"
+  // A document of the card, read in it: as it is, or as a version had it.
+  property var cardDoc: null          // { rel, title, n, versions, text } (`longhand-agent shelf read`)
+  property var cardDocWant: null      // { rel, n }: asked for while another was being read
+  function openCardDoc(rel, n) {
+    if (!rel || !root.cardOpen) return
+    if (shelfProc.running) { root.cardDocWant = { rel: rel, n: n || 0 }; return }
+    shelfProc.command = [svc.runner, "shelf", "read", "--rel", rel].concat(n ? ["--version", String(n)] : [])
+    shelfProc.running = true
+  }
+  function closeCardDoc() {
+    root.cardDoc = null
+    root.cardDocWant = null
+    root.cardKeys()
+  }
+  function cardDocNewest() { var c = root.cardDoc; return c && c.versions.length > 0 ? c.versions[c.versions.length - 1].n : 0 }
+  function stepCardDoc(d) {
+    var c = root.cardDoc
+    if (!c) return
+    var ns = c.versions.map(function (v) { return v.n })
+    var to = ns.indexOf(c.n) + d
+    if (to < 0) { root.showHint("its first version"); return }
+    if (to >= ns.length) { root.showHint("the document as it is now"); return }
+    root.openCardDoc(c.rel, ns[to])
+  }
+  function shelfAct(act, extra) {
+    var c = root.cardDoc
+    if (!c || shelfActProc.running) return
+    shelfActProc.act = act
+    shelfActProc.rel = c.rel
+    shelfActProc.command = [svc.runner, "shelf", act, "--rel", c.rel].concat(extra || [])
+    shelfActProc.running = true
+  }
+  function restoreCardDoc() {
+    var c = root.cardDoc
+    if (!c) return
+    if (c.n === root.cardDocNewest()) { root.showHint("this is the document as it is now: " + root.keyName("cardDocOlder") + " shows the version before"); return }
+    root.shelfAct("restore", ["--version", String(c.n)])
+    root.used("card", "doc-restore")
+  }
+  function removeCardDoc() {
+    if (!root.cardDoc) return
+    root.shelfAct("remove")
+    root.used("card", "doc-remove")
+  }
+  function cardDocKey(e) {
+    if (Sc.hit(e, "marginBack")) { root.closeCardDoc(); return true }
+    if (Sc.hit(e, "keysHere")) { root.toggleKeys(); return true }
+    if (Sc.hit(e, "cardDocOlder")) { root.stepCardDoc(-1); return true }
+    if (Sc.hit(e, "cardDocNewer")) { root.stepCardDoc(1); return true }
+    if (Sc.hit(e, "cardDocRestore")) { root.restoreCardDoc(); return true }
+    if (Sc.hit(e, "cardDocRemove")) { root.removeCardDoc(); return true }
+    if (Sc.hit(e, "cardDocDown")) { taskCard.scrollDoc(1, false); return true }
+    if (Sc.hit(e, "cardDocUp")) { taskCard.scrollDoc(-1, false); return true }
+    if (Sc.hit(e, "chatPageDown")) { taskCard.scrollDoc(1, true); return true }
+    if (Sc.hit(e, "chatPageUp")) { taskCard.scrollDoc(-1, true); return true }
+    return false
+  }
+  Process {
+    id: shelfProc
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try { var d = JSON.parse(text); if (root.cardOpen && d && d.rel) root.cardDoc = d } catch (e) {}
+      }
+    }
+    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") root.showHint(text.trim().replace(/^longhand-agent: /, "")) }
+    onExited: {
+      var w = root.cardDocWant
+      root.cardDocWant = null
+      if (w && root.cardOpen) Qt.callLater(function () { root.openCardDoc(w.rel, w.n) })
+      else if (root.cardDoc && root.cardOpen) root.cardKeys()
+    }
+  }
+  Process {
+    id: shelfActProc
+    property string act: ""
+    property string rel: ""
+    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") root.showHint(text.trim().replace(/^longhand-agent: /, "")) }
+    onExited: function (code) {
+      if (!root.cardOpen) return
+      root.fetchTalk()
+      if (code !== 0) return
+      if (shelfActProc.act === "remove") {
+        root.closeCardDoc()
+        root.showHint("off the shelf · its versions are kept, and it comes back when one of its name is made again")
+      } else {
+        root.openCardDoc(shelfActProc.rel, 0)
+        root.showHint("back to that version, as a new one: nothing after it is lost")
+      }
+    }
+  }
+
+  // A link under the task, picked by name (L in the card): a note or a
+  // paper the agent may see too, written as [[its name]] on a line under
+  // the task; words that are a web address go as they are.
+  function startCardLink(t) {
+    if (!t) return
+    root.loadRefFiles()            // the names as they are now: a note made a minute ago too
+    root.dashFieldKind = "link"
+    root.dashFieldStart = ""
+    root.dashWhenText = ""
+    root.dashWhenFor = t
+  }
+  function commitCardLink() {
+    var t = root.dashWhenFor
+    var words = root.dashWhenText.trim()
+    var pick = taskCard.linkPick
+    if (!t || words === "") { root.dashWhenFor = null; root.dashWhenText = ""; return }
+    var line = ""
+    // A web address is written as a link named by its site, so it reads
+    // as one in the note and in the card.
+    var web = /^[a-z][a-z0-9+.-]*:\/\/([^\/\s?#]+)\S*$/i.exec(words)
+    if (web) line = "[" + web[1].replace(/^www\./, "") + "](" + words + ")"
+    else if (pick) line = "[[" + Links.baseOf(pick.file).replace(/\.md$/i, "") + "]]"
+    if (line === "") { root.dashWhenError = "no note or paper named like “" + words + "”"; return }
+    root.dashWhenFor = null
+    root.dashWhenText = ""
+    root.addUnderTask(t, line)
+    root.showHint("linked under it, in its note · " + root.keyName("dashLine") + " goes there")
+    root.used("card", "link")
   }
 
   function talkKey(e) {
@@ -10176,6 +10342,7 @@ Item {
     if (root.dashFieldKind === "rename") { root.commitDashRename(); return }
     if (root.dashFieldKind === "due") { root.commitCardDue(); return }
     if (root.dashFieldKind === "under") { root.commitCardLine(); return }
+    if (root.dashFieldKind === "link") { root.commitCardLink(); return }
     if (root.dashFieldKind === "grade") {
       var g = root.dashWhenFor
       var mark = root.dashWhenText.replace(/\s+/g, " ").trim()

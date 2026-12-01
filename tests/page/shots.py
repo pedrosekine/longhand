@@ -290,6 +290,34 @@ def scenes(m, p, out, which):
         shot("card-3")
         p.call("cardFieldText", "")
         p.call("cardType", "")
+        # Its shelf: a link under it, a document of two versions, read in the card.
+        import re
+        sys.path.insert(0, str(HERE.parent.parent / "agent"))
+        import shelf as shelflib
+        ynote = p.daily / f"{m.YDAY}.md"
+        p.wait(lambda: re.search(r"Bernd .*\^t([a-z0-9]{6})", ynote.read_text()), 5)
+        tid = re.search(r"Bernd .*\^t([a-z0-9]{6})", ynote.read_text()).group(1)
+        folder = p.vault / "agents" / "longhand" / "tasks" / f"t-{tid}"
+        shelflib.write(folder, "Outline for Bernd", "# Themenvorschlag\n\n## 1 Motivation\n\nWhy this topic, in three sentences.\n\n## 2 Cohort\n\nWaits on the cohort size.\n",
+                       "agent", "draft an outline from my notes", dt.datetime.now().isoformat(timespec="seconds"))
+        shelflib.write(folder, "Outline for Bernd", "# Themenvorschlag\n\n## 1 Motivation\n\nWhy this topic, in three sentences.\n\n## 2 Cohort\n\nWaits on the cohort size.\n\n## 3 Methods\n\n- interviews\n- a survey\n",
+                       "agent", "add a methods section", dt.datetime.now().isoformat(timespec="seconds"))
+        p.call("cardKey", 0x4c, 0)              # L: a link
+        p.call("cardType", "https://www.example.org/themenvorschlag-guide")
+        p.wait(lambda: any(r.startswith("doc: ") for r in json.loads(p.call("cardShelf"))["rows"]), 8)
+        held = json.loads(p.call("cardShelf"))
+        at = held["fields"] + [r for r in held["rows"] if not r.startswith("# ")].index("doc: Outline for Bernd")
+        for _ in range(at - json.loads(p.call("card"))["field"]):
+            p.call("cardKey", 0x01000015, 0)
+        shot("card-4")
+        print("enter:", p.call("cardKey", 0x01000004, 0), json.loads(p.call("card"))["field"], at, p.call("checkState"))
+        p.wait(lambda: json.loads(p.call("cardShelf"))["doc"], 6)
+        print("doc:", str(json.loads(p.call("cardShelf"))["doc"])[:120], p.call("checkState"))
+        shot("card-5")
+        p.call("cardKey", 0x01000012, 0)        # ←: the version before
+        time.sleep(0.8)
+        shot("card-6")
+        p.call("cardKey", 0x01000000, 0)
         p.call("talkKey", 0x01000000, 0)
         p.call("setOrder", "board")
         time.sleep(0.6)

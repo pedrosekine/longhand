@@ -909,6 +909,13 @@ ShellRoot {
     function cardKey(key: int, mods: int): bool { return page.cardKey({ key: key, text: "", modifiers: mods }) }
     function cardType(text: string): void { page.taskCardItem.fieldRef.text = text; page.commitDashWhen() }
     function cardFieldText(text: string): void { page.taskCardItem.fieldRef.text = text }
+    function cardShelf(): string {
+      var c = page.taskCardItem, d = page.cardDoc
+      return JSON.stringify({ field: page.cardField, fields: page.cardFields.length,
+        rows: c.sideRows.map(function (r) { return r.head ? "# " + r.head : r.item.kind + ": " + r.item.say + (r.item.from ? " (" + r.item.from + ")" : "") }),
+        doc: d ? { title: d.title, n: d.n, versions: d.versions.map(function (v) { return v.n }), text: d.text } : null,
+        picking: page.cardPicking, matches: c.linkMatches.map(function (f) { return f.name || f.file }), marginShown: page.marginItem.opacity > 0 })
+    }
     function dayCardTask(): string { return page.dayCardTask ? Say.taskTitle(page.dayCardTask) : "" }
     function dayToCard(text: string): void { page.dayPaneItem.dayFieldRef.text = text; page.dayKey({ key: Qt.Key_Return, text: "", modifiers: Qt.ControlModifier }) }
     function talkKey(key: int, mods: int): bool { return page.talkKey({ key: key, text: "", modifiers: mods }) }

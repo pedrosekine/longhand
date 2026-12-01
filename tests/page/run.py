@@ -336,7 +336,7 @@ if cmd == "projects":
     sys.exit(rc)
 LOCAL = {"accept", "projects", "project", "project-page", "sections", "next", "dated", "tasks", "box", "timetable",
          "plan", "proposals", "proposal", "talk", "thread", "rate", "notebook", "autonomy", "day", "search", "horizon",
-         "note", "export", "checkin", "conversation", "find"}
+         "note", "export", "checkin", "conversation", "find", "shelf"}
 if cmd in LOCAL:
     sys.exit(run([sys.executable, agent, *argv]))
 if cmd == "run":
@@ -454,7 +454,7 @@ if [ "$1" = projects ]; then
   exit $rc
 fi
 case "$1" in
-  accept|projects|project|project-page|sections|next|dated|tasks|box|timetable|plan|proposals|proposal|talk|thread|rate|notebook|autonomy|day|search|horizon|note|export|checkin|conversation|find) exec "{ROOT}/agent/longhand-agent" "$@" ;;
+  accept|projects|project|project-page|sections|next|dated|tasks|box|timetable|plan|proposals|proposal|talk|thread|rate|notebook|autonomy|day|search|horizon|note|export|checkin|conversation|find|shelf) exec "{ROOT}/agent/longhand-agent" "$@" ;;
   run) sleep 2; exec python3 "{runstub}" "{self.vault}/agents/longhand/daily" "$@" ;;
   chat) sleep 2; exec python3 "{chatstub}" "{self.vault}/agents/longhand/daily" "$@" ;;
 esac
@@ -4211,6 +4211,46 @@ def checks() -> int:
         p.call("cardType", "a second line")
         check(p.wait(lambda: under_it()[-2:] == ["  - asked Bernd again after the seminar", "  - a second line"]),
               f"…a second one goes after the first ({under_it()})")
+        # L: a link under it. A web address goes as a link named by its
+        # site; the names typed are matched against the notes and papers.
+        def held():
+            return json.loads(p.call("cardShelf"))
+        check(p.call("cardKey", 0x4c, 0) == "true" and p.wait(lambda: held()["picking"] and not held()["marginShown"] and card()["fieldFocus"]),
+              f"L opens a link to pick, its matches in the conversation's place ({held()})")
+        p.call("cardType", "https://www.example.org/diary/template?x=1")
+        check(p.wait(lambda: under_it()[-1:] == ["  - [example.org](https://www.example.org/diary/template?x=1)"]),
+              f"…a web address is written under the task as a link named by its site ({under_it()[-1:]})")
+        check(p.wait(lambda: not held()["picking"] and held()["marginShown"] and card()["keys"]), "…and the conversation is back, the keys on the card")
+        check(p.wait(lambda: "link: example.org" in held()["rows"] and held()["rows"][0] == "# Links", 8),
+              f"…and the card lists it under Links ({held()['rows']})")
+        # The documents the agent made for it (agent/shelf.py): listed, read
+        # in the card, each version, and back to one.
+        sys.path.insert(0, str(ROOT / "agent"))
+        import shelf as shelflib
+        tid = re.search(r" \^t([a-z0-9]{6})", card_line()).group(1)
+        folder = p.vault / "agents" / "longhand" / "tasks" / f"t-{tid}"
+        shelflib.write(folder, "Checklist", "# Checklist\n\n- one\n", "agent", "make a checklist", "2026-12-01T10:00:00")
+        shelflib.write(folder, "Checklist", "# Checklist\n\n- one\n- two\n", "agent", "add a second point", "2026-12-01T10:05:00")
+        p.call("cardKey", 0x4e, 0)                    # a line written: the card reads its task again
+        p.call("cardType", "a third line")
+        check(p.wait(lambda: "doc: Checklist" in held()["rows"] and "# Documents" in held()["rows"], 8),
+              f"a document made for the task is on its card ({held()['rows']})")
+        at = held()["fields"] + [r for r in held()["rows"] if not r.startswith("# ")].index("doc: Checklist")
+        for _ in range(at - card()["field"]):
+            p.call("cardKey", CARD_DOWN, 0)
+        check(card()["field"] == at and p.call("cardKey", KEY_RETURN, 0) == "true"
+              and p.wait(lambda: held()["doc"] and held()["doc"]["n"] == 2 and "- two" in held()["doc"]["text"], 8),
+              f"↓ reaches it and Enter reads it in the card, as it is now ({held()['doc']})")
+        check(held()["doc"]["versions"] == [1, 2] and not held()["marginShown"], "…its versions known, the conversation out of its way")
+        check(p.call("cardKey", 0x01000012, 0) == "true" and p.wait(lambda: held()["doc"]["n"] == 1 and "- two" not in held()["doc"]["text"], 8),
+              f"← shows the version before ({held()['doc']})")
+        check(p.call("cardKey", 0x52, 0) == "true" and p.wait(lambda: held()["doc"]["n"] == 3 and held()["doc"]["versions"] == [1, 2, 3]
+                                                               and "- two" not in held()["doc"]["text"], 10),
+              f"R goes back to it as a new version, the one after kept ({held()['doc']})")
+        check((folder / "Checklist.md").read_text() == "# Checklist\n\n- one\n" and shelflib.read(folder, "Checklist", 2).endswith("- two\n"),
+              "…on the shelf: the file is version 1's words again, version 2 still there")
+        check(p.call("cardKey", KEY_ESC, 0) == "true" and p.wait(lambda: held()["doc"] is None and held()["marginShown"]) and card()["open"] and card()["keys"],
+              f"Esc leaves the document for the card, not the card ({held()}, {card()})")
         # Tab: into its chat; Esc there leaves the card.
         check(p.call("cardKey", CARD_TAB, 0) == "true" and p.wait(lambda: card()["chatFocus"] and not card()["keys"]), f"Tab goes into its chat ({card()})")
         p.call("talkKey", KEY_ESC, 0)
