@@ -10,8 +10,10 @@ it opens after an update; a release's notes on GitHub are its section here.
   window of its own over the page, with when it is due, the day you mean
   to do it, its priority, its project, what your note says under it, and
   its chat. `T`, `P` and `D` change the day, the priority and the due
-  date; `Tab` goes into the chat; Esc leaves. Today's chat stays in its
-  pane.
+  date; `N` writes a line under it, into your note; `Tab` goes into the
+  chat; Esc leaves. Today's chat stays in its pane.
+- From today's chat to a task's card: with a task attached to what you
+  are writing, `Ctrl+Enter` opens its card and sends your words there.
 
 ## v0.4.0 — 2026-12-01
 

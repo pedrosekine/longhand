@@ -909,6 +909,8 @@ ShellRoot {
     function cardKey(key: int, mods: int): bool { return page.cardKey({ key: key, text: "", modifiers: mods }) }
     function cardType(text: string): void { page.taskCardItem.fieldRef.text = text; page.commitDashWhen() }
     function cardFieldText(text: string): void { page.taskCardItem.fieldRef.text = text }
+    function dayCardTask(): string { return page.dayCardTask ? Say.taskTitle(page.dayCardTask) : "" }
+    function dayToCard(text: string): void { page.dayPaneItem.dayFieldRef.text = text; page.dayKey({ key: Qt.Key_Return, text: "", modifiers: Qt.ControlModifier }) }
     function talkKey(key: int, mods: int): bool { return page.talkKey({ key: key, text: "", modifiers: mods }) }
     function dash(): void { page.toggleDash() }
     function setOrder(o: string): void { page.setOrder(o) }

@@ -4187,6 +4187,30 @@ def checks() -> int:
         p.call("cardKey", 0x5a, CARD_CTRL)
         p.call("cardKey", 0x5a, CARD_CTRL)
         check(p.wait(lambda: card_line() == was_line), f"Ctrl+Z takes each change back ({card_line()!r}, was {was_line!r})")
+        # N: a line of the student's own under it, written into its note
+        # after what it has, one level in.
+        check(p.call("cardKey", 0x4e, 0) == "true" and p.wait(lambda: card()["editing"] and card()["kind"] == "under" and card()["fieldFocus"]),
+              f"N opens a line to write under the task ({card()})")
+        p.call("cardType", "asked Bernd again  after the seminar")
+        def under_it():
+            ls = p.lines()
+            at = next((i for i, l in enumerate(ls) if re.match(r"- \[.\] " + re.escape(talked) + r"( |$)", l)), -1)
+            out = []
+            for l in ls[at + 1:] if at >= 0 else []:
+                if l.strip() == "":
+                    continue
+                if not l.startswith("  "):
+                    break
+                out.append(l)
+            return out
+        check(p.wait(lambda: under_it()[-1:] == ["  - asked Bernd again after the seminar"]),
+              f"…written under it in the note, after what it had, one level in ({under_it()})")
+        check(p.wait(lambda: "- asked Bernd again after the seminar" in json.loads(p.call("talkDetails")), 8) and p.wait(lambda: card()["keys"]),
+              f"…and listed in the card, the keys back on it ({p.call('talkDetails')})")
+        p.call("cardKey", 0x4e, 0)
+        p.call("cardType", "a second line")
+        check(p.wait(lambda: under_it()[-2:] == ["  - asked Bernd again after the seminar", "  - a second line"]),
+              f"…a second one goes after the first ({under_it()})")
         # Tab: into its chat; Esc there leaves the card.
         check(p.call("cardKey", CARD_TAB, 0) == "true" and p.wait(lambda: card()["chatFocus"] and not card()["keys"]), f"Tab goes into its chat ({card()})")
         p.call("talkKey", KEY_ESC, 0)
@@ -5001,6 +5025,22 @@ def checks() -> int:
         check(p.call("dashKey", 0x43, 0) == "true" and p.wait(lambda: panes()["right"] == "talk" and panes()["here"] == "right", 2)
               and json.loads(p.call("card"))["open"] and json.loads(p.call("card"))["dayShown"],
               f"C on a task: its card, today's chat still in the pane under it ({panes()}, {p.call('card')})")
+        # Today's chat hands the task to its card (2026-12-01): with one
+        # task attached, Ctrl+Enter in today's box opens its card and what
+        # was written is sent there, not in today's chat.
+        p.call("talkKey", KEY_ESC, 0)
+        p.wait(lambda: not json.loads(p.call("card"))["open"], 2)
+        p.call("pageKey", KEY_3, CTRL)
+        check(p.wait(lambda: panes()["here"] == "right" and panes()["right"] == "day", 2) and p.wait(lambda: p.call("dayCardTask") == "write the intro", 3),
+              f"in today's chat beside the dashboard, the task the list is on is the one attached ({p.call('dayCardTask')!r}, {p.call('dayFoot')!r})")
+        check("its card" in p.call("dayFoot"), f"…and the line under the box names the card's key ({p.call('dayFoot')!r})")
+        p.call("dayToCard", "plan this one with me")
+        check(p.wait(lambda: json.loads(p.call("card"))["open"] and json.loads(p.call("card"))["title"] == "write the intro", 4),
+              f"Ctrl+Enter there opens the task's card ({p.call('card')})")
+        check(p.wait(lambda: "student: plan this one with me" in json.loads(p.call("talk"))["turns"], 10),
+              f"…what was written is sent in the card ({json.loads(p.call('talk'))['turns'][-3:]})")
+        check(p.wait(lambda: any("stub answer to: plan this one with me" in t for t in json.loads(p.call("talk"))["turns"]), 12),
+              f"…and answered there ({json.loads(p.call('talk'))['turns'][-3:]})")
         # A card is left for the rows it was opened from (2026-12-01); until
         # then a task's chat was the pane's, and Esc went to the day's.
         check(p.call("talkKey", KEY_ESC, 0) == "true" and p.wait(lambda: panes()["right"] == "day" and panes()["here"] == "center", 2)

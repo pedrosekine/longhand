@@ -20,8 +20,9 @@ import "Say.js" as Say
 //
 // The keys are the dashboard's own, on the card's task (Page.cardKey): the
 // fields are walked with ↑↓ and changed with Enter or their own key, said
-// beside each while the keys or the mouse are on it; Tab or C goes into
-// the chat, Shift+Tab back; Esc leaves, from anywhere in it. A click
+// beside each while the keys or the mouse are on it; N writes a line under
+// the task, into its note (the person's words live only in markdown); Tab
+// or C goes into the chat, Shift+Tab back; Esc leaves, from anywhere in it. A click
 // outside leaves too. `page` is the page.
 Item {
   id: card
@@ -38,6 +39,15 @@ Item {
     var asked = page.pendingPrio[page.taskKey(t.date, Task.wordsOf(t.text))]
     return asked !== undefined ? asked : (t.priority || 0)
   }
+  // Its project by its whole name, its #tag after it (2026-12-01, the
+  // student: "seems easier to understand"); the tag alone when the name
+  // says no more than the tag does.
+  readonly property string projectSaid: {
+    if (!t || !t.project) return ""
+    var name = ""
+    for (var i = 0; i < page.projects.length; i++) if (page.projects[i].tag === t.project) name = String(page.projects[i].name || "")
+    return name !== "" && name.toLowerCase() !== String(t.project).toLowerCase() ? name + "  ·  #" + t.project : "#" + t.project
+  }
   readonly property var prioWords: ({ "3": "🔺 highest", "2": "⏫ high", "1": "🔼 medium", "0": "", "-1": "🔽 low", "-2": "⏬ lowest" })
   // The fields, in Page.cardFields' order. `act`: the key that changes it.
   readonly property var rows: !t ? [] : [
@@ -47,7 +57,7 @@ Item {
       none: "no day yet", tone: "", act: "dashWhen" },
     { id: "prio", label: "Priority", value: card.prioWords[String(card.prio)] || "", none: "none",
       tone: card.prio >= 1 ? "due" : "", act: "dashPriority" },
-    { id: "project", label: "Project", value: t.project ? "#" + t.project : "", none: "none", tone: "", act: "" },
+    { id: "project", label: "Project", value: card.projectSaid, none: "none", tone: "", act: "" },
     { id: "est", label: "Takes", value: t.est || "", none: "not said", tone: "", act: "" }
   ]
   readonly property bool editing: !!page.dashWhenFor
@@ -291,10 +301,47 @@ Item {
           }
         }
       }
+      // A line of your own under it, written into its note (N, or a click).
+      Item {
+        id: addRow
+        y: card.details.length > 0 ? detailsFlick.y + detailsFlick.height + page.sp(4) : 0
+        width: left.width
+        height: Math.round(page.fs(Style.font.bodySmall) * 1.35) + page.sp(8)
+        Text {
+          visible: card.editKind !== "under"
+          x: page.sp(18)
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: (card.details.length > 0 ? "a line under it" : "a line under it, in its note")
+            + (addArea.containsMouse && page.handOn ? "  ·  " + page.keyName("cardLine") : "")
+          color: addArea.containsMouse && page.handOn ? page.accent : page.faint
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.bodySmall)
+        }
+        Text {
+          visible: card.editKind !== "under"
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: "+"
+          color: addArea.containsMouse && page.handOn ? page.accent : page.faint
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.bodySmall)
+        }
+        MouseArea {
+          id: addArea
+          anchors.fill: parent
+          enabled: !!card.t
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: { keysCatch.forceActiveFocus(); page.startCardLine(card.t) }
+        }
+      }
       // The conversation's place (Margin.qml draws into it).
       Item {
         id: chatHost
-        y: card.details.length > 0 ? detailsFlick.y + detailsFlick.height + page.sp(14) : 0
+        y: addRow.y + addRow.height + page.sp(8)
         width: left.width
         height: left.height - y
       }
@@ -319,7 +366,7 @@ Item {
             id: fieldRow
             required property var modelData
             required property int index
-            readonly property bool on: page.cardField === index && (keysCatch.activeFocus || field.activeFocus)
+            readonly property bool on: page.cardField === index && (keysCatch.activeFocus || (field.activeFocus && (card.editKind === "when" || card.editKind === "due")))
             readonly property bool hot: on || (rowArea.containsMouse && page.handOn)
             readonly property bool edited: card.editing && ((card.editKind === "due" && modelData.id === "due") || (card.editKind === "when" && modelData.id === "when"))
             width: fieldsCol.width
@@ -403,12 +450,14 @@ Item {
       id: field
       readonly property int rowAt: card.editKind === "due" ? 0 : 1
       visible: card.editing
-      x: card.editKind === "rename" ? head.x + title.x : side.x + side.labelW - page.sp(6)
+      x: card.editKind === "rename" ? head.x + title.x : card.editKind === "under" ? left.x : side.x + side.labelW - page.sp(6)
       y: card.editKind === "rename" ? head.y - page.sp(4)
+        : card.editKind === "under" ? left.y + addRow.y + Math.round((addRow.height - height) / 2)
         : side.y + fieldsCol.y + rowAt * side.rowH + Math.round((side.rowH - height) / 2)
-      width: card.editKind === "rename" ? head.width - title.x - leave.width - page.sp(12) : side.width - side.labelW
+      width: card.editKind === "rename" ? head.width - title.x - leave.width - page.sp(12)
+        : card.editKind === "under" ? left.width : side.width - side.labelW
       z: 2
-      placeholderText: card.editKind === "rename" ? "its words" : ""
+      placeholderText: card.editKind === "rename" ? "its words" : card.editKind === "under" ? "a line under it, in its note" : ""
       font.family: page.fontFamily
       font.styleName: page.fontStyle
       font.pixelSize: page.fs(card.editKind === "rename" ? Style.font.body : Style.font.bodySmall)
@@ -441,6 +490,7 @@ Item {
                          [page.keyName("cardAct") + " change", "cardAct"],
                          [page.keyName("dashDone") + " done", "dashDone"],
                          [page.keyName("dashRename") + " rename", "dashRename"],
+                         [page.keyName("cardLine") + " a line", "cardLine"],
                          [page.keyName("cardChat") + " chat", "cardChat"],
                          [page.keyName("dashLine") + " its line", "dashLine"],
                          [page.keyName("marginBack") + " leave", "marginBack"],

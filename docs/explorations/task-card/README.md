@@ -91,16 +91,41 @@ chat. And one consistent place where a task is talked about.
   (`tests/page/run.py`), and `tests/page/shots.py OUT --scene card` draws
   it.
 
-**Not in this slice:**
+## As built (slice 2, the same night)
+
+- **A line of your own under the task** (`N`, or a click on "a line under
+  it"): written into its note after what it already has, one level in, and
+  listed in the card at once. These lines are where Todoist's comments go.
+  Today's note is written through the editor (Ctrl+Z there takes it
+  back); another day's through the same one-line writer the dashboard's
+  other changes use.
+- **Today's chat hands a task to its card.** With one task attached to
+  the message in today's box (the row the dashboard is on, the box under
+  the cursor, or one picked with `@`), `Ctrl+Enter` opens that task's card
+  with the keys in its chat, and what was written is sent there, not in
+  today's chat. The line under the box names the key while it applies.
+  Nothing opens by itself, and no prompt changed: it is the page's own
+  doing. What today's chat said about the task before is in the card too
+  (`elsewhere`, as since 2026-11-18).
+- **"Longhand Preview"** in the app launcher on xmg (the vault's
+  `reference/bin/longhand-preview.sh`): what each machine runs, the newest
+  build on both, or back to the released one.
+
+![a line being written under the task](built-card-line.png)
+
+**Not built yet:**
 
 - A due date on a line bound as a deadline (`^dN`) is not changed from the
   card: its date is the store's too, with rules of its own
   (`docs/tasks.md`). `D` says so and where to change it.
 - Project and "takes" are shown, not changed (`m` is not built).
-- Writing a line under the task from the card; the agent's steps (◇);
-  "what happened".
-- The card from a task's line in the note (`Ctrl+Enter` there still
-  answers in the margin), and the hand-off from today's chat.
+- The agent's steps (◇) and "what happened".
+- The card from a task's line in the note: `Ctrl+Enter` there still
+  answers in the margin. It needs the card to open over the note (it
+  opens over the dashboard now), and a decision on what becomes of the
+  margin's answer to a box.
+- The agent saying by itself, in today's chat, that a question belongs in
+  a task's card: that changes its prompt, so it goes through the evals.
 - The larger and smaller sizes: one size for now.
 
 ## Files

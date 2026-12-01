@@ -1137,7 +1137,8 @@ BorderSurface {
             [page.keyName("chatSend") + " sends", "chatSend"], [page.keyName("chatAnswer") + " more", "chatAnswer"], [page.keyName("keys") + " keys", "keys"]]
         : page.paper.room ? [chip, [page.keyName("chatSend") + " sends", "chatSend"], ["^ mark", "paperMark"], ["@ paper", "mention"], flip,
             [page.keyName("marginBack") + " marks", "marginBack"], [page.keyName("keys") + " keys", "keys"]]
-        : [chip, [page.keyName("chatSend") + " sends", "chatSend"], ["@ attach", "mention"], [page.keyName("chatAnswer") + " reply", "chatAnswer"], flip,
+        : [chip, [page.keyName("chatSend") + " sends", "chatSend"], page.dayCardTask ? [page.keyName("dayToCard") + " its card", "dayToCard"] : null,
+            ["@ attach", "mention"], [page.keyName("chatAnswer") + " reply", "chatAnswer"], flip,
             [page.keyName("keys") + " keys", "keys"]])
       color: page.faint
       font.family: page.fontFamily

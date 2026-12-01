@@ -3349,6 +3349,7 @@ Item {
   function dayKey(event) {
     root.keysSeen(event)
     root.unmarkChip("day", event)
+    if (Sc.hit(event, "dayToCard")) { root.dayToCard(); return true }
     if (root.copyChatSelection(event, dayPane.dayFieldRef)) return true
     if (root.answerSelected(event)) return true
     if (Sc.hit(event, "dayHelpful")) { root.rateDay(-1, "up"); return true }
@@ -9358,8 +9359,127 @@ Item {
     if (Sc.hit(e, "cardNoDue")) { root.noDueCard(t); return true }
     if (Sc.hit(e, "dashPriority")) { root.cardField = 2; root.cyclePriorityFocused(t); return true }
     if (Sc.hit(e, "dashRename")) { root.startDashRename(t); return true }
+    if (Sc.hit(e, "cardLine")) { root.startCardLine(t); return true }
     if (Sc.hit(e, "dashUndo")) { root.untickLast(); return true }
     return false
+  }
+
+  // Today's chat hands a task over to its card (2026-12-01,
+  // docs/explorations/task-card): a task is talked about in its card, so
+  // with one task attached to the message, Ctrl+Enter opens that card with
+  // the keys in its chat and what was written sent there. Nothing opens by
+  // itself. What today's chat said about the task before is in the card
+  // too, merged in by time (`elsewhere`).
+  function taskOfRef(r) {
+    if (!r || r.kind !== "task") return null
+    var ts = root.tasks, i
+    if (r.line !== undefined && !r.hash) {
+      for (i = 0; i < ts.length; i++) if (ts[i].date === r.date && ts[i].line === r.line) return ts[i]
+      return null
+    }
+    var b = root.blockBounds(r.hash)
+    var box = b ? Task.parse(String(b.text).split("\n")[0]) : null
+    if (!box) return null
+    var words = Task.wordsOf(box.text)
+    for (i = 0; i < ts.length; i++) if (ts[i].date === (r.date || svc.noteDate) && Task.wordsOf(ts[i].text) === words) return ts[i]
+    return null
+  }
+  readonly property var dayCardTask: {
+    if (root.noteRoom || root.paper.room) return null
+    var cs = root.dayChips.filter(function (r) { return r.kind === "task" })
+    return cs.length === 1 ? root.taskOfRef(cs[0]) : null
+  }
+  property string cardCarry: ""       // words from today's box, sent in the card once its conversation is read
+  function dayToCard() {
+    var t = root.dayCardTask
+    if (!t) {
+      var n = root.noteRoom || root.paper.room ? 0 : root.dayChips.filter(function (r) { return r.kind === "task" }).length
+      root.showHint(n > 1 ? "more than one task attached: a card is one task's" : "no task attached: @ attaches one, then " + root.keyName("dayToCard") + " opens its card")
+      return
+    }
+    if (t.private) { root.showHint("private: the agent sees nothing of this box"); return }
+    var f = dayPane.dayFieldRef
+    var words = String(f.text || "").trim()
+    f.text = ""
+    root.dayRefs = root.dayRefs.filter(function (r) { return r.kind !== "task" })
+    root.dayAutoHeld = null
+    if (!root.dashOpen) root.toggleDash()
+    root.cardCarry = words
+    root.openTaskTalk(t, true)
+    root.used("card", "from-day")
+  }
+  function sendCardCarry() {
+    if (root.cardCarry === "" || !root.cardOpen) return
+    var words = root.cardCarry
+    root.cardCarry = ""
+    margin.chatFieldRef.text = words
+    if (root.talkCanSend && !root.talking) root.sendTalk()
+  }
+
+  // A line under the task, written from its card into its note (the
+  // person's words live only in markdown, docs/tasks.md): after what the
+  // box already has under it, one level in.
+  function lastDetailLine(lines, at) {
+    var m0 = lines[at].match(Task.QUOTED_RE)
+    var quoted = (m0[2].match(/>/g) || []).length
+    var indent = m0[1].length + m0[3].length - m0[3].replace(/^\s+/, "").length
+    var last = at
+    for (var i = at + 1; i < lines.length; i++) {
+      var m = lines[i].match(Task.QUOTED_RE)
+      var depth = (m[2].match(/>/g) || []).length, rest = m[3]
+      if (rest.trim() === "") { if (depth === quoted || depth === 0) continue; break }
+      if (depth !== quoted) break
+      if (m[1].length + rest.length - rest.replace(/^\s+/, "").length <= indent || Task.HEADING_RE.test(rest.replace(/^\s+/, ""))) break
+      last = i
+    }
+    return last
+  }
+  function underLine(taskLine, words) { return root.leadOf(taskLine) + "  - " + words }
+  function rowOfTask(t) {
+    var tagged = t.anchor > 0 ? Bound.anchors(editor.text)[t.anchor] : null
+    var byTid = t.tid ? editor.rows.filter(function (x) { return x.tid === t.tid }) : []
+    return byTid.length === 1 ? byTid[0] : t.anchor > 0 ? (tagged ? editor.rows[tagged.line] : null) : root.rowByWords(t.text, t.line)
+  }
+  function addUnderTask(t, said) {
+    var words = String(said || "").replace(/\s+/g, " ").trim()
+    if (!t || words === "") return
+    if (t.date !== svc.noteDate) { editFile.add(t, "under", words); cardRefetch.restart(); return }
+    var r = root.rowOfTask(t)
+    if (!r) {
+      root.showHint("“" + Say.taskTitle(t) + "” is not in the note as it was — nothing written")
+      Qt.callLater(root.refreshTasks)
+      return
+    }
+    if (/^\s*>/.test(r.raw)) { root.showHint("inside a quote: write under it in the note · " + root.keyName("dashLine") + " goes there"); return }
+    var rows = editor.rows
+    var last = rows[root.lastDetailLine(rows.map(function (x) { return x.raw }), rows.indexOf(r))]
+    editor.snapshot(true)
+    root.quiet = true
+    editor.insert(last.start + last.raw.length, "\n" + root.underLine(r.raw, words))
+    root.quiet = false
+    Qt.callLater(root.flush)
+    Qt.callLater(root.refreshTasks)
+    cardRefetch.restart()
+  }
+  // What the card lists under the task is the runner's reading of the note:
+  // asked again once the line is written.
+  Timer { id: cardRefetch; interval: 400; onTriggered: if (root.cardOpen) root.fetchTalk() }
+  function startCardLine(t) {
+    if (!t) return
+    root.dashFieldKind = "under"
+    root.dashFieldStart = ""
+    root.dashWhenText = ""
+    root.dashWhenFor = t
+  }
+  function commitCardLine() {
+    var t = root.dashWhenFor
+    var words = root.dashWhenText
+    root.dashWhenFor = null
+    root.dashWhenText = ""
+    if (!t || words.trim() === "") return
+    root.addUnderTask(t, words)
+    root.showHint("written under it, in its note · " + root.keyName("dashLine") + " goes there")
+    root.used("card", "line")
   }
 
   function talkKey(e) {
@@ -10055,6 +10175,7 @@ Item {
   function commitDashWhen() {
     if (root.dashFieldKind === "rename") { root.commitDashRename(); return }
     if (root.dashFieldKind === "due") { root.commitCardDue(); return }
+    if (root.dashFieldKind === "under") { root.commitCardLine(); return }
     if (root.dashFieldKind === "grade") {
       var g = root.dashWhenFor
       var mark = root.dashWhenText.replace(/\s+/g, " ").trim()
@@ -10100,10 +10221,7 @@ Item {
     if (t.date === svc.noteDate) {
       // By its tag when it has one: it survives any change of words or
       // state (a cancelled `[-]` line still holds it).
-      var tagged = t.anchor > 0 ? Bound.anchors(editor.text)[t.anchor] : null
-      var byTid = t.tid ? editor.rows.filter(function (x) { return x.tid === t.tid }) : []
-      var r = byTid.length === 1 ? byTid[0]
-        : t.anchor > 0 ? (tagged ? editor.rows[tagged.line] : null) : root.rowByWords(t.text, t.line)
+      var r = root.rowOfTask(t)
       if (!r) {
         root.showHint("“" + Say.taskTitle(t) + "” is not in the note as it was — nothing changed")
         Qt.callLater(root.refreshTasks)
@@ -12255,6 +12373,13 @@ Item {
         // silently, after the tick had been seen and heard).
         if (at < 0) { missed.push(tk); continue }
         if (mine[k].how === "remove") { lines.splice(at, 1); changed = true; continue }
+        if (mine[k].how === "under") {
+          // A line under the box, after what it has (the card's, 2026-12-01).
+          if (/^\s*>/.test(lines[at])) { missed.push(tk); continue }
+          lines.splice(root.lastDetailLine(lines, at) + 1, 0, root.underLine(lines[at], mine[k].arg))
+          changed = true
+          continue
+        }
         var next = root.applyEdit(lines[at], mine[k].how, mine[k].arg)
         if (next !== lines[at]) { lines[at] = next; changed = true }
       }
@@ -12915,6 +13040,7 @@ Item {
               else { root.talkCardFocus = -1; margin.chatFieldRef.forceActiveFocus() }
             }
             if (!root.talking) root.pendingTalk = null
+            if (root.cardCarry !== "") Qt.callLater(root.sendCardCarry)
           }
         } catch (e) {}
         if (root.talkFetchAgain) { root.talkFetchAgain = false; Qt.callLater(root.fetchTalk) }

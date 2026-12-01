@@ -338,6 +338,8 @@ var actions = [
   { id: "cardAct", group: "dash", places: ["card"], does: "Change the field the keys are on", keys: ["Enter"] },
   { id: "cardDue", group: "dash", places: ["card"], does: "Due: the day it is owed (📅)", keys: ["D"] },
   { id: "cardNoDue", group: "dash", places: ["card"], does: "Take its due date off", keys: ["Shift+D"] },
+  { id: "cardLine", group: "dash", places: ["card"], does: "Write a line under the task, in its note", keys: ["N"] },
+  { id: "dayToCard", group: "dash", places: ["chat"], does: "In today's chat, one task attached: its card, what you wrote sent there", keys: ["Ctrl+Enter"] },
   // Its section found among its course's, the PDF named after it; the
   // deadline stays open — handing it in is the person's (plan.md item 13).
   { id: "dashExport", group: "dash", places: ["dash"], does: "Export its section as a PDF, named after it (it stays open)", keys: ["Ctrl+Shift+E"] },
