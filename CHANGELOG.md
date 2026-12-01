@@ -6,26 +6,28 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## Unreleased
 
+## v0.2.3 — 2026-12-01
+
+- The page is wider: a line holds 80 characters, not 72. Its scroll bar
+  is at the window's edge, not against the words, and the wheel scrolls
+  the note from the empty space beside it too.
+- Settings → Theme shows a note in the theme you are on, beside the list:
+  its headings, ticks, links, a late date and a private block, at the
+  size you read them. Tab shows it in the theme's other mode, light or
+  dark, without changing your system's.
+- Backspace at the start of the chat box lets go of the last chip: in an
+  empty box at once, with words after the cursor on the second press
+  (the first marks it). It is in the keys sheet too.
+- The line under the chat box says less as you learn it: each key is
+  named until you have used it three times, then only "keys" is left,
+  the way to all of them.
 - A few versions behind, "what's new" shows what is new in each one you
   are missing, newest first, not only the newest's.
 - "Look now" that finds a newer version shows that version's notes and
   the update, instead of the notes of the one you already have.
 - A long hint under the mouse wraps instead of running off the window.
-- The line under the chat box says less as you learn it: each key is
-  named until you have used it three times, then only "keys" is left,
-  the way to all of them.
-- Backspace at the start of the chat box lets go of the last chip: in an
-  empty box at once, with words after the cursor on the second press
-  (the first marks it). It is in the keys sheet too.
 - In a note's own chat, Backspace no longer lets go of a chip that is not
   shown.
-- Settings → Theme shows a note in the theme you are on, beside the list:
-  its headings, ticks, links, a late date and a private block, at the
-  size you read them. Tab shows it in the theme's other mode, light or
-  dark, without changing your system's.
-- The page is wider: a line holds 80 characters, not 72. Its scroll bar
-  is at the window's edge, not against the words, and the wheel scrolls
-  the note from the empty space beside it too.
 
 ## v0.2.2 — 2026-11-30
 
