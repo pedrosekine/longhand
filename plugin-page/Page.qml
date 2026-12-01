@@ -1016,7 +1016,10 @@ Item {
   }
   readonly property string exportTarget: root.exportPlace.path
   readonly property bool exportReplaces: root.exportPlace.replaces
-  onNoteRelChanged: if (root.exportOpen && root.noteRel !== root.exportFor) root.closeExport()
+  onNoteRelChanged: {
+    if (root.exportOpen && root.noteRel !== root.exportFor) root.closeExport()
+    root.noteRelMoved()
+  }
 
   function openExport() {
     if (!svc.ready || root.pdfShown || root.noteRel === "" || root.pageOutside || root.problem !== "") { root.showHint("nothing here to export"); return }
@@ -1802,7 +1805,7 @@ Item {
     }
     // A note from Files the agent may see: the note itself (2026-12-01: it
     // has no chat of its own any more).
-    if (root.centerView === "note" && !root.dayNote && !root.pdfShown && root.noteAskable)
+    if (root.centerView === "note" && !root.dayNote && !root.pdfShown && root.noteShared)
       return { file: root.noteRel, kind: "note", head: root.fileName(root.noteRel), auto: true }
     if (root.centerView !== "note" || !root.dayNote || root.currentHash === "" || !root.agentOn) return null
     // The block under the cursor, whatever it is (the student's call,
@@ -1918,10 +1921,11 @@ Item {
   }
   onRefFilesChanged: if (root.dayMention) Qt.callLater(function () { root.updateDayMention(!!root.dayMention && !!root.dayMention.margin) })
   function loadRefFiles() {
-    if (refFilesProc.running) return
+    if (refFilesProc.running) { refFilesAgain.restart(); return }
     refFilesProc.command = [svc.runner, "conversation", "--files"]
     refFilesProc.running = true
   }
+  Timer { id: refFilesAgain; interval: 400; onTriggered: root.loadRefFiles() }
   onWorkingChanged: if (!root.working && root.convoShown) root.loadConvoView()
   function loadConvoView() {
     if (convoViewProc.running) return
@@ -2502,13 +2506,21 @@ Item {
   readonly property string noteRel: svc.filePath !== "" ? svc.filePath
     : svc.noteDate !== "" && svc.configured ? String(svc.config.daily.dir).replace(/^\/+|\/+$/g, "") + "/" + svc.noteDate + ".md" : ""
   // Since 2026-12-01 a note has no chat of its own: it is a chip in the
-  // one chat. One the agent may see, from Files (as `conversation --files`
-  // lists it, once read), or a day before the horizon when Settings allows
-  // it; a private note never ("no agentic access").
+  // one chat, attached on purpose — any note from Files (asking is the
+  // consent, as its own chat was), a day before the horizon when Settings
+  // allows it; a private note never ("no agentic access").
   readonly property bool noteAskable: root.paper.shown ? root.paper.askable
     : svc.ready && root.noteRel !== "" && !root.pageOutside && !svc.notePrivate
-      && (!root.dayNote ? root.refFiles.length === 0 || root.refNames[root.noteRel] !== undefined
-                        : root.beforeHorizon && root.horizonAttach)
+      && (!root.dayNote || (root.beforeHorizon && root.horizonAttach))
+  // …and the chip that follows the cursor only for a note the agent may see
+  // anyway (`conversation --files` lists it).
+  readonly property bool noteShared: !root.dayNote && root.noteAskable && root.refFilesFor === root.noteRel
+    && root.refNames[root.noteRel] !== undefined
+  // The list is read again when a note from Files opens: a note made since
+  // it was read is not in it.
+  property string refFilesWant: ""
+  property string refFilesFor: ""
+  function noteRelMoved() { if (!root.dayNote && root.noteRel !== "" && svc.configured) { root.refFilesWant = root.noteRel; root.loadRefFiles() } }
   readonly property bool horizonAttach: !root.horizonData || root.horizonData.attach !== false
   // A note written outside the vault (a project's page): read, never asked
   // about or exported — it is gathered from notes that are.
@@ -12676,7 +12688,7 @@ Item {
   Process {
     id: refFilesProc
     stdout: StdioCollector {
-      onStreamFinished: { try { root.refFiles = JSON.parse(text).files || [] } catch (e) {} }
+      onStreamFinished: { try { root.refFiles = JSON.parse(text).files || []; root.refFilesFor = root.refFilesWant } catch (e) {} }
     }
   }
 

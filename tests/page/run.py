@@ -20,6 +20,7 @@ vault, state and logs to read after a failure.
 """
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 import pathlib
@@ -4977,25 +4978,21 @@ def checks() -> int:
               f"…one cancelled yesterday is gone from it, and kept in the store ({deadline_rows()}, {p.deadline(yid)})")
         p.call("dash")
 
-        # A past day's conversation is read, not talked in (docs/plan.md,
-        # 0): the pane follows the note to yesterday, its turns shown, its
-        # box read-only, and nothing sent from it.
+        # Beside a past day's note the pane is the one chat, today's
+        # (2026-12-01): a past day has no chat of its own; its turns are
+        # above today's, a scroll up, and the box takes words.
         (p.vault / "agents" / "longhand" / "daily").mkdir(parents=True, exist_ok=True)
         (p.vault / "agents" / "longhand" / "daily" / f"{YDAY}.json").write_text(json.dumps(
             {"date": YDAY, "blocks": {}, "day": {"turns": [{"role": "student", "text": "what was yesterday for?"},
                                                          {"role": "agent", "text": "the outline"}]}}))
+        today_turns = json.loads(p.call("dayTurns"))
         p.call("openDay", YDAY)
         p.wait(lambda: "yesterday's words" in p.call("text"))
         p.call("pageKey", KEY_3, CTRL)
-        check(p.wait(lambda: p.call("dayShown") == "true" and json.loads(p.call("dayTurns")) == ["student: what was yesterday for?", "agent: the outline"]),
-              f"yesterday's note: the agent's pane shows yesterday's conversation ({p.call('dayTurns')})")
-        check(p.call("dayReadOnly") == "true", "…its box read-only")
-        sent = p.calls.read_text().count("start day")
-        p.call("dayType", "can I still ask?")
-        p.call("dayKey", KEY_RETURN, 0)
-        time.sleep(1)
-        check(p.calls.read_text().count("start day") == sent and len(json.loads(p.call("dayTurns"))) == 2,
-              f"…and Enter there sends nothing ({p.call('dayTurns')})")
+        check(p.wait(lambda: p.call("dayShown") == "true" and json.loads(p.call("dayTurns")) == today_turns
+                     and "student: what was yesterday for?" not in json.loads(p.call("dayTurns"))),
+              f"yesterday's note: the agent's pane is the one chat, today's ({p.call('dayTurns')[:120]})")
+        check(p.call("dayReadOnly") == "false", "…its box takes words")
         p.call("dayType", "")
         p.call("openDay", TODAY)
         check(p.wait(lambda: p.call("dayReadOnly") == "false"), "back on today's note, the box takes words again")
@@ -5280,8 +5277,9 @@ def checks() -> int:
         p.call("blipReset")
         p.call("pageKey", KEY_RETURN, CTRL | SHIFT)
         chips = lambda: json.loads(p.call("dayChips"))  # noqa: E731
-        check(p.wait(lambda: nt()["shown"] and not nt()["room"] and any(c.get("file") == rel and c.get("auto") for c in chips())),
-              f"Ctrl+Shift+Enter in a file: the one chat, the note attached by itself ({nt()}, {chips()})")
+        check(p.wait(lambda: nt()["shown"] and not nt()["room"]) and not any(c.get("file") == rel and c.get("auto") for c in chips()),
+              f"Ctrl+Shift+Enter in a file: the one chat; a note in a folder the agent does not search is attached "
+              f"only on purpose, never by itself ({nt()}, {chips()})")
         # A note marked private has no chat and is never attached.
         (course / "Mine.md").write_text("---\nagent: false\n---\nOnly mine.\n")
         p.call("dayKey", KEY_ESC, 0)
@@ -5785,11 +5783,12 @@ def checks() -> int:
               and p.wait(lambda: pn()["shown"] and not pn()["room"] and pn()["words"] == "about the day", 3),
               f"…in the day's chat, a paper opened: still the day's ({pn()})")
         p.call("dayType", "")
-        # Notes: a note from Files, its own chat; a note marked private and a
-        # day, the day's chat. Closing the paper is a move too.
+        # Notes: a note from Files, a note marked private and a day, the one
+        # chat (a note has no chat of its own since 2026-12-01). Closing the
+        # paper is a move too.
         p.call("openFile", "Studies/Course A/Session 1.md", "false")
-        check(p.wait(lambda: pn()["room"] and pn()["about"] == "Studies/Course A/Session 1.md" and pn()["shown"]),
-              f"open, a note from Files opened: the note's chat ({pn()})")
+        check(p.wait(lambda: not pn()["room"] and pn()["note"] == "Studies/Course A/Session 1.md" and pn()["fits"] == "day" and pn()["shown"]),
+              f"open, a note from Files opened: the one chat ({pn()})")
         p.call("openFile", "Studies/Course A/Locked.md", "false")
         check(p.wait(lambda: pn()["note"] == "Studies/Course A/Locked.md" and pn()["fits"] == "day" and pn()["shown"] and not pn()["room"]),
               f"…a note marked private: the day's ({pn()})")

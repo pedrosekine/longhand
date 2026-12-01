@@ -898,7 +898,10 @@ about what kind of information I am offered."
     the default) or "never" (no access, as a private note). The page's
     `@`, the runner's `resolve_refs` and `file_ref` all read it; local
     code enforces it, not the prompt.
-- Any other note from Files is a chip in the one chat.
+- Any other note from Files is a chip in the one chat: attached by itself
+  while open when the agent may see it anyway (a folder switched on), and
+  on purpose from any folder ("chat about this note", `Ctrl+Enter` in it),
+  asking being the consent as its own chat's was.
 - Each place's store stays (the student's choice, 2026-11-18): what
   changes is the screens.
 

@@ -4682,7 +4682,7 @@ def shown_name(vault: Path, rel: str) -> tuple[str, str]:
     return namelib.note(head, rel, b), ""
 
 
-def file_ref(cfg: dict, paths: Paths, rel: str) -> dict | None:
+def file_ref(cfg: dict, paths: Paths, rel: str, chosen: bool = False) -> dict | None:
     """A note or a paper pointed at with `@` in the day's chat (One
     conversation, slice 2): only one the agent may see anyway — switched on
     in Settings, not never-shared, not marked private; a day before the
@@ -4698,7 +4698,7 @@ def file_ref(cfg: dict, paths: Paths, rel: str) -> dict | None:
     if root not in f.parents or not f.is_file() or f.suffix.lower() not in (".md", ".pdf"):
         return None
     rel = f.relative_to(root).as_posix()
-    if not note_shared(cfg, paths, rel) and not early_day(cfg, paths, rel):
+    if not note_shared(cfg, paths, rel) and not (chosen and chosen_file(cfg, paths, rel)):
         return None
     kind = "paper" if f.suffix.lower() == ".pdf" else "note"
     s = f"{kind}:{rel}"
@@ -4711,6 +4711,26 @@ def file_ref(cfg: dict, paths: Paths, rel: str) -> dict | None:
                             for i, b in enumerate(shown))
         out["text"] = text[:REF_NOTE_MAX] + ("\n\n[…cut here: ask to read it whole]" if len(text) > REF_NOTE_MAX else "")
     return out
+
+
+def chosen_file(cfg: dict, paths: Paths, rel: str) -> bool:
+    """A note or a paper attached on purpose (a chip the student chose, not
+    the one that followed the cursor), which the agent would not otherwise
+    see: in a folder switched off, or a day before the horizon. Asking is
+    the consent (docs/files.md, 2026-10-27), as a note's own chat was; never
+    a private note, a never-shared file, or a day before the horizon when
+    Settings says never (2026-12-01)."""
+    # A paper keeps its own rule: in a folder switched off it is kept from
+    # the agent, as its chat refuses it (paper_state).
+    if searchlib._never(rel) or Path(rel).suffix.lower() != ".md":
+        return False
+    if horizon_hide(cfg)(rel):
+        return early_day(cfg, paths, rel)
+    p = paths.vault / rel
+    try:
+        return p.is_file() and not note_is_private(blocklib.split(p.read_text(errors="replace")))
+    except OSError:
+        return False
 
 
 def early_day(cfg: dict, paths: Paths, rel: str) -> bool:
@@ -4788,7 +4808,7 @@ def resolve_refs(cfg: dict, today: str, asked: list[dict], cache: dict | None = 
     out, gone, seen = [], 0, set()
     for r in [r for r in asked if isinstance(r, dict)][:REFS_MAX]:
         if r.get("file"):
-            fr = file_ref(cfg, Paths(cfg, stamp_date(cfg, today) or dt.date.today()), r["file"])
+            fr = file_ref(cfg, Paths(cfg, stamp_date(cfg, today) or dt.date.today()), r["file"], chosen=not r.get("auto"))
             if fr is None:
                 gone += 1
             elif ("file", fr["file"]) not in seen:

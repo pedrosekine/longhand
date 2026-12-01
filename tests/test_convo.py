@@ -417,6 +417,16 @@ def runner(tmp: pathlib.Path) -> None:
         m = m["stdin"] or m["argv"][-1]
         check("OLD-DAY" not in m and "cannot be shown to you" in m, f"…and then it is never given, only counted ({text})")
     (cfgdir / "longhand" / "settings.json").unlink()
+    # A note in a folder switched off: attached on purpose it is seen
+    # (asking is the consent), never by the chip that followed the cursor.
+    (vault / "human" / "Personal").mkdir(parents=True, exist_ok=True)
+    (vault / "human" / "Personal" / "ideas.md").write_text("# Ideas\n\nOFF-FOLDER thought.\n")
+    m = asked([{"file": "human/Personal/ideas.md"}], "this one?")
+    check("OFF-FOLDER" in (m["stdin"] or m["argv"][-1]), "a note in a folder switched off, attached on purpose, is given")
+    m = asked([{"file": "human/Personal/ideas.md", "auto": True}], "and by itself?")
+    check("OFF-FOLDER" not in (m["stdin"] or m["argv"][-1]), "…never by the chip that followed the cursor")
+    m = asked([{"file": "human/Studies/closed.md"}], "the private one, on purpose?")
+    check("Something of my own" not in (m["stdin"] or m["argv"][-1]), "…and a private note never, on purpose or not")
     r = agent("note", "--file", "human/Studies/closed.md", "--message", "what is in it?", ok=False)
     check(r.returncode != 0 and "private" in (r.stderr + r.stdout),
           f"a private note has no chat: the runner refuses it ({(r.stderr + r.stdout).strip()[:80]})")
