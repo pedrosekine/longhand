@@ -181,6 +181,44 @@ the agent's folder is today (read only), and every version is kept
 ![a document read in the card](built-card-document.png)
 ![an earlier version of it](built-card-version.png)
 
+## The review pass (2026-12-01, night)
+
+The student asked for the work to be reviewed and polished without being
+asked again. A second reader went through the branch for defects; fifteen
+were found and fixed, each with a test where one could hold it:
+
+- **Words carried from today's chat** go only into the card they were
+  meant for, and come back to today's box when that card is left before
+  they are sent (they could be sent later, unasked, in another task's).
+- **The card is over everything.** A key that takes the keys elsewhere
+  (`Ctrl+1`, `Ctrl+2`, `Ctrl+3`, `Ctrl+O`, back and forward, What's new)
+  leaves the card first; they went to rows under the dark, where Space
+  ticked one unseen. Esc and Enter end an open field wherever the keys
+  are; coming back from the keys sheet puts them on the card.
+- **A card stays its task's when it is ticked**, with its documents and
+  its chat (it went empty).
+- **A line under the task** says "written" only when it was, keeps the
+  words in the field when it was not, and is indented as the note is
+  (tabs where the note uses tabs).
+- **A link** is followed only when it leads somewhere: the card is not
+  left for "no such note".
+- **The card names its task to the runner** (`chat --card <id>`): a box
+  under a bullet, or the second box of a block, has its own shelf.
+- **The agent can read its own documents** when they are too long to
+  travel with every message.
+- **The shelf:** names alike but for their case are one document (a Mac's
+  disk holds them as one file); a name Windows keeps for itself is not
+  used; other line ends are not "changed by hand"; a file the sync set
+  aside is not a document; a damaged log is versions without their facts,
+  never a card that will not open.
+- Smaller: the title follows a rename at once; a document's headings are
+  drawn two steps smaller; Backspace takes a document off the shelf where
+  there is no Del; two files of one name are linked with their folder.
+
+Known and left: two machines changing one document while both are
+offline give two files with one version number, and the sync keeps one
+aside (nothing is lost, the second is not listed).
+
 **Not built yet:**
 
 - A due date on a line bound as a deadline (`^dN`) is not changed from the

@@ -907,6 +907,7 @@ ShellRoot {
         width: c.width, height: c.height, chatFocus: m.chatFieldRef.activeFocus, dayShown: page.dayShown })
     }
     function cardKey(key: int, mods: int): bool { return page.cardKey({ key: key, text: "", modifiers: mods }) }
+    function cardKeys(): void { page.taskCardItem.keysRef.forceActiveFocus() }
     function cardType(text: string): void { page.taskCardItem.fieldRef.text = text; page.commitDashWhen() }
     function cardFieldText(text: string): void { page.taskCardItem.fieldRef.text = text }
     function cardShelf(): string {

@@ -2224,6 +2224,25 @@ def shelf_make(cfg: dict, asked: list, tid: str, project: str, title: str, why: 
     return made, refused
 
 
+def card_box(block: dict, tid: str | None) -> dict | None:
+    """The box a card is about, in its block: the one with the card's id,
+    else the block's first box."""
+    boxes = [b for b in (tasklib.parse(l) for l in (block.get("text") or "").split("\n")) if b]
+    want = re.sub(r"[^a-z0-9]", "", str(tid or "").lower())
+    return next((b for b in boxes if want and b.get("tid") == want), None) or (boxes[0] if boxes else None)
+
+
+def shelf_text(cfg: dict, asked: str) -> dict | None:
+    """A document of a shelf asked for in `read`, by its path: the agent's
+    own writing, read whatever the folder switches say (its folder is
+    never one of them). None when the path is no shelf's."""
+    try:
+        folder, title = shelflib.locate(agent_folder(cfg), Path(cfg["vault"]), asked)
+        return {"path": asked, "complete": True, "text": shelflib.read(folder, title)}
+    except (shelflib.Refused, OSError):
+        return None
+
+
 def cmd_shelf(cfg: dict, args) -> int:
     """A document on a task's shelf, for the card: its words (now, or as a
     version had them), back to a version, or off the shelf. Named by its
@@ -2244,7 +2263,7 @@ def cmd_shelf(cfg: dict, args) -> int:
     return 0
 
 
-def series_of(cfg: dict, task: dict) -> dict | None:
+def series_of(cfg: dict, task: dict, rows: list[dict] | None = None) -> dict | None:
     """The series a task is one of (shelf.py): its name, and the other
     tasks of it the agent may see, newest first, each with the lines under
     it that hold a link — what an earlier one was given, a later one finds."""
@@ -2252,7 +2271,7 @@ def series_of(cfg: dict, task: dict) -> dict | None:
     if not key:
         return None
     others = []
-    for b in outcomes(cfg, days=3650, visible_only=True):
+    for b in (rows if rows is not None else outcomes(cfg, days=3650, visible_only=True)):
         if b is task or (b["date"] == task.get("date") and b["line"] == task.get("line")):
             continue
         if shelflib.series_key(b.get("project") or "", b.get("title") or "") != key:
@@ -2346,10 +2365,16 @@ def cmd_chat(cfg: dict, args) -> int:
         pointed += [""] + props_lines
     # In a task's card (`--card`): its shelf, and how a document is made
     # there. Only a box with its lasting id has a card.
-    box = tasklib.parse((about or {}).get("text", "").split("\n")[0]) if about else None
-    card = bool(getattr(args, "card", False)) and bool(box and box.get("tid"))
+    # `--card <id>` names the task: a block may begin with a line that is no
+    # box (a bullet the box hangs from, a callout's head) or hold several
+    # boxes, and the card is one of them.
+    box = card_box(about, getattr(args, "card", None)) if about else None
+    card = getattr(args, "card", None) is not None and bool(box and box.get("tid"))
     card_tag = (box.get("project") if box else "") or tag
-    card_shelf = shelf_of(cfg, box["tid"], card_tag, box.get("title") or "") if card else None
+    try:
+        card_shelf = shelf_of(cfg, box["tid"], card_tag, box.get("title") or "") if card else None
+    except (OSError, ValueError):
+        card_shelf = {"task": [], "series": [], "name": shelflib.series_stem(box.get("title") or "")}
     card_parts = shelflib.payload_lines(card_shelf["task"], card_shelf["series"], Path(cfg["vault"]), card_shelf["name"]) \
         if card else []
     if card:
@@ -4620,7 +4645,11 @@ def cmd_thread(cfg: dict, args) -> int:
     """A task's one conversation, for the dashboard: the margin's turns
     about its box and the planner's, merged by time, and where a message
     about the task itself goes (the margin's `chat`, on its block)."""
-    tasks = plan_tasks(cfg)
+    # Every box the agent may see, read once: the open ones are the tasks,
+    # and a card stays its task's when it is ticked (2026-12-01: a task
+    # finished in its card left the card empty, its documents out of reach).
+    rows = outcomes(cfg, days=3650, visible_only=True)
+    tasks = lifespan.apply([r for r in rows if not r["done"] and not r["cancelled"]], SILENCE)
     ledger = planlib.load_ledger(PROPOSALS)
     item = None
     if args.id >= 0:
@@ -4631,6 +4660,9 @@ def cmd_thread(cfg: dict, args) -> int:
     else:
         key = planlib.root_key(args.key, tasks)
     task = next((t for t in tasks if t["key"] == key), None)
+    if task is None and args.id < 0:
+        closed = next((r for r in rows if (r["done"] or r["cancelled"]) and key in lifespan.keys_of(r)), None)
+        task = dict(closed, key=key) if closed else None
     title = (task or {}).get("title") or planlib.task_thread(ledger, key, tasks).get("title") or (item or {}).get("title", "") \
         or (item or {}).get("question", "")
     margin, chat, details = [], None, []
@@ -4650,8 +4682,8 @@ def cmd_thread(cfg: dict, args) -> int:
     if task and found:
         try:
             shelf = shelf_of(cfg, task.get("tid") or "", task.get("project") or "", task.get("title") or "")
-            series = series_of(cfg, task)
-        except OSError:
+            series = series_of(cfg, task, rows)
+        except (OSError, ValueError):
             pass
     turns = merged_turns(margin, planlib.task_thread(ledger, key, tasks)["turns"])
     print(json.dumps({"thread": key, "title": title, "chat": chat, "details": details, "shelf": shelf, "series": series,
@@ -5812,7 +5844,8 @@ def day_fetch(cfg: dict, paths: Paths, tag: str, reply: dict, paper: dict | None
             if paper and asked == paper["rel"]:
                 r = paper_whole(paper)
             else:
-                r = searchlib.read(paths.vault, on, asked, SEARCH_TEXT, horizon_hide(cfg))
+                # A document it made on a task's shelf: its own, read whole.
+                r = shelf_text(cfg, asked) or searchlib.read(paths.vault, on, asked, SEARCH_TEXT, horizon_hide(cfg))
             if r.get("error"):
                 parts += [f"## {q['file']}", "", f"(not read: {r['error']})", ""]
                 continue
@@ -7473,7 +7506,8 @@ def main(argv: list[str]) -> int:
     p.add_argument("--message", required=True)
     p.add_argument("--refs", default="", help='what else the message points at, JSON, as `day --refs`')
     p.add_argument("--date", default="")
-    p.add_argument("--card", action="store_true", help="said in the task's card: documents may be made there (shelf.py)")
+    p.add_argument("--card", nargs="?", const="", default=None, metavar="ID",
+                   help="said in a task's card (its lasting id): documents may be made there (shelf.py)")
     p = sub.add_parser("shelf", help="a document on a task's shelf: its words, back to a version, off the shelf")
     p.add_argument("act", choices=("read", "restore", "remove"))
     p.add_argument("--rel", required=True, help="its path in the vault (a task's shelf only)")

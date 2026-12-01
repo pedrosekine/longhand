@@ -49,6 +49,7 @@ import json
 import os
 import re
 import tempfile
+import unicodedata
 from pathlib import Path
 
 FOLDER = "tasks"            # under the agent's folder
@@ -115,7 +116,38 @@ def clean_title(title: str) -> str:
     t = re.sub(r"\s+", " ", t).strip(" .-")
     if t.lower().endswith(".md"):
         t = t[:-3].strip(" .-")
-    return t[:TITLE_MAX].strip(" .-")
+    t = t[:TITLE_MAX].strip(" .-")
+    # A name Windows keeps for itself (the folder syncs to one): not that name.
+    if re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?", t):
+        t += " (document)"
+    return t
+
+
+def _fold(name: str) -> str:
+    return unicodedata.normalize("NFC", name).casefold()
+
+
+def spelling(folder: Path, title: str) -> str:
+    """A document's name as this shelf already spells it. Names alike but
+    for their case, or for how an accent is written, are one document: a
+    Mac's disk holds them as one file, and two here would be a conflict
+    there, one file with its history under the other's name."""
+    want = _fold(title)
+    for base, cut in ((folder, 3), (folder / HISTORY, 0)):
+        try:
+            names = sorted(os.listdir(base))
+        except OSError:
+            continue
+        for n in names:
+            if cut and (not n.endswith(".md") or CONFLICT in n):
+                continue
+            have = n[:-cut] if cut else n
+            if _fold(have) == want:
+                return have
+    return title
+
+
+CONFLICT = ".sync-conflict-"     # a file Syncthing set aside: never a document of its own
 
 
 # ----------------------------------------------------------------- history
@@ -164,17 +196,26 @@ def versions(folder: Path, title: str) -> list[dict]:
         try:
             rec = json.loads(line)
             known[int(rec["n"])] = rec
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, AttributeError):
             continue
     out = []
     for n in _numbers(folder, title):
-        rec = known.get(n) or {}
+        rec = known.get(n) if isinstance(known.get(n), dict) else {}
         f = _hist(folder, title) / f"{n:04d}.md"
-        at = rec.get("at") or dt.datetime.fromtimestamp(f.stat().st_mtime).isoformat(timespec="seconds")
+        try:
+            at = rec.get("at") or dt.datetime.fromtimestamp(f.stat().st_mtime).isoformat(timespec="seconds")
+        except OSError:
+            at = ""
         out.append({"n": n, "at": str(at), "who": str(rec.get("who") or ""), "why": str(rec.get("why") or ""),
-                    "added": int(rec.get("added") or 0), "removed": int(rec.get("removed") or 0),
-                    "from": int(rec.get("from") or 0)})
+                    "added": _int(rec.get("added")), "removed": _int(rec.get("removed")), "from": _int(rec.get("from"))})
     return out
+
+
+def _int(v) -> int:
+    try:
+        return max(0, int(v or 0))
+    except (ValueError, TypeError):
+        return 0
 
 
 def _changed(before: str, after: str) -> tuple[int, int]:
@@ -213,8 +254,10 @@ def _adopt(folder: Path, title: str, at: str) -> None:
     if now is None:
         return
     nums = _numbers(folder, title)
-    if not nums or _read(_hist(folder, title) / f"{nums[-1]:04d}.md") != now:
-        _keep(folder, title, now, "you", "changed by hand", at)
+    # Its words, not its line ends: saved elsewhere with CRLF, or without
+    # its last line end, it is the same document.
+    if not nums or _norm(_read(_hist(folder, title) / f"{nums[-1]:04d}.md") or "") != _norm(now):
+        _keep(folder, title, _norm(now), "you", "changed by hand", at)
 
 
 def _norm(text: str) -> str:
@@ -230,6 +273,7 @@ def write(folder: Path, title: str, text: str, who: str = "agent", why: str = ""
     title = clean_title(title)
     if not title:
         raise Refused("a document needs a name")
+    title = spelling(folder, title)
     text = _norm(text)
     if not text.strip():
         raise Refused(f"“{title}” has no words")
@@ -247,8 +291,8 @@ def write(folder: Path, title: str, text: str, who: str = "agent", why: str = ""
 
 
 def read(folder: Path, title: str, n: int = 0) -> str:
-    """A document's words: as it is now, or as version `n` had it."""
-    title = clean_title(title)
+    """A document's words: as it is now, or as version `n` had it. `title`
+    is the file's own name on the shelf (`locate`, `docs`)."""
     if n:
         text = _read(_hist(folder, title) / f"{int(n):04d}.md")
         if text is None:
@@ -262,7 +306,6 @@ def read(folder: Path, title: str, n: int = 0) -> str:
 
 def restore(folder: Path, title: str, n: int, at: str = "") -> dict:
     """Back to version `n`, as a new version: nothing after it is lost."""
-    title = clean_title(title)
     text = read(folder, title, n)
     at = at or dt.datetime.now().isoformat(timespec="seconds")
     _adopt(folder, title, at)
@@ -277,7 +320,6 @@ def restore(folder: Path, title: str, n: int, at: str = "") -> dict:
 def remove(folder: Path, title: str, at: str = "") -> bool:
     """Off the shelf: the file goes, every version stays (a document made
     again under its name carries on from them)."""
-    title = clean_title(title)
     f = folder / f"{title}.md"
     if not f.is_file():
         return False
@@ -294,12 +336,14 @@ def docs(folder: Path | None, vault: Path, scope: str) -> list[dict]:
         return []
     out = []
     for f in sorted(folder.glob("*.md")):
+        if CONFLICT in f.name:
+            continue
         title = f.name[:-3]
         vs = versions(folder, title)
         text = _read(f) or ""
         last = vs[-1] if vs else {"n": 0, "at": "", "who": "", "why": "", "added": 0, "removed": 0}
         # Changed by hand since the newest version: said, kept at the next write.
-        hand = bool(vs) and _read(_hist(folder, title) / f"{vs[-1]['n']:04d}.md") != text
+        hand = bool(vs) and _norm(_read(_hist(folder, title) / f"{vs[-1]['n']:04d}.md") or "") != _norm(text)
         try:
             rel = f.relative_to(vault).as_posix()
         except ValueError:
@@ -354,8 +398,9 @@ def payload_lines(task_docs: list[dict], series_docs: list[dict], vault: Path, s
         out += [f"## “{d['title']}” ({where}, version {d['n']}, {d['lines']} lines"
                 + (", changed by the student by hand" if d.get("hand") else "") + ")", ""]
         if len(text) <= min(SHOWN_EACH, left):
-            out += ["````", text.rstrip("\n"), "````", ""]
+            fence = "`" * max(4, max((len(m) for m in re.findall(r"`+", text)), default=0) + 1)
+            out += [fence, text.rstrip("\n"), fence, ""]
             left -= len(text)
         else:
-            out += [f"(too long to show here: read it in `read` as {d['rel']} before changing it)", ""]
+            out += [f"(too long to show here: ask for it in `read`, as {{\"file\": \"{d['rel']}\"}}, before changing it)", ""]
     return out

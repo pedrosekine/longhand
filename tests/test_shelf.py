@@ -52,6 +52,8 @@ if "CHANGE" in said:
                            "text": "# Diary\\n\\n## What happened\\n\\n## Methods\\n\\n## What I learnt\\n"}]
 if "MANY" in said:
     reply["documents"] = [{"title": f"Doc {i}", "text": f"words {i}"} for i in range(4)]
+if "READDOC" in said and "# What you asked for" not in stdin:
+    reply = {"reply": "", "read": [{"file": "agents/longhand/tasks/s-studio-reflective-research-diary/Diary template.md"}], "knowledge": []}
 if "ESCAPE" in said:
     reply["documents"] = [{"title": "../../../Daily/owned", "text": "outside"}]
 print(json.dumps({"type": "text", "sessionID": "ses_shelf", "part": {"type": "text", "text": "```json\\n" + json.dumps(reply) + "\\n```"}}))
@@ -115,6 +117,28 @@ def units(tmp: pathlib.Path) -> None:
             check(False, f"a document with {why} is refused")
         except shelf.Refused:
             check(True, f"a document with {why} is refused")
+    # Names alike but for their case are one document (a Mac's disk holds
+    # them as one file); a name Windows keeps for itself is not used.
+    g = shelf.write(f, "plan", "lower\n", "agent", "", "2026-12-01T10:07:00")
+    check(g["title"] == "Plan" and g["n"] == 7 and sorted(p.name for p in f.glob("*.md")) == ["Plan.md"],
+          f"a name alike but for its case is the same document ({g}, {sorted(p.name for p in f.glob('*.md'))})")
+    check(shelf.clean_title("NUL") == "NUL (document)" and shelf.clean_title("con.md") == "con (document)" and shelf.clean_title("Console") == "Console",
+          "a name Windows keeps for itself is not a document's")
+    # Line ends are not a change by hand; a file Syncthing set aside is not a document.
+    (f / "Plan.md").write_bytes(b"lower\r\n")
+    h = shelf.write(f, "Plan", "lower", "agent", "", "2026-12-01T10:08:00")
+    check(h["same"] and not shelf.docs(f, tmp, "task")[0]["hand"], f"other line ends are the same words: no version ({h})")
+    (f / "Plan.sync-conflict-20261201-101010-ABCDEFG.md").write_text("other machine\n")
+    check([d["title"] for d in shelf.docs(f, tmp, "task")] == ["Plan"], "a file the sync set aside is not listed as a document")
+    # A damaged log is versions without their facts, never an error.
+    (f / ".history" / "Plan" / "log.jsonl").write_text('{"n": 1, "added": "x"}\n[1]\nnot json\n{"n": "7", "why": "kept"}\n')
+    vs = shelf.versions(f, "Plan")
+    check([v["n"] for v in vs] == [1, 2, 3, 4, 5, 6, 7] and vs[0]["added"] == 0 and vs[-1]["why"] == "kept",
+          f"a damaged log gives the versions it can, and no error ({[(v['n'], v['added']) for v in vs][:2]})")
+    # A file put on the shelf by hand is read by its own name, whatever it is.
+    (f / "Week #3 plan.md").write_text("by hand\n")
+    check(shelf.read(*shelf.locate(tmp / "agent", tmp, "agent/tasks/t-abc123/Week #3 plan.md")) == "by hand\n",
+          "a file placed on a shelf by hand is read by the name it has")
     # Only a file straight inside a shelf is reached by its path.
     agent = tmp / "agent"
     ok = shelf.locate(agent, tmp, "agent/tasks/t-abc123/Plan.md")
@@ -185,7 +209,7 @@ def runner(tmp: pathlib.Path) -> None:
           f"…and the turn says it was not ({t['turns'][-1].get('unoffered')})")
 
     # In the card: told how, and what it makes is on the shelf at once.
-    agent("chat", "--hash", h, "--message", "MAKE the template for the SERIES", "--date", day, "--card")
+    agent("chat", "--hash", h, "--message", "MAKE the template for the SERIES", "--date", day, "--card", "k3f9q2")
     told = calls()[-1]
     told = told["stdin"] + told["argv"][-1]
     check("# This task's card: its documents" in told and "“reflective research diary”" in told and "No document yet." in told,
@@ -204,7 +228,7 @@ def runner(tmp: pathlib.Path) -> None:
           f"…and of its series: the earlier one, done, and the line under it that holds a link ({t['series']})")
 
     # Changed: a new version, the shelf's words sent so it could be.
-    agent("chat", "--hash", h, "--message", "CHANGE it for the SERIES: add methods", "--date", day, "--card")
+    agent("chat", "--hash", h, "--message", "CHANGE it for the SERIES: add methods", "--date", day, "--card", "k3f9q2")
     told = calls()[-1]
     told = told["stdin"] + told["argv"][-1]
     check("“Diary template” (the series, version 1" in told and "## What I learnt" in told,
@@ -229,12 +253,35 @@ def runner(tmp: pathlib.Path) -> None:
     check(r.returncode != 0 and "not a document on a task's shelf" in r.stderr, f"a note is not read as a document ({r.stderr.strip()!r})")
 
     # The series' shelf is every one of its tasks'; a task in no series has its own.
-    agent("chat", "--hash", hp, "--message", "MAKE one for the SERIES", "--date", day, "--card")
+    agent("chat", "--hash", hp, "--message", "MAKE one for the SERIES", "--date", day, "--card")       # no id said: the block's first box
     check((tasks / "t-plot01" / "Diary template.md").exists(),
           "a task in no series keeps what is made on its own shelf, whatever the answer said")
     tp = thread("^tplot01")
     check([x["title"] for x in tp["shelf"]["task"]] == ["Diary template"] and tp["shelf"]["series"] == [] and tp["series"] is None,
           f"…and its card is told so ({tp['shelf']}, {tp['series']})")
+
+    # A card's box under a line that is no box (a bullet it hangs from): the
+    # card names it, and what is made is on its shelf, not refused.
+    nested = "- Thesis admin\n  - [ ] Write the abstract ^tnest01\n  - [ ] Another one ^tnest02"
+    with (vault / "Daily" / f"{day}.md").open("a") as fh:
+        fh.write("\n" + nested + "\n")
+    hn = blocks.split(nested)[0]["hash"]
+    agent("chat", "--hash", hn, "--message", "MAKE one", "--date", day, "--card", "nest02")
+    check((tasks / "t-nest02" / "Diary template.md").exists() and not (tasks / "t-nest01").exists(),
+          f"a card's box inside a block is the one the card names ({sorted(p.name for p in tasks.iterdir())})")
+    # Its own documents are read by their path, whatever folders are switched on.
+    before = len(calls())
+    agent("chat", "--hash", h, "--message", "READDOC and tell me what it says", "--date", day, "--card", "k3f9q2")
+    seen = "".join(c["stdin"] + c["argv"][-1] for c in calls()[before:])
+    check("# What you asked for" in seen and "## What happened" in seen.split("# What you asked for")[-1] and "not read" not in seen.split("# What you asked for")[-1],
+          "a document of a shelf asked for in `read` is read, though its folder is not one switched on")
+    # A task ticked keeps its card: its thread, what is under it, its shelf.
+    note_now = (vault / "Daily" / f"{day}.md").read_text()
+    (vault / "Daily" / f"{day}.md").write_text(note_now.replace("- [ ] Book the plotter ^tplot01", f"- [x] Book the plotter ✅ {day} ^tplot01"))
+    done = thread("^tplot01")
+    check([x["title"] for x in done["shelf"]["task"]] == ["Diary template"] and done["chat"] and done["title"] == "Book the plotter",
+          f"a task ticked keeps its card: its shelf and its chat ({done['title']!r}, {done['chat']}, {done['shelf']['task'] and done['shelf']['task'][0]['title']})")
+    (vault / "Daily" / f"{day}.md").write_text(note_now)
 
     # No more than three an answer, and never outside the shelf.
     agent("chat", "--hash", hp, "--message", "MANY", "--date", day, "--card")

@@ -190,8 +190,10 @@ Item {
         if (page.cardKey(event)) event.accepted = true
       }
     }
-    // A click in the card is the keys onto its fields.
-    MouseArea { anchors.fill: parent; onClicked: keysCatch.forceActiveFocus(); onWheel: function (wheel) { wheel.accepted = true } }
+    // A click in the card is the keys onto its fields, or back into the
+    // field that is open (it stays open: Esc ends it).
+    function takeKeys() { if (card.editing) field.forceActiveFocus(); else keysCatch.forceActiveFocus() }
+    MouseArea { anchors.fill: parent; onClicked: win.takeKeys(); onWheel: function (wheel) { wheel.accepted = true } }
 
     // The task: its box, its words, where it was written.
     Item {
@@ -229,7 +231,7 @@ Item {
           enabled: !!card.t
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
-          onClicked: { keysCatch.forceActiveFocus(); page.tickSpaceTask(card.t) }
+          onClicked: { win.takeKeys(); page.tickSpaceTask(card.t) }
           Tip { host: card.page; shown: parent.containsMouse; act: "dashDone"; text: page.tip("Done (again: not done)", "dashDone") }
         }
       }
@@ -242,7 +244,7 @@ Item {
         wrapMode: Text.WordWrap
         maximumLineCount: 3
         elide: Text.ElideRight
-        text: page.talkData && page.talkData.title ? page.talkData.title : card.t ? Say.taskTitle(card.t) : "…"
+        text: card.t ? Say.taskTitle(card.t) : page.talkData && page.talkData.title ? page.talkData.title : "…"
         font.strikeout: card.shut
         color: card.shut ? page.dim : card.late ? page.urgent : page.foreground
         font.family: page.fontFamily
@@ -251,7 +253,7 @@ Item {
         MouseArea {
           anchors.fill: parent
           cursorShape: Qt.IBeamCursor
-          onDoubleClicked: { keysCatch.forceActiveFocus(); page.startDashRename(card.t) }
+          onDoubleClicked: if (card.t) { keysCatch.forceActiveFocus(); page.startDashRename(card.t) }
         }
       }
       Text {
@@ -710,7 +712,7 @@ Item {
       height: left.height
       z: 3
       color: page.background
-      MouseArea { anchors.fill: parent; onClicked: keysCatch.forceActiveFocus(); onWheel: function (wheel) { wheel.accepted = false } }
+      MouseArea { anchors.fill: parent; onClicked: win.takeKeys(); onWheel: function (wheel) { wheel.accepted = false } }
       Text {
         id: docTitle
         width: parent.width
@@ -761,7 +763,9 @@ Item {
           width: docFlick.width - page.sp(14)
           wrapMode: Text.WordWrap
           textFormat: Text.MarkdownText
-          text: card.doc ? card.doc.text : ""
+          // Its headings two steps smaller: a document's first heading drew
+          // at twice the card's own title, and shouted over it.
+          text: card.doc ? String(card.doc.text).replace(/^(#{1,4}) /gm, "$1## ") : ""
           color: card.docNow ? page.foreground : page.dim
           linkColor: page.accent
           font.family: page.fontFamily

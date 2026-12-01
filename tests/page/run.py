@@ -4168,6 +4168,12 @@ def checks() -> int:
         later = (dt.date.today() + dt.timedelta(days=5)).isoformat()
         check(p.call("cardKey", 0x54, 0) == "true" and p.wait(lambda: card()["editing"] and card()["kind"] == "when" and card()["fieldFocus"]),
               f"T opens the day's field in the card ({card()})")
+        # The keys off the field (a click beside it): Esc still ends it.
+        p.call("cardKeys")
+        check(p.call("cardKey", KEY_ESC, 0) == "true" and p.wait(lambda: not card()["editing"]) and card()["open"],
+              f"Esc with the keys beside an open field ends the field, not the card ({card()})")
+        p.call("cardKey", 0x54, 0)
+        p.wait(lambda: card()["editing"] and card()["fieldFocus"])
         p.call("cardType", "not a day at all")
         check(p.wait(lambda: card()["error"] != "") and card()["editing"], f"…words that are no date stay, said so ({card()})")
         p.call("cardType", "in 5 days")
@@ -4251,6 +4257,13 @@ def checks() -> int:
               "…on the shelf: the file is version 1's words again, version 2 still there")
         check(p.call("cardKey", KEY_ESC, 0) == "true" and p.wait(lambda: held()["doc"] is None and held()["marginShown"]) and card()["open"] and card()["keys"],
               f"Esc leaves the document for the card, not the card ({held()}, {card()})")
+        # A key that takes the keys elsewhere leaves the card first: they
+        # never go to rows under the dark.
+        check(p.call("pageKey", 0x32, CARD_CTRL) == "true" and p.wait(lambda: not card()["open"] and p.call("dashFocused") == "true"),
+              f"Ctrl+2 in a card leaves it for the rows ({card()})")
+        p.call("dashFocus", task_row())
+        p.call("dashKey", KEY_RETURN, 0)
+        p.wait(lambda: card()["open"] and card()["keys"])
         # Tab: into its chat; Esc there leaves the card.
         check(p.call("cardKey", CARD_TAB, 0) == "true" and p.wait(lambda: card()["chatFocus"] and not card()["keys"]), f"Tab goes into its chat ({card()})")
         p.call("talkKey", KEY_ESC, 0)
