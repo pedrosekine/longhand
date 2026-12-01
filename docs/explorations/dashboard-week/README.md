@@ -70,6 +70,16 @@ the week past the edge (the board as built).
 ![the board](board-1440.png)
 ![the week beside the chat](week-chat-1100.png)
 
+## As built
+
+The week, the board, the board beside a task's chat (its rail gives the
+days its room), and a task's space (Enter):
+
+![the week, built](built-week-1440.png)
+![the board, built](built-board-1440.png)
+![the board beside the chat](built-board-chat-1100.png)
+![a task's space](built-space-1100.png)
+
 ## What it needs first
 
 - **A task keeps its identity through edits.** A task's chat is keyed by
