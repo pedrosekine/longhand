@@ -19,6 +19,10 @@ it opens after an update; a release's notes on GitHub are its section here.
   (the first marks it). It is in the keys sheet too.
 - In a note's own chat, Backspace no longer lets go of a chip that is not
   shown.
+- Settings → Theme shows a note in the theme you are on, beside the list:
+  its headings, ticks, links, a late date and a private block, at the
+  size you read them. Tab shows it in the theme's other mode, light or
+  dark, without changing your system's.
 - The page is wider: a line holds 80 characters, not 72. Its scroll bar
   is at the window's edge, not against the words, and the wheel scrolls
   the note from the empty space beside it too.

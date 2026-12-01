@@ -3670,6 +3670,20 @@ def checks() -> int:
             moved = th()
             check(moved["shown"] != first["kept"] and moved["drawn"] == moved["shown"] and moved["saved"] == first["saved"],
                   f"…shows the next theme on the page at once, keeping nothing ({moved})")
+            # Beside the list, a note in the theme the list is on
+            # (2026-12-01): in the page's mode, and Tab shows it in the
+            # theme's other one, the page itself unchanged.
+            ts = lambda: json.loads(p.call("themeSample"))  # noqa: E731
+            sm = ts()
+            check(sm["shown"] and sm["paper"] == sm["page"] and sm["dark"] == sm["shownDark"],
+                  f"…and beside it a note in that theme, in the page's mode ({sm})")
+            if sm["both"]:
+                check(p.call("themeKey", 0x01000001, 0) == "true", "Tab in the list")
+                fl = ts()
+                check(fl["dark"] != fl["shownDark"] and fl["paper"] != fl["page"] and th()["drawn"] == moved["shown"],
+                      f"…shows the note in the theme's other mode, the page as it was ({fl})")
+                p.call("themeKey", 0x01000001, 0)
+                check(ts()["dark"] == ts()["shownDark"], "…and Tab again, back to the page's mode")
             check(p.call("themeKey", 0x01000000, 0) == "true", "Esc in the list")
             back = th()
             check(back["view"] == "main" and back["shown"] == back["drawn"] == first["kept"] and back["saved"] == first["saved"],

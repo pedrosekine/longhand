@@ -40,9 +40,9 @@ QtObject {
   // dark, and the page was drawn light in the dark file's colours.
   onDarkChanged: Host.showTheme(root.theme, root.dark)
   Component.onCompleted: Host.showTheme(root.theme, root.dark)
-  // A theme's paper, ink and colours in the system's mode, for the list's
-  // samples (plugin-page/ThemeSheet.qml).
-  function sample(id) { return Host.themeSample(id, root.dark) }
+  // A theme's paper, ink and colours, in the system's mode or the one
+  // asked (`dark`), for Settings' samples (plugin-page/ThemeSheet.qml).
+  function sample(id, dark) { return Host.themeSample(id, dark === undefined ? root.dark : !!dark) }
   function pick(name, fallback) { var v = root.themed[name]; return v ? v : fallback }
 
   // System grounds and semantic colours for each mode (Windows 11 Fluent / macOS HIG).

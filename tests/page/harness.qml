@@ -1049,6 +1049,13 @@ ShellRoot {
       return JSON.stringify({ view: page.settingsView, shown: page.themeShown, kept: page.themeKept, focus: page.themeFocus,
                               drawn: page.themesHere ? String(Commons.Color.theme) : "", saved: page.readSettings().theme || "" })
     }
+    // The note beside the list (2026-12-01): drawn, its paper, and which mode.
+    function themeSample(): string {
+      var n = page.themeSheetItem.sampleRef
+      return JSON.stringify({ shown: n.visible && n.width > 0, paper: String(n.color), page: String(page.background),
+                              dark: page.themeSampleDark, shownDark: page.themeShownDark, both: page.themeBoth,
+                              h1: String(n.pal.headings[0]), foot: String(page.themeSheetItem.footRef.text) })
+    }
     function themeKeep(id: string): string { page.openTheme(); page.keepTheme(page.themeAt(id)); return page.themeKept }
     function notebookKey(key: int, mods: int): bool { return page.notebookKey({ key: key, text: "", modifiers: mods }) }
     function notebookRows(): string { return JSON.stringify(page.notebookList) }

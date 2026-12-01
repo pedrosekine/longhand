@@ -310,6 +310,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Open the picked folder in the file manager (the notes', the papers', the exports') | `Ctrl+Shift+F` | in settings |
 | The next section of Settings | `Tab` | in settings |
 | The section before | `Shift+Tab` | in settings |
+| The sample note in the theme's other mode, light or dark | `Tab` | in Settings → Theme |
 | Find a setting, in every section | `Ctrl+F` · `/` | in settings |
 | Rename the picked calendar | `Ctrl+E` · `F2` | in settings |
 | Remove the picked calendar (it asks first); on a font, back to the page's own | `Del` · `Backspace` | in settings |

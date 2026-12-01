@@ -439,6 +439,7 @@ Item {
   readonly property alias sectionsProcess: sectionsProc
   readonly property alias notebookSheetItem: notebookSheet
   readonly property alias settingsSheetItem: settingsSheet
+  readonly property alias themeSheetItem: themeSheet   // its sample note (tests/page)
   readonly property alias dashItem: dash
   readonly property alias marginItem: margin
   readonly property alias dayPaneItem: dayPane
@@ -4765,6 +4766,18 @@ Item {
   readonly property string themeShown: root.themeTrying !== "" ? root.themeTrying : root.themeKept
   onThemeShownChanged: if (root.themesHere) Commons.Color.useTheme(root.themeShown)
   property int themeFocus: 0
+  // The note beside the list (ThemeSheet.qml, 2026-12-01) is drawn in the
+  // mode the page is in; Tab shows it in the theme's other one, for a theme
+  // that has both, so its light is seen without changing the system's.
+  property bool themeFlip: false
+  readonly property var themeAtFocus: root.themeFocus >= 0 && root.themeFocus < root.themeList.length ? root.themeList[root.themeFocus] : null
+  readonly property bool themeBoth: !!(root.themeAtFocus && root.themeAtFocus.light && root.themeAtFocus.dark)
+  // Dark as the page draws it: as the system is, or the one mode a theme has.
+  readonly property bool themeShownDark: !root.themeAtFocus || root.themeBoth ? !!Commons.Color.dark : !!root.themeAtFocus.dark
+  readonly property bool themeSampleDark: root.themeFlip && root.themeBoth ? !root.themeShownDark : root.themeShownDark
+  readonly property bool themeSampleFlipped: root.themeSampleDark !== root.themeShownDark
+  // The page's own roles (ThemeColors.qml), for the sample in the page's mode.
+  property alias themePal: pal
   function themeNameOf(id) { var i = root.themeAt(id); return i >= 0 ? root.themeList[i].name : "Longhand" }
   // What a theme does with the system's light and dark, in the system's word for it.
   function sayModes(t) {
@@ -4778,6 +4791,7 @@ Item {
     if (root.themesHere) Commons.Color.reloadThemes()
     root.settingsView = "theme"
     root.themeTrying = ""
+    root.themeFlip = false
     root.themeFocus = Math.max(0, root.themeAt(root.themeKept))
     root.used("theme")
     Qt.callLater(themeSheet.themeKeysRef.forceActiveFocus)
@@ -4808,6 +4822,7 @@ Item {
     if (root.anywhereKey(event)) return true
     var seq = Sc.fromEvent(event)
     if (seq === "Esc") { root.closeTheme(); return true }
+    if (Sc.hit(event, "themeFlip")) { if (root.themeBoth) root.themeFlip = !root.themeFlip; return true }
     var to = root.listStep(seq, root.themeFocus, 0, Math.max(0, root.themeList.length - 1), null, 4)
     if (to !== -2) { root.tryTheme(to); return true }
     if (Sc.hit(event, "keysHere")) { root.toggleKeys(); return true }
