@@ -891,6 +891,59 @@ after")
       compare(ed.text, "\n- [ ] - essay 📅 2026-10-30 ^d6")   // a deadline is never dropped by typing
     }
 
+    // Any kind typed at the start of a line's words takes the line's own
+    // kind's place, not only a list's (2026-12-01): an H1 becomes an H2 by
+    // typing `## `, with nothing taken off first.
+    function test_any_kind_typed_before_the_words_replaces_it() {
+      start("\n# Title\npara", 1)        // start of "Title"
+      type("## ")
+      compare(ed.text, "\n## Title\npara")
+      compare(ed.rows[1].headingLevel, 2)
+      compare(focused().text, "Title")
+      compare(focused().cursorPosition, 0)
+      type("# ")
+      compare(ed.text, "\n# Title\npara")
+      type("- ")
+      compare(ed.text, "\n- Title\npara")
+      type("# ")
+      compare(ed.text, "\n# Title\npara")
+      type("1. ")
+      compare(ed.text, "\n1. Title\npara")
+      type("### ")
+      compare(ed.text, "\n### Title\npara")
+      type("> ")
+      compare(ed.text, "\n> Title\npara")
+      start("\n## Plan", 1)
+      type("- [ ] ")
+      compare(ed.text, "\n- [ ] Plan")
+      type("## ")
+      compare(ed.text, "\n## Plan")
+      type("> [!private] ")
+      compare(ed.text, "\n> [!private] Plan")
+      compare(ed.rows[1].kind, "calloutHead")
+      // A heading cannot be indented: a nested item gives its indentation up.
+      start("\n- a\n\t- b", 6)            // start of "b"
+      type("## ")
+      compare(ed.text, "\n- a\n## b")
+      // What the line sits in stays: a heading in a quote stays in it.
+      start("\n> # quoted", 3)
+      type("## ")
+      compare(ed.text, "\n> ## quoted")
+      type("- ")
+      compare(ed.text, "\n> - quoted")
+      // Only a marker typed right at the start counts.
+      start("\n# Title", 6)               // after "Tit"
+      type("## ")
+      compare(ed.text, "\n# Tit## le")
+      start("\n# a")
+      type(" ## b")
+      compare(ed.text, "\n# a ## b")
+      // A bound checkbox keeps its box.
+      start("\n- [ ] essay 📅 2026-10-30 ^d6", 7)
+      type("# ")
+      compare(ed.text, "\n- [ ] # essay 📅 2026-10-30 ^d6")
+    }
+
     // Enter inside a numbered list: the items below count on. 2026-10-27.
     function test_enter_in_a_numbered_list_numbers_on_below() {
       start("\n1. a\n2. b\n3. c", 5)   // end of "a"
