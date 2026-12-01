@@ -2196,10 +2196,13 @@ def cmd_chat(cfg: dict, args) -> int:
         raise Fail(f"{paths.stamp} is before the agent's horizon")
     visible = visible_blocks(blks)
     block = next((b for b in visible if b["hash"] == args.hash), None)
-    # Ticked, dated or cancelled since it was asked: the same block (found by
-    # its words, Task.js `identity`), and the agent is told how it reads now.
+    # Ticked, dated, reworded, or cancelled since it was asked: the same block
+    # (found by its lasting id first, then its words, Task.js `identity`), and
+    # the agent is told how it reads now.
     now = None
-    if block is None and rec.get("key"):
+    if block is None and rec.get("tid"):
+        now = next((b for b in visible if block_tid(b["text"]) == rec["tid"]), None)
+    if block is None and now is None and rec.get("key"):
         now = next((b for b in visible if block_key(b["text"]) == rec["key"]), None)
     if block is None and now is None:
         carried = carried_threads(paths, visible)

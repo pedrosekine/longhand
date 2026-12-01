@@ -3093,13 +3093,16 @@ Item {
     var noChat = root.noChatWhy(row) !== ""
     if (k === "task") {
       var t = row.task, shut = !!t.done || !!t.cancelled
-      list = [act("dashOpen", "Go to its line", root.activateTask),
+      list = (noChat ? [act("dashOpen", "Go to its line", root.activateTask)]
+        : [act("dashOpen", "Open task space", root.openFocused),
+           act("dashLine", "Go to its line", root.activateTask)])
+        .concat([
               act("dashDone", t.cancelled ? "Bring it back" : t.done ? "Not done after all" : "Done", root.tickFocused),
               act("dashWhen", t.when ? "Another day to work on it" : "A day to work on it", root.startDashWhen, !shut),
               act("dashNoDate", "Take its day off", root.noDateFocused, !shut && !!t.when),
               act("dashPriority", "Change its priority", root.cyclePriorityFocused, !shut), act("dashRename", "Rename", root.startDashRename),
-              act("dashTalk", "Chat about it", root.talkFocused, !noChat), act("dashFollow", "Follow its link", root.followRowLink, root.rowLinks(row).length > 0),
-              act("dashExport", "Export its section as a PDF", root.exportFocused, !!t.project)]
+              act("dashFollow", "Follow its link", root.followRowLink, root.rowLinks(row).length > 0),
+              act("dashExport", "Export its section as a PDF", root.exportFocused, !!t.project)])
       if (t.life > 0 && !shut)
         list = list.concat([act("dashShelve", t.away ? "Bring it back" : "Set it aside", root.shelveFocused),
                             act("dashKeep", "Renew: its clock starts again", root.keepFocused)])
@@ -3107,15 +3110,17 @@ Item {
     } else if (k === "deadline") {
       var d = row.deadline, open = d.status === "open", line = root.taskOfAnchor(d.id)
       var unwritten = !Bound.parseLink(d.link)
-      list = [act("dashOpen", unwritten ? "Write it into today's note" : "Go to its line", root.activateTask),
-              act("dashDone", d.status === "cancelled" ? "Open it again" : open ? "Done" : "Not done after all", root.tickFocused)]
+      list = (unwritten ? [act("dashOpen", "Write it into today's note", root.activateTask)]
+        : noChat ? [act("dashOpen", "Go to its line", root.activateTask)]
+        : [act("dashOpen", "Open task space", root.openFocused),
+           act("dashLine", "Go to its line", root.activateTask)])
+        .concat([act("dashDone", d.status === "cancelled" ? "Open it again" : open ? "Done" : "Not done after all", root.tickFocused)])
       if (d.status !== "cancelled")
         list = list.concat([act("dashWhen", line && line.when ? "Another day to work on it" : "A day to work on it", root.startDashWhen, open && !!line),
                             act("dashNoDate", "Take its day off", root.noDateFocused, open && !!line && !!line.when),
                             act("dashPriority", "Change its priority", root.cyclePriorityFocused, open && !!line),
                             act("dashRename", "Rename", root.startDashRename),
                             act("dashGrade", d.grade !== "" ? "Change its grade" : "Grade it", root.startDashGrade),
-                            act("dashTalk", "Chat about it", root.talkFocused, !noChat),
                             act("dashFollow", "Follow its link", root.followRowLink, root.rowLinks(row).length > 0),
                             act("dashExport", "Export its section as a PDF", root.exportFocused, !!d.project),
                             act("dashDrop", "Cancel it", root.dropFocused)])
@@ -3150,12 +3155,17 @@ Item {
     if (root.here === "right" && cs && cs.visible && cs.selectedText !== "" && cs.parent && cs.parent.menuOnSelection) {
       cs.parent.menuOnSelection()
     } else if (root.centerView === "dash") {
-      var kids = dash.dashColumnRef.children
-      for (var i = 0; i < kids.length; i++) {
-        var row = kids[i]
-        if (row.index === undefined || row.index !== root.taskFocus) continue
-        root.dashMenu(root.taskFocus, row, root.sp(24), row.height)
-        break
+      if (root.dashOrder === "board") {
+        var card = dash.weekBoardRef.cardItem(root.taskFocus)
+        if (card) root.dashMenu(root.taskFocus, card, root.sp(16), card.height)
+      } else {
+        var kids = dash.dashColumnRef.children
+        for (var i = 0; i < kids.length; i++) {
+          var row = kids[i]
+          if (row.index === undefined || row.index !== root.taskFocus) continue
+          root.dashMenu(root.taskFocus, row, root.sp(24), row.height)
+          break
+        }
       }
     } else if (root.centerView === "note") {
       var c = editor.cursorRect
@@ -3807,7 +3817,7 @@ Item {
       var r = rows[i]
       if (r.kind === "band") { cur = { id: String(r.id), items: [] }; groups.push(cur); continue }
       if (!cur || !root.rowActs(r)) continue
-      if (root.dashOrder === "board" && r.kind !== "task" && r.kind !== "deadline") continue
+      if (root.dashOrder === "board" && r.kind !== "task" && r.kind !== "deadline" && r.kind !== "proposal" && r.kind !== "question" && r.kind !== "told") continue
       cur.items.push(i)
     }
     var days = groups.filter(function (g) { return g.id.charAt(0) === "d" || g.id.indexOf("free") === 0 })
@@ -3831,12 +3841,16 @@ Item {
       if (j >= 0) { c = k; at = j }
     }
     if (c < 0) {
+      // In the week view, rows outside the day bands (Set aside, Waiting for
+      // a grade, From the agent) keep their normal band fold/unfold keys.
+      if (!board) return false
       var first = cols.filter(function (x) { return x.length > 0 })[0]
       if (first) root.taskFocus = first[0]
       return true
     }
     if (dy !== 0) {
-      if (dy < 0 && at === 0) return false            // the strip, as from the list's first row
+      // Up from the top card of any board column climbs straight onto the strip.
+      if (dy < 0 && at === 0) { root.enterStrip(root.lensChip()); return true }
       root.taskFocus = cols[c][Math.max(0, Math.min(cols[c].length - 1, at + dy))]
       return true
     }
@@ -8910,11 +8924,36 @@ Item {
     if (t.private) { root.showHint("private: the agent sees nothing of this box"); return }
     // Its conversation is its own from now on, whatever its words become
     // (docs/tasks.md, a task's lasting id): written on its line, once.
-    if (!t.tid) root.editTask(t, "tid", Task.newTaskId())
+    var key = t.key
+    if (!t.tid) {
+      var id = Task.newTaskId()
+      root.editTask(t, "tid", id)
+      if (t.date === svc.noteDate) key = "^t" + id
+    }
     root.talkId = -1
-    root.talkTask = t.key
-    root.talkThread = "task:" + t.key
+    root.talkTask = key
+    root.talkThread = "task:" + key
     root.startTalk("task")
+  }
+
+  // From inside a task's space: jump to its line in its note, or tick it.
+  function goToSpaceTask(t) {
+    if (!t) return
+    root.closeTalk(false)
+    root.goToTask(t)
+  }
+  function tickSpaceTask(t) {
+    if (!t) return
+    if (t.anchor > 0) {
+      for (var i = 0; i < root.taskRows.length; i++) {
+        if (root.taskRows[i].kind === "deadline" && root.taskRows[i].deadline.id === t.anchor) {
+          root.taskFocus = i
+          root.tickFocused()
+          return
+        }
+      }
+    }
+    root.tickTask(t)
   }
 
   function startTalk(how) {
@@ -9050,6 +9089,10 @@ Item {
   function talkKey(e) {
     if (Sc.hit(e, "marginBack") && root.stopAgent("talk")) return true
     if (Sc.hit(e, "marginBack")) { root.leaveTalk(); return true }
+    if (!root.talkItem && Sc.hit(e, "dashLine")) {
+      var st = root.taskOfKey(root.talkData ? root.talkData.thread : "") || root.taskOfKey(root.talkTask)
+      if (st) { root.goToSpaceTask(st); return true }
+    }
     // The Ctrl+Z its settled cards show (2026-11-28: shown, not taken).
     if (Sc.hit(e, "undo") && root.undoLastCard()) return true
     if (root.talkCardFocus >= 0) {
@@ -9800,7 +9843,14 @@ Item {
         Qt.callLater(root.refreshTasks)
         return
       }
-      root.writeLine(r, root.applyEdit(r.raw, how, arg))
+      if (how === "tid") {
+        // An internal id nobody typed: never a Ctrl+Z step, and flushed
+        // right away so the task's space reads its new hash from disk.
+        root.catchUp(r, root.applyEdit(r.raw, how, arg))
+        root.flush()
+      } else {
+        root.writeLine(r, root.applyEdit(r.raw, how, arg))
+      }
       Qt.callLater(root.refreshTasks)
       if (t.anchor > 0) root.scheduleCheck()
       return
@@ -10459,7 +10509,7 @@ Item {
     var r = root.rowByRaw(raw)
     if (!r || r.kind !== "task" || r.deadline > 0) return
     if (auto) root.autoBound = { id: id, raw: raw, made: !!made }
-    root.writeLine(r, r.raw.substring(0, r.prefixLen) + head.replace(/\s+$/, "") + (r.marks || "") + Bound.tail(ms, id))
+    root.writeLine(r, r.raw.substring(0, r.prefixLen) + head.replace(/\s+$/, "") + (r.marks || "") + Bound.tail(ms, id, r.tid))
     if (editor.typedRaw === raw) editor.typedRaw = ""
     dl.set(id, ["--link", Bound.link(svc.noteDate, id)])
     root.used("bound")
@@ -10533,7 +10583,7 @@ Item {
     // A space after the words, for the next ones; the tail keeps its own.
     // The marks the line had (a priority, the day to work on it) stay in
     // front of the date, as the Tasks order has them.
-    var written = r.raw.substring(0, r.prefixLen) + words + " " + (r.marks || "") + Bound.tail(w.ms, 0)
+    var written = r.raw.substring(0, r.prefixLen) + words + " " + (r.marks || "") + Bound.tail(w.ms, 0, r.tid)
     var rec = { stem: svc.noteDate, raw: r.raw, written: written, ms: w.ms, line: i }
     editor.typedRaw = ""
     root.writeLine(r, written)
@@ -10811,7 +10861,7 @@ Item {
         // Unbound by hand: the date goes, and the deadline is asked about
         // like a deleted line's.
         editor.snapshot(true)
-        editor.replace(r.bodyEnd + (r.marks || "").length, r.start + r.raw.length, "")
+        editor.replace(r.bodyEnd + (r.marks || "").length, r.start + r.raw.length, r.tid ? " ^t" + r.tid : "")
         return
       }
       var w = Dates.read(text, new Date())
@@ -11939,6 +11989,7 @@ Item {
     function nextFile() {
       editFile.busy = false
       Qt.callLater(root.refreshTasks)
+      if (root.talkThread !== "" && root.talkId < 0) Qt.callLater(root.fetchTalk)
       root.scheduleCheck()
       if (editFile.queue.length > 0) editFile.open(editFile.queue[0].task.file)
     }
@@ -12567,6 +12618,7 @@ Item {
           if (root.talkThread !== "") {
             root.talkData = d
             root.talkThread = d.thread
+            if (root.talkId < 0 && d.thread) root.talkTask = d.thread
             root.markChatSeen(d)
             // A card just accepted leaves the keys on the next, or the box.
             if (root.talkCardFocus >= root.talkCards.length) {

@@ -235,31 +235,43 @@ BorderSurface {
       // (titleRow). What was said about it elsewhere — the day's chat
       // pointing at it, another day's margin for the same task — is merged
       // in by time.
-      // The proposal talked about, pinned at the top: what it is, and why.
+      // The proposal or task talked about, pinned at the top: what it is,
+      // its facts, what its note says under it, and its quiet actions.
       Rectangle {
         id: pinned
         readonly property bool hot: page.marginFocus === 0 && page.talkCardFocus < 0 && marginKeys.activeFocus
+        readonly property bool isTaskSpace: !page.talkItem && page.talkSettled === ""
+        readonly property var spaceTask: !isTaskSpace || page.talkTask === "" ? null
+          : page.taskOfKey(page.talkData ? page.talkData.thread : "") || page.taskOfKey(page.talkTask)
+        readonly property bool spaceShut: !!spaceTask && (!!spaceTask.done || !!spaceTask.cancelled || !!page.doneNow[page.rowKey({ kind: "task", task: spaceTask })])
+        readonly property bool spaceDropped: !!spaceTask && !!spaceTask.cancelled
+        readonly property bool spaceLate: !!spaceTask && page.taskLate(spaceTask)
+        readonly property string spacePrio: Say.taskMark(spaceTask)
+        readonly property var spacePills: spaceTask ? page.pillsFor({ kind: "task", task: spaceTask }) : []
+        readonly property var spaceDetails: isTaskSpace && page.talkData && page.talkData.details ? page.talkData.details : []
         onHotChanged: { page.selected(pinned, "right", hot); if (hot) Qt.callLater(function () { page.revealIn(marginFlick, pinned) }) }
         visible: margin.talk
         width: marginColumn.width
-        height: pinnedCol.implicitHeight + page.sp(12)
+        height: pinnedCol.implicitHeight + page.sp(20)
         radius: Style.cornerRadius
-        color: hot ? Style.selectedFill : "transparent"
+        color: hot ? Style.selectedFill : Qt.tint(page.background, Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.025))
         border.width: 1
-        border.color: hot ? page.accent : page.faint
+        border.color: hot ? page.accent : Qt.tint(page.background, Qt.rgba(page.faint.r, page.faint.g, page.faint.b, 0.45))
         Column {
           id: pinnedCol
           anchors.left: parent.left
           anchors.right: parent.right
           anchors.top: parent.top
-          anchors.margins: page.sp(6)
-          spacing: page.sp(4)
+          anchors.margins: page.sp(10)
+          spacing: page.sp(6)
+
+          // Proposal / settled header (non-task-space)
           Text {
+            visible: !pinned.isTaskSpace
             width: parent.width
             textFormat: Text.PlainText
             wrapMode: Text.WordWrap
-            text: !page.talkItem ? (page.talkSettled !== "" ? "◇ " + page.talkSettled
-                : page.talkData ? "☐ " + page.talkData.title : "…")
+            text: !page.talkItem ? (page.talkSettled !== "" ? "◇ " + page.talkSettled : "…")
               : page.talkItem.kind === "question" ? "◇ " + page.talkItem.question
               : "◇ " + Say.sayAsk(page.talkItem, false)
             color: page.talkItem ? page.foreground : page.dim
@@ -267,6 +279,188 @@ BorderSurface {
             font.styleName: page.fontStyle
             font.pixelSize: page.fs(Style.font.body)
           }
+
+          // Task space header: real interactive checkbox + priority + title.
+          Row {
+            id: spaceTitleRow
+            visible: pinned.isTaskSpace
+            width: parent.width
+            spacing: page.sp(8)
+            Rectangle {
+              id: spaceBox
+              readonly property int size: Math.max(page.sp(11), Math.round(page.textSize * 0.72))
+              readonly property color shutFill: pinned.spaceDropped ? page.dim : page.palette.green
+              width: size
+              height: size
+              y: Math.max(2, Math.round((page.fs(Style.font.body) * 1.3 - size) / 2))
+              radius: Math.max(2, Math.round(Style.cornerRadius / 2))
+              color: pinned.spaceShut ? shutFill : "transparent"
+              border.width: pinned.spaceShut ? 0 : Math.max(1, Math.round(page.textSize * 0.08))
+              border.color: spaceBoxArea.containsMouse && page.handOn ? page.accent : pinned.spaceLate ? page.urgent : page.dim
+              Text {
+                visible: pinned.spaceShut
+                anchors.centerIn: parent
+                renderType: Text.QtRendering
+                textFormat: Text.PlainText
+                text: pinned.spaceDropped ? "–" : "✓"
+                color: page.background
+                font.family: page.fontFamily
+                font.styleName: "Bold"
+                font.pixelSize: Math.round(spaceBox.size * 0.85)
+              }
+              MouseArea {
+                id: spaceBoxArea
+                anchors.fill: parent
+                anchors.margins: -page.sp(5)
+                enabled: !!pinned.spaceTask
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: page.tickSpaceTask(pinned.spaceTask)
+                Tip { host: page; shown: parent.containsMouse; text: "Done (again: not done)" }
+              }
+            }
+            Text {
+              id: spacePrioText
+              visible: !pinned.spaceShut && pinned.spacePrio !== ""
+              y: Math.max(1, Math.round((page.fs(Style.font.body) * 1.3 - implicitHeight) / 2))
+              textFormat: Text.PlainText
+              text: pinned.spacePrio
+              color: pinned.spaceTask && pinned.spaceTask.priority >= 1 ? page.accent : page.faint
+              font.family: page.fontFamily
+              font.pixelSize: page.fs(Style.font.caption)
+            }
+            Text {
+              width: Math.max(page.sp(60), parent.width - spaceBox.width - spaceTitleRow.spacing
+                              - (spacePrioText.visible ? spacePrioText.implicitWidth + spaceTitleRow.spacing : 0))
+              textFormat: Text.PlainText
+              wrapMode: Text.WordWrap
+              text: page.talkData ? page.talkData.title : (pinned.spaceTask ? Say.taskTitle(pinned.spaceTask) : "…")
+              font.strikeout: pinned.spaceShut
+              color: pinned.spaceShut ? page.dim : pinned.spaceLate ? page.urgent : page.foreground
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.body)
+            }
+          }
+
+          // A task's space (2026-12-01): what it is — its course, its days,
+          // its age — drawn with semantic tones right under its title.
+          Flow {
+            id: spaceFacts
+            visible: pinned.isTaskSpace && !!pinned.spaceTask
+            x: spaceBox.width + spaceTitleRow.spacing
+            width: Math.max(0, parent.width - x)
+            spacing: page.sp(8)
+            Text {
+              visible: !!pinned.spaceTask && !!pinned.spaceTask.project
+              textFormat: Text.PlainText
+              text: pinned.spaceTask && pinned.spaceTask.project ? "#" + pinned.spaceTask.project : ""
+              color: page.dim
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.caption)
+            }
+            Repeater {
+              model: pinned.spacePills
+              Text {
+                required property var modelData
+                textFormat: Text.PlainText
+                text: modelData.text
+                color: modelData.tone === "late" ? page.urgent : modelData.tone === "due" ? page.accent : page.dim
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.caption)
+              }
+            }
+            Text {
+              visible: !!pinned.spaceTask && pinned.spaceTask.age !== undefined
+              textFormat: Text.PlainText
+              text: pinned.spaceTask && pinned.spaceTask.age !== undefined ? Say.sayAge(pinned.spaceTask.age) : ""
+              color: page.faint
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.caption)
+            }
+          }
+
+          // What the note has written under the task: sub-boxes drawn as real
+          // mini-boxes, notes with a quiet bullet, separated by a hairline.
+          Rectangle {
+            visible: pinned.spaceDetails.length > 0
+            width: parent.width
+            height: 1
+            color: Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.09)
+          }
+          Column {
+            visible: pinned.spaceDetails.length > 0
+            width: parent.width
+            spacing: page.sp(4)
+            Repeater {
+              model: pinned.spaceDetails
+              Row {
+                id: detailRow
+                required property string modelData
+                readonly property var box: Task.parse(modelData)
+                readonly property string words: {
+                  if (!box) return Say.plainLine(modelData)
+                  var w = box.text.replace(Task.ANCHOR_RE, "").replace(Task.TID_RE, "")
+                  Task.MARK_RE.lastIndex = 0
+                  var m = Task.MARK_RE.exec(w)
+                  if (m) w = w.slice(0, m.index)
+                  return Say.plainWords(w.replace(Task.FIELD_RE, " "))
+                }
+                width: parent.width
+                spacing: page.sp(7)
+                // Mini checkbox for sub-tasks, quiet dot for note lines.
+                Item {
+                  width: page.sp(10)
+                  height: Math.round(page.fs(Style.font.bodySmall) * 1.35)
+                  Rectangle {
+                    visible: !!detailRow.box
+                    anchors.centerIn: parent
+                    width: page.sp(9)
+                    height: width
+                    radius: Math.max(1, Math.round(Style.cornerRadius / 2))
+                    color: detailRow.box && (detailRow.box.done || detailRow.box.cancelled)
+                      ? (detailRow.box.cancelled ? page.dim : page.palette.green) : "transparent"
+                    border.width: detailRow.box && (detailRow.box.done || detailRow.box.cancelled) ? 0 : 1
+                    border.color: page.faint
+                    Text {
+                      visible: !!detailRow.box && (detailRow.box.done || detailRow.box.cancelled)
+                      anchors.centerIn: parent
+                      renderType: Text.QtRendering
+                      textFormat: Text.PlainText
+                      text: detailRow.box && detailRow.box.cancelled ? "–" : "✓"
+                      color: page.background
+                      font.family: page.fontFamily
+                      font.styleName: "Bold"
+                      font.pixelSize: Math.round(parent.width * 0.8)
+                    }
+                  }
+                  Rectangle {
+                    visible: !detailRow.box
+                    anchors.centerIn: parent
+                    width: page.sp(3)
+                    height: width
+                    radius: width / 2
+                    color: page.faint
+                  }
+                }
+                Text {
+                  width: Math.max(page.sp(40), parent.width - page.sp(10) - detailRow.spacing)
+                  textFormat: Text.PlainText
+                  wrapMode: Text.WordWrap
+                  text: detailRow.words
+                  font.strikeout: !!detailRow.box && (detailRow.box.done || detailRow.box.cancelled)
+                  color: detailRow.box && (detailRow.box.done || detailRow.box.cancelled) ? page.faint : page.dim
+                  font.family: page.fontFamily
+                  font.styleName: page.fontStyle
+                  font.pixelSize: page.fs(Style.font.bodySmall)
+                }
+              }
+            }
+          }
+
           Text {
             width: parent.width
             visible: text !== ""
@@ -346,48 +540,60 @@ BorderSurface {
               }
             }
           }
-          Text {
+
+          // Quiet footer links on the task space card: go to its line in the
+          // note, or back to the dashboard list.
+          Item {
+            visible: pinned.isTaskSpace
             width: parent.width
-            visible: !page.talkItem && page.talkSettled === ""
-            textFormat: Text.PlainText
-            wrapMode: Text.WordWrap
-            text: page.tip("Back to the list", "marginBack")
-            color: page.faint
-            font.family: page.fontFamily
-            font.styleName: page.fontStyle
-            font.pixelSize: page.fs(Style.font.caption)
-          }
-          // A task's space (2026-12-01): what it is — its course, its days,
-          // its priority — and the lines its note has under it, above its
-          // one conversation. Its line is Shift+Enter from the list.
-          Text {
-            id: spaceFacts
-            readonly property var t: page.talkItem || page.talkTask === "" ? null
-              : page.taskOfKey(page.talkData ? page.talkData.thread : "") || page.taskOfKey(page.talkTask)
-            visible: !!t && text !== ""
-            width: parent.width
-            textFormat: Text.PlainText
-            wrapMode: Text.WordWrap
-            text: !t ? "" : [t.project ? "#" + t.project : ""]
-              .concat(page.pillsFor({ kind: "task", task: t }).map(function (p) { return p.text }))
-              .filter(function (x) { return x !== "" }).join("   ·   ")
-            color: page.dim
-            font.family: page.fontFamily
-            font.styleName: page.fontStyle
-            font.pixelSize: page.fs(Style.font.caption)
-          }
-          Repeater {
-            model: !page.talkItem && page.talkData && page.talkData.details ? page.talkData.details : []
-            Text {
-              required property string modelData
+            height: visible ? spaceActRow.implicitHeight + page.sp(7) : 0
+            Rectangle {
+              anchors.top: parent.top
+              anchors.topMargin: page.sp(1)
               width: parent.width
-              textFormat: Text.PlainText
-              wrapMode: Text.WordWrap
-              text: Say.plainLine(modelData)
-              color: page.foreground
-              font.family: page.fontFamily
-              font.styleName: page.fontStyle
-              font.pixelSize: page.fs(Style.font.bodySmall)
+              height: 1
+              color: Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.09)
+            }
+            Row {
+              id: spaceActRow
+              anchors.left: parent.left
+              anchors.bottom: parent.bottom
+              spacing: page.sp(16)
+              Text {
+                visible: !!pinned.spaceTask
+                textFormat: Text.PlainText
+                text: "go to its line  " + page.keyName("dashLine")
+                color: lineActArea.containsMouse && page.handOn ? page.accent : page.faint
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.caption)
+                font.underline: lineActArea.containsMouse && page.handOn
+                MouseArea {
+                  id: lineActArea
+                  anchors.fill: parent
+                  anchors.margins: -page.sp(4)
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: page.goToSpaceTask(pinned.spaceTask)
+                }
+              }
+              Text {
+                textFormat: Text.PlainText
+                text: "back to list  " + page.keyName("marginBack")
+                color: backActArea.containsMouse && page.handOn ? page.accent : page.faint
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.caption)
+                font.underline: backActArea.containsMouse && page.handOn
+                MouseArea {
+                  id: backActArea
+                  anchors.fill: parent
+                  anchors.margins: -page.sp(4)
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: page.leaveTalk()
+                }
+              }
             }
           }
         }

@@ -620,31 +620,34 @@ again whenever a note opens or is saved. How it all holds together, and why:
 ## The dashboard
 
 `Ctrl+2` (or `Ctrl+Alt+2`, or **dashboard** at the foot of the sidebar) turns the sheet into the dashboard: every open checkbox and every
-deadline across all your daily notes, full width, in one of three orders
-named above the list (a click picks one, `o` goes round them). **By day**,
-where it opens, is one timeline in bands (late, today, this week, next week,
-then by month): each row on the day you mean to work on it (⏳), or on the
-day it is due (📅) when it has none. **By kind** groups rows by what they ask
-of you — **due** (a date you owe), **doing** (a day you mean to work on it),
-**to schedule** (a priority and no day yet) — and then by course. **By
-course** puts each course first. Never by the day the thought was written. Each row says where it was written
-and how long ago ("Design Theory › Essay 2 · yesterday"); dates are the same
-pills as in the note. A deadline's row also shows what its line holds: the
-day you mean to work on it ("do tomorrow"), its priority (▲ or ▽ beside the
-box) and its estimate.
+deadline across all your daily notes, laid out as the next seven days in one
+of three views named in the head (a click picks one; `w` is the week, `b` the
+board, `o` goes round them). **The week**, where it opens, is a band a day for
+seven days — today first with what is late and what was closed today, then
+**Not planned** and **Later**: each row on the day you mean to work on it
+(⏳), or on the day it is due (📅) when it has none. **The board** shows the
+same seven days as columns, with Not planned and Later in a rail at the left.
+**By course** groups everything under each course. Never by the day the
+thought was written. Each row is one quiet line (its box, its words, its
+course and its dates); where the focused row was written ("Thesis · written
+yesterday") is shown in the foot. A deadline's row also shows what its line
+holds: the day you mean to work on it ("do tomorrow"), its priority (▲ or ▽
+beside the box) and its estimate.
 
-Enter opens the line in its note, on any day, as it does everywhere.
-`Space`, `e`, or `Ctrl+L` ticks it — in the day it was written, so the note and the
-dashboard never disagree — and `Ctrl+Enter` opens its chat. `t` (or `Ctrl+D`) asks "do on?" in words ("friday"), `p` walks
-the three priorities, `Ctrl+E` renames it (the line's words; details stay in
-the note, as indented lines under it, and the row says how many), `Del`
-cancels it (kept in the note as `- [-] … ❌ <day>`, so the decision is on
-record), `Ctrl+Z` takes a tick or a cancel back. A deadline no note holds
-yet — an agent's proposal that matched none of your checkboxes, or one
-added with `pomo` — waits under **not in a note yet**, marked as the
-agent's: `Ctrl+E` lets you write over its words, Enter writes it into
-today's note. The bar's deadline popup (`SUPER+ALT+D`) stays the glance;
-the dashboard is where the work gets done.
+Enter opens the task's space beside the list — its facts, what its note says
+under it, and its one conversation — and `Shift+Enter` goes to its line in its
+note, on any day. `Space`, `e`, or `Ctrl+L` ticks it — in the day it was
+written, so the note and the dashboard never disagree — and `c` or
+`Ctrl+Enter` opens the same task space. `t` (or `Ctrl+D`) asks "do on?" in
+words ("friday"), `p` walks the three priorities, `Ctrl+E` renames it (the
+line's words; details stay in the note, as indented lines under it, and show
+in the task's space), `Del` cancels it (kept in the note as `- [-] … ❌ <day>`,
+so the decision is on record), `Ctrl+Z` takes a tick or a cancel back. A
+deadline no note holds yet — an agent's proposal that matched none of your
+checkboxes, or one added with `pomo` — waits marked as the agent's: `Ctrl+E`
+lets you write over its words, Enter writes it into today's note. The bar's
+deadline popup (`SUPER+ALT+D`) stays the glance; the dashboard is where the
+work gets done.
 
 ## Handing a note in as a PDF
 
