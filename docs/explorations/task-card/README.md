@@ -40,6 +40,29 @@ chat. And one consistent place where a task is talked about.
 - A paper keeps its chat in the pane for now; to look at again once the
   card exists.
 
+## The card is the agent's sandbox (the student, 2026-12-01, late)
+
+Asked how a paper is linked to a task, and how every Reflective Research
+Diary reaches its template, the student added: the agent, asked in a
+card, should find the old template and make this semester's, attached to
+the series of tasks, "a little bit like artifacts on Claude". And then:
+
+- **Inside the card the agent may make things without asking.** "If it is
+  inside the agent sandbox, which is the task card, it is okay for it to
+  create things." This is the rule of that morning (`../dashboard-week/`,
+  "work inside the space without asking"), now said of documents.
+- **What it makes lives in the agent's part of the vault** (`agents/`),
+  and **is not shown in the main pane**: it is the card's, seen there.
+
+Proposed from that, not confirmed: a document of the card is a plain file
+under `agents/longhand/` in a folder of its task or its series, written by
+local code from the agent's answer (the model still has no way to write),
+and only ever inside that folder; it shows in a "Documents" part of the
+card, marked as the agent's, in every card of the series; it leaves the
+sandbox only when the student takes it (a copy into their own notes, or an
+export). Order: the Documents part with `@` to attach what exists, then
+series, then the agent making one (its prompt changes, so the evals).
+
 ## Proposed, not confirmed
 
 - Todoist's comments are **the lines under the task in its note** (rule 1
