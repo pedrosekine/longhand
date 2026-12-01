@@ -170,7 +170,13 @@ def details(lines: list[str], at: int, indent: int, quoted: int = 0) -> int:
     deeper than it, up to the first that is not (docs/tasks.md — details
     stay in the note, under the task). A box in a quote counts only the
     quote's lines, its indentation inside the quote."""
-    n = 0
+    return len(detail_lines(lines, at, indent, quoted))
+
+
+def detail_lines(lines: list[str], at: int, indent: int, quoted: int = 0) -> list[str]:
+    """The lines of detail themselves (`details`), as the note has them:
+    what a task's space shows under its name (2026-12-01)."""
+    n = []
     for line in lines[at + 1:]:
         m = QUOTED_RE.match(line)
         depth, rest = m.group(2).count(">"), m.group(3)
@@ -182,7 +188,7 @@ def details(lines: list[str], at: int, indent: int, quoted: int = 0) -> int:
             break
         if len(m.group(1)) + len(rest) - len(rest.lstrip()) <= indent or HEADING_RE.match(rest.lstrip()):
             break
-        n += 1
+        n.append(line)
     return n
 
 

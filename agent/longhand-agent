@@ -4499,14 +4499,20 @@ def cmd_thread(cfg: dict, args) -> int:
     task = next((t for t in tasks if t["key"] == key), None)
     title = (task or {}).get("title") or planlib.task_thread(ledger, key, tasks).get("title") or (item or {}).get("title", "") \
         or (item or {}).get("question", "")
-    margin, chat = [], None
+    margin, chat, details = [], None, []
     found = box_block(cfg, task) if task else None
     if found:
         paths, visible, block = found
         h, rec = block_record(paths, visible, block, load_state(paths)["blocks"])
         margin, chat = margin_turns(rec), {"date": task["date"], "hash": h}
+        # Its space (2026-12-01) shows what the note says under it.
+        try:
+            lines = paths.note.read_text().split("\n")
+            details = [l.strip() for l in tasklib.detail_lines(lines, task["line"], task.get("indent", 0), task.get("quoted", 0))][:40]
+        except OSError:
+            details = []
     turns = merged_turns(margin, planlib.task_thread(ledger, key, tasks)["turns"])
-    print(json.dumps({"thread": key, "title": title, "chat": chat,
+    print(json.dumps({"thread": key, "title": title, "chat": chat, "details": details,
                       "turns": [dict({k: t.get(k, "") for k in ("role", "text", "at", "who", "about", "revised", "settled", "error")},
                                      cards=t.get("cards") or [],
                                      **{k: t.get(k) or [] for k in ("searched", "files", "documents", "filed", "unoffered")})

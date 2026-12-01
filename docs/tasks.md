@@ -125,8 +125,9 @@ person inside Longhand.
    the row says "from the agent · rewritten by you" once it has been. A done
    deadline that never had a line (the first two, from before binding) is
    history and stays out of the way.
-8. **The dashboard acts on every row the same way.** Enter goes to the line,
-   on any day. Delete cancels it: the line becomes `- [-] … ❌ <today>` and
+8. **The dashboard acts on every row the same way.** Enter opens the task's
+   space beside the list (2026-12-01; until then it went to the line), and
+   Shift+Enter goes to the line, on any day. Delete cancels it: the line becomes `- [-] … ❌ <today>` and
    stays in the note, because deleting words happens only in the note.
    `Ctrl+E` or `F2` renames in place (Todoist's and Obsidian's keys for it;
    F2 since 2026-10-28) — the one other place

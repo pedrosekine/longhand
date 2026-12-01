@@ -2,8 +2,9 @@
 
 **Status:** decided with the student on 2026-12-01, after four rounds of
 mockups and prototype screenshots, and built the same day: the week, the
-board, the one-line head and stable task ids (`docs/tasks.md`). The task's
-space (Enter) is next. The prototype every shot here came from stays on the
+board, the one-line head, stable task ids (`docs/tasks.md`) and the task's
+space, first slice: Enter opens it, Shift+Enter goes to the line. The
+agent's steps kept in the space, and its tools there, are next. The prototype every shot here came from stays on the
 branch `explore/dashboard-week`, behind `LONGHAND_DASH_STUDY`, with its shot
 script; 22 tasks across four courses, on the Qt host.
 

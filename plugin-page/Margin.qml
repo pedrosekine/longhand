@@ -357,6 +357,39 @@ BorderSurface {
             font.styleName: page.fontStyle
             font.pixelSize: page.fs(Style.font.caption)
           }
+          // A task's space (2026-12-01): what it is — its course, its days,
+          // its priority — and the lines its note has under it, above its
+          // one conversation. Its line is Shift+Enter from the list.
+          Text {
+            id: spaceFacts
+            readonly property var t: page.talkItem || page.talkTask === "" ? null
+              : page.taskOfKey(page.talkData ? page.talkData.thread : "") || page.taskOfKey(page.talkTask)
+            visible: !!t && text !== ""
+            width: parent.width
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            text: !t ? "" : [t.project ? "#" + t.project : ""]
+              .concat(page.pillsFor({ kind: "task", task: t }).map(function (p) { return p.text }))
+              .filter(function (x) { return x !== "" }).join("   ·   ")
+            color: page.dim
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.caption)
+          }
+          Repeater {
+            model: !page.talkItem && page.talkData && page.talkData.details ? page.talkData.details : []
+            Text {
+              required property string modelData
+              width: parent.width
+              textFormat: Text.PlainText
+              wrapMode: Text.WordWrap
+              text: Say.plainLine(modelData)
+              color: page.foreground
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.bodySmall)
+            }
+          }
         }
         MouseArea {
           anchors.fill: parent

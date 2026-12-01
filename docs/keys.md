@@ -144,7 +144,8 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | The day after (in the week, on the board); elsewhere open a folded band, and on an open one, into it | `→` · `l` | in the dashboard |
 | By date: collapse every band (the words above the list too) | `Shift+←` · `Shift+H` | in the dashboard |
 | By date: expand every band (the words above the list too) | `Shift+→` · `Shift+L` | in the dashboard |
-| Go to the line; on what the agent proposes, asks or did, its chat (the margin opens beside) | `Enter` | in the dashboard |
+| Open the task: its space beside, what the note says under it and its conversation; on what the agent proposes, asks or did, its chat | `Enter` | in the dashboard |
+| Go to its line, in its note | `Shift+Enter` | in the dashboard |
 | Done (again: not done); on the agent's proposal, accept | `Space` · `e` · `Ctrl+L` | in the dashboard |
 | Do on: set the day you mean to work on it (⏳) | `t` · `Ctrl+D` | in the dashboard |
 | Take its date off (the day to work on it) | `Shift+T` | in the dashboard |
