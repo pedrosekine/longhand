@@ -134,7 +134,7 @@ class Fail(Exception):
 # name and look); since 2026-11-30 (the settings page) also the Downloads
 # folder papers are filed from (`inbox`, "" off), whether proposals are
 # shared between machines, and the languages written in.
-SETTABLE = ("timetable", "calendars", "autonomy", "searchFolders", "horizon", "export", "inbox",
+SETTABLE = ("timetable", "calendars", "autonomy", "searchFolders", "horizon", "horizonAttach", "export", "inbox",
             "shareProposals", "languages")
 
 
@@ -380,6 +380,14 @@ def before_horizon(cfg: dict, day: dt.date | str | None) -> bool:
     if isinstance(day, str):
         day = stamp_date(cfg, day)
     return day is not None and day < agent_horizon(cfg)[0]
+
+
+def horizon_attach(cfg: dict) -> bool:
+    """Whether a day before the horizon may be attached on purpose, as a
+    chip (docs/agent.md, "One chat, a paper's room, and sittings",
+    2026-12-01): on unless Settings says never (`horizonAttach: false`).
+    Never the chip that follows the cursor, never search or the planner."""
+    return cfg.get("horizonAttach", True) is not False
 
 
 def horizon_hide(cfg: dict):
@@ -4677,9 +4685,10 @@ def shown_name(vault: Path, rel: str) -> tuple[str, str]:
 def file_ref(cfg: dict, paths: Paths, rel: str) -> dict | None:
     """A note or a paper pointed at with `@` in the day's chat (One
     conversation, slice 2): only one the agent may see anyway — switched on
-    in Settings, not never-shared, not marked private, not a day before the
-    horizon. Asking about a private note stays in that note's own chat,
-    where asking is the consent (the student's choice, 2026-11-18). A note
+    in Settings, not never-shared, not marked private; a day before the
+    horizon only when Settings allows it (`early_day`: attached on purpose,
+    2026-12-01). A private note has no chat and cannot be pointed at (the
+    student, 2026-12-01: "no agentic access"). A note
     comes whole (its private callouts left out, what looks like a secret
     withheld), up to REF_NOTE_MAX; a paper by its name, read when the agent
     asks to."""
@@ -4689,7 +4698,7 @@ def file_ref(cfg: dict, paths: Paths, rel: str) -> dict | None:
     if root not in f.parents or not f.is_file() or f.suffix.lower() not in (".md", ".pdf"):
         return None
     rel = f.relative_to(root).as_posix()
-    if not note_shared(cfg, paths, rel):
+    if not note_shared(cfg, paths, rel) and not early_day(cfg, paths, rel):
         return None
     kind = "paper" if f.suffix.lower() == ".pdf" else "note"
     s = f"{kind}:{rel}"
@@ -4702,6 +4711,20 @@ def file_ref(cfg: dict, paths: Paths, rel: str) -> dict | None:
                             for i, b in enumerate(shown))
         out["text"] = text[:REF_NOTE_MAX] + ("\n\n[…cut here: ask to read it whole]" if len(text) > REF_NOTE_MAX else "")
     return out
+
+
+def early_day(cfg: dict, paths: Paths, rel: str) -> bool:
+    """A daily note before the horizon that may be attached on purpose
+    (`horizon_attach`): in the daily folder, before the horizon, not marked
+    private, not never-shared."""
+    p = Path(rel)
+    if not horizon_attach(cfg) or p.parent.as_posix() != str(cfg["daily"]["dir"]).strip("/") \
+            or p.suffix.lower() != ".md" or not before_horizon(cfg, p.stem) or searchlib._never(rel):
+        return False
+    try:
+        return not note_is_private(blocklib.split((paths.vault / rel).read_text(errors="replace")))
+    except OSError:
+        return False
 
 
 def file_refs_list(cfg: dict, paths: Paths) -> list[dict]:
@@ -4737,19 +4760,22 @@ def file_refs_list(cfg: dict, paths: Paths) -> list[dict]:
     return out
 
 
-def stamp_note(cfg: dict, stamp: str, cache: dict) -> tuple[list[dict], list[dict], bool]:
+def stamp_note(cfg: dict, stamp: str, cache: dict, chosen: bool = False) -> tuple[list[dict], list[dict], bool]:
     """A day's note for pointing at: (its blocks, its boxes, whether the
-    agent may not see it: no note, marked private, before the horizon)."""
-    if stamp not in cache:
+    agent may not see it: no note, marked private, before the horizon).
+    `chosen`: attached on purpose, so a day before the horizon may be seen
+    when Settings allows it (`horizon_attach`); a private one never."""
+    key = (stamp, chosen and horizon_attach(cfg))
+    if key not in cache:
         day = stamp_date(cfg, stamp)
         try:
             text = Paths(cfg, day).note.read_text() if day else ""
         except OSError:
             text = ""
         blks = blocklib.split(text) if text else []
-        hidden = not blks or note_is_private(blks) or before_horizon(cfg, stamp)
-        cache[stamp] = (blks, [] if hidden else tasklib.scan(text), hidden)
-    return cache[stamp]
+        hidden = not blks or note_is_private(blks) or (before_horizon(cfg, stamp) and not key[1])
+        cache[key] = (blks, [] if hidden else tasklib.scan(text), hidden)
+    return cache[key]
 
 
 def resolve_refs(cfg: dict, today: str, asked: list[dict], cache: dict | None = None) -> tuple[list[dict], int]:
@@ -4770,7 +4796,7 @@ def resolve_refs(cfg: dict, today: str, asked: list[dict], cache: dict | None = 
                 out.append(fr)
             continue
         stamp = str(r.get("date") or today)
-        blks, boxes, hidden = stamp_note(cfg, stamp, cache)
+        blks, boxes, hidden = stamp_note(cfg, stamp, cache, chosen=not r.get("auto"))
         block = None
         if not hidden and r.get("hash"):
             block = next((b for b in blks if b["hash"] == r["hash"]), None)
@@ -5056,29 +5082,6 @@ def convo_open(t: dict) -> dict:
     return {}
 
 
-def convo_groups(turns: list[dict], day: list[dict]) -> list[dict]:
-    """A day's turns, a line a place: what it is about, how many turns, its
-    last words — in the order the places last spoke."""
-    by: dict[str, list[dict]] = {}
-    for t in day:
-        by.setdefault(t["thread"], []).append(t)
-    out = []
-    for thread, ts in by.items():
-        last = next((t for t in reversed(ts) if str(t.get("text") or "").strip()), ts[-1])
-        subject = next((s for k in ("task", "paper", "note", "ask", "block", "day") for s in last.get("subjects") or []
-                        if convolib.kind_of(s) == k), "")
-        kind = convolib.kind_of(subject) if subject else ""
-        if last.get("where") in ("day", "open"):
-            kind, name = "day", "the day's chat" if last["where"] == "day" else "said on opening"
-        else:
-            name = convolib.name_of(turns, subject) if subject else ""
-        first = next((l.strip() for l in str(last.get("text") or "").split("\n") if l.strip()), "")
-        out.append({"thread": thread, "where": last.get("where", ""), "kind": "question" if kind == "ask" else kind,
-                    "name": name, "turns": len(ts), "at": ts[-1].get("at", ""), "role": last["role"],
-                    "text": first[:160], "open": convo_open(last)})
-    return sorted(out, key=lambda g: g["at"])
-
-
 def convo_chips(t: dict, turns: list[dict]) -> list[dict]:
     """What a turn of an earlier day pointed at, as the page draws a chip:
     its kind, its name, and where to open it (a note or a paper by its
@@ -5102,33 +5105,48 @@ def convo_chips(t: dict, turns: list[dict]) -> list[dict]:
     return out
 
 
+def one_chat_turn(t: dict) -> bool:
+    """Whether a turn of the log is drawn in the one chat (docs/agent.md,
+    "One chat, a paper's room, and sittings", 2026-12-01): the day's own
+    chat, what was said on opening, and a block's chat of before (a block's
+    chat is a chip in the one chat now). Never a paper's or a task's space,
+    which keep theirs only while open (the student: "mindful about what
+    kind of information I am offered"), never a closed turn."""
+    if t.get("closed") or not str(t.get("text") or "").strip():
+        return False
+    if t.get("where") in ("day", "open"):
+        return True
+    return t.get("where") == "margin" and not any(str(s).startswith(("task:", "ask:")) for s in t.get("subjects") or [])
+
+
 def convo_view(turns: list[dict], today: dt.date) -> dict:
-    """The "everything" view (docs/agent.md, "One conversation"): the
-    earlier days, each with the day's own chat said whole (`said`, the
-    page draws it above today's, one chat that scrolls up into the days
-    before, 2026-11-21) and its other places a line each; and today's
-    places other than the day's own chat, which the pane shows whole."""
+    """The one chat's history (docs/agent.md, "One conversation", and "One
+    chat, a paper's room, and sittings"): the earlier days, each with what
+    the one chat draws of it said whole (`said`, the page draws it above
+    today's, one chat that scrolls up into the days before, 2026-11-21).
+    Their other places are no longer lines of it (`groups` stays empty):
+    a paper's and a task's turns are seen in their own room only. Today's
+    `groups` is the line of what planning proposed, still open."""
     iso = today.isoformat()
     by_day: dict[str, list[dict]] = {}
     for t in turns:
         by_day.setdefault(str(t.get("at") or "")[:10], []).append(t)
     days = []
-    for d in sorted(k for k in by_day if k and k < iso)[-VIEW_DAYS:]:
-        groups = convo_groups(turns, by_day[d])
+    # A day the one chat said nothing on (a paper read, a task's space) is
+    # no day of it.
+    for d in sorted(k for k in by_day if k and k < iso and any(one_chat_turn(t) for t in by_day[k]))[-VIEW_DAYS:]:
         try:
             label = day_text(dt.date.fromisoformat(d), "%a %-d %b")
         except ValueError:
             label = d
         said = [{"id": t["id"], "at": t.get("at", ""), "role": t["role"], "text": t["text"], "where": t.get("where", ""),
-                 **({"refs": convo_chips(t, turns)} if t["role"] == "student" else {})}
-                for t in by_day[d] if t.get("where") in ("day", "open") and str(t.get("text") or "").strip()
-                and not t.get("closed")]
-        groups = [g for g in groups if g["where"] not in ("day", "open")]
-        days.append({"date": d, "label": label, "turns": len(by_day[d]), "said": said,
-                     "subjects": len({s for t in by_day[d] for s in t.get("subjects") or [] if not s.startswith(("day:", "block:"))})
-                     or len(groups), "groups": groups})
-    mine = [t for t in by_day.get(iso, []) if t.get("where") not in ("day", "open")]
-    groups = convo_groups(turns, mine)
+                 **({"refs": convo_chips(t, turns)} if t["role"] == "student" or t.get("where") == "margin" else {})}
+                for t in by_day[d] if one_chat_turn(t)]
+        days.append({"date": d, "label": label, "turns": len(said), "said": said,
+                     "subjects": len({s for t in by_day[d] if one_chat_turn(t) for s in t.get("subjects") or []
+                                      if not s.startswith("day:")}),
+                     "groups": []})
+    groups = []
     # What the planning pass proposed or asks, still open, said in the
     # conversation as a line of its own (slice 3, "One voice"): one voice
     # speaks, and its proposals are settled where they are listed.
@@ -5762,7 +5780,7 @@ def cmd_horizon(cfg: dict, args) -> int:
         else:
             after += 1
     print(json.dumps({"horizon": chosen.isoformat(), "default": fallback.isoformat(),
-                      "set": bool(str(cfg.get("horizon") or "").strip()),
+                      "set": bool(str(cfg.get("horizon") or "").strip()), "attach": horizon_attach(cfg),
                       "before": before, "after": after}))
     return 0
 
@@ -5918,7 +5936,12 @@ def note_talk(paths: Paths, rel: str) -> tuple[str, list[dict], str]:
     rel = p.relative_to(root).as_posix()
     if searchlib._never(rel):
         raise Fail(f"never shared: {rel}")
-    shown = [b for b in visible_blocks(blocklib.split(p.read_text(errors="replace"))) if b["kind"] != "frontmatter"]
+    blks = blocklib.split(p.read_text(errors="replace"))
+    # A private note has no chat (2026-12-01, the student: "private notes
+    # have no chat, cannot be mentioned, period. no agentic access").
+    if note_is_private(blks):
+        raise Fail(f"private: the agent sees nothing of {rel}")
+    shown = [b for b in visible_blocks(blks) if b["kind"] != "frontmatter"]
     bad = searchlib.leaks([b["text"] for b in shown])
     shown = [dict(b, text="[withheld: looked like a secret]" if i in bad else searchlib.mask(b["text"]))
              for i, b in enumerate(shown)]
@@ -6127,6 +6150,8 @@ def cmd_note(cfg: dict, args) -> int:
     else:
         rel, shown, seen = note_talk(paths, args.file)
         tag = ""
+        if horizon_hide(cfg)(rel) and not horizon_attach(cfg):
+            raise Fail(f"before the horizon, and Settings says never: {rel}")
     # Other notes and papers the message points at (`@` in a note's or a
     # paper's chat, 2026-11-19): carried as the day's chat carries them; the
     # note or paper talked about is already here.
