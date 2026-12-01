@@ -6,6 +6,27 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## Unreleased
 
+## v0.3.0 — 2026-12-01
+
+- The dashboard is your week. Today, the days after it and the weekend
+  each have a band, every task one line, so the whole week fits on one
+  screen; what has no day yet and what comes later wait below it. `b`
+  shows it as a board, a column a day (← → between days, ↑ ↓ within
+  one); `w` brings the week back. The "day" and "kind" orders are gone:
+  the week and its "later" band cover them.
+- The top of the dashboard is one quiet line: the week's dates, week and
+  board, search, your courses, and ◇ with what the agent has for you.
+  The counts and the check-in sentence left it; the check-in waits at
+  the bottom, where there is room, beside a few keys and `?`.
+- The line at the bottom says where the task you are on was written.
+- Enter on a task opens it: its own space beside the dashboard, with its
+  course and dates, what your note says under it, and its conversation
+  with the agent. To go to its line in the note, `Shift+Enter`.
+- A task you open keeps its conversation when you reword it. Longhand
+  writes a short id at the end of its line (`^t` and six letters or
+  digits), hidden in Longhand as a deadline's is, and finds the task by
+  it from then on. Only tasks you open get one.
+
 ## v0.2.3 — 2026-12-01
 
 - The page is wider: a line holds 80 characters, not 72. Its scroll bar
