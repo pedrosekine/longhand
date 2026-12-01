@@ -15,7 +15,9 @@ import "Focus.js" as Focus
 // says so. Blank lines are drawn as space between blocks — more than between
 // the lines of one block — so the block the agent answers is the block you
 // see. Typing the markdown (`# `, `- [ ] `, `> `) turns the line into that
-// kind on the spot; Backspace at the start of a line takes the kind off.
+// kind on the spot, in place of the kind it was (`## ` on an H1 makes an H2,
+// nothing to take off first); Backspace at the start of a line takes the
+// kind off.
 //
 // Underneath it is still one plain text: `text` is the note body exactly as
 // it goes to disk, `cursorPosition` an offset into it, and `insert`/`remove`
@@ -1691,18 +1693,17 @@ Item {
     ed.clearSelection()
     ed.escapeAt = -1          // typed where it stepped to: the letter holds the place now
     body = body.replace(/\r/g, "")
-    // A list marker typed into an empty item, or at the start of its words,
-    // takes the item's place: "2. " then "- " is a bullet, not "2. - ".
-    // A bound checkbox keeps its box: its deadline never goes by typing.
-    var lead = /^([-*+]|\d+[.)]) /.exec(body)
-    var swap = (r.kind === "bullet" || r.kind === "ordered" || r.kind === "task") && lead !== null
-      && col === lead[0].length && (body === lead[0] || r.suffix === "")
-    var line = (swap ? r.indent : r.raw.substring(0, r.prefixLen)) + body + r.suffix
+    // A kind typed at the start of a line's words takes the line's own kind's
+    // place (ed.retyped): "2. " then "- " is a bullet, not "2. - ", and
+    // "## " on an H1 makes it an H2, not "# ## ".
+    var keep = ed.retyped(r, body, col)
+    var swap = keep !== null
+    var line = (swap ? keep : r.raw.substring(0, r.prefixLen)) + body + r.suffix
     ed.snapshot(/\n/.test(body), ed.runOf(r, body))
     var lineEnd = r.start + r.raw.length
     var before = ed.rows.length
-    ed.commit(ed.text.slice(0, r.start) + line + ed.text.slice(lineEnd), r.start + (swap ? r.indent.length : r.prefixLen) + col)
-    if (swap) ed.relist([i], true)
+    ed.commit(ed.text.slice(0, r.start) + line + ed.text.slice(lineEnd), r.start + (swap ? keep.length : r.prefixLen) + col)
+    if (swap && (Rows.listy(r) || Rows.listy(ed.rows[i]))) ed.relist([i], true)
     // The line changed kind (markdown typed or broken) or a paste brought
     // new lines: the field's text moved, so put the cursor back.
     var now = ed.rows[i]
@@ -1725,6 +1726,29 @@ Item {
     ed.freshCue = (r.cueAt < 0 || r.cueBad) && now && now.cueAt >= 0 && !now.cueBad ? i : -1
     if (ed.rows.length !== before || !now || now.body !== body) ed.placeCursor(true)
     else ed.updateCursorRect()
+  }
+
+  // The markdown that holds row r when the words just typed into it (`body`,
+  // the cursor at `col`) begin with a kind of their own, or null when they do
+  // not. Typing a kind's marker at the start of a line's words makes the line
+  // that kind, in place of the one it was (2026-12-01): `## ` on an H1 makes
+  // it an H2, `- ` a bullet, `1. ` a number, `- [ ] ` a box, `> ` a quote,
+  // `> [!private] ` a private callout, and `# ` makes any of them a heading.
+  // Nothing has to be taken off first. The marker must end where the cursor
+  // is, so only a marker just typed there counts, never words that happen to
+  // start like one. What the line sits in stays: its quote's `>`s and its
+  // list indentation, except under a heading, which cannot be indented. A
+  // plain line or a quote's words need none of this: their markdown is read
+  // again as typed. A bound checkbox keeps its box: its deadline never goes
+  // by typing.
+  function retyped(r, body, col) {
+    if (r.kind !== "heading" && !Rows.listy(r)) return null
+    if (r.suffix !== "") return null
+    var t = Rows.parseLine(body)
+    if (t.indent !== "" || t.prefixLen === 0 || t.prefixLen !== col) return null
+    if (t.kind !== "heading" && t.kind !== "quote" && t.kind !== "calloutHead" && !Rows.listy(t)) return null
+    var hold = r.quoteLead || ""
+    return hold + (t.kind === "heading" ? "" : r.indent.substring(hold.length))
   }
 
   // What a keystroke did to row r's words (`body` as they are now), as
