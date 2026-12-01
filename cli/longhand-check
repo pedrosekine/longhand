@@ -63,6 +63,9 @@ JOINING = False         # this machine's first check: no store, nothing agreed w
 
 DUE_RE = re.compile(r"📅\s*\d{4}-\d{2}-\d{2}(?:\s+\d{1,2}:\d{2})?")
 ANCHOR_TAIL_RE = re.compile(r"\s\^d(\d+)\s*$")
+# A task's id (`^tX`, docs/tasks.md) stands before a deadline's tag: the
+# two are one tail, and a fact written on the line goes before both.
+ID_TAIL_RE = re.compile(r"(?:\s\^t[a-z0-9]{6})?\s\^d(\d+)\s*$")
 STATE_RE = re.compile(r"^(\s*[-*+] \[)[ xX/\-](\])")
 CANCELLED_RE = re.compile(r"\s*❌\s*\d{4}-\d{2}-\d{2}")
 DONE_RE = re.compile(r"\s*✅\s*\d{4}-\d{2}-\d{2}")
@@ -226,7 +229,7 @@ def with_state(raw: str, state: str, today: str = "") -> str:
         raw = DONE_RE.sub("", raw)
     mark = {"done": "✅", "cancelled": "❌"}.get(state)
     if mark and today and not (state == "done" and DONE_RE.search(raw)):
-        a = ANCHOR_TAIL_RE.search(raw)
+        a = ID_TAIL_RE.search(raw)
         raw = raw[:a.start()] + f" {mark} " + today + raw[a.start():] if a else raw + f" {mark} " + today
     return raw
 
@@ -236,7 +239,7 @@ def with_due(raw: str, epoch: int) -> str:
     mark = "📅 " + iso_of(epoch)
     if DUE_RE.search(raw):
         return DUE_RE.sub(lambda m: mark, raw, count=1)
-    a = ANCHOR_TAIL_RE.search(raw)
+    a = ID_TAIL_RE.search(raw)
     return raw[:a.start()] + " " + mark + raw[a.start():] if a else raw + " " + mark
 
 

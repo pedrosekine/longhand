@@ -699,7 +699,7 @@ def settle_moot(ledger: dict, tasks: list[dict], at: str, open_ids: set[int] | N
     accept on the 23rd, and accepting it put a past day on the line); nor
     a drop of a deadline with no line that is no longer open (`open_ids`,
     the store's open deadlines, when known)."""
-    live = {(t.get("key") or lifespan.key_of(t)): t for t in tasks}
+    live = task_index(tasks)
     n = 0
     for x in open_items(ledger):
         if x["kind"] == "drop" and not x.get("key") and x.get("deadline") and open_ids is not None \
@@ -714,6 +714,12 @@ def settle_moot(ledger: dict, tasks: list[dict], at: str, open_ids: set[int] | N
         if x["kind"] in ("question", "deadline", "file") or not x.get("key") or x.get("auto"):
             continue
         t = live.get(x["key"])
+        # A box known by an id this machine has not seen yet: its note is on
+        # its way from the machine that gave it (as a deadline waits for
+        # its note, docs/tasks.md). Settled moot here, the word would travel
+        # to every machine.
+        if t is None and x["key"].startswith("^t"):
+            continue
         gone = t is None or t.get("done") or t.get("cancelled")
         # The box carries just what was proposed: it was taken, not made
         # moot. The page writes the line before it records the accept, and
@@ -779,10 +785,20 @@ PLAN_TALKS = 8               # the boxes whose conversation the next plan sees
 SETTLE = ("accept", "decline")
 
 
+def task_index(tasks: list[dict]) -> dict[str, dict]:
+    """Each box by every key it answers to (lifespan.keys_of): a box given
+    an id is still found by the words it had."""
+    out: dict[str, dict] = {}
+    for t in tasks:
+        for k in ([t["key"]] if t.get("key") else []) + lifespan.keys_of(t):
+            out.setdefault(k, t)
+    return out
+
+
 def root_key(key: str, tasks: list[dict]) -> str:
     """The key of the box a box is under, all the way up in its note (its
     own, when it is under none): the box whose conversation it shares."""
-    by_key = {(t.get("key") or lifespan.key_of(t)): t for t in tasks}
+    by_key = task_index(tasks)
     t = by_key.get(key)
     if t is None:
         return key
@@ -804,8 +820,53 @@ def thread_key(x: dict, tasks: list[dict]) -> str:
     return "~" + norm(x.get("title", ""))
 
 
-def thread(ledger: dict, key: str) -> dict:
-    return (ledger.get("threads") or {}).get(key) or {"turns": []}
+# A box given an id (2026-12-01): its conversation goes on under the id,
+# and what was said under its words is joined to it by one turn of this role
+# naming the words' key — a turn, so it travels between machines as every
+# turn does (psync), the same on each so it is never doubled.
+AKA = "aka"
+
+
+def thread(ledger: dict, key: str, _seen: frozenset = frozenset()) -> dict:
+    """A box's conversation: its own turns, and those of the keys it was
+    known by (`AKA`), in the order they were said."""
+    threads = ledger.get("threads") or {}
+    th = threads.get(key) or {"turns": []}
+    turns = th.get("turns") or []
+    akas = [u.get("text") for u in turns if isinstance(u, dict) and u.get("role") == AKA]
+    if not akas:
+        return th
+    seen = _seen | {key}
+    merged = [u for u in turns if not (isinstance(u, dict) and u.get("role") == AKA)]
+    for k in akas:
+        if k and k not in seen and k in threads:
+            merged += thread(ledger, k, seen)["turns"]
+    merged.sort(key=lambda u: str(u.get("at") or ""))
+    return {"title": th.get("title") or "", "turns": merged}
+
+
+def adopt_ids(ledger: dict, tasks: list[dict]) -> int:
+    """Each box given an id since the last look: its id's conversation is
+    joined to its words' (`AKA`). A box whose words another box shares is
+    left alone, so it never takes the other's conversation."""
+    threads = ledger.setdefault("threads", {})
+    shared: dict[str, int] = {}
+    for t in tasks:
+        w = lifespan.words_key(t)
+        shared[w] = shared.get(w, 0) + 1
+    n = 0
+    for t in tasks:
+        if not t.get("tid"):
+            continue
+        k, w = lifespan.key_of(t), lifespan.words_key(t)
+        if w not in threads or shared.get(w, 0) > 1:
+            continue
+        th = threads.setdefault(k, {"title": t.get("title") or threads[w].get("title", ""), "turns": []})
+        if any(isinstance(u, dict) and u.get("role") == AKA and u.get("text") == w for u in th["turns"]):
+            continue
+        th["turns"].append({"role": AKA, "text": w, "at": ""})
+        n += 1
+    return n
 
 
 def add_turns(ledger: dict, key: str, title: str, turns: list[dict]) -> dict:
@@ -862,7 +923,8 @@ def plan_talks(ledger: dict, keys: set[str]) -> list[dict]:
     """The conversations the next plan should know of: the boxes it plans
     over, newest conversation first, each with its last few turns."""
     out = []
-    for k, th in (ledger.get("threads") or {}).items():
+    for k in (ledger.get("threads") or {}):
+        th = thread(ledger, k)
         turns = th.get("turns") or []
         if k not in keys or not turns:
             continue

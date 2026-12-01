@@ -39,8 +39,8 @@ var PRIVATE_HEAD_RE = /^\s*>\s*\[!private\]/i
 var CALLOUT_HEAD_RE = /^\s*>\s*\[![^\]]+\]/
 var ANCHOR_RE = /\s\^d(\d+)\s*$/
 // A task's lasting id (2026-12-01, docs/tasks.md): `^t` and six letters or
-// digits, last on its line where a deadline has its `^dN`. A line carries
-// one or the other; a task that becomes a deadline is known by its `^dN`.
+// digits, at the end of its line; a deadline's `^dN`, when it is one too,
+// stays last after it, where Obsidian links to it.
 var TID_RE = /\s\^t([a-z0-9]{6})\s*$/
 var TAG_RE = /(^|\s)#([\w\/-]+)/g
 var FIELD_RE = /\[([a-z]+)::\s*([^\]]*)\]/g
@@ -336,18 +336,14 @@ function newTaskId() {
   return s
 }
 
-// A box line with its task id written last; a line that already has an
-// id (`^tX` or a deadline's `^dN`), or is no box, is given back as it is.
+// A box line with its task id written at its end, before a deadline's
+// `^dN`; a line that has one already, or is no box, is given back as it is.
 function withTaskId(line, id) {
   var t = parse(line)
-  if (!t || t.anchor > 0 || t.tid !== "" || !/^[a-z0-9]{6}$/.test(String(id))) return line
-  return String(line).replace(/\s+$/, "") + " ^t" + id
-}
-
-// Words without a task id at their end: a task bound as a deadline takes
-// the deadline's `^dN` in its place.
-function dropTaskId(s) {
-  return String(s).replace(/\s\^t[a-z0-9]{6}(\s*)$/, "$1")
+  if (!t || t.tid !== "" || !/^[a-z0-9]{6}$/.test(String(id))) return line
+  var p = pieces(line)
+  p.anchor = " ^t" + id + p.anchor
+  return render(p)
 }
 
 // Three levels are offered where five are read: none → high → low → none.

@@ -268,8 +268,12 @@ it must not be lost that way. So a task gets an id, as a deadline has one:
   ^tk3f9q2`), where Obsidian reads a block id. Drawn at random rather than
   counted, so two machines never give one id to two tasks (deadline numbers,
   handed out per machine, did on 2026-11-24).
-- **One id a line.** A deadline is known by its `^dN`; a task that becomes
-  one (bound with a date) takes the `^dN` in its id's place.
+- **A deadline keeps it too.** The id is the task's; a deadline's `^dN` is
+  the store's. A task bound as a deadline keeps its `^t` before the `^dN`,
+  which stays last, where Obsidian and the store's links point
+  (`- [ ] essay 📅 2026-12-04 ^tk3f9q2 ^d31`). The two are one tail: every
+  fact written on the line goes before both (the page's `Task.js` and
+  `Bound.tail`, the check's `with_state` and `with_due`).
 - **Hidden in Longhand**, as `^dN` is, and no part of a task's words: its
   title, its identity (what its conversation and its clock are found by)
   and finding its line again all leave it out, so an id written on a line
@@ -278,16 +282,44 @@ it must not be lost that way. So a task gets an id, as a deadline has one:
   working in it — never to every box, so a note that is only notes carries
   no ids.
 
-Built in two slices. **The mark** (this one): `Task.js` and `task.py` read
-it (`tid`), `Rows.js` hides it, binding gives way to `^dN`, and
-`Task.withTaskId` / `Task.newTaskId` write one; `test_task.py` and
-`tst_bound.qml` hold them to it. Nothing writes an id yet. **Using it**
-(next): an id written when a task's space first opens; the task's
-conversation, its silence clock and its authorship filed under the id from
-then on, what was under its words moved there once; a task bound as a
-deadline keeps its space under the `^dN`; two lines with one id (a line
-copied) told apart by the check; all of it through the logs, so every
-machine follows.
+Built in two slices, the same day.
+
+**The mark:** `Task.js` and `task.py` read it (`tid`), `Rows.js` hides it,
+`Task.withTaskId` / `Task.newTaskId` write one (`test_task.py`,
+`tst_bound.qml`).
+
+**Using it:**
+
+- **Given when a task's chat opens** (C, Ctrl+Enter, on the dashboard), the
+  place its space will be: written on its line, on any day, once. A task
+  with an id is found by it first when the page edits its line.
+- **The key** (`lifespan.key_of`) is the id's, `^tX`, for everything filed
+  by a box's key: its conversation with the planner, the proposals about
+  it, its silence clock. **It still answers to its words**
+  (`lifespan.keys_of`, `plan.task_index`), so what was filed under them
+  before is its own: the clock is carried over once; a proposal filed under
+  the words still finds its box.
+- **The conversation is joined, not copied.** The id's thread gets one turn
+  of role `aka` naming the words' key (`plan.adopt_ids`, when the
+  dashboard's proposals are read); reading the thread (`plan.thread`) merges
+  the two in the order said and never shows the `aka`. A copy would not
+  travel: a turn is known by its content in the logs (psync), so a copy
+  under a new key is never logged. The `aka` turn is a turn like any other,
+  the same on every machine (its time left empty), so it travels and is
+  never doubled. A box whose words another box shares is left alone, so it
+  never takes the other's conversation.
+- **A proposal filed under an id this machine has not seen waits**, never
+  moot: the note that carries the id may still be on its way, and a moot
+  here would travel to every machine (as a deadline waits for its note).
+- **The margin's record remembers the id** (`tid`, written with every
+  answer and chat turn), so a block whose words changed anywhere, Obsidian
+  too, finds its conversation by it — the agent (`block_record`) and the
+  page (`recordHash`) alike. Rewordings made in the page were already
+  followed (`Threads.js`).
+
+`tests/test_task_ids.py` holds the rules. Not done: two lines carrying one
+id (a line copied) — both answer to it, so their conversations would be
+one; the check should tell them apart, and does not yet.
 
 ## Parked
 

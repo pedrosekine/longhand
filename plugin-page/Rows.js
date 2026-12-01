@@ -61,7 +61,7 @@ function make(kind, indent, marker, body) {
     kind: kind, indent: indent, marker: marker, body: body,
     prefixLen: indent.length + marker.length, level: levelOf(indent),
     checked: false, cancelled: false, ordinal: "", headingLevel: 0, callout: "",
-    suffix: "", marks: "", dateTail: "", deadline: 0, dueLabel: "", dueAt: 0, doDay: "", cueAt: -1, cueEnd: -1, cueLabel: "", cueBad: false,
+    suffix: "", marks: "", dateTail: "", deadline: 0, tid: "", dueLabel: "", dueAt: 0, doDay: "", cueAt: -1, cueEnd: -1, cueLabel: "", cueBad: false,
     tableRow: -1, tableStart: -1, tableLen: 0,
     quoteLead: "", quoteDepth: 0, outerLevel: 0
   }
@@ -162,6 +162,9 @@ function liftTail(t) {
   t.marks = t.suffix.match(MARKS_RE)[0]
   t.dateTail = t.suffix.substring(t.marks.length)
   t.deadline = m[8] ? parseInt(m[8], 10) : 0
+  // A task's id (docs/tasks.md), in the tail before a deadline's tag.
+  var tm = t.suffix.match(/\s\^t([a-z0-9]{6})(?:\s+\^d\d+)?\s*$/)
+  t.tid = tm ? tm[1] : ""
   if (m[5]) {
     var d = m[5].split("-")
     var hm = m[6] ? m[6].split(":") : ["23", "59"]

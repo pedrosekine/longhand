@@ -21,7 +21,7 @@ const m = {};
 new Function('module', src + '\\nmodule.parse = parse;\\nmodule.scan = scan;\\nmodule.where = where;'
   + '\\nmodule.setField = setField;\\nmodule.setPriority = setPriority;\\nmodule.setState = setState;'
   + '\\nmodule.nextPriority = nextPriority;\\nmodule.sameWords = sameWords;\\nmodule.setWords = setWords;\\nmodule.identity = identity;'
-  + '\\nmodule.withTaskId = withTaskId;\\nmodule.dropTaskId = dropTaskId;\\nmodule.newTaskId = newTaskId;')(m);
+  + '\\nmodule.withTaskId = withTaskId;\\nmodule.newTaskId = newTaskId;')(m);
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 process.stdout.write(JSON.stringify({
   lines: input.lines.map(m.parse),
@@ -36,7 +36,6 @@ process.stdout.write(JSON.stringify({
     : e[1] === 'words' ? m.setWords(e[0], e[2])
     : e[1] === 'identity' ? m.identity(e[0])
     : e[1] === 'tid' ? m.withTaskId(e[0], e[2])
-    : e[1] === 'droptid' ? m.dropTaskId(e[0])
     : m.nextPriority(e[0])),
 }));
 """
@@ -85,6 +84,7 @@ LINES = [
     "- [ ] not an id, capitals ^tK3F9Q2",
     "- [ ] not an id, too short ^tabc",
     "- [ ] not an id, in the words ^tk3f9q2 and more",
+    "- [ ] a deadline with a space 📅 2026-12-04 ^tk3f9q2 ^d31",
 ]
 
 NOTES = [
@@ -166,16 +166,17 @@ EDITS = [
     (["- [ ] reread ^tk3f9q2", "words", "reread §3.2", None], "- [ ] reread §3.2 ^tk3f9q2"),
     (["- [ ] reread ⏳ 2026-12-03 ^tk3f9q2", "same", "reread", None], True),
     (["- [ ] reread #thesis ⏳ 2026-12-03 ^tk3f9q2", "identity", None, None], "- reread #thesis"),
-    # Written once, only on a box, never over a deadline's tag or another id.
+    # Written once, only on a box; on a deadline, before its `^dN`, which
+    # stays last where Obsidian links to it.
     (["- [ ] reread", "tid", "k3f9q2", None], "- [ ] reread ^tk3f9q2"),
     (["- [ ] reread   ", "tid", "k3f9q2", None], "- [ ] reread ^tk3f9q2"),
     (["- [ ] reread ^tk3f9q2", "tid", "zzzzzz", None], "- [ ] reread ^tk3f9q2"),
-    (["- [ ] due 📅 2026-12-03 ^d7", "tid", "k3f9q2", None], "- [ ] due 📅 2026-12-03 ^d7"),
+    (["- [ ] due 📅 2026-12-03 ^d7", "tid", "k3f9q2", None], "- [ ] due 📅 2026-12-03 ^tk3f9q2 ^d7"),
     (["- [ ] reread", "tid", "BAD", None], "- [ ] reread"),
     (["a paragraph", "tid", "k3f9q2", None], "a paragraph"),
-    # Bound as a deadline, its `^dN` takes the id's place.
-    (["- [ ] reread 📅 2026-12-03 ^tk3f9q2", "droptid", None, None], "- [ ] reread 📅 2026-12-03"),
-    (["- [ ] reread ^tk3f9q2 and more", "droptid", None, None], "- [ ] reread ^tk3f9q2 and more"),
+    # Both ids are one tail: a fact goes before them.
+    (["- [ ] due 📅 2026-12-03 ^tk3f9q2 ^d7", "field", "✅", "2026-12-04"], "- [ ] due 📅 2026-12-03 ✅ 2026-12-04 ^tk3f9q2 ^d7"),
+    (["- [ ] due 📅 2026-12-03 ^tk3f9q2 ^d7", "identity", None, None], "- due"),
     ([0, "cycle", None, None], 2),
     ([2, "cycle", None, None], -1),
     ([-1, "cycle", None, None], 0),
@@ -300,6 +301,9 @@ def main() -> int:
     t = task.parse("- [ ] reread section 3.2 #thesis ⏳ 2026-12-03 ^tk3f9q2")
     check(t["tid"] == "k3f9q2" and t["title"] == "reread section 3.2" and t["anchor"] == 0 and t["kind"] == "task",
           f"a task's id is read, and left out of its title ({t['tid']!r}, {t['title']!r}, {t['kind']})")
+    both = task.parse("- [ ] a deadline with a space 📅 2026-12-04 ^tk3f9q2 ^d31")
+    check(both["tid"] == "k3f9q2" and both["anchor"] == 31 and both["title"] == "a deadline with a space",
+          f"a deadline keeps its own id beside its number ({both['tid']!r}, {both['anchor']})")
     for line in ("- [ ] not an id, capitals ^tK3F9Q2", "- [ ] not an id, too short ^tabc",
                  "- [ ] not an id, in the words ^tk3f9q2 and more"):
         check(task.parse(line)["tid"] == "", f"no id in {line!r}")

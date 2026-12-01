@@ -3549,6 +3549,7 @@ Item {
       var ks = r.key ? [r.key]
         : r.head ? (r.group ? r.head.split(" / ") : [r.head]).map(function (t) { return Blocks.fnv1a(Task.identity(t)) })
         : []
+      if (r.tid) ks = ks.concat(["^t" + r.tid])
       for (var i = 0; i < ks.length; i++)
         if (!idx[ks[i]] || String(r.at) > String(b[idx[ks[i]]].at)) idx[ks[i]] = h
     }
@@ -3561,6 +3562,9 @@ Item {
     if (hash === "" || Queue.answered(agent.record(hash))) return hash
     var byWords = root.recordKeys[Blocks.fnv1a(Task.identity(text))]
     if (byWords) return byWords
+    // A task with an id (docs/tasks.md): its record, whatever its words became.
+    var box = Task.parse(String(text || "").split("\n")[0])
+    if (box && box.tid && root.recordKeys["^t" + box.tid]) return root.recordKeys["^t" + box.tid]
     var carried = Threads.find(root.threadMap, block)
     return carried !== "" && Queue.answered(agent.record(carried)) ? carried : hash
   }
@@ -8851,6 +8855,9 @@ Item {
   function openTaskTalk(t) {
     if (!t || !t.key) return
     if (t.private) { root.showHint("private: the agent sees nothing of this box"); return }
+    // Its conversation is its own from now on, whatever its words become
+    // (docs/tasks.md, a task's lasting id): written on its line, once.
+    if (!t.tid) root.editTask(t, "tid", Task.newTaskId())
     root.talkId = -1
     root.talkTask = t.key
     root.talkThread = "task:" + t.key
@@ -9709,7 +9716,9 @@ Item {
       // By its tag when it has one: it survives any change of words or
       // state (a cancelled `[-]` line still holds it).
       var tagged = t.anchor > 0 ? Bound.anchors(editor.text)[t.anchor] : null
-      var r = t.anchor > 0 ? (tagged ? editor.rows[tagged.line] : null) : root.rowByWords(t.text, t.line)
+      var byTid = t.tid ? editor.rows.filter(function (x) { return x.tid === t.tid }) : []
+      var r = byTid.length === 1 ? byTid[0]
+        : t.anchor > 0 ? (tagged ? editor.rows[tagged.line] : null) : root.rowByWords(t.text, t.line)
       if (!r) {
         root.showHint("“" + Say.taskTitle(t) + "” is not in the note as it was — nothing changed")
         Qt.callLater(root.refreshTasks)
@@ -9745,6 +9754,7 @@ Item {
     if (how === "done") return Task.setField(Task.setField(Task.setState(line, "x"), "❌", ""), "✅", Qt.formatDate(new Date(), "yyyy-MM-dd"))
     if (how === "undone") return Task.setField(Task.setState(line, " "), "✅", "")
     if (how === "rename") return Task.setWords(line, arg)
+    if (how === "tid") return Task.withTaskId(line, arg)
     // Steps under a box: new boxes, one level in.
     if (how === "steps") return line + arg.map(function (x) { return "\n" + root.leadOf(line) + "  - [ ] " + x }).join("")
     return line
@@ -10487,7 +10497,7 @@ Item {
       root.decline(rec.raw)
       return
     }
-    editor.rebase(rec.written, Task.dropTaskId(rec.written.replace(/\s+$/, "")).replace(/\s+$/, "") + " ^d" + id)
+    editor.rebase(rec.written, rec.written.replace(/\s+$/, "") + " ^d" + id)
     // Left already (Enter came first): tidied as leftLine tidies a bound
     // line. (The new tag sets off the check, which carries the words.)
     var next = Bound.numbered(r, id, root.lineIndexAt(editor.cursorPosition) !== i)
@@ -10738,7 +10748,7 @@ Item {
       root.closeWhen()
       dl.set(a.id, dl.words(w.iso))
       var now = root.rowByDeadline(a.id)
-      if (now) root.writeLine(now, now.raw.slice(0, now.raw.length - (now.dateTail || "").length) + Bound.tail(w.ms, a.id))
+      if (now) root.writeLine(now, now.raw.slice(0, now.raw.length - (now.dateTail || "").length) + Bound.tail(w.ms, a.id, now.tid))
       return
     }
     if (text === "") { root.closeWhen(); return }
@@ -11826,7 +11836,10 @@ Item {
           continue
         }
         var tagged = tk.anchor > 0 ? Bound.anchors(lines.join("\n"))[tk.anchor] : null
-        var at = tk.anchor > 0 ? (tagged ? tagged.line : -1) : Task.findWords(lines, tk.line, tk.text)
+        var withTid = tk.tid ? lines.map(function (l, n) { var b = Task.parse(l); return b && b.tid === tk.tid ? n : -1 })
+                                       .filter(function (n) { return n >= 0 }) : []
+        var at = withTid.length === 1 ? withTid[0]
+          : tk.anchor > 0 ? (tagged ? tagged.line : -1) : Task.findWords(lines, tk.line, tk.text)
         // Its line is gone or its words changed since the list was read: said,
         // never done to another line (until 2026-11-27 it was dropped
         // silently, after the tick had been seen and heard).

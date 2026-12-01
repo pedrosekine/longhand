@@ -39,8 +39,23 @@ def quarter(life: int) -> int:
     return math.ceil(life / 4)
 
 
-def key_of(box: dict) -> str:
+def words_key(box: dict) -> str:
+    """A box as it was known before it had an id: its project and words."""
     return (box.get("project") or "") + "\t" + tasklib.identity("- " + box.get("text", ""))
+
+
+def key_of(box: dict) -> str:
+    """A box's key: its lasting id when it has one (`^tX`, docs/tasks.md,
+    2026-12-01), so its conversation and its clock survive a change of its
+    words; else its project and words."""
+    return "^t" + box["tid"] if box.get("tid") else words_key(box)
+
+
+def keys_of(box: dict) -> list[str]:
+    """Every key a box answers to: its id's, and the words' it was known by
+    before, so what was filed under them is still its own."""
+    k, w = key_of(box), words_key(box)
+    return [k] if k == w else [k, w]
 
 
 def _day(s: str) -> dt.date | None:
@@ -103,9 +118,11 @@ def apply(rows: list[dict], path: Path, today: dt.date | None = None) -> list[di
         newest[k] = max(newest.get(k, written), written)
         life_of[k] = max(life_of.get(k, 0), life)
 
+    # A box given an id keeps the clock its words had (key_of).
+    was = {key_of(r): words_key(r) for r in rows if r.get("tid")}
     kept: dict[str, dict] = {}
     for k, written in newest.items():
-        rec = dict(boxes.get(k) or {})
+        rec = dict(boxes.get(k) or boxes.get(was.get(k, "")) or {})
         touched = _day(rec.get("touched", ""))
         if touched is None:
             touched = written if first else max(written, min(last, today))
