@@ -140,8 +140,8 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Last row | `End` | in the dashboard |
 | A view of rows up | `PgUp` | in the dashboard |
 | A view of rows down | `PgDn` | in the dashboard |
-| Up to the row's band; on a band, fold it | `←` · `h` | in the dashboard |
-| Open a folded band; on an open one, into it | `→` · `l` | in the dashboard |
+| The day before (in the week, on the board); elsewhere up to the row's band, and on a band, fold it | `←` · `h` | in the dashboard |
+| The day after (in the week, on the board); elsewhere open a folded band, and on an open one, into it | `→` · `l` | in the dashboard |
 | By date: collapse every band (the words above the list too) | `Shift+←` · `Shift+H` | in the dashboard |
 | By date: expand every band (the words above the list too) | `Shift+→` · `Shift+L` | in the dashboard |
 | Go to the line; on what the agent proposes, asks or did, its chat (the margin opens beside) | `Enter` | in the dashboard |
@@ -167,7 +167,9 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | The course strip, on the course picked | `#` | in the dashboard |
 | Only that course: the strip's first, second… (0: all) | `1` · `2` · `3` · `4` · `5` · `6` · `7` · `8` · `9` | in the dashboard, on the dashboard's course strip |
 | Every course again | `0` | in the dashboard, on the dashboard's course strip |
-| Order: by day, by kind, by course | `o` | in the dashboard, on the dashboard's course strip |
+| The week: a band a day | `w` | in the dashboard, on the dashboard's course strip |
+| The board: a column a day | `b` | in the dashboard, on the dashboard's course strip |
+| The next view: the week, the board, by course | `o` | in the dashboard, on the dashboard's course strip |
 | The chip before (its course shown at once, until Space keeps one) | `←` | on the dashboard's course strip |
 | The chip after | `→` | on the dashboard's course strip |
 | Keep this course, so the next Space adds another (again: take it out) | `Space` | on the dashboard's course strip |

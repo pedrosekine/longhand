@@ -385,9 +385,11 @@ class Page:
         self.daily.mkdir(parents=True)
         self.state = self.tmp / "state"
         (self.state / "longhand").mkdir(parents=True)
-        # The page opens by date (2026-11-03); the checks below were written
-        # for the order by what each row asks, and 12f walks to the others.
-        (self.state / "longhand" / "page.json").write_text('{"dashOrder": "ask"}\n')
+        # The page opens on the week (2026-12-01); the checks below were
+        # written for the order by what each row asks, kept for a page.json
+        # that asks for it once the week has been offered (`dashViews`), and
+        # 12f walks to the others.
+        (self.state / "longhand" / "page.json").write_text('{"dashOrder": "ask", "dashViews": 1}\n')
         # A page in use for a while: the weekly check-in is asked only once
         # the page's first use is a week back (2026-11-29).
         (self.state / "longhand" / "usage.tsv").write_text(
@@ -2792,11 +2794,21 @@ def checks() -> int:
         p.call("dashKey", KEY_ESC, 0)
         check(strip()["query"] == "" and strip()["at"] == 0, "Esc clears what was typed")
         p.call("dashKey", KEY_ESC, 0)
+        # The views (2026-12-01): W the week, B the board, O the next of the
+        # week, the board and by course; by date and by kind are still drawn
+        # for a page.json that asks for them, and offered no more.
+        p.call("dashType", "w")
+        check(strip()["order"] == "week" and any(r["kind"] == "band" and r.get("today") for r in json.loads(p.call("dashRows"))),
+              f"W shows the week, a band a day, today first ({strip()})")
+        p.call("dashType", "b")
+        check(strip()["order"] == "board", "B shows the board")
         p.call("dashType", "o")
         check(strip()["order"] == "course" and json.loads(p.call("dashRows"))[0]["kind"] == "head"
-              and json.loads(p.call("dashRows"))[0].get("tag"), f"O orders the list by course ({strip()})")
+              and json.loads(p.call("dashRows"))[0].get("tag"), f"O after the board orders the list by course ({strip()})")
         p.call("dashType", "o")
-        check(strip()["order"] == "date", "…then by date")
+        check(strip()["order"] == "week", f"…and O again comes back to the week ({strip()})")
+        p.call("setOrder", "date")
+        check(strip()["order"] == "date", "…by date, still drawn when asked for")
         # The cursor in the list, no order is drawn as the cursor: the two not
         # shown have no stop of their own (-1), which is what stripAt is in the
         # list, and both were drawn filled (2026-11-25).
@@ -2826,7 +2838,7 @@ def checks() -> int:
         check(json.loads((p.state / "longhand" / "page.json").read_text()).get("dashFolds", {}).get("*") is False,
               "the folds are kept in page.json")
         p.call("dashKey", KEY_RIGHT, SHIFT)
-        p.call("dashType", "o")
+        p.call("setOrder", "ask")
         check(strip()["order"] == "ask" and p.wait(lambda: heads()[-4:] == ["DOING", "TO SCHEDULE",
                                                                              "Interdisciplinary Seminar", "Design Theory & Methods"]),
               f"…and back to what it asks ({heads()})")
@@ -6460,6 +6472,49 @@ def checks() -> int:
         if day()["open"]:
             p.call("keyPage", KEY_T, CTRL_SHIFT)
             p.call("keyPage", KEY_T, CTRL_SHIFT)
+
+        # 12z. the week and the board (2026-12-01, docs/explorations/
+        # dashboard-week): ← → go to the day before and after, in the week
+        # to its first row, on the board as far down as it goes; ↑ ↓ on the
+        # board stay in the day. What the arrows reach is the page's own
+        # columns (weekCols), the rows other checks left on other days in them.
+        KEY_LEFT_W, KEY_UP_W, KEY_RIGHT_W, KEY_DOWN_W = 0x01000012, 0x01000013, 0x01000014, 0x01000015
+        dd = lambda n: (dt.date.today() + dt.timedelta(days=n)).isoformat()
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "\n".join([
+            f"- [ ] wk one ⏳ {dd(0)}", f"- [ ] wk two ⏳ {dd(0)}", f"- [ ] wk three ⏳ {dd(1)}", f"- [ ] wk four ⏳ {dd(2)}"]) + "\n")
+        p.open_fresh()
+        p.call("dash")
+        wrows = lambda: json.loads(p.call("dashRows"))
+        w_at = lambda t: next((i for i, r in enumerate(wrows()) if r.get("text") == t), -1)
+        wcols = lambda: json.loads(p.call("weekCols"))
+        col_of = lambda i: next((c for c in wcols()["cols"] if i in c), [])
+        p.call("dashType", "w")
+        check(p.wait(lambda: wcols()["order"] == "week" and w_at("wk four") >= 0, 8), f"W: the week ({wcols()['order']})")
+        p.call("dashFocus", w_at("wk two"))
+        p.call("dashKey", KEY_RIGHT_W, 0)
+        check(p.wait(lambda: int(p.call("dashAt")) == col_of(w_at("wk three"))[0]),
+              f"→ in the week: the next day's first row ({p.call('dashAt')}, {col_of(w_at('wk three'))})")
+        p.call("dashKey", KEY_LEFT_W, 0)
+        check(p.wait(lambda: int(p.call("dashAt")) == col_of(w_at("wk one"))[0]), "← in the week: the day before, its first row")
+        p.call("dashType", "b")
+        check(p.wait(lambda: wcols()["order"] == "board" and wcols()["days"] == 7), f"B: the board, seven days ({wcols()})")
+        p.call("dashFocus", w_at("wk one"))
+        today_col = col_of(w_at("wk one"))
+        pos = today_col.index(w_at("wk one"))
+        p.call("dashKey", KEY_DOWN_W, 0)
+        check(p.wait(lambda: int(p.call("dashAt")) == today_col[min(pos + 1, len(today_col) - 1)]),
+              "↓ on the board: the next card of the same day")
+        pos = min(pos + 1, len(today_col) - 1)
+        next_col = col_of(w_at("wk three"))
+        p.call("dashKey", KEY_RIGHT_W, 0)
+        check(p.wait(lambda: int(p.call("dashAt")) == next_col[min(pos, len(next_col) - 1)]),
+              f"→ on the board: the next day, as far down as it goes ({p.call('dashAt')}, {next_col})")
+        p.call("dashKey", KEY_LEFT_W, 0)
+        check(p.wait(lambda: int(p.call("dashAt")) in today_col), "← on the board: back to the day before")
+        p.call("dashType", "w")
+        check(json.loads((p.state / "longhand" / "page.json").read_text()).get("dashOrder") == "week",
+              "the view is kept in page.json")
+        p.call("dash")
 
         # 13. the usage log: written on close, event names only
         p.call("closeAll")

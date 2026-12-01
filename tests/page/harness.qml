@@ -885,6 +885,14 @@ ShellRoot {
     function talkSend(text: string): void { page.marginItem.chatFieldRef.text = text; page.sendTalk() }
     function talkKey(key: int, mods: int): bool { return page.talkKey({ key: key, text: "", modifiers: mods }) }
     function dash(): void { page.toggleDash() }
+    function setOrder(o: string): void { page.setOrder(o) }
+    // The week and the board (2026-12-01): each day's rows, as the arrows go;
+    // on the board, the days shown.
+    function weekCols(): string {
+      var b = page.dashItem.weekBoardRef
+      return JSON.stringify({ cols: page.weekColumns(), first: b.first, shown: b.nCols, days: b.days.length,
+                              rail: b.rail.length, order: page.dashOrder })
+    }
     function dashOpen(): bool { return page.dashOpen }
     function dashFocused(): bool { return page.dashItem.dashKeysRef.activeFocus }
     function dashFocus(i: int): void { page.taskFocus = i }

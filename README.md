@@ -21,7 +21,7 @@ when you ask.
 | **The page** (`plugin-page/`) | Today's note as a full-screen overlay or a window, drawn in the Omarchy theme, or off Omarchy in a theme picked in Settings ([`themes/`](themes/README.md)): headings, checkboxes, emphasis, private callouts. Month calendar and your projects in a sidebar. |
 | **The agent** (`agent/longhand-agent`) | `Ctrl+Enter` sends the block you are in; the reply and the conversation appear beside it. Tool-less, sandboxed opencode, with a cost ledger. |
 | **Deadlines in the notes** | Write `- [ ] essay draft #course due fri 17:00` and the line becomes a deadline, still readable in Obsidian. |
-| **The dashboard** (`Ctrl+T`) | Every open task and deadline across all your notes: by day (the day you work on it, else its deadline), by kind, or by course. |
+| **The dashboard** (`Ctrl+T`) | Every open task and deadline across all your notes, laid out as the next seven days: the week (`w`, a band a day) or the board (`b`, a column a day), each task on the day you work on it, else its deadline; or by course. |
 | **Bar widgets** (`plugin/`, `plugin-deadline/`) | A Pomodoro countdown and the next deadline, with popups. |
 | **`pomo`** (`cli/pomo`) | The timer and deadline store behind it all, scriptable from a terminal or Hyprland bindings. |
 
