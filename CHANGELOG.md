@@ -6,6 +6,30 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## Unreleased
 
+## v0.4.0 — 2026-12-01
+
+- One chat with the agent. It is today's, whatever the middle shows:
+  another day's note, a note from Files, the dashboard. Only a paper and
+  a task's space keep a chat of their own, shown while you are in them,
+  never in this one.
+- What a message is about is a chip above the box. `Ctrl+Enter` on a
+  block, `Alt+→` at the note's edge, or "chat" in the header attaches the
+  block, and nothing is sent until you write. A block with a sign for the
+  agent (a box, a date, a question) is still sent as before, its answer
+  beside it in the margin.
+- After an hour without a word the chat opens clean, under a line with
+  the time. What you said earlier is just above it, a scroll up; the
+  agent still knows it.
+- A note from Files goes as a chip too: by itself when the agent may see
+  its folder anyway, or with "chat about this note" in its header.
+- A private note has no chat and cannot be mentioned. A daily note from
+  before the agent's horizon is attached only when you attach it, and
+  Settings → what the agent may search can say never.
+- Typing a line's marker at its start makes it that kind: `## ` on a
+  heading makes it a smaller one, `# ` turns a box or a bullet into a
+  heading, without taking the old marker off first.
+- The week, the board and a task's space are steadier at their edges.
+
 ## v0.3.0 — 2026-12-01
 
 - The dashboard is your week. Today, the days after it and the weekend
