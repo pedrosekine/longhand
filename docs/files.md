@@ -156,7 +156,11 @@ an agent file read only, home, a fresh open) and `tests/test_search.py`
 - **Opening is not sharing.** The agent sees an open file only when it is
   talked about this way, or pointed at with `@` in the agent's box.
 - Talking about a private note, or a day before the horizon, is the
-  explicit consent, for that conversation only.
+  explicit consent, for that conversation only. *Reversed for a private
+  note on 2026-12-01* (`docs/agent.md`, "One chat, a paper's room, and
+  sittings"): it has no chat and cannot be mentioned; no agent access.
+  A day before the horizon has no chat of its own either: it is a chip
+  attached on purpose, unless Settings says never.
 - **The context blip.** When the keys move from the middle into the agent's
   pane, what the agent will be given (the block, the whole sheet, the row)
   pulses once, so it's always visible what goes along.

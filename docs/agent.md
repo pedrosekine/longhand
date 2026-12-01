@@ -638,7 +638,7 @@ a conversation surviving a change of model, the note's look.
      `@` lists the open note's blocks, the open tasks of other days and,
      once a word is typed, the notes and papers the agent may see anyway
      (`conversation --files`: switched on, not marked private, not
-     before the horizon; a private note is talked about in its own chat
+     before the horizon; a private note is talked about in its own chat (reversed 2026-12-01: a private note has no chat at all)
      only, the student's call); several can go with one message. Backspace in the empty box lets go of the last, then of the
      automatic one, which stays let go until the selection moves. A sent
      turn keeps its chips over it. The usage log counts `chip`
@@ -824,9 +824,111 @@ conversation, continuous, with a divider between days". Mockups:
   of Ctrl+3's switch, and today's rule says it now. A past day, a note's
   and a paper's chat keep theirs; "about this" says "Ctrl+3 the whole
   chat". Whether the places (a paper's room, a block's margin, a task's
-  chat) should stay their own threads at all is for a grilling of its own.
+  chat) should stay their own threads at all was decided on 2026-12-01
+  (below, "One chat, a paper's room, and sittings").
 - Cards and ratings stay with their own day: an earlier day's turns are
   drawn without them.
+
+
+### One chat, a paper's room, and sittings (2026-12-01)
+
+**What was found.** The student: "I am confused" by the chats. Mapped from
+the code, the pane held seven chat screens in two components: today's
+chat, a past day's (read only), a note's from Files and a paper's
+(`DayPane.qml`); a block's, a task's and a talk about a proposal
+(`Margin.qml`). Underneath they were already one log, one voice and one
+memory. The keys did not say the same thing everywhere: `Ctrl+|` ("the
+day's chat") opened a paper's or a Files note's own chat beside them;
+`Ctrl+3` switched today ↔ a block, today ↔ a row, a paper → today, and
+beside a Files note did nothing. Use had already chosen: since the chips
+(2026-11-18) the student wrote 85 messages in papers' chats, 26 in
+today's, 3 in blocks' and tasks' together, none in a note's or a
+proposal's talk. And on 2026-12-01 the chat opened at 11:33 "crowded from
+a previous session": the 08:04 talk about the diary template, the same
+day, hours before.
+
+**One chat for everything but a paper and a task's space.** The student:
+"one universal chat for all the rest", and "I don't need to see the
+paper's chat when I am not actively in a paper … I want to be mindful
+about what kind of information I am offered."
+- Today's chat, with the days before above it, is the one chat screen,
+  whatever the middle shows (today's note, another day's, a note from
+  Files, the dashboard). A block's chat, a Files note's and a past day's
+  retire as screens.
+- **A task's space keeps its chat** (the student, the same day, asked when
+  this met the task's space built that morning, `docs/explorations/
+  dashboard-week`): Enter or `C` on a task opens its space beside the
+  dashboard, with its conversation, as a paper's chat beside its paper. A
+  proposal, a question or a thing done still opens its talk there, the
+  task's space with it pinned. Its turns are not drawn in the one chat.
+- In the note, the keys that opened a block's chat attach the block (a
+  paragraph or a box) as a chip in the one chat instead, and put the keys
+  in its box: `Ctrl+Enter`, `Alt+→` at the right edge, `Ctrl+3` in the
+  pane, the header's "chat". Nothing is sent until the student writes. No
+  new key.
+- A block the margin's own pass answered unasked keeps that reply and its
+  cards in the margin, opened from its gutter bar, as before (one block in
+  the two weeks before); nothing else opens a block's margin.
+- **A paper's chat exists only while its paper is open.** Beside a paper,
+  `Ctrl+|` and `Alt+→` open its chat and `Ctrl+3` goes to the one chat and
+  back. Its turns are never drawn in the one chat, today's or the days
+  before (no line for them as there was); the agent still has them, by
+  memory, when the paper is a chip. The same for a task's space: the one
+  chat draws only its own turns, the morning line among them, and the
+  line of what planning proposed; the days before draw their own chat
+  and the block chats of before, each turn under its chip.
+- **A private note has no chat and cannot be mentioned, period: no
+  agent access at all** (the student, the same day). This reverses
+  2026-10-27 ("talking about a private note … is the explicit consent")
+  and 2026-11-18 ("a private note is talked about in its own chat only"):
+  a private note is no longer offered a chat of its own, `@` never lists
+  it, and the chip that follows the cursor never attaches it, as a
+  private block already was. Its old turns stay `closed` in the log.
+- **A day before the horizon is a chip attached on purpose** (the
+  student, the same day): `@` lists it, the chip that follows the cursor
+  never attaches it, and it has no chat of its own any more. The horizon
+  still keeps the agent from finding such a day by itself (search, the
+  planner, the briefs).
+  - **A switch beside the horizon,** in Settings → what the agent may
+    search, so a new user decides: "days before it: can be attached" (on,
+    the default) or "never" (no access, as a private note). The page's
+    `@`, the runner's `resolve_refs` and `file_ref` all read it; local
+    code enforces it, not the prompt.
+- Any other note from Files is a chip in the one chat.
+- Each place's store stays (the student's choice, 2026-11-18): what
+  changes is the screens.
+
+**Sittings: a clean chat without forgetting.** The student: "being able
+to make the chat feel clean, organized".
+- A new sitting starts when the one chat's last turn is more than an hour
+  old (a number to tune from the usage log). The pane opens at the new
+  sitting, under a rule with its time, as a new day opens at its rule
+  (`todayRoom`).
+- **Nothing is hidden or folded:** the earlier sittings are above, the
+  conversation itself, reached by scrolling up (the student: "don't hide
+  the conversation, just put them in a 'scrolling up' situation").
+- **Only the screen starts fresh.** The model's session stays one a day
+  and a machine: "that template" still means the 08:04 one. What a
+  message is about is said by its chips, as before.
+- **The morning line** stays a turn, the first of the sitting it starts
+  (the student: "okay so far … it might change"). The other choice, held
+  as one dim line to open when wanted, is the one to try if it crowds.
+
+**Slices, smallest first:** (1) sittings; (2) a paper's and a task's
+turns out of the one chat; (3) the keys attach chips and a block's chat
+retires;
+(4) a Files note a chip; a private note's chat removed; a day before the
+horizon a chip, with its switch in Settings.
+
+**Left to the building:** what `Ctrl+3` does in the one chat beside a
+note (the "about this" filter on the attached chip, or nothing: first
+built as attaching the block under the cursor, what it opened before);
+whether a sitting's rule needs words.
+
+**How it is judged:** the student no longer describes the chats as
+confusing; how often the pane is scrolled up past a sitting's rule (the
+earlier sittings missed, or not); messages a week in the one chat against
+the places' sum before; how often an automatic chip is removed.
 
 ## The record, and what it learns
 

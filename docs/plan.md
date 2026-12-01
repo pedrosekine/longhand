@@ -1242,10 +1242,8 @@ Small, when passing by:
     cases (`day-recall-*`). Then, the same day: a new day opens blank at
     today's rule, the days before above, out of sight (it opened "too busy
     for a new day"); today's whole chat lost its "EVERYTHING · TODAY"
-    header. *Next, by the student's word:* understand the threads — each
-    place (a paper's room, a block's margin, a task's chat) is still its
-    own thread and session under the one log; grill whether they should
-    be. Details in `docs/agent.md`, "The days before, one chat". *Watch:* whether the rule needs words after all ("a fresh
+    header. ~~*Next, by the student's word:* understand the threads~~
+    *grilled 2026-12-01: item 28.* Details in `docs/agent.md`, "The days before, one chat". *Watch:* whether the rule needs words after all ("a fresh
     start…" was declined for now); whether the agent recalls when it
     should and only then (the evals, then the usage log's
     `history-more` and the answers' "looked back" lines).
@@ -1290,6 +1288,27 @@ Small, when passing by:
     where needed and run `tools/install`; run again, or `longhand update` on
     that copy, they swap in the newest release, its Python kept.
     *Next:* the first release, then signed downloads.
+
+28. **One chat, a paper's room, and sittings** (2026-12-01, the student:
+    "I am confused" by the chats; the design is `docs/agent.md`, "One chat,
+    a paper's room, and sittings"). Seven chat screens in two components
+    over one log; since the chips, 85 messages in papers' chats, 26 in
+    today's, 3 in blocks' and tasks'. Decided: one chat for everything but
+    a paper and a task's space; each of those only while it is open, its
+    turns never drawn in the one chat; a private note has no chat and cannot be
+    mentioned, no agent access at all (reversing 2026-10-27 and
+    2026-11-18); the keys that opened a block's chat attach a chip instead. A
+    new sitting after an hour without a turn opens the pane clean, the
+    earlier sittings above, reached by scrolling up, nothing hidden; only
+    the screen starts fresh, the model's session stays one a day; the
+    morning line stays a turn, for now. Slices: (1) sittings; (2) a
+    paper's and a task's turns out of the one chat; (3) keys attach chips,
+    a block's chat retires; (4) a Files note a chip, a private note's chat
+    removed, a day before the horizon a chip attached on purpose (a
+    switch beside the horizon in Settings, on by default, lets a new
+    user say never). *Watch:* is an hour the right
+    gap; is the pane scrolled up past a sitting's rule; does the morning
+    line crowd a clean sitting.
 
 - ~~**Tag suggestions while typing**~~ *done 2026-10-18*: `#` and a letter
   offer the tags that exist — the projects', then those written in the
