@@ -106,6 +106,21 @@ def fixture(m, p):
                                           f"- [x] Book the plotter #studio ⏳ {d0} ✅ {d0}\n")
 
 
+def card_fixture(m, p):
+    """The usual three boxes, and one written yesterday with lines under
+    it: notes, a step done and one open (a task's card shows them)."""
+    fixture(m, p)
+    d0 = dt.date.today()
+    d1 = d0 + dt.timedelta(days=1)
+    with (p.daily / f"{m.YDAY}.md").open("a") as f:
+        f.write("\n# Thesis #thesis\n## Themenvorschlag\n"
+                f"- [ ] Finish the Themenvorschlag and send it to Bernd [est:: 2h] ⏫ ⏳ {d0} 📅 {d1}\n"
+                "  - Section 2 waits on the cohort size from Bernd\n"
+                "  - send as PDF, cc Martin\n"
+                "  - [x] Sections 1 and 3\n"
+                "  - [ ] Section 2, once the cohort size is in\n")
+
+
 def calm_fixture(m, p):
     """The dashboard as it was on 2026-11-18 (the UX evaluation, F4 and F5),
     for the before and after of making it calmer: a deadline due today with
@@ -249,6 +264,35 @@ def scenes(m, p, out, which):
         p.call("dashKey", 0x43, 0)          # C: its chat, beside
         shot("chat-0")
         p.call("closePanes")
+        p.call("dash")
+    if which == "card":
+        # A task's card (docs/explorations/task-card): on the week and on
+        # the board, its fields walked, a day being typed, its chat.
+        p.call("dash")
+        p.wait(lambda: sum(r.get("kind") in ("task", "deadline") for r in json.loads(p.call("dashRows"))) >= 3, 8)
+        time.sleep(1)
+        def row(words):
+            return next(i for i, r in enumerate(json.loads(p.call("dashRows"))) if words in (r.get("text") or ""))
+        p.call("dashFocus", row("Finish the Themenvorschlag"))
+        p.call("dashKey", 0x01000004, 0)        # Enter: its card, the keys on its fields
+        p.wait(lambda: json.loads(p.call("card"))["open"], 5)
+        time.sleep(1)
+        shot("card-0")
+        p.call("cardKey", 0x54, 0)              # T: the day's field
+        time.sleep(0.4)
+        p.call("cardFieldText", "friday")
+        shot("card-1")
+        p.call("pageKey", 0x01000000, 0)
+        p.call("talkKey", 0x01000000, 0)
+        p.call("setOrder", "board")
+        time.sleep(0.6)
+        p.call("dashFocus", row("Revise Themenvorschlag"))
+        p.call("dashKey", 0x43, 0)              # C: its card, the keys in its chat
+        p.wait(lambda: json.loads(p.call("card"))["open"], 5)
+        time.sleep(1.2)
+        shot("card-2")
+        p.call("talkKey", 0x01000000, 0)
+        p.call("setOrder", "week")
         p.call("dash")
     if which in ("all", "note"):
         p.open_fresh()
@@ -635,7 +679,7 @@ def scenes(m, p, out, which):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("out", type=pathlib.Path)
-    ap.add_argument("--scene", default="all", choices=["all", "dashboard", "note", "prose", "day", "keys", "settings", "chat", "project", "acronyms", "answers", "reach", "calm", "stop", "checkin", "one", "answer", "mention", "width"])
+    ap.add_argument("--scene", default="all", choices=["all", "dashboard", "note", "prose", "day", "keys", "settings", "chat", "project", "acronyms", "answers", "reach", "calm", "stop", "checkin", "one", "answer", "mention", "width", "card"])
     ap.add_argument("--order", default="ask", choices=["ask", "course", "date"])
     ap.add_argument("--root", type=pathlib.Path, default=HERE.parent.parent)
     ap.add_argument("--env", action="append", default=[])
@@ -652,7 +696,7 @@ def main() -> int:
                                    f'size = {{ {SIZE[0]}, {SIZE[1]} }} }})']):
         p = page(m, a.order)
         try:
-            (calm_fixture if a.scene == "calm" else fixture)(m, p)
+            (calm_fixture if a.scene == "calm" else card_fixture if a.scene == "card" else fixture)(m, p)
             p.open_fresh()
             for path in scenes(m, p, a.out, a.scene):
                 print(path)

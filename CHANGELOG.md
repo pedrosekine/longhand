@@ -6,6 +6,13 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## Unreleased
 
+- A task opens as a card: Enter on a task in the dashboard shows it in a
+  window of its own over the page, with when it is due, the day you mean
+  to do it, its priority, its project, what your note says under it, and
+  its chat. `T`, `P` and `D` change the day, the priority and the due
+  date; `Tab` goes into the chat; Esc leaves. Today's chat stays in its
+  pane.
+
 ## v0.4.0 — 2026-12-01
 
 - One chat with the agent. It is today's, whatever the middle shows:

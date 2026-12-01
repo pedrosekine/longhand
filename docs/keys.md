@@ -144,13 +144,13 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | The day after (in the week, on the board); elsewhere open a folded band, and on an open one, into it | `→` · `l` | in the dashboard |
 | By date: collapse every band (the words above the list too) | `Shift+←` · `Shift+H` | in the dashboard |
 | By date: expand every band (the words above the list too) | `Shift+→` · `Shift+L` | in the dashboard |
-| Open the task: its space beside, what the note says under it and its conversation; on what the agent proposes, asks or did, its chat | `Enter` | in the dashboard |
-| Go to its line, in its note | `Shift+Enter` | in the dashboard |
-| Done (again: not done); on the agent's proposal, accept | `Space` · `e` · `Ctrl+L` | in the dashboard |
-| Do on: set the day you mean to work on it (⏳) | `t` · `Ctrl+D` | in the dashboard |
-| Take its date off (the day to work on it) | `Shift+T` | in the dashboard |
-| Cycle its priority | `p` | in the dashboard |
-| Rename it (its line's words) | `Ctrl+E` · `F2` | in the dashboard |
+| Open the task: its card over the page, with its dates, its priority, what the note says under it and its conversation; on what the agent proposes, asks or did, its chat | `Enter` | in the dashboard |
+| Go to its line, in its note | `Shift+Enter` | in the dashboard, in a task's card |
+| Done (again: not done); on the agent's proposal, accept | `Space` · `e` · `Ctrl+L` | in the dashboard, in a task's card |
+| Do on: set the day you mean to work on it (⏳) | `t` · `Ctrl+D` | in the dashboard, in a task's card |
+| Take its date off (the day to work on it) | `Shift+T` | in the dashboard, in a task's card |
+| Cycle its priority | `p` | in the dashboard, in a task's card |
+| Rename it (its line's words) | `Ctrl+E` · `F2` | in the dashboard, in a task's card |
 | Cancel it (the line stays, as cancelled); on the agent's proposal, decline | `Del` · `Backspace` | in the dashboard |
 | Set aside: out of the list for now (again: back) | `s` | in the dashboard |
 | Renew: its clock starts again | `r` | in the dashboard |
@@ -159,9 +159,16 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Next thing from the agent to settle (round again at the end) | `n` | in the dashboard |
 | The one before it | `Shift+N` | in the dashboard |
 | Follow the link in its line (a paper: open it where it was left) | `Alt+Enter` | in the dashboard |
-| Chat about it (the agent's pane opens on it) | `c` · `Ctrl+Enter` | in the dashboard |
+| Chat about it (its card opens, the keys in its chat) | `c` · `Ctrl+Enter` | in the dashboard, in a task's card |
+| Into the card's chat | `Tab` | in a task's card |
+| In a task's card: from its chat back to its fields | `Shift+Tab` | in the chat's box |
+| The next field of the card | `↓` · `j` | in a task's card |
+| The field before | `↑` · `k` | in a task's card |
+| Change the field the keys are on | `Enter` | in a task's card |
+| Due: the day it is owed (📅) | `d` | in a task's card |
+| Take its due date off | `Shift+D` | in a task's card |
 | Export its section as a PDF, named after it (it stays open) | `Ctrl+Shift+E` | in the dashboard |
-| Take back the last change made here (it says which); in the sidebar, a deadline ticked | `Ctrl+Z` | in the dashboard, in the sidebar's lists |
+| Take back the last change made here (it says which); in the sidebar, a deadline ticked | `Ctrl+Z` | in the dashboard, in a task's card, in the sidebar's lists |
 | Clear the search; then back to the note | `Esc` | in the dashboard |
 | How Longhand feels this week: the one-minute check-in | `f` | in the dashboard |
 | Search the list: the strip's ⌕, typing (words, or a #tag) | `/` · `Ctrl+F` | in the dashboard, on the dashboard's course strip |

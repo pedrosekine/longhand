@@ -895,6 +895,20 @@ ShellRoot {
     function sayDate(d: string): string { return Say.sayDate(d) }
     function noteTurns(): string { return JSON.stringify(page.noteTurns.map(function (t) { return (t.who === "planner" ? "planner " : "") + t.role + ": " + t.text })) }
     function talkSend(text: string): void { page.marginItem.chatFieldRef.text = text; page.sendTalk() }
+    // A task's card (TaskCard.qml): whether it is open, where its window and
+    // its chat are, what its fields say, where the keys are.
+    function card(): string {
+      var c = page.taskCardItem, m = page.marginItem, t = page.cardTask
+      return JSON.stringify({ open: page.cardOpen, field: page.cardField, keys: c.keysRef.activeFocus, fieldFocus: c.fieldRef.activeFocus,
+        editing: !!page.dashWhenFor, kind: page.dashWhenFor ? page.dashFieldKind : "", error: page.dashWhenError,
+        title: t ? Say.taskTitle(t) : "", anchor: t ? t.anchor : 0, date: t ? t.date : "",
+        rows: c.rows.map(function (r) { return { id: r.id, value: r.value } }),
+        chat: { x: m.x, y: m.y, w: m.width, h: m.height, z: m.z }, rect: { x: c.chatRect.x, y: c.chatRect.y, w: c.chatRect.width, h: c.chatRect.height },
+        width: c.width, height: c.height, chatFocus: m.chatFieldRef.activeFocus, dayShown: page.dayShown })
+    }
+    function cardKey(key: int, mods: int): bool { return page.cardKey({ key: key, text: "", modifiers: mods }) }
+    function cardType(text: string): void { page.taskCardItem.fieldRef.text = text; page.commitDashWhen() }
+    function cardFieldText(text: string): void { page.taskCardItem.fieldRef.text = text }
     function talkKey(key: int, mods: int): bool { return page.talkKey({ key: key, text: "", modifiers: mods }) }
     function dash(): void { page.toggleDash() }
     function setOrder(o: string): void { page.setOrder(o) }

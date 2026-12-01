@@ -55,7 +55,7 @@ BorderSurface {
   // The board's rail (what has no day, what is past the week) gives its
   // room to the days while a pane stands beside the board: with it, on a
   // laptop, three days were left, cramped (the exploration's shots).
-  readonly property bool boardRail: !(page.talkOpen || page.dayBesideDash)
+  readonly property bool boardRail: !((page.talkOpen && !page.cardOpen) || page.dayBesideDash)
   // The head, the strip and the rows share one left edge: the list's, or
   // the board's when it is shown.
   readonly property int headX: page.dashOrder === "board" ? weekBoard.x : dashFlick.x + dashColumn.x
@@ -1673,7 +1673,7 @@ BorderSurface {
         id: dashWhenRow
         anchors.left: parent.left
         anchors.right: parent.right
-        visible: !!page.dashWhenFor
+        visible: !!page.dashWhenFor && !page.cardOpen   // a card's field is its own (TaskCard.qml)
         spacing: page.sp(8)
 
         // What the field is for, shortened to leave the field and what it
@@ -1737,6 +1737,8 @@ BorderSurface {
       Connections {
         target: page
         function onDashWhenForChanged() {
+          // A task's card open: the field is the card's (TaskCard.qml).
+          if (page.cardOpen) return
           if (page.dashWhenFor) { dashWhenField.text = page.dashFieldStart; dashWhenField.forceActiveFocus(); dashWhenField.selectAll() }
           else if (page.dashOpen) dashKeys.forceActiveFocus()
         }

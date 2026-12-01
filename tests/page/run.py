@@ -4129,7 +4129,68 @@ def checks() -> int:
         check(p.wait(lambda: "agent: stub answer to: help me think it through" in json.loads(p.call("talk"))["turns"], 10),
               f"…a message there is answered by the margin agent, in the same conversation ({json.loads(p.call('talk'))['turns'][-3:]})")
         th_key = json.loads(p.call("talk"))["thread"]
+        # A task's own talk is its card (2026-12-01, docs/explorations/
+        # task-card): one window over the darkened page, the dashboard as
+        # wide as it was, the conversation drawn inside the window.
+        def card():
+            return json.loads(p.call("card"))
+        def card_row(rid):
+            return next(r for r in card()["rows"] if r["id"] == rid)["value"]
+        def hint():
+            return json.loads(p.call("checkState"))["hint"]
+        c = card()
+        check(c["open"] and json.loads(p.call("talk"))["dashWidth"] == wide,
+              f"a task's talk is a card over the page, the dashboard as wide as it was ({c}, {wide})")
+        check({k: c["chat"][k] for k in "xywh"} == c["rect"] and c["chat"]["z"] > 0
+              and 0 < c["rect"]["x"] and c["rect"]["x"] + c["rect"]["w"] < c["width"]
+              and 0 < c["rect"]["y"] and c["rect"]["y"] + c["rect"]["h"] < c["height"],
+              f"…its conversation inside the window, over the page ({c})")
+        check(c["chatFocus"] and not c["keys"], f"C: the keys start in its chat ({c})")
+        check(c["title"] == talked, f"…the card is the task's ({c['title']!r})")
         p.call("talkKey", KEY_ESC, 0)
+        check(p.wait(lambda: not card()["open"]) and p.call("dashOpen") == "true", "Esc leaves the card, back on the list")
+        # Enter: the same card, the keys on its fields.
+        CARD_TAB, CARD_DOWN, CARD_UP, CARD_SHIFT, CARD_CTRL = 0x01000001, 0x01000015, 0x01000013, 0x02000000, 0x04000000
+        def card_line():
+            return next((l for l in p.lines() if re.match(r"- \[.\] " + re.escape(talked) + r"( |$)", l)), "")
+        was_line = card_line()
+        p.call("dashFocus", task_row())
+        check(p.call("dashKey", KEY_RETURN, 0) == "true" and p.wait(lambda: card()["open"] and card()["keys"] and not card()["chatFocus"]),
+              f"Enter on a task opens its card, the keys on its fields ({card()})")
+        check(card()["field"] == 0 and p.call("cardKey", CARD_DOWN, 0) == "true" and card()["field"] == 1
+              and p.call("cardKey", CARD_UP, 0) == "true" and card()["field"] == 0, f"↓ and ↑ walk its fields ({card()})")
+        # P: its priority, written on its line.
+        was_prio = card_row("prio")
+        check(p.call("cardKey", 0x50, 0) == "true" and p.wait(lambda: card_row("prio") != was_prio and card()["field"] == 2),
+              f"P changes its priority in the card ({was_prio!r} → {card_row('prio')!r})")
+        check(p.wait(lambda: card_line() != was_line), f"…on its line in the note ({card_line()!r})")
+        # T: the day, in the card's own field, over the row it changes.
+        later = (dt.date.today() + dt.timedelta(days=5)).isoformat()
+        check(p.call("cardKey", 0x54, 0) == "true" and p.wait(lambda: card()["editing"] and card()["kind"] == "when" and card()["fieldFocus"]),
+              f"T opens the day's field in the card ({card()})")
+        p.call("cardType", "not a day at all")
+        check(p.wait(lambda: card()["error"] != "") and card()["editing"], f"…words that are no date stay, said so ({card()})")
+        p.call("cardType", "in 5 days")
+        check(p.wait(lambda: "⏳ " + later in card_line()) and p.wait(lambda: card()["keys"] and not card()["editing"]),
+              f"…a day typed is written on its line, the keys back on the card ({card_line()!r}, {card()})")
+        # D: a due date, on a plain box; a deadline's is its line's for now.
+        if card()["anchor"] > 0:
+            check(p.call("cardKey", 0x44, 0) == "true" and not card()["editing"] and "deadline" in hint(),
+                  f"D on a deadline's line says where its date is changed ({hint()!r})")
+        else:
+            check(p.call("cardKey", 0x44, 0) == "true" and p.wait(lambda: card()["editing"] and card()["kind"] == "due"), f"D opens the due field ({card()})")
+            p.call("cardType", "in 6 days")
+            due = (dt.date.today() + dt.timedelta(days=6)).isoformat()
+            check(p.wait(lambda: "📅 " + due in card_line()), f"…a due date typed is written on its line ({card_line()!r})")
+            check(p.call("cardKey", 0x5a, CARD_CTRL) == "true" and p.wait(lambda: "📅 " + due not in card_line()), "…Ctrl+Z takes it back")
+        # Ctrl+Z, twice: the day and the priority as they were.
+        p.call("cardKey", 0x5a, CARD_CTRL)
+        p.call("cardKey", 0x5a, CARD_CTRL)
+        check(p.wait(lambda: card_line() == was_line), f"Ctrl+Z takes each change back ({card_line()!r}, was {was_line!r})")
+        # Tab: into its chat; Esc there leaves the card.
+        check(p.call("cardKey", CARD_TAB, 0) == "true" and p.wait(lambda: card()["chatFocus"] and not card()["keys"]), f"Tab goes into its chat ({card()})")
+        p.call("talkKey", KEY_ESC, 0)
+        check(p.wait(lambda: not card()["open"] and p.call("dashFocused") == "true"), "…and Esc there leaves the card, the keys back on the rows")
         # Its row, in brief (slice 2): the gutter bar's state, and where the
         # chat left off. Read while it was open, so not unread.
         def chat_row():
@@ -4937,10 +4998,16 @@ def checks() -> int:
         p.call("pageKey", KEY_2, CTRL)
         check(p.wait(lambda: panes()["here"] == "center" and panes()["center"] == "dash", 2),
               f"Ctrl+2: back on the rows ({panes()})")
-        check(p.call("dashKey", 0x43, 0) == "true" and p.wait(lambda: panes()["right"] == "talk" and panes()["here"] == "right", 2),
-              f"C on a task: its chat in the day's place ({panes()})")
-        check(p.call("talkKey", KEY_ESC, 0) == "true" and p.wait(lambda: panes()["right"] == "day" and panes()["here"] == "right", 2),
-              f"…Esc: back to the day's conversation, the pane's home, with the keys ({panes()})")
+        check(p.call("dashKey", 0x43, 0) == "true" and p.wait(lambda: panes()["right"] == "talk" and panes()["here"] == "right", 2)
+              and json.loads(p.call("card"))["open"] and json.loads(p.call("card"))["dayShown"],
+              f"C on a task: its card, today's chat still in the pane under it ({panes()}, {p.call('card')})")
+        # A card is left for the rows it was opened from (2026-12-01); until
+        # then a task's chat was the pane's, and Esc went to the day's.
+        check(p.call("talkKey", KEY_ESC, 0) == "true" and p.wait(lambda: panes()["right"] == "day" and panes()["here"] == "center", 2)
+              and p.call("dashFocused") == "true",
+              f"…Esc: the card leaves, the keys back on the rows, the day's chat beside them as it was ({panes()})")
+        p.call("pageKey", KEY_3, CTRL)
+        p.wait(lambda: panes()["here"] == "right", 2)
         p.call("dayKey", KEY_ESC, 0)
         check(p.wait(lambda: panes()["panes"] == ["center"] and panes()["center"] == "dash" and p.call("dashFocused") == "true", 2),
               f"…and Esc again closes the pane, the keys back on the dashboard ({panes()})")
