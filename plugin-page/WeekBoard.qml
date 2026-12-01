@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as QC
 import qs.Commons
 import "Say.js" as Say
 
@@ -17,26 +18,39 @@ Item {
   required property Item page
   required property Item dash
   readonly property var pal: page.palette
+  clip: true
 
   readonly property var groups: {
     var out = [], cur = null, rows = page.taskRows
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i]
       if (r.kind === "band") { cur = { band: r, items: [] }; out.push(cur); continue }
-      if (cur && (r.kind === "task" || r.kind === "deadline")) cur.items.push({ row: r, i: i })
+      if (cur && (r.kind === "task" || r.kind === "deadline" || r.kind === "proposal" || r.kind === "question" || r.kind === "told"))
+        cur.items.push({ row: r, i: i })
     }
     return out
   }
   readonly property var days: groups.filter(function (g) { return String(g.band.id).charAt(0) === "d" })
   readonly property var rail: dash.boardRail ? groups.filter(function (g) { return g.band.id === "none" || g.band.id === "later" }) : []
+  readonly property bool emptyBoard: page.taskRows.length === 0 || page.tasksError !== ""
 
   readonly property int gap: page.sp(10)
-  readonly property int railW: rail.length > 0 ? page.sp(220) : 0
+  readonly property bool hasRail: rail.length > 0
+  readonly property int railW: hasRail ? Math.min(page.sp(220), Math.round(width * 0.25)) : 0
+  // Rail column + 1px divider + the two Row spacings around the divider.
+  readonly property int railSpace: hasRail ? railW + 1 + 2 * gap : 0
+  readonly property int availW: Math.max(0, width - railSpace)
   readonly property int minCol: page.sp(150)
-  readonly property int edge: page.sp(26)        // room for "+3 →" when days wait past it
-  readonly property int nCols: Math.max(1, Math.min(days.length, Math.floor((width - railW) / (minCol + gap))))
-  readonly property int colW: Math.floor((width - railW - (railW > 0 ? gap : 0) - (nCols - 1) * gap
-                                          - (nCols < days.length ? 2 * (edge + gap) : 0)) / nCols)
+  readonly property int edge: page.sp(28)        // room for "4 →" when days wait past it
+  readonly property bool allFit: days.length > 0 && availW >= days.length * minCol + (days.length - 1) * gap
+  readonly property int nCols: days.length === 0 ? 1
+    : allFit ? days.length
+    : Math.max(1, Math.min(days.length - 1, Math.floor((availW - 2 * (edge + gap) + gap) / (minCol + gap))))
+  readonly property bool hasLeft: first > 0
+  readonly property bool hasRight: first + nCols < days.length
+  readonly property int edgeSpace: (hasLeft ? edge + gap : 0) + (hasRight ? edge + gap : 0)
+  readonly property int colW: Math.max(page.sp(110), Math.floor((availW - edgeSpace - (nCols - 1) * gap) / Math.max(1, nCols)))
+
   // The first day shown: the day the keys are on stays in view.
   readonly property int focusDay: {
     for (var d = 0; d < days.length; d++)
@@ -45,45 +59,122 @@ Item {
   }
   property int first: 0
   onFocusDayChanged: if (focusDay >= 0) first = Math.max(0, Math.min(focusDay, Math.max(first, focusDay - nCols + 1)))
-  onNColsChanged: first = Math.max(0, Math.min(first, days.length - nCols))
+  onNColsChanged: first = Math.max(0, Math.min(first, Math.max(0, days.length - nCols)))
 
-  function title(row) { return row.kind === "deadline" ? row.deadline.title : Say.taskTitle(row.task) }
-  function done(row) { return row.kind === "deadline" ? row.deadline.status !== "open" : (!!row.task.done || !!row.task.cancelled) }
-  function line(row) { return row.kind === "task" ? row.task : page.taskOfAnchor(row.deadline.id) }
+  // Find a rendered card by its row index (for Shift+F10 / Menu).
+  function cardItem(idx) {
+    function walk(item) {
+      if (!item) return null
+      if (item.boardCardIndex !== undefined && item.boardCardIndex === idx && item.visible) return item
+      var kids = item.children || []
+      for (var i = 0; i < kids.length; i++) {
+        var got = walk(kids[i])
+        if (got) return got
+      }
+      return null
+    }
+    return walk(boardRow)
+  }
+
+  function revealIn(flick, item) {
+    if (!flick || !item || !flick.contentItem) return
+    var y = item.mapToItem(flick.contentItem, 0, 0).y
+    var pad = page.sp(10)
+    var limit = Math.max(0, flick.contentHeight - flick.height)
+    if (y - pad < flick.contentY) flick.contentY = Math.max(0, y - pad)
+    else if (y + item.height + pad > flick.contentY + flick.height)
+      flick.contentY = Math.min(limit, y + item.height + pad - flick.height)
+  }
+
+  function title(row) {
+    if (row.kind === "proposal" || row.kind === "told") return Say.sayAsk(row.item, !!row.nested)
+    if (row.kind === "question") return row.item.question || ""
+    return row.kind === "deadline" ? row.deadline.title : Say.taskTitle(row.task)
+  }
+  function done(row) {
+    if (row.kind === "proposal" || row.kind === "question" || row.kind === "told") return false
+    var k = page.rowKey(row)
+    return (row.kind === "deadline" ? row.deadline.status !== "open" : (!!row.task.done || !!row.task.cancelled)) || !!page.doneNow[k]
+  }
+  function cancelled(row) {
+    if (row.kind === "deadline") return row.deadline.status === "cancelled"
+    return row.kind === "task" && !!row.task.cancelled
+  }
+  function line(row) {
+    if (row.kind === "task") return row.task
+    if (row.kind === "deadline") return page.taskOfAnchor(row.deadline.id)
+    return null
+  }
   function course(row) {
     var l = line(row)
     return l && l.project ? l.project : row.kind === "deadline" ? (row.deadline.project || "") : ""
   }
   function late(row) {
     if (row.kind === "deadline") return row.deadline.status === "open" && row.deadline.due * 1000 < page.dashNow
-    return page.taskLate(row.task)
+    if (row.kind === "task") return page.taskLate(row.task)
+    return false
   }
 
   component Card: Rectangle {
     id: card
     required property var modelData
+    property Flickable hostFlick: null
     readonly property var row: modelData.row
     readonly property int index: modelData.i
+    readonly property int boardCardIndex: modelData.i
+    readonly property string kind: row.kind
+    readonly property bool asks: kind === "proposal" || kind === "question" || kind === "told"
     readonly property bool sel: page.taskFocus === index && page.here === "center" && page.stripAt < 0
     readonly property var lineOf: board.line(row)
+    readonly property string author: page.rowAuthor(row)
+    readonly property var chat: page.chatOf(row)
+    readonly property string chatState: page.chatState(row)
+    readonly property bool chatCan: (kind === "task" || kind === "deadline" || asks) && page.noChatWhy(row) === ""
+    readonly property bool isPrivate: !!(lineOf && lineOf.private)
+    readonly property string prioText: Say.taskMark(lineOf)
+    readonly property string courseText: board.course(row)
+    readonly property var pills: asks ? [] : dash.weekPills(row, page.pillsFor(row))
+    readonly property int chatCards: chat ? (chat.cards || 0) : 0
     // The task talked about beside the board, while the keys are elsewhere.
     readonly property bool talked: page.talkOpen && !!lineOf && !!lineOf.key
       && (page.talkTask === lineOf.key || page.talkThread === "task:" + lineOf.key || page.talkThread === lineOf.key)
     readonly property bool shut: board.done(row)
+    readonly property bool dropped: board.cancelled(row)
+    readonly property bool isLate: board.late(row)
+    readonly property bool hasMeta: !shut && (asks
+      ? (kind === "question" && !!(row.item && row.item.recommended)) || (!!(row.item && row.item.why))
+      : (courseText !== "" || pills.length > 0 || chatCards > 0))
+
     width: parent ? parent.width : 0
     height: cardCol.implicitHeight + page.sp(12)
     radius: Style.cornerRadius
-    color: sel ? Style.selectedFill : cardArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+    color: sel ? Style.selectedFill
+      : cardArea.containsMouse && page.handOn || talked ? Style.hoverFill
+      : asks ? Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.06))
+      : "transparent"
     border.width: 1
-    border.color: sel ? "transparent" : Qt.tint(page.background, Qt.rgba(page.faint.r, page.faint.g, page.faint.b, 0.35))
-    onSelChanged: page.selected(card, "center", sel)
-    Rectangle {
-      visible: card.sel || card.talked
-      width: page.sp(2)
-      height: parent.height
-      radius: 1
-      color: card.sel ? page.accent : page.dim
+    border.color: sel ? "transparent"
+      : asks ? Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.4))
+      : Qt.tint(page.background, Qt.rgba(page.faint.r, page.faint.g, page.faint.b, shut ? 0.2 : 0.35))
+    onSelChanged: {
+      page.selected(card, "center", sel)
+      if (sel && !dash.mouseLed && hostFlick) {
+        var b = board, f = hostFlick, c = card
+        Qt.callLater(function () { if (b && f && c) b.revealIn(f, c) })
+      }
     }
+
+    // Left accent/chat bar: focused card, open task space, unread reply, or
+    // existing conversation.
+    Rectangle {
+      visible: card.sel || card.talked || card.chatState !== ""
+      width: page.sp(2)
+      height: parent.height - page.sp(2)
+      y: page.sp(1)
+      radius: 1
+      color: card.sel || card.chatState === "unread" || card.chatState === "thinking" ? page.accent : page.dim
+    }
+
     MouseArea {
       id: cardArea
       anchors.fill: parent
@@ -97,25 +188,80 @@ Item {
         dash.pointAt(card.index)
         page.openFocused()
       }
+      Tip {
+        host: page
+        shown: parent.containsMouse
+        text: card.kind === "task"
+          ? page.tips((card.chatCan ? [["Open task", "dashOpen"], ["Go to its line", "dashLine"]] : [["Go to its line", "dashOpen"]])
+                      .concat([["Done", "dashDone"], ["Reschedule", "dashWhen"], ["—"], ["Every key here", "keysHere"]]))
+          : card.kind === "deadline"
+          ? page.tips((card.row.deadline && card.row.deadline.link === "" ? [["Write it into today's note", "dashOpen"]]
+                       : card.chatCan ? [["Open task", "dashOpen"], ["Go to its line", "dashLine"]]
+                       : [["Go to its line", "dashOpen"]])
+                      .concat([["Done", "dashDone"]])
+                      .concat(card.lineOf ? [["The day to work on it", "dashWhen"]] : [])
+                      .concat([["—"], ["Every key here", "keysHere"]]))
+          : card.kind === "told" ? page.tips([["Let it stand", "dashDone"], ["Undo it", "dashDrop"], ["Chat about it", "dashOpen"]])
+          : card.kind === "question" ? page.tips([["Accept the recommended answer", "dashDone"], ["Chat about it", "dashOpen"], ["Decline", "dashDrop"]])
+          : page.tips([["Accept", "dashDone"], ["Decline", "dashDrop"], ["Chat about it", "dashOpen"]])
+      }
     }
+
     Column {
       id: cardCol
       x: page.sp(8)
       y: page.sp(6)
       width: parent.width - page.sp(16)
-      spacing: page.sp(3)
+      spacing: page.sp(4)
       Row {
+        id: cardHead
         width: parent.width
         spacing: page.sp(6)
-        // The box, as the note draws one; a click ticks it.
+        // The box, matching the week view and the note: open, ticked with ✓,
+        // cancelled with –, diamond for agent, seal for made together.
         Rectangle {
-          width: page.sp(10)
-          height: width
-          y: page.sp(3)
-          radius: Math.max(1, Math.round(width * 0.2))
-          color: card.shut ? (card.row.kind === "deadline" ? card.row.deadline.status === "cancelled" : !!card.row.task.cancelled) ? page.dim : pal.green : "transparent"
-          border.width: card.shut ? 0 : 1
-          border.color: boxArea.containsMouse && page.handOn ? page.accent : board.late(card.row) ? page.urgent : page.dim
+          id: cardBox
+          readonly property int size: Math.max(page.sp(10), Math.round(page.fs(Style.font.bodySmall) * 0.82))
+          readonly property color shutFill: card.dropped ? page.dim : pal.green
+          readonly property color edgeColor: boxArea.containsMouse && page.handOn ? page.accent : card.isLate ? page.urgent : page.dim
+          width: size
+          height: size
+          y: Math.max(1, Math.round((page.fs(Style.font.bodySmall) * 1.25 - size) / 2))
+          radius: Math.max(2, Math.round(Style.cornerRadius / 2))
+          color: card.shut && card.author === "" ? shutFill : "transparent"
+          border.width: card.shut || card.author !== "" ? 0 : 1
+          border.color: edgeColor
+          Rectangle {
+            visible: card.author === "agent"
+            anchors.centerIn: parent
+            width: Math.round(cardBox.size * 0.74)
+            height: width
+            rotation: 45
+            radius: Math.max(1, Math.round(Style.cornerRadius / 2))
+            color: card.shut ? cardBox.shutFill : "transparent"
+            border.width: card.shut ? 0 : 1
+            border.color: cardBox.edgeColor
+          }
+          LogoMark {
+            visible: card.author === "together"
+            anchors.centerIn: parent
+            width: Math.round(cardBox.size * 1.12)
+            height: width
+            outline: !card.shut
+            strokePx: 1
+            color: card.shut ? cardBox.shutFill : cardBox.edgeColor
+          }
+          Text {
+            visible: card.shut
+            anchors.centerIn: parent
+            renderType: Text.QtRendering
+            textFormat: Text.PlainText
+            text: card.dropped ? "–" : "✓"
+            color: page.background
+            font.family: page.fontFamily
+            font.styleName: "Bold"
+            font.pixelSize: Math.round(cardBox.size * (card.author === "" ? 0.85 : 0.62))
+          }
           MouseArea {
             id: boxArea
             anchors.fill: parent
@@ -123,107 +269,226 @@ Item {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: { dash.dashKeysRef.forceActiveFocus(); dash.pointAt(card.index); page.tickFocused() }
+            Tip { host: page; shown: parent.containsMouse; text: page.tip(card.asks ? "Accept" : "Done (again: not done)", "dashDone") }
           }
         }
+        // Priority mark (▲ / ▽) beside the box, as in the week view.
         Text {
-          width: parent.width - page.sp(16)
+          id: cardPrio
+          visible: !card.shut && card.prioText !== ""
+          y: Math.max(0, Math.round((page.fs(Style.font.bodySmall) * 1.25 - implicitHeight) / 2))
+          textFormat: Text.PlainText
+          text: card.prioText
+          color: card.lineOf && card.lineOf.priority >= 1 ? page.accent : page.faint
+          font.family: page.fontFamily
+          font.pixelSize: page.fs(Style.font.caption)
+        }
+        // Private lock, matching the week view.
+        LockMark {
+          id: cardLock
+          visible: card.isPrivate
+          y: Math.max(1, Math.round((page.fs(Style.font.bodySmall) * 1.25 - height) / 2))
+          width: page.sp(8)
+          color: page.magenta
+        }
+        Text {
+          width: Math.max(page.sp(40), parent.width - cardBox.width - cardHead.spacing
+                          - (cardPrio.visible ? cardPrio.implicitWidth + cardHead.spacing : 0)
+                          - (cardLock.visible ? cardLock.width + cardHead.spacing : 0))
           text: board.title(card.row)
           textFormat: Text.PlainText
           wrapMode: Text.WordWrap
           maximumLineCount: 3
           elide: Text.ElideRight
           font.strikeout: card.shut
-          color: card.shut ? page.faint : board.late(card.row) ? page.urgent : page.foreground
+          color: card.shut ? page.faint : card.isLate ? page.urgent : page.foreground
           font.family: page.fontFamily
           font.styleName: page.fontStyle
           font.pixelSize: page.fs(Style.font.bodySmall)
         }
       }
-      // Its course and what the day does not say: late, a time, a date past it.
-      Row {
-        x: page.sp(16)
-        width: parent.width - x
-        spacing: page.sp(8)
-        visible: !card.shut
+      // Its course, pills, or agent reason — wrapped cleanly in a Flow, and
+      // omitted altogether when empty so cards stay tight.
+      Flow {
+        x: cardBox.width + cardHead.spacing
+        width: Math.max(0, parent.width - x)
+        spacing: page.sp(6)
+        visible: card.hasMeta
         Text {
-          text: board.course(card.row)
+          visible: !card.asks && card.courseText !== ""
+          text: card.courseText
           textFormat: Text.PlainText
           color: page.faint
           font.family: page.fontFamily
+          font.styleName: page.fontStyle
           font.pixelSize: page.fs(Style.font.caption)
         }
         Repeater {
-          model: dash.weekPills(card.row, page.pillsFor(card.row))
+          model: card.pills
           Text {
             required property var modelData
             text: modelData.text
             textFormat: Text.PlainText
             color: modelData.tone === "late" ? page.urgent : modelData.tone === "due" ? page.accent : page.dim
             font.family: page.fontFamily
+            font.styleName: page.fontStyle
             font.pixelSize: page.fs(Style.font.caption)
           }
+        }
+        Text {
+          visible: !card.asks && card.chatCards > 0
+          text: "◇ " + (card.chatCards === 1 ? "a card" : card.chatCards + " cards")
+          textFormat: Text.PlainText
+          color: page.accent
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.caption)
+        }
+        Text {
+          visible: card.asks
+          width: parent.width
+          elide: Text.ElideRight
+          textFormat: Text.PlainText
+          text: card.kind === "question" ? ("recommended: " + (card.row.item.recommended || ""))
+            : (card.row.item && card.row.item.why ? card.row.item.why : "")
+          color: page.faint
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.caption)
         }
       }
     }
   }
 
+  // Empty or error state: same honest message as the week view.
+  Text {
+    visible: board.emptyBoard
+    anchors.top: parent.top
+    anchors.left: parent.left
+    anchors.right: parent.right
+    wrapMode: Text.WordWrap
+    textFormat: Text.PlainText
+    text: page.tasksError !== "" ? "the list could not be read: " + page.tasksError + (page.taskRows.length > 0 ? "  ·  shown as last read" : "")
+      : !page.tasksRead ? "reading the notes…"
+      : page.dashNarrowed ? "nothing matches  ·  " + page.keyName("dashAll") + " shows all" : "nothing open"
+    color: page.tasksError !== "" ? page.urgent : page.faint
+    font.family: page.fontFamily
+    font.styleName: page.fontStyle
+    font.pixelSize: page.fs(Style.font.bodySmall)
+  }
+
   Row {
+    id: boardRow
+    visible: !board.emptyBoard
     anchors.fill: parent
     spacing: board.gap
 
-    // The rail: what has no day, and what is past the week.
-    Column {
-      visible: board.rail.length > 0
-      width: board.railW - board.gap
-      spacing: page.sp(6)
-      Repeater {
-        model: board.rail
-        Column {
-          required property var modelData
-          width: parent.width
-          spacing: page.sp(4)
-          Text {
-            text: modelData.band.text + "  " + modelData.items.length
-            textFormat: Text.PlainText
-            color: page.dim
-            topPadding: page.sp(6)
-            bottomPadding: page.sp(2)
-            font.family: page.fontFamily
-            font.pixelSize: page.fs(Style.font.caption)
+    // The rail: what has no day, and what is past the week, scrolled within.
+    Flickable {
+      id: railFlick
+      visible: board.hasRail
+      width: board.railW
+      height: parent.height
+      clip: true
+      contentWidth: width
+      contentHeight: railCol.implicitHeight
+      boundsBehavior: Flickable.StopAtBounds
+      acceptedButtons: Qt.NoButton
+      QC.ScrollBar.vertical: ScrollMark { page: board.page }
+      TouchScroll { flickable: railFlick }
+      Column {
+        id: railCol
+        width: parent.width
+        spacing: page.sp(10)
+        bottomPadding: page.sp(8)
+        Repeater {
+          model: board.rail
+          Column {
+            required property var modelData
+            width: parent.width
+            spacing: page.sp(5)
+            Row {
+              spacing: page.sp(6)
+              topPadding: page.sp(2)
+              Text {
+                text: modelData.band.text.toUpperCase()
+                textFormat: Text.PlainText
+                color: page.dim
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.caption)
+                font.letterSpacing: 0.8
+              }
+              Text {
+                text: String(modelData.items.length)
+                textFormat: Text.PlainText
+                color: page.faint
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.caption)
+              }
+            }
+            Repeater { model: modelData.items; Card { hostFlick: railFlick } }
           }
-          Repeater { model: modelData.items; Card { } }
         }
       }
     }
+
     Rectangle {
-      visible: board.rail.length > 0
+      visible: board.hasRail
       width: 1
       height: parent.height
       color: page.faint
       opacity: 0.3
     }
-    Text {
-      visible: board.first > 0
+
+    // Earlier days button, clickable when days sit off the left edge.
+    Rectangle {
+      visible: board.hasLeft
       width: board.edge
-      text: board.first + "\n←"
-      horizontalAlignment: Text.AlignHCenter
-      color: page.faint
-      font.family: page.fontFamily
-      font.pixelSize: page.fs(Style.font.caption)
+      height: page.sp(42)
+      radius: Style.cornerRadius
+      color: leftEdgeArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+      Text {
+        anchors.centerIn: parent
+        text: board.first + "\n←"
+        horizontalAlignment: Text.AlignHCenter
+        color: leftEdgeArea.containsMouse && page.handOn ? page.accent : page.faint
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.caption)
+      }
+      MouseArea {
+        id: leftEdgeArea
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: { dash.dashKeysRef.forceActiveFocus(); board.first = Math.max(0, board.first - 1) }
+        Tip { host: page; shown: parent.containsMouse; text: page.tip(board.first === 1 ? "1 earlier day" : board.first + " earlier days", "dashFold") }
+      }
     }
+
     Repeater {
       model: board.days.slice(board.first, board.first + board.nCols)
-      Column {
+      Item {
         id: dayCol
         required property var modelData
-        readonly property int open: modelData.items.filter(function (x) { return !board.done(x.row) }).length
+        readonly property int open: modelData.items.filter(function (x) { return (x.row.kind === "task" || x.row.kind === "deadline") && !board.done(x.row) }).length
         width: board.colW
-        spacing: page.sp(5)
+        height: parent.height
+
         Item {
-          width: parent.width
+          id: dayHead
+          anchors.top: parent.top
+          anchors.left: parent.left
+          anchors.right: parent.right
           height: dayName.implicitHeight + page.sp(10)
           Text {
             id: dayName
+            anchors.left: parent.left
+            anchors.right: loadPips.left
+            anchors.rightMargin: page.sp(6)
+            elide: Text.ElideRight
             text: Qt.formatDate(new Date(dayCol.modelData.band.ms), "ddd d") + (dayCol.modelData.band.today ? "  today" : "")
             textFormat: Text.PlainText
             color: dayCol.modelData.band.today ? page.accent : dayCol.modelData.items.length === 0 ? page.faint : page.foreground
@@ -231,8 +496,10 @@ Item {
             font.styleName: page.fontStyle
             font.pixelSize: page.fs(Style.font.body)
           }
-          // How full the day is: a mark for each box still open, five at most.
+          // How full the day is: a mark for each box still open, five at most,
+          // with "+N" past five so heavy days stay honest.
           Row {
+            id: loadPips
             anchors.right: parent.right
             anchors.verticalCenter: dayName.verticalCenter
             spacing: page.sp(2)
@@ -247,6 +514,17 @@ Item {
                   : Qt.tint(page.background, Qt.rgba(page.faint.r, page.faint.g, page.faint.b, 0.3))
               }
             }
+            Text {
+              visible: dayCol.open > 5
+              leftPadding: page.sp(2)
+              text: "+" + (dayCol.open - 5)
+              textFormat: Text.PlainText
+              color: pal.yellow || page.accent
+              font.family: page.fontFamily
+              font.pixelSize: page.fs(Style.font.caption)
+            }
+            HoverHandler { id: pipsHover }
+            Tip { host: page; shown: pipsHover.hovered; text: dayCol.open === 0 ? "Free" : dayCol.open === 1 ? "1 open" : dayCol.open + " open" }
           }
           Rectangle {
             anchors.bottom: parent.bottom
@@ -256,24 +534,71 @@ Item {
             opacity: dayCol.modelData.band.today ? 0.8 : 0.35
           }
         }
-        Repeater { model: dayCol.modelData.items; Card { } }
-        Text {
-          visible: dayCol.modelData.items.length === 0
-          text: "free"
-          color: page.faint
-          font.family: page.fontFamily
-          font.pixelSize: page.fs(Style.font.caption)
+
+        Flickable {
+          id: dayFlick
+          anchors.top: dayHead.bottom
+          anchors.topMargin: page.sp(6)
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.bottom: parent.bottom
+          clip: true
+          contentWidth: width
+          contentHeight: dayCards.implicitHeight
+          boundsBehavior: Flickable.StopAtBounds
+          acceptedButtons: Qt.NoButton
+          QC.ScrollBar.vertical: ScrollMark { page: board.page }
+          TouchScroll { flickable: dayFlick }
+          Column {
+            id: dayCards
+            width: parent.width
+            spacing: page.sp(5)
+            bottomPadding: page.sp(8)
+            Repeater { model: dayCol.modelData.items; Card { hostFlick: dayFlick } }
+            Text {
+              visible: dayCol.modelData.items.length === 0
+              topPadding: page.sp(2)
+              text: "free"
+              color: page.faint
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.caption)
+            }
+          }
         }
       }
     }
-    Text {
-      visible: board.first + board.nCols < board.days.length
+
+    // Later days button, clickable when days sit off the right edge.
+    Rectangle {
+      visible: board.hasRight
       width: board.edge
-      text: (board.days.length - board.first - board.nCols) + "\n→"
-      horizontalAlignment: Text.AlignHCenter
-      color: page.faint
-      font.family: page.fontFamily
-      font.pixelSize: page.fs(Style.font.caption)
+      height: page.sp(42)
+      radius: Style.cornerRadius
+      color: rightEdgeArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+      Text {
+        anchors.centerIn: parent
+        readonly property int more: board.days.length - board.first - board.nCols
+        text: more + "\n→"
+        horizontalAlignment: Text.AlignHCenter
+        color: rightEdgeArea.containsMouse && page.handOn ? page.accent : page.faint
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.caption)
+      }
+      MouseArea {
+        id: rightEdgeArea
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: { dash.dashKeysRef.forceActiveFocus(); board.first = Math.min(board.days.length - board.nCols, board.first + 1) }
+        Tip {
+          host: page
+          shown: parent.containsMouse
+          readonly property int more: board.days.length - board.first - board.nCols
+          text: page.tip(more === 1 ? "1 more day" : more + " more days", "dashUnfold")
+        }
+      }
     }
   }
 }

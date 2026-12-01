@@ -130,6 +130,11 @@ def main() -> int:
     block = {"hash": "newhash", "text": "- [ ] reread, reworded in Obsidian ^tk3f9q2"}
     h, rec = agent.block_record(None, [], block, blocks)
     check(h == "oldhash" and rec is blocks["oldhash"], "a block reworded anywhere finds its record by its id")
+    # cmd_chat fallback: a block reworded in Obsidian (so hash and words key both
+    # changed) is still found by rec["tid"].
+    visible = [block]
+    found_by_tid = next((b for b in visible if agent.block_tid(b["text"]) == rec["tid"]), None)
+    check(found_by_tid is block, "cmd_chat finds a reworded block by its record's tid")
 
     # The check: a fact goes before both ids.
     chk = load("longhand_check_task_ids", ROOT / "cli" / "longhand-check")

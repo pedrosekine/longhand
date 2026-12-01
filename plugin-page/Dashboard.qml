@@ -190,7 +190,7 @@ BorderSurface {
         color: chip.on || chip.alert ? page.accent : chip.cur ? page.foreground : page.dim
         font.family: page.fontFamily
         font.styleName: page.fontStyle
-        font.pixelSize: page.fs(Style.font.bodySmall)
+        font.pixelSize: chip.search ? Math.round(page.fs(Style.font.body) * 1.2) : page.fs(Style.font.bodySmall)
       }
       // What is typed into ⌕: its own words at once, the list narrowed a
       // moment after (page.dashSearchEdited), so a letter is never waiting on
@@ -360,7 +360,8 @@ BorderSurface {
 
     // The name, and how the list is laid out: the bands folded or not, the
     // order (2026-11-14). In the strip's column, so the page has one left
-    // edge; what narrows the list is the strip's row alone, under it.
+    // edge; the course strip sits beside it on one quiet line whenever it
+    // fits, and drops cleanly to full width underneath when narrow.
     Item {
       id: dashTitle
       anchors.top: parent.top
@@ -369,8 +370,8 @@ BorderSurface {
       height: orderRow.height
       Text {
         id: dashName
-        x: page.sp(8)
-        width: page.sp(360)
+        x: page.dashOrder === "board" ? 0 : page.sp(10)
+        width: Math.min(implicitWidth, Math.max(page.sp(120), dashTitle.width - orderRow.width - page.sp(36)))
         anchors.verticalCenter: parent.verticalCenter
         elide: Text.ElideRight
         textFormat: Text.PlainText
@@ -392,7 +393,7 @@ BorderSurface {
       // change nothing is faint.
       Row {
         id: foldAllRow
-        x: orderRow.x + orderRow.width + page.sp(18)
+        x: orderRow.x + orderRow.width + page.sp(14)
         visible: page.dashOrder === "date" && page.taskRows.some(function (r) { return r.kind === "band" && r.count > 0 && !r.fixed })
         readonly property bool anyShut: page.taskRows.some(function (r) { return r.kind === "band" && r.count > 0 && !r.fixed && !r.open })
         readonly property bool anyOpen: page.taskRows.some(function (r) { return r.kind === "band" && r.count > 0 && !r.fixed && r.open })
@@ -428,7 +429,7 @@ BorderSurface {
       // unfolds them; a click picks one.
       Row {
         id: orderRow
-        x: dashName.x + Math.min(dashName.implicitWidth, dashName.width) + page.sp(18)
+        x: dashName.x + dashName.width + page.sp(14)
         anchors.verticalCenter: parent.verticalCenter
         spacing: 0
         Text {
@@ -451,10 +452,21 @@ BorderSurface {
             at: page.dashOrder === modelData ? page.stripEnd : -1
             on: page.dashOrder === modelData
             label: strip.orderWords[modelData]
-            tip: page.tip(strip.orderTips[modelData], "dashOrder")
+            tip: page.tip(strip.orderTips[modelData], strip.orderKeys[modelData])
             action: function () { dashKeys.forceActiveFocus(); page.setOrder(modelData) }
           }
         }
+      }
+      // A quiet hairline between the views and the course strip while they
+      // share one line.
+      Rectangle {
+        visible: !strip.stacked && strip.width > 0
+        x: Math.max(orderRow.x + orderRow.width, foldAllRow.visible ? foldAllRow.x + foldAllRow.width : 0) + page.sp(8)
+        anchors.verticalCenter: parent.verticalCenter
+        width: 1
+        height: Math.round(page.fs(Style.font.body) * 0.9)
+        color: page.faint
+        opacity: 0.35
       }
     }
 
@@ -466,212 +478,241 @@ BorderSurface {
     Item {
       id: strip
       readonly property var orderWords: ({ week: "week", board: "board", course: "course", date: "day", ask: "kind" })
+      readonly property var orderMenuWords: ({ week: "week", board: "board", course: "by course", date: "by day", ask: "by kind" })
+      readonly property var orderKeys: ({ week: "dashWeek", board: "dashBoard", course: "dashOrder", date: "dashOrder", ask: "dashOrder" })
       readonly property var orderTips: ({
         week: "The next seven days, a band each, then what has no day",
         board: "The next seven days, a column each, what has no day beside them",
         date: "One timeline: each on the day you work on it (do), else the day it is due",
         ask: "By kind: due, doing, to schedule, then notes by course",
         course: "Each course, with what it holds inside" })
-      // On the head's line, after the views (2026-12-01: three lines of
-      // words and counts over the list were one too many).
-      anchors.top: dashTitle.top
-      anchors.topMargin: Math.round((dashTitle.height - searchChip.height) / 2)
-      readonly property int fromX: dashTitle.x + Math.max(orderRow.x + orderRow.width, foldAllRow.visible ? foldAllRow.x + foldAllRow.width : 0) + page.sp(28)
-      width: Math.max(0, dashTitle.x + dashTitle.width - fromX)
-      x: fromX
-      height: stripCol.implicitHeight
+      // Measure the chips' own single-line width (independent of strip.width,
+      // so there is no binding loop): one calm line when they fit beside the
+      // views, two clean left-aligned lines when the window is narrow.
+      readonly property int inlineOffset: Math.max(orderRow.x + orderRow.width, foldAllRow.visible ? foldAllRow.x + foldAllRow.width : 0) + page.sp(18)
+      readonly property int inlineAvail: Math.max(0, dashTitle.width - inlineOffset)
+      property int chipsNeed: 0
+      function measureChips() {
+        var total = 0, vis = 0
+        for (var i = 0; i < chipFlow.children.length; i++) {
+          var c = chipFlow.children[i]
+          if (!c || !c.visible) continue
+          total += c.width
+          vis++
+        }
+        chipsNeed = total + Math.max(0, vis - 1) * chipFlow.spacing
+      }
+      readonly property bool stacked: chipsNeed > inlineAvail
+      anchors.top: stacked ? dashTitle.bottom : dashTitle.top
+      anchors.topMargin: stacked ? page.sp(4) : Math.round((dashTitle.height - searchChip.height) / 2)
+      x: stacked ? dashTitle.x + (page.dashOrder === "board" ? -page.sp(8) : page.sp(2)) : dashTitle.x + inlineOffset
+      width: stacked ? Math.max(0, dashTitle.width - (page.dashOrder === "board" ? -page.sp(8) : page.sp(2))) : inlineAvail
+      height: chipFlow.implicitHeight
 
-      Column {
-        id: stripCol
-        width: parent.width
+      Flow {
+        id: chipFlow
+        anchors.left: parent.left
+        anchors.right: parent.right
         spacing: page.sp(4)
-
-        Item {
-          width: parent.width
-          height: chipFlow.implicitHeight
-          Flow {
-            id: chipFlow
-            anchors.left: parent.left
-            anchors.right: parent.right
-            spacing: page.sp(4)
-            Chip {
-              id: searchChip
-              page: dash.page
-              keys: dash.keysHere
-              at: 0
-              search: true
-              label: "⌕"
-              tip: page.tip("Search the list: words, or a #tag", "dashSearch")
-              // Lit by what is in the line, with the letter itself: by the
-              // query it lit a frame later, when the list was narrowed.
-              on: searchChip.field.text !== "" || page.dashQuery !== ""
-            }
-            Chip {
-              page: dash.page
-              keys: dash.keysHere
-              at: 1
-              // Shown once the list is narrowed: the way back to all.
-              visible: page.dashLens.length > 0
-              label: "all"
-              on: page.dashLens.length === 0
-              tip: page.tip("Every course" + (page.dashQuery !== "" ? ", and the search cleared" : ""), "dashAll")
-            }
-            Repeater {
-              // By the courses' tags, which typing does not change: the
-              // chips stay, only their counts move (2026-11-13). Drawn
-              // from stripChips itself, every letter drew them anew.
-              model: page.stripChipTags
-              Chip {
-                required property int index
-                readonly property var modelData: page.stripChips[index] || ({ tag: "", label: "", count: 0 })
-                page: dash.page
-                keys: dash.keysHere
-                at: index + 2
-                label: modelData.label
-                on: page.dashLens.indexOf(modelData.tag) >= 0
-                // Its whole name, and its digit (the mouse teaches the keys).
-                tip: (modelData.name || modelData.label) + (index < 9 ? "  ·  " + (index + 1) : "")
-              }
-            }
-            // The agent's: what it asks of the courses shown, and what is
-            // new since the last visit. Not a filter and not a stop of the
-            // strip: a click goes to the next thing it asks, as N does.
-            Item { width: page.sp(10); height: 1; visible: agentChip.visible }
-            Chip {
-              id: agentChip
-              page: dash.page
-              at: -2
-              visible: page.dashAgent.asks > 0
-              alert: page.dashAgent.fresh > 0
-              label: "◇ " + page.dashAgent.asks + (page.dashAgent.fresh > 0 ? " · " + page.dashAgent.fresh + " new" : "")
-              tip: page.tip("Go to the next thing the agent asks", "dashNextAsk")
-              action: page.clickAgentChip
-            }
+        onChildrenChanged: Qt.callLater(strip.measureChips)
+        Chip {
+          id: searchChip
+          page: dash.page
+          keys: dash.keysHere
+          at: 0
+          search: true
+          label: "⌕"
+          tip: page.tip("Search the list: words, or a #tag", "dashSearch")
+          // Lit by what is in the line, with the letter itself: by the
+          // query it lit a frame later, when the list was narrowed.
+          on: searchChip.field.text !== "" || page.dashQuery !== ""
+          onWidthChanged: strip.measureChips()
+        }
+        Chip {
+          id: allChip
+          page: dash.page
+          keys: dash.keysHere
+          at: 1
+          // Shown when narrowed or while the strip's cursor stands on it,
+          // so climbing onto the strip never lands on an invisible chip.
+          visible: page.dashLens.length > 0 || page.stripAt === 1
+          label: "all"
+          on: page.dashLens.length === 0
+          tip: page.tip("Every course" + (page.dashQuery !== "" ? ", and the search cleared" : ""), "dashAll")
+          onVisibleChanged: strip.measureChips()
+          onWidthChanged: strip.measureChips()
+        }
+        Repeater {
+          // By the courses' tags, which typing does not change: the
+          // chips stay, only their counts move (2026-11-13). Drawn
+          // from stripChips itself, every letter drew them anew.
+          model: page.stripChipTags
+          onCountChanged: Qt.callLater(strip.measureChips)
+          Chip {
+            required property int index
+            readonly property var modelData: page.stripChips[index] || ({ tag: "", label: "", count: 0 })
+            page: dash.page
+            keys: dash.keysHere
+            at: index + 2
+            label: modelData.label
+            on: page.dashLens.indexOf(modelData.tag) >= 0
+            // Its whole name, and its digit (the mouse teaches the keys).
+            tip: (modelData.name || modelData.label) + (index < 9 ? "  ·  " + (index + 1) : "")
+            onWidthChanged: strip.measureChips()
           }
         }
-
-        // What the list shows, when it is narrowed: never a filter you
-        // cannot see.
-        Text {
-          visible: page.dashNarrowed
-          x: page.sp(8)
-          width: parent.width - page.sp(8)
-          elide: Text.ElideRight
-          textFormat: Text.PlainText
-          text: !page.dashNarrowed ? ""
-            : "showing " + page.dashCourses.shown + " of " + page.dashCourses.total
-              + (page.dashLens.length > 0 ? "  ·  " + page.dashLens.map(function (t) { return t === "" ? "no project" : "#" + t }).join(" + ") : "")
-              + (page.dashQuery.trim() !== "" ? "  ·  “" + page.dashQuery.trim() + "”" : "")
-              + (page.dashCourses.outside > 0 ? "  ·  " + page.dashCourses.outside + " from the agent outside it" : "")
-              + "  ·  " + page.keyName("dashAll") + " shows all"
-          color: narrowArea.containsMouse && page.handOn ? page.accent : page.faint
-          font.family: page.fontFamily
-          font.styleName: page.fontStyle
-          font.pixelSize: page.fs(Style.font.caption)
-          // A click shows all, as 0 does.
-          MouseArea {
-            id: narrowArea
-            anchors.left: parent.left
-            width: Math.min(parent.width, parent.implicitWidth)
-            height: parent.height
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: { dashKeys.forceActiveFocus(); page.dashQuery = ""; page.setLens([]) }
-            Tip { host: page; shown: parent.containsMouse; text: page.tip("Show all", "dashAll") }
-          }
+        // The agent's: what it asks of the courses shown, and what is
+        // new since the last visit. Not a filter and not a stop of the
+        // strip: a click goes to the next thing it asks, as N does.
+        Item { width: page.sp(6); height: 1; visible: agentChip.visible }
+        Chip {
+          id: agentChip
+          page: dash.page
+          at: -2
+          visible: page.dashAgent.asks > 0
+          alert: page.dashAgent.fresh > 0
+          label: "◇ " + page.dashAgent.asks + (page.dashAgent.fresh > 0 ? " · " + page.dashAgent.fresh + " new" : "")
+          tip: page.tip("Go to the next thing the agent asks", "dashNextAsk")
+          action: page.clickAgentChip
+          onVisibleChanged: strip.measureChips()
+          onWidthChanged: strip.measureChips()
         }
+      }
+      Component.onCompleted: Qt.callLater(strip.measureChips)
+    }
 
-        // At most half the dashboard tall, its rows scrolled within, so a
-        // term of courses never crushes the list under it (2026-11-27).
-        Rectangle {
-          id: unfoldCard
-          visible: page.stripOpen
+    // What sits under the header bar at full column width: the narrowing
+    // notice, and the unfolded course picker (full width so course names and
+    // next deadlines are never crushed into the right half of the header).
+    Column {
+      id: stripBelow
+      anchors.top: strip.bottom
+      anchors.topMargin: (page.dashNarrowed || page.stripOpen) ? page.sp(6) : 0
+      x: dash.headX
+      width: dash.headW
+      spacing: page.sp(6)
+
+      // What the list shows, when it is narrowed: never a filter you
+      // cannot see.
+      Text {
+        visible: page.dashNarrowed
+        x: page.sp(10)
+        width: parent.width - page.sp(10)
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+        text: !page.dashNarrowed ? ""
+          : "showing " + page.dashCourses.shown + " of " + page.dashCourses.total
+            + (page.dashLens.length > 0 ? "  ·  " + page.dashLens.map(function (t) { return t === "" ? "no project" : "#" + t }).join(" + ") : "")
+            + (page.dashQuery.trim() !== "" ? "  ·  “" + page.dashQuery.trim() + "”" : "")
+            + (page.dashCourses.outside > 0 ? "  ·  " + page.dashCourses.outside + " from the agent outside it" : "")
+            + "  ·  " + page.keyName("dashAll") + " shows all"
+        color: narrowArea.containsMouse && page.handOn ? page.accent : page.faint
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.caption)
+        // A click shows all, as 0 does.
+        MouseArea {
+          id: narrowArea
+          anchors.left: parent.left
+          width: Math.min(parent.width, parent.implicitWidth)
+          height: parent.height
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: { dashKeys.forceActiveFocus(); page.dashQuery = ""; page.setLens([]) }
+          Tip { host: page; shown: parent.containsMouse; text: page.tip("Show all", "dashAll") }
+        }
+      }
+
+      // At most half the dashboard tall, its rows scrolled within, so a
+      // term of courses never crushes the list under it (2026-11-27).
+      Rectangle {
+        id: unfoldCard
+        visible: page.stripOpen
+        width: parent.width
+        height: visible ? Math.min(unfoldCol.implicitHeight + page.sp(12), Math.round(dash.height * 0.5)) : 0
+        radius: Style.cornerRadius
+        color: page.sunk
+        border.width: 1
+        border.color: page.faint
+        clip: true
+        Flickable {
+          id: unfoldFlick
+          anchors.fill: parent
+          anchors.topMargin: page.sp(6)
+          anchors.bottomMargin: page.sp(6)
+          contentWidth: width
+          contentHeight: unfoldCol.implicitHeight
+          boundsBehavior: Flickable.StopAtBounds
+          interactive: contentHeight > height
+          QC.ScrollBar.vertical: ScrollMark { page: dash.page }
+        Column {
+          id: unfoldCol
           width: parent.width
-          height: visible ? Math.min(unfoldCol.implicitHeight + page.sp(12), Math.round(dash.height * 0.5)) : 0
-          radius: Style.cornerRadius
-          color: page.sunk
-          border.width: 1
-          border.color: page.faint
-          clip: true
-          Flickable {
-            id: unfoldFlick
-            anchors.fill: parent
-            anchors.topMargin: page.sp(6)
-            anchors.bottomMargin: page.sp(6)
-            contentWidth: width
-            contentHeight: unfoldCol.implicitHeight
-            boundsBehavior: Flickable.StopAtBounds
-            interactive: contentHeight > height
-            QC.ScrollBar.vertical: ScrollMark { page: dash.page }
-          Column {
-            id: unfoldCol
-            width: parent.width
-            spacing: 0
+          spacing: 0
+          Unfolded {
+            page: dash.page
+            keys: dash.keysHere
+            pick: 0
+            name: "⌕ " + (page.dashQuery !== "" ? page.dashQuery : "")
+            holds: page.dashQuery === "" ? "type words, or a #tag" : ""
+            onClicked: dashKeys.forceActiveFocus()
+          }
+          Text {
+            x: page.sp(12)
+            topPadding: page.sp(8)
+            textFormat: Text.PlainText
+            text: "COURSES"
+            color: page.faint
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.caption)
+            font.letterSpacing: 0.8
+          }
+          Repeater {
+            model: page.stripChipTags
             Unfolded {
+              required property int index
+              readonly property var modelData: page.stripChips[index] || ({ tag: "", name: "", due: 0, doing: 0, later: 0, next: null })
               page: dash.page
               keys: dash.keysHere
-              pick: 0
-              name: "⌕ " + (page.dashQuery !== "" ? page.dashQuery : "")
-              holds: page.dashQuery === "" ? "type words, or a #tag" : ""
-              onClicked: dashKeys.forceActiveFocus()
-            }
-            Text {
-              x: page.sp(12)
-              topPadding: page.sp(8)
-              textFormat: Text.PlainText
-              text: "COURSES"
-              color: page.faint
-              font.family: page.fontFamily
-              font.styleName: page.fontStyle
-              font.pixelSize: page.fs(Style.font.caption)
-              font.letterSpacing: 0.8
-            }
-            Repeater {
-              model: page.stripChipTags
-              Unfolded {
-                required property int index
-                readonly property var modelData: page.stripChips[index] || ({ tag: "", name: "", due: 0, doing: 0, later: 0, next: null })
-                page: dash.page
-                keys: dash.keysHere
-                pick: index + 1
-                digit: index < 9 ? String(index + 1) : ""
-                on: page.dashLens.indexOf(modelData.tag) >= 0
-                name: modelData.name
-                tag: modelData.tag === "" ? "" : "#" + modelData.tag
-                holds: [modelData.due > 0 ? modelData.due + " due" : "", modelData.doing > 0 ? modelData.doing + " doing" : "",
-                        modelData.later > 0 ? modelData.later + " no day" : ""].filter(function (x) { return x !== "" }).join(" · ")
-                next: modelData.next ? "next: " + Qt.formatDate(new Date(modelData.next.due * 1000), "ddd d MMM") + " · " + modelData.next.title : ""
-                onClicked: { dashKeys.forceActiveFocus(); page.toggleLens(modelData.tag) }
-              }
-            }
-            Text {
-              x: page.sp(12)
-              topPadding: page.sp(8)
-              textFormat: Text.PlainText
-              text: "ORDER"
-              color: page.faint
-              font.family: page.fontFamily
-              font.styleName: page.fontStyle
-              font.pixelSize: page.fs(Style.font.caption)
-              font.letterSpacing: 0.8
-            }
-            Repeater {
-              model: page.dashOrders
-              Unfolded {
-                required property var modelData
-                required property int index
-                page: dash.page
-                keys: dash.keysHere
-                pick: page.stripChips.length + 1 + index
-                digit: page.keyName("dashOrder")
-                on: page.dashOrder === modelData
-                name: "by " + strip.orderWords[modelData]
-                // Picked, and the strip folds: an order is one choice.
-                onClicked: { dashKeys.forceActiveFocus(); page.setOrder(modelData); page.stripOpen = false }
-              }
+              pick: index + 1
+              digit: index < 9 ? String(index + 1) : ""
+              on: page.dashLens.indexOf(modelData.tag) >= 0
+              name: modelData.name
+              tag: modelData.tag === "" ? "" : "#" + modelData.tag
+              holds: [modelData.due > 0 ? modelData.due + " due" : "", modelData.doing > 0 ? modelData.doing + " doing" : "",
+                      modelData.later > 0 ? modelData.later + " no day" : ""].filter(function (x) { return x !== "" }).join(" · ")
+              next: modelData.next ? "next: " + Qt.formatDate(new Date(modelData.next.due * 1000), "ddd d MMM") + " · " + modelData.next.title : ""
+              onClicked: { dashKeys.forceActiveFocus(); page.toggleLens(modelData.tag) }
             }
           }
+          Text {
+            x: page.sp(12)
+            topPadding: page.sp(8)
+            textFormat: Text.PlainText
+            text: "VIEW"
+            color: page.faint
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.caption)
+            font.letterSpacing: 0.8
           }
+          Repeater {
+            model: page.dashOrders
+            Unfolded {
+              required property var modelData
+              required property int index
+              page: dash.page
+              keys: dash.keysHere
+              pick: page.stripChips.length + 1 + index
+              digit: page.keyName(strip.orderKeys[modelData])
+              on: page.dashOrder === modelData
+              name: strip.orderMenuWords[modelData]
+              // Picked, and the strip folds: a view is one choice.
+              onClicked: { dashKeys.forceActiveFocus(); page.setOrder(modelData); page.stripOpen = false }
+            }
+          }
+        }
         }
       }
     }
@@ -681,8 +722,8 @@ BorderSurface {
       page: dash.page
       dash: dash
       visible: page.dashOrder === "board"
-      anchors.top: strip.bottom
-      anchors.topMargin: page.sp(18)
+      anchors.top: stripBelow.bottom
+      anchors.topMargin: page.sp(14)
       anchors.left: parent.left
       anchors.leftMargin: page.sp(8)
       anchors.right: parent.right
@@ -696,7 +737,7 @@ BorderSurface {
       visible: page.dashOrder !== "board"
       acceptedButtons: Qt.NoButton
       QC.ScrollBar.vertical: ScrollMark { page: dash.page }
-      anchors.top: strip.bottom
+      anchors.top: stripBelow.bottom
       anchors.topMargin: page.sp(10)
       anchors.left: parent.left
       anchors.right: parent.right
@@ -1042,6 +1083,7 @@ BorderSurface {
                 // ▸ folded, turned a quarter to ▾ open.
                 Item {
                   id: bandMark
+                  visible: dashRow.kind === "band" && !modelData.day
                   width: Math.round(page.fs(Style.font.body) * 0.72)
                   height: width
                   baselineOffset: height
@@ -1070,6 +1112,8 @@ BorderSurface {
                   text: dashRow.kind === "band" ? modelData.text : ""
                   color: dashRow.kind === "band" && modelData.free ? page.faint
                     : dashRow.kind === "band" && modelData.today ? page.accent
+                    : dashRow.kind === "band" && modelData.day && (modelData.id === "none" || modelData.id === "later") ? page.dim
+                    : dashRow.kind === "band" && modelData.day ? page.foreground
                     : bandRow.empty ? page.faint
                     : dashRow.kind === "band" && modelData.fixed ? page.urgent
                     : pal.headings.length > 0 ? pal.headings[0] : page.accent
@@ -1499,12 +1543,14 @@ BorderSurface {
                                                   || kind === "proposal" || kind === "question" || kind === "told" || (kind === "band" && dashRow.acts))
                 // The four a row is most used for, then the sheet for the rest
                 // (2026-10-30, the canvas's keycaps: ten lines hid the list).
-                text: kind === "task" ? page.tips([["Go to the line", "dashOpen"], ["Done", "dashDone"], ["Reschedule", "dashWhen"]]
-                                                  .concat(dashRow.chatCan ? [["Chat about it", "dashTalk"]] : []).concat([["—"], ["Every key here", "keysHere"]]))
-                  : kind === "deadline" ? page.tips([[dashRow.deadline && dashRow.deadline.link === "" ? "Write it into today's note" : "Go to its line", "dashOpen"],
-                                                     ["Done", "dashDone"]]
-                                                   .concat(dashRow.line ? [["The day to work on it", "dashWhen"]] : [])
-                                                   .concat(dashRow.chatCan ? [["Chat about it", "dashTalk"]] : []).concat([["—"], ["Every key here", "keysHere"]]))
+                text: kind === "task" ? page.tips((dashRow.chatCan ? [["Open task", "dashOpen"], ["Go to its line", "dashLine"]] : [["Go to its line", "dashOpen"]])
+                                                  .concat([["Done", "dashDone"], ["Reschedule", "dashWhen"], ["—"], ["Every key here", "keysHere"]]))
+                  : kind === "deadline" ? page.tips((dashRow.deadline && dashRow.deadline.link === "" ? [["Write it into today's note", "dashOpen"]]
+                                                     : dashRow.chatCan ? [["Open task", "dashOpen"], ["Go to its line", "dashLine"]]
+                                                     : [["Go to its line", "dashOpen"]])
+                                                    .concat([["Done", "dashDone"]])
+                                                    .concat(dashRow.line ? [["The day to work on it", "dashWhen"]] : [])
+                                                    .concat([["—"], ["Every key here", "keysHere"]]))
                   : kind === "told" ? page.tips([["Let it stand", "dashDone"], ["Undo it", "dashDrop"], ["Chat about it", "dashOpen"]])
                   : kind === "proposal" && dashRow.modelData.item.kind === "file"
                     ? page.tips([["File it: moved from Downloads into the course's documents", "dashDone"], ["Decline", "dashDrop"], ["Open it first", "dashOpen"]])
@@ -1527,8 +1573,8 @@ BorderSurface {
 
     Item {
       id: dashFoot
-      anchors.left: parent.left
-      anchors.right: parent.right
+      x: dash.headX
+      width: dash.headW
       anchors.bottom: parent.bottom
       height: Math.max(dashWhenRow.implicitHeight, dashStatus.visible ? dashStatus.implicitHeight : dashHint.implicitHeight)
 
@@ -1537,7 +1583,9 @@ BorderSurface {
       Text {
         id: dashStatus
         anchors.left: parent.left
+        anchors.leftMargin: page.sp(10)
         anchors.right: parent.right
+        anchors.rightMargin: page.sp(10)
         visible: !page.dashWhenFor && page.status !== ""
         textFormat: Text.PlainText
         elide: Text.ElideRight
@@ -1562,8 +1610,9 @@ BorderSurface {
         readonly property var row: page.taskRows[page.taskFocus] || null
         visible: dashHint.visible && dashHint.plain && text !== ""
         anchors.left: parent.left
+        anchors.leftMargin: page.sp(10)
         anchors.right: dashHint.left
-        anchors.rightMargin: page.sp(24)
+        anchors.rightMargin: page.sp(18)
         anchors.baseline: dashHint.baseline
         elide: Text.ElideRight
         textFormat: Text.PlainText
@@ -1579,14 +1628,24 @@ BorderSurface {
         id: dashHint
         // The list's own keys, short, at the right; the strip's, whole.
         readonly property bool plain: !page.stripOpen && page.stripAt < 0
+        readonly property string viewBit: page.dashOrder === "week" ? page.keyName("dashBoard") + " board"
+          : page.dashOrder === "board" ? page.keyName("dashWeek") + " week"
+          : page.keyName("dashWeek") + " week  ·  " + page.keyName("dashBoard") + " board"
+        readonly property string coreKeys: page.keyName("dashOpen") + " open  ·  " + page.keyName("dashDone") + " done  ·  "
+          + viewBit + "  ·  " + page.keyName("keysHere") + " keys"
+        readonly property string fullKeys: page.keyName("dashOpen") + " open  ·  " + page.keyName("dashLine") + " its line  ·  "
+          + page.keyName("dashDone") + " done  ·  " + viewBit + "  ·  " + page.keyName("keysHere") + " keys"
+        readonly property bool showLineKey: dashFoot.width >= page.sp(520)
+        readonly property bool showCheckin: page.checkinDue && dashFoot.width >= page.sp(820)
         anchors.left: plain ? undefined : parent.left
+        anchors.leftMargin: plain ? 0 : page.sp(10)
         anchors.right: parent.right
-        width: plain ? Math.min(implicitWidth, parent.width * 0.6) : undefined
+        anchors.rightMargin: page.sp(10)
+        width: plain ? Math.min(implicitWidth, Math.max(page.sp(160), parent.width - page.sp(20))) : undefined
         horizontalAlignment: plain ? Text.AlignRight : Text.AlignLeft
         visible: !page.dashWhenFor && !page.ctrlShown && page.status === ""   // Ctrl held: its strip says it
         textFormat: Text.PlainText
         wrapMode: plain ? Text.NoWrap : Text.WordWrap
-        // One line: what is said first (the check-in) gives way first.
         elide: plain ? Text.ElideLeft : Text.ElideNone
         text: page.stripOpen
           ? page.keyName("stripUp") + page.keyName("stripDown") + " move · " + page.keyName("stripAdd") + " add a course · "
@@ -1600,15 +1659,10 @@ BorderSurface {
                                                                                     : " pick (shown at once) · " + page.keyName("stripAdd") + " keep it, to add another · ")
             + page.keyName("stripUnfold") + " unfold · " + page.keyName("stripDown") + " the list · " + page.keyName("dashOrder") + " order · "
             + page.keyName("stripClear") + " clear"
-          // The few keys the list is worked with (2026-11-17: twenty in a
-          // row read as none; 2026-12-01: four); the rest are in `?`, and
-          // each row's hover hint names its own. The weekly check-in waits
-          // here, quietly (2026-11-18; over the list until 2026-12-01).
-          // The check-in only where there is room for it and the keys whole.
-          : (page.checkinDue && dash.width > page.sp(1000) ? "how does Longhand feel this week?  " + page.keyName("dashCheckin") + "      " : "")
-          + page.keyName("dashOpen") + " open  ·  " + page.keyName("dashLine") + " its line  ·  " + page.keyName("dashDone") + " done  ·  "
-          + page.keyName("dashWeek") + " week  ·  " + page.keyName("dashBoard") + " board  ·  "
-          + page.keyName("keysHere") + " keys"
+          // The few keys the list is worked with, never clipped mid-key;
+          // the weekly check-in waits beside them whenever there is room.
+          : (showCheckin ? "how does Longhand feel this week?  " + page.keyName("dashCheckin") + "      " : "")
+          + (showLineKey ? fullKeys : coreKeys)
         color: page.faint
         font.family: page.fontFamily
         font.styleName: page.fontStyle

@@ -93,8 +93,10 @@ and tag stay as made; the agent never makes one, only proposes it.
 
 {key:pane2}, pressed in the middle, turns the note into the dashboard (and
 back); {key:dashGo} goes straight to it from anywhere, and pressed on it
-stays: every open checkbox and
-deadline across all the notes, by day (or by kind, or by course, below). {key:dashOpen} goes to the line; {key:dashDone}
+stays: every open checkbox and deadline across all the notes, laid out as the
+next seven days. {key:dashOpen} opens the task's space beside the list — its
+facts, what the note says under it and its one conversation — and
+{key:dashLine} goes to its line in its note; {key:dashDone}
 ticks it; {key:dashWhen} reschedules it and {key:dashNoDate} takes the date
 off; {key:dashPriority} cycles its priority; {key:dashRename} renames it;
 {key:dashDrop} cancels it (the line stays, as cancelled); {key:dashShelve}
@@ -105,8 +107,9 @@ after a while instead of nagging. The agent's proposals and questions are
 rows here too: {key:dashDone} accepts, {key:dashDrop} declines;
 {key:dashNextAsk} goes to the next one to settle ({key:dashPrevAsk} the one
 before); one that arrived since you last left the dashboard says "new";
-{key:dashPlan} asks it to plan now. Above the list, the course strip: a chip
-for each course with something open, and how much. {key:dashUp} from the
+{key:dashPlan} asks it to plan now. Above the list, the head carries the
+views and the course strip on one quiet line: a chip for each course with
+something open. {key:dashUp} from the
 first row climbs onto it; {key:stripPrev} and {key:stripNext} show each
 course as you land on it; {key:stripAdd} keeps one, and on another adds
 it; {key:stripUnfold} unfolds every course with what it holds (due, doing,
@@ -114,30 +117,27 @@ no day) and its next deadline, where {key:stripUnfold} picks only that one.
 {key:dashCourse} and the other digits pick a course from the list itself,
 {key:dashAll} shows all again. {key:dashSearch} goes to the strip's ⌕:
 type words (in a box's words, its section or its course) or a `#tag`.
-The three orders are named above the list, the one shown underlined: by
-day, by kind, by course; a click picks one, and {key:dashOrder} goes on to
-the next. By day (where it opens) is one timeline across the courses, each
-on the day you mean to work on it (⏳), or the day it is due (📅) when it
-has none; a deadline whose line has a ⏳ goes on that day. By kind is due,
-doing, to schedule, then notes by course. By day the list is in
-bands that narrow as they come near: late, today, this week, next week,
-the rest of the month, then a band a month, and what has no day yet. The
-near ones are open and the far ones folded, each saying how much it holds
-and what comes first. {key:dashFold} on a row goes up to its band and on a
-band folds it; {key:dashUnfold} opens a folded band or steps into an open
-one; {key:dashOpen} on a band does either. {key:dashFoldAll} collapses
-every band and {key:dashUnfoldAll} expands them (or "collapse all" and
-"expand all" above the list). {key:stripClear} on the strip clears what is
-typed, then the courses, then goes back to the list. The courses picked,
-the order and the bands folded are kept until you change them. {key:dashOpen} on a proposal, a
+The three views are named in the head, the one shown underlined: the week
+({key:dashWeek}), the board ({key:dashBoard}) and by course; a click picks
+one, and {key:dashOrder} goes on to the next. The week (where it opens) shows
+a band a day for the next seven days, today first with what is late, then Not
+planned and Later; each row sits on the day you mean to work on it (⏳), or
+the day it is due (📅) when it has none. The board shows the same seven days
+as columns, with Not planned and Later in a rail at the left. {key:dashFold}
+and {key:dashUnfold} move to the day before and after in the week and on the
+board (and fold/unfold bands like Set aside and Waiting for a grade; in a
+legacy by-date view {key:dashFoldAll} collapses every band and
+{key:dashUnfoldAll} expands them). {key:stripClear} on the strip clears what
+is typed, then the courses, then goes back to the list. The courses picked
+and the view are kept until you change them. {key:dashOpen} on a proposal, a
 question, or something it did on its own opens its chat beside the
 dashboard, with the planner: why that day, what you would rather, or your
 own answer to its question. It can change its proposal, and when the two of
-you agree, that settles it. {key:dashTalk} on any task's row (the row says
-"chat" where the keys or the mouse are) opens the task's chat, to think it
-through, in the same margin. Each task keeps one chat — what was said in the
-margin of its note and with the planner, shown together — shared by the
-boxes under it. When the agent proposes something in a task's chat (a new
+you agree, that settles it. {key:dashTalk} on any task's row opens the same
+task space beside the list. Each task keeps one conversation — what was said
+in the margin of its note and with the planner, shown together — shared by
+the boxes under it, and kept across rewordings by a short lasting id on its
+line. When the agent proposes something in a task's chat (a new
 deadline, or moving one), it is a card under its answer, beside the note or
 the dashboard alike: {key:marginUp} from the empty box goes onto the cards,
 {key:marginAccept} does what one says; until then it only waits, and the
