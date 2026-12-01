@@ -17,6 +17,8 @@ QUOTED_RE = re.compile(r"^(\s*)((?:>[ \t]?)*)(.*)$")
 PRIVATE_HEAD_RE = re.compile(r"^\s*>\s*\[!private\]", re.I)
 CALLOUT_HEAD_RE = re.compile(r"^\s*>\s*\[![^\]]+\]")
 ANCHOR_RE = re.compile(r"\s\^d(\d+)\s*$")
+# A task's lasting id (2026-12-01, docs/tasks.md): twin of Task.js TID_RE.
+TID_RE = re.compile(r"\s\^t([a-z0-9]{6})\s*$")
 TAG_RE = re.compile(r"(^|\s)#([\w/-]+)")
 FIELD_RE = re.compile(r"\[([a-z]+)::\s*([^\]]*)\]")
 DATE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2}))?")
@@ -50,7 +52,7 @@ def parse(line: str) -> dict | None:
         "done": m.group(3) in "xX", "started": m.group(3) == "/", "cancelled": m.group(3) == "-",
         "text": body, "title": "", "tags": [], "project": "", "due": "", "when": "", "start": "",
         "created": "", "doneAt": "", "cancelledAt": "", "recur": "", "priority": 0, "est": "",
-        "anchor": 0, "kind": "note",
+        "anchor": 0, "tid": "", "kind": "note",
     }
 
     rest = body
@@ -58,6 +60,10 @@ def parse(line: str) -> dict | None:
     if a:
         t["anchor"] = int(a.group(1))
         rest = rest[:a.start()]
+    ti = TID_RE.search(rest)
+    if ti:
+        t["tid"] = ti.group(1)
+        rest = rest[:ti.start()]
 
     found = [(mm.start(), mm.group(1)) for mm in MARK_RE.finditer(rest)]
     for i, (at, mark) in enumerate(found):
@@ -205,6 +211,9 @@ def identity(text: str) -> str:
         a = ANCHOR_RE.search(rest)
         if a:
             rest = rest[:a.start()]
+        ti = TID_RE.search(rest)
+        if ti:
+            rest = rest[:ti.start()]
         mm = MARK_RE.search(rest)
         if mm:
             rest = rest[:mm.start()]

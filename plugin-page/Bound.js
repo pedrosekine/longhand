@@ -306,8 +306,8 @@ function tabBound(rows, rec) {
 // the end of its words or its tail.
 function numbered(r, id, left) {
   var tag = " ^d" + id
-  return left ? r.raw.substring(0, r.prefixLen) + r.body.replace(/\s+$/, "") + r.suffix.replace(/\s+$/, "") + tag
-    : r.raw.replace(/\s+$/, "") + tag
+  return left ? r.raw.substring(0, r.prefixLen) + r.body.replace(/\s+$/, "") + Task.dropTaskId(r.suffix.replace(/\s+$/, "")).replace(/\s+$/, "") + tag
+    : Task.dropTaskId(r.raw.replace(/\s+$/, "")).replace(/\s+$/, "") + tag
 }
 
 // A bound line caught up with the store (`r`: its row, `d`: its deadline,

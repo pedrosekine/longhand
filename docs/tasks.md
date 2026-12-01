@@ -256,6 +256,39 @@ And the store reads alike everywhere: both `pomo`s turn every control
 character in a title into a space (the bash one wrote JSON the check could
 not read), and every log is read and written as UTF-8.
 
+## A task's lasting id (2026-12-01)
+
+The dashboard is becoming a week and a board, and Enter on a task will
+open a space of its own where the agent works
+(`docs/explorations/dashboard-week/`). A task's chat is found by its words
+today, so rewording it in the note detaches the chat; a space with work in
+it must not be lost that way. So a task gets an id, as a deadline has one:
+
+- **`^t` and six letters or digits, last on its line** (`- [ ] reread §3.2
+  ^tk3f9q2`), where Obsidian reads a block id. Drawn at random rather than
+  counted, so two machines never give one id to two tasks (deadline numbers,
+  handed out per machine, did on 2026-11-24).
+- **One id a line.** A deadline is known by its `^dN`; a task that becomes
+  one (bound with a date) takes the `^dN` in its id's place.
+- **Hidden in Longhand**, as `^dN` is, and no part of a task's words: its
+  title, its identity (what its conversation and its clock are found by)
+  and finding its line again all leave it out, so an id written on a line
+  changes nothing that was found by its words. Every writer keeps it last.
+- **Given only when a task needs one** — its space opened, or the agent
+  working in it — never to every box, so a note that is only notes carries
+  no ids.
+
+Built in two slices. **The mark** (this one): `Task.js` and `task.py` read
+it (`tid`), `Rows.js` hides it, binding gives way to `^dN`, and
+`Task.withTaskId` / `Task.newTaskId` write one; `test_task.py` and
+`tst_bound.qml` hold them to it. Nothing writes an id yet. **Using it**
+(next): an id written when a task's space first opens; the task's
+conversation, its silence clock and its authorship filed under the id from
+then on, what was under its words moved there once; a task bound as a
+deadline keeps its space under the `^dN`; two lines with one id (a line
+copied) told apart by the check; all of it through the logs, so every
+machine follows.
+
 ## Parked
 
 - **A project as one continuous page:** every section of a project in one
@@ -264,4 +297,5 @@ not read), and every log is read and written as UTF-8.
   screen, finding blocks by identity), so it comes after.
 - **A sent block's identity in the layer** (rule 3's second half) — the
   agent's conversations are still keyed by a hash of the block's words, so
-  an edit detaches them. Its own piece of work.
+  an edit detaches them. For a task, the id above answers it (2026-12-01);
+  prose blocks stay as they are.

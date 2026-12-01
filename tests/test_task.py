@@ -20,19 +20,23 @@ let src = fs.readFileSync(process.argv[1], 'utf8').replace('.pragma library', ''
 const m = {};
 new Function('module', src + '\\nmodule.parse = parse;\\nmodule.scan = scan;\\nmodule.where = where;'
   + '\\nmodule.setField = setField;\\nmodule.setPriority = setPriority;\\nmodule.setState = setState;'
-  + '\\nmodule.nextPriority = nextPriority;\\nmodule.sameWords = sameWords;\\nmodule.setWords = setWords;\\nmodule.identity = identity;')(m);
+  + '\\nmodule.nextPriority = nextPriority;\\nmodule.sameWords = sameWords;\\nmodule.setWords = setWords;\\nmodule.identity = identity;'
+  + '\\nmodule.withTaskId = withTaskId;\\nmodule.dropTaskId = dropTaskId;\\nmodule.newTaskId = newTaskId;')(m);
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 process.stdout.write(JSON.stringify({
   lines: input.lines.map(m.parse),
   notes: input.notes.map(m.scan),
   wheres: input.notes.map(n => m.scan(n).map(m.where)),
   identities: input.lines.concat(input.notes).map(m.identity),
+  newIds: Array.from({ length: 200 }, () => m.newTaskId()),
   edits: input.edits.map(e => e[1] === 'field' ? m.setField(e[0], e[2], e[3])
     : e[1] === 'prio' ? m.setPriority(e[0], e[2])
     : e[1] === 'state' ? m.setState(e[0], e[2])
     : e[1] === 'same' ? m.sameWords(e[0], e[2])
     : e[1] === 'words' ? m.setWords(e[0], e[2])
     : e[1] === 'identity' ? m.identity(e[0])
+    : e[1] === 'tid' ? m.withTaskId(e[0], e[2])
+    : e[1] === 'droptid' ? m.dropTaskId(e[0])
     : m.nextPriority(e[0])),
 }));
 """
@@ -74,6 +78,13 @@ LINES = [
     "- [ ] a line with 📅 but no date at all",
     "- [ ] trailing spaces   ",
     "- [ ] 🛫 2026-10-20 ➕ 2026-10-15",
+    # A task's lasting id (2026-12-01): `^t` and six letters or digits, last.
+    "- [ ] reread section 3.2 ^tk3f9q2",
+    "- [ ] reread section 3.2 #thesis ⏳ 2026-12-03 ^tk3f9q2",
+    "- [x] done with an id ✅ 2026-12-01 ^ta1b2c3",
+    "- [ ] not an id, capitals ^tK3F9Q2",
+    "- [ ] not an id, too short ^tabc",
+    "- [ ] not an id, in the words ^tk3f9q2 and more",
 ]
 
 NOTES = [
@@ -148,6 +159,23 @@ EDITS = [
     (["- [ ] list\n  - [x] child ⏳ 2026-10-18\n  more words", "identity", None, None], "- list\n  - child\n  more words"),
     (["a question?", "identity", None, None], "a question?"),
     (["- [ ] #dtm draft [est:: 1h]", "identity", None, None], "- #dtm draft [est:: 1h]"),
+    # A task's id stays last through every edit, and is no part of its words.
+    (["- [ ] reread ^tk3f9q2", "field", "⏳", "2026-12-03"], "- [ ] reread ⏳ 2026-12-03 ^tk3f9q2"),
+    (["- [ ] reread ⏳ 2026-12-03 ^tk3f9q2", "prio", 2, None], "- [ ] reread ⏫ ⏳ 2026-12-03 ^tk3f9q2"),
+    (["- [ ] reread ^tk3f9q2", "state", "x", None], "- [x] reread ^tk3f9q2"),
+    (["- [ ] reread ^tk3f9q2", "words", "reread §3.2", None], "- [ ] reread §3.2 ^tk3f9q2"),
+    (["- [ ] reread ⏳ 2026-12-03 ^tk3f9q2", "same", "reread", None], True),
+    (["- [ ] reread #thesis ⏳ 2026-12-03 ^tk3f9q2", "identity", None, None], "- reread #thesis"),
+    # Written once, only on a box, never over a deadline's tag or another id.
+    (["- [ ] reread", "tid", "k3f9q2", None], "- [ ] reread ^tk3f9q2"),
+    (["- [ ] reread   ", "tid", "k3f9q2", None], "- [ ] reread ^tk3f9q2"),
+    (["- [ ] reread ^tk3f9q2", "tid", "zzzzzz", None], "- [ ] reread ^tk3f9q2"),
+    (["- [ ] due 📅 2026-12-03 ^d7", "tid", "k3f9q2", None], "- [ ] due 📅 2026-12-03 ^d7"),
+    (["- [ ] reread", "tid", "BAD", None], "- [ ] reread"),
+    (["a paragraph", "tid", "k3f9q2", None], "a paragraph"),
+    # Bound as a deadline, its `^dN` takes the id's place.
+    (["- [ ] reread 📅 2026-12-03 ^tk3f9q2", "droptid", None, None], "- [ ] reread 📅 2026-12-03"),
+    (["- [ ] reread ^tk3f9q2 and more", "droptid", None, None], "- [ ] reread ^tk3f9q2 and more"),
     ([0, "cycle", None, None], 2),
     ([2, "cycle", None, None], -1),
     ([-1, "cycle", None, None], 0),
@@ -267,6 +295,17 @@ def main() -> int:
     check([x["depth"] for x in t] == [0, 1, 1, 0], "an outdent finds the level it belongs to")
 
     print("PASS" if failures == 0 else f"{failures} FAILED")
+    # A task's id, read the same way on both sides (the parse cross-check
+    # above), and what it means: no part of the title, no kind of its own.
+    t = task.parse("- [ ] reread section 3.2 #thesis ⏳ 2026-12-03 ^tk3f9q2")
+    check(t["tid"] == "k3f9q2" and t["title"] == "reread section 3.2" and t["anchor"] == 0 and t["kind"] == "task",
+          f"a task's id is read, and left out of its title ({t['tid']!r}, {t['title']!r}, {t['kind']})")
+    for line in ("- [ ] not an id, capitals ^tK3F9Q2", "- [ ] not an id, too short ^tabc",
+                 "- [ ] not an id, in the words ^tk3f9q2 and more"):
+        check(task.parse(line)["tid"] == "", f"no id in {line!r}")
+    ids = other["newIds"]
+    check(all(len(i) == 6 and i.isalnum() and i == i.lower() for i in ids) and len(set(ids)) == len(ids),
+          f"new ids are six letters or digits, and {len(ids)} drawn are all different")
     return 1 if failures else 0
 
 

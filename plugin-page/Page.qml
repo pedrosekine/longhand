@@ -2576,7 +2576,7 @@ Item {
     // deadline's mark).
     return b ? b.text.split("\n")[0].replace(/^\s*([-*+] (\[.\] )?|#+ )/, "")
       .replace(/\s*(📅|⏳|✅|➕|❌)\s*\d{4}-\d{2}-\d{2}( \d{1,2}:\d{2})?/g, "").replace(/\s*(⏫|🔼|🔽|⏬)/g, "")
-      .replace(/\s*\^d\d+\b/g, "").replace(/\s+/g, " ").trim().slice(0, 80) : "a block"
+      .replace(/\s*\^d\d+\b/g, "").replace(/\s*\^t[a-z0-9]{6}\b/g, "").replace(/\s+/g, " ").trim().slice(0, 80) : "a block"
   }
 
   function closeDay() {
@@ -10487,7 +10487,7 @@ Item {
       root.decline(rec.raw)
       return
     }
-    editor.rebase(rec.written, rec.written.replace(/\s+$/, "") + " ^d" + id)
+    editor.rebase(rec.written, Task.dropTaskId(rec.written.replace(/\s+$/, "")).replace(/\s+$/, "") + " ^d" + id)
     // Left already (Enter came first): tidied as leftLine tidies a bound
     // line. (The new tag sets off the check, which carries the words.)
     var next = Bound.numbered(r, id, root.lineIndexAt(editor.cursorPosition) !== i)

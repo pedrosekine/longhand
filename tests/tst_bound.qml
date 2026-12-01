@@ -209,6 +209,21 @@ TestCase {
     compare(Bound.numbered(spaced, 9, false), "- [ ] outline   📅 2026-10-20 ^d9")  // still in it: as typed
   }
 
+  // A task's lasting id (2026-12-01, docs/tasks.md): hidden as a deadline's
+  // tag is, and given way to the deadline's `^dN` when its line is bound.
+  function test_a_task_id_hidden_and_given_way_to_a_deadline() {
+    var r = Rows.derive("- [ ] reread section 3.2 ^tk3f9q2")[0]
+    compare(r.body, "reread section 3.2")
+    compare(r.suffix, " ^tk3f9q2")
+    compare(r.deadline, 0)
+    compare(Rows.derive("- [ ] reread ^tk3f9q2 and more")[0].suffix, "")       // in the words: no id
+    var rows = Rows.derive("- [ ] outline 📅 2026-10-20 ^tk3f9q2")
+    var ms = new Date(2026, 9, 20, 23, 59).getTime()
+    compare(Bound.tabBound(rows, { ms: ms, line: 0 }), 0)                       // an id is no number
+    compare(Bound.numbered(rows[0], 9, false), "- [ ] outline 📅 2026-10-20 ^d9")
+    compare(Bound.numbered(Rows.derive("- [ ] outline   📅 2026-10-20 ^tk3f9q2")[0], 9, true), "- [ ] outline 📅 2026-10-20 ^d9")
+  }
+
   function test_a_line_caught_up_with_the_store() {
     var r = Rows.derive("- [ ] essay draft #intsem 📅 2026-10-16 17:00 ^d6  ")[0]
     var d = { id: 6, status: "open", due: sec(2026, 10, 16, 17, 0), doneAt: 0 }

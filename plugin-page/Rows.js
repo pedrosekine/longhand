@@ -40,7 +40,7 @@ var FENCE_RE = /^[ \t]*(?:>[ \t]?)*[ \t]*(```|~~~)/
 // cancelled, ✅ done), then the anchor. The priority and the do-date are
 // drawn in the pill beside the due date (2026-11-17: a do-date accepted from
 // the planner read "⏫ ⏳ 2026-10-26" in the middle of the person's words).
-var TAIL_RE = /^([\s\S]*?)((?:\s+(⏫|🔼|🔺|🔽|⏬))?(?:\s+➕\s*\d{4}-\d{2}-\d{2})?(?:\s+🛫\s*\d{4}-\d{2}-\d{2})?(?:\s+⏳\s*(\d{4}-\d{2}-\d{2}))?(?:\s+📅\s*(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2}))?)?(?:\s+[❌✅]\s*(\d{4}-\d{2}-\d{2}))?(?:\s+\^d(\d+))?\s*)$/
+var TAIL_RE = /^([\s\S]*?)((?:\s+(⏫|🔼|🔺|🔽|⏬))?(?:\s+➕\s*\d{4}-\d{2}-\d{2})?(?:\s+🛫\s*\d{4}-\d{2}-\d{2})?(?:\s+⏳\s*(\d{4}-\d{2}-\d{2}))?(?:\s+📅\s*(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2}))?)?(?:\s+[❌✅]\s*(\d{4}-\d{2}-\d{2}))?(?:\s+\^t[a-z0-9]{6})?(?:\s+\^d(\d+))?\s*)$/
 var MARKS_RE = /^(?:\s+(?:⏫|🔼|🔺|🔽|⏬))?(?:\s+➕\s*\d{4}-\d{2}-\d{2})?(?:\s+🛫\s*\d{4}-\d{2}-\d{2})?(?:\s+⏳\s*\d{4}-\d{2}-\d{2})?/
 var DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -146,7 +146,7 @@ function parseLine(raw) {
 // body that merely ends in spaces keeps them (they are being typed).
 function liftTail(t) {
   var m = t.body.match(TAIL_RE)
-  if (!m || !(m[3] || m[4] || m[5] || m[7] || m[8])) return
+  if (!m || !(m[3] || m[4] || m[5] || m[7] || m[8] || /\^t[a-z0-9]{6}\s*$/.test(m[2]))) return
   t.body = m[1]
   t.suffix = m[2]
   // The tail owns one space before it; more are the words' own — a space
