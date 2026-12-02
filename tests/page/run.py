@@ -1973,8 +1973,7 @@ def checks() -> int:
         text = p.call("text")
         check("by 30 oct" not in text and "by 15 jan" not in text,
               f"…with its cue words gone ({text.count(' ^d')} of 3)")
-        # The header's "chat" is the visible way in, on the same path as
-        # Ctrl+Enter: it reads the sign on the block under the cursor.
+        # Ctrl+Enter reads the sign on the block under the cursor.
         p.call("cursor", p.offset_of_line(p.line_of("Initial paper")) + 10)
         check(p.wait(lambda: p.call("sign") == "checkbox"), f"a box is a sign the header can see ({p.call('sign')})")
         p.call("cursor", 1)
@@ -2111,23 +2110,17 @@ def checks() -> int:
         hw = lambda: json.loads(p.call("headerWords"))
         # In the window there is no other shape to offer: no "window", no
         # "pin" (2026-11-27, the shape pass).
-        check(p.wait(lambda: hw()[-3:] == ["private", "chat", "●"] or hw()[-5:-2] == ["private", "chat", "|"]),
-              f"the header reads private, chat, the saved dot ({hw()})")
+        check(p.wait(lambda: hw()[-2:] == ["private", "●"] or hw()[-4:-2] == ["private", "|"]),
+              f"the header reads private, the saved dot: no \"chat\" (2026-12-02) ({hw()})")
         check("pin" not in hw() and "window" not in hw(), f"…and in the window, no word for the shape ({hw()})")
-        # "chat" clicked does what Ctrl+Enter does: on a block with no sign
-        # for the agent, the one chat opens with the block attached and the
-        # keys in its box, not back in the note (2026-12-01).
+        # Ctrl+Enter on a block with no sign for the agent: the one chat
+        # opens with the block attached (2026-12-01).
         p.call("cursorEnd")
-        p.call("chatClick")
-        check(p.wait(lambda: json.loads(p.call("panes"))["right"] == "day" and json.loads(p.call("panes"))["here"] == "right"
-                     and len(json.loads(p.call("dayRefs"))) == 1),
-              f"a click on chat opens the one chat, the block attached, the keys in its box ({p.call('panes')}, {p.call('dayRefs')})")
-        p.call("chatClick")
-        check(p.wait(lambda: json.loads(p.call("panes"))["right"] == ""), "…and, lit, a click closes it")
+        p.call("askNow")
+        check(p.wait(lambda: json.loads(p.call("panes"))["right"] == "day" and len(json.loads(p.call("dayRefs"))) == 1),
+              f"Ctrl+Enter opens the one chat, the block attached ({p.call('panes')}, {p.call('dayRefs')})")
         # Made private with the one chat open on its block, the block's chip
         # is let go: the agent sees nothing of it.
-        p.call("chatClick")
-        p.wait(lambda: len(json.loads(p.call("dayRefs"))) == 1)
         p.call("togglePrivate")
         check(p.wait(lambda: p.call("isPrivate") == "true"), "the header's word marks the note private")
         check(p.wait(lambda: p.note().startswith("---\nagent: false\n---\n")),
@@ -3181,10 +3174,22 @@ def checks() -> int:
         p.call("openDay", TODAY)
         p.wait(lambda: p.call("header").startswith(dt.date.today().strftime("%A")))
         was = p.call("sidebarOpen")
+        # The seal is home ↔ the dashboard (2026-12-02); the agent's door
+        # opens the day's conversation.
         p.call("seal")
+        check(p.wait(lambda: p.call("dashOpen") == "true") and p.call("sidebarOpen") == was and p.call("dayShown") == "false",
+              "the seal opens the dashboard, and nothing else")
+        sa = json.loads(p.call("sealAt"))
+        check(abs(sa["note"]["x"] - sa["dash"]["x"]) <= 1.5 and abs(sa["note"]["y"] - sa["dash"]["y"]) <= 1.5 and sa["note"]["w"] == sa["dash"]["w"],
+              f"…where the seal stands in the same place, the same size: the one fixed point ({sa})")
+        p.call("seal")
+        check(p.wait(lambda: p.call("dashOpen") == "false")
+              and p.wait(lambda: p.call("header").startswith(dt.date.today().strftime("%A"))),
+              "…and, on the dashboard, takes you back to the note")
+        p.call("agentDoor")
         check(p.wait(lambda: p.call("dayShown") == "true") and p.call("sidebarOpen") == was,
-              "the seal opens the day's conversation, and nothing else")
-        p.call("seal")
+              "the agent's door opens the day's conversation, and nothing else")
+        p.call("agentDoor")
         check(p.wait(lambda: p.call("dayShown") == "false"), "…and closes it")
         p.call("dateClick")
         check(p.wait(lambda: p.call("sidebarOpen") != was), "the date opens or closes the sidebar")
@@ -4565,7 +4570,7 @@ def checks() -> int:
         (p.daily / f"{TODAY}.md").write_text(p.note().rstrip("\n") + "\n\n- [ ] read the ethics chapter\n")
         p.open_fresh()
         p.wait(lambda: "read the ethics chapter" in p.call("text"))
-        p.call("seal")
+        p.call("agentDoor")
         p.wait(lambda: p.call("dayShown") == "true")
         p.call("dayType", "about @ethics")
         check(p.wait(lambda: json.loads(p.call("dayMention")) and "read the ethics chapter" in json.loads(p.call("dayMention"))[0]),
@@ -4607,7 +4612,7 @@ def checks() -> int:
         p.open_fresh()
         p.wait(lambda: "union stall 3" in p.call("text"))
         if p.call("dayShown") != "true":
-            p.call("seal")
+            p.call("agentDoor")
         p.wait(lambda: p.call("dayShown") == "true")
         (p.stub / "day-reply.json").write_text(json.dumps([
             {"kind": "do-date", "key_of": f"union stall {i}", "date": TODAY_ISO, "why": "asked for today"} for i in (1, 2, 3)]))

@@ -86,6 +86,10 @@ BorderSurface {
     })
   }
   property alias orderRowRef: orderRow        // the three orders, for the tests
+  property alias sealRef: dashSeal            // the seal, for the tests: where the note's is
+  // One height for every chip of the head's second line: ⌕'s, the tallest.
+  FontMetrics { id: chipMetrics; font.family: page.fontFamily; font.pixelSize: Math.round(page.fs(Style.font.body) * 1.2) }
+  readonly property int chipH: Math.ceil(chipMetrics.height) + Math.round(page.textSize * 0.3)
   property alias unfoldedRef: unfoldCard      // the strip unfolded: a press outside it folds it (Page.pressedAt)
 
   // The cursor put on a row by the mouse: the list is not scrolled to it,
@@ -163,9 +167,10 @@ BorderSurface {
     // drew as the cursor.
     readonly property bool cur: at >= 0 && page.stripAt === at && !page.stripOpen && keys
     property alias field: searchField
+    property int rowH: 0                 // the line's height: every chip on it the same
     onCurChanged: page.selected(chip, "center", cur)
     width: chipRow.implicitWidth + page.sp(16)
-    height: chipRow.implicitHeight + Math.round(page.textSize * 0.3)
+    height: Math.max(rowH, chipRow.implicitHeight + Math.round(page.textSize * 0.3))
     radius: Style.cornerRadius
     color: cur ? Style.selectedFill : chipHover.hovered && page.handOn ? Style.hoverFill : "transparent"
     HoverHandler { id: chipHover }
@@ -187,6 +192,8 @@ BorderSurface {
       Keys.onPressed: function (event) { event.accepted = chip.search }
       Text {
         anchors.verticalCenter: parent.verticalCenter
+        // ⌕ draws low in its face: up onto the words' middle.
+        anchors.verticalCenterOffset: chip.search ? -Math.round(font.pixelSize * 0.4) : 0
         textFormat: Text.PlainText
         text: chip.label
         color: chip.on || chip.alert ? page.accent : chip.cur ? page.foreground : page.dim
@@ -360,19 +367,23 @@ BorderSurface {
     // ⌕ (the pane keys, a sheet closed): on to its line of text.
     onActiveFocusChanged: if (activeFocus) Qt.callLater(dash.syncSearchFocus)
 
-    // The name, and how the list is laid out: the bands folded or not, the
-    // order (2026-11-14). In the strip's column, so the page has one left
-    // edge; the course strip sits beside it on one quiet line whenever it
-    // fits, and drops cleanly to full width underneath when narrow.
+    // The dashboard's head, two lines as the note's header has (2026-12-02,
+    // the seal study, A). The first is the frame the note has too: the
+    // sidebar's door, the name, the seal on the window's centre, what the
+    // agent asks, the agent's door. The second holds the dashboard's own
+    // tools, where the note says "For today": the views, then ⌕ and the
+    // courses on one baseline, which drop to a line of their own when
+    // they do not fit beside the views.
     Item {
       id: dashTitle
       anchors.top: parent.top
       x: dash.headX
       width: dash.headW
-      height: orderRow.height
+      // The note's header line, so the seal and the doors sit where they do
+      // there (Page.headLineH).
+      height: Math.max(page.headLineH, sideDoor.height)
       // The panes' doors, one at each end of the line, as over the note
       // (PaneIcon, 2026-12-02).
-      readonly property int doorRoom: sideDoor.width + page.sp(10)
       PaneIcon {
         id: sideDoor
         page: dash.page
@@ -392,13 +403,15 @@ BorderSurface {
         act: "day"
         x: dashTitle.width - width
         anchors.verticalCenter: parent.verticalCenter
-        tip: page.tips([[page.rightView !== "" ? "Close the agent's pane" : "The agent's pane: the day's chat", "day"]])
+        tip: page.tips([[page.rightView !== "" ? "Close the agent's pane" : "The agent's pane: the day's chat", "day"],
+                        ["Go there; in it, the day's chat ↔ this one", "pane3"]])
         onClicked: { page.used("agent-door"); page.toggleRight() }
       }
       Text {
         id: dashName
-        x: sideDoor.x + dashTitle.doorRoom
-        width: Math.min(implicitWidth, Math.max(page.sp(120), dashTitle.width - orderRow.width - page.sp(36) - 2 * dashTitle.doorRoom))
+        x: sideDoor.x + sideDoor.width + page.sp(12)
+        // Up to the seal: a long status is cut short there, whole in its tip.
+        width: Math.min(implicitWidth, Math.max(page.sp(80), (dashSeal.visible ? dashSeal.x - page.sp(24) : agentChip.x - page.sp(16)) - x))
         anchors.verticalCenter: parent.verticalCenter
         elide: Text.ElideRight
         textFormat: Text.PlainText
@@ -416,6 +429,64 @@ BorderSurface {
           Tip { host: page; shown: parent.containsMouse && dashName.truncated; text: page.dashStatus }
         }
       }
+      // The seal on the window's centre, where the note's header has it:
+      // Longhand's one fixed point, home ↔ the dashboard (Page.sealClicked,
+      // docs/brand/README.md). Lit in the dim grey here, faint over the
+      // note; shown, it turns a fifth of a turn (one lobe, so it ends in
+      // its own shape), as the page changes under it.
+      LogoMark {
+        id: dashSeal
+        visible: !page.noteService.needsSetup
+        x: Math.round(dash.width / 2 - dash.contentLeftInset - dashTitle.x - width / 2)
+        anchors.verticalCenter: parent.verticalCenter
+        width: page.sealSize
+        height: width
+        color: dashSealArea.containsMouse && page.handOn ? page.accent : page.dim
+        Behavior on color { ColorAnimation { duration: 240 } }
+        NumberAnimation on rotation { id: dashSealTurn; running: false; from: -72; to: 0; duration: Style.duration(320); easing.type: Easing.OutCubic }
+        MouseArea {
+          id: dashSealArea
+          anchors.fill: parent
+          anchors.margins: -page.sp(6)
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: page.sealClicked()
+          Tip { host: page; act: "pane2"; shown: parent.containsMouse; text: page.tip("Back to the note", "pane2") }
+        }
+      }
+      Connections {
+        target: page
+        function onDashOpenChanged() { if (page.dashOpen) dashSealTurn.restart() }
+      }
+      // The agent's: what it asks of the courses shown, and what is new
+      // since the last visit, where the note's header has its own words.
+      // Not a filter and not a stop of the strip: a click goes to the next
+      // thing it asks, as N does.
+      Chip {
+        id: agentChip
+        page: dash.page
+        at: -2
+        rowH: dash.chipH
+        visible: page.dashAgent.asks > 0
+        anchors.right: agentDoor.left
+        anchors.rightMargin: page.sp(6)
+        anchors.verticalCenter: parent.verticalCenter
+        alert: page.dashAgent.fresh > 0
+        label: "◇ " + page.dashAgent.asks + (page.dashAgent.fresh > 0 ? " · " + page.dashAgent.fresh + " new" : "")
+        tip: page.tip("Go to the next thing the agent asks", "dashNextAsk")
+        action: page.clickAgentChip
+      }
+    }
+
+    // The second line: the views, then ⌕ and the courses (the strip, below).
+    // Its left edge is the sidebar door's, as the note's "For today" is.
+    Item {
+      id: toolRow
+      anchors.top: dashTitle.bottom
+      anchors.topMargin: page.sp(8)
+      x: dash.headX
+      width: dash.headW
+      height: dash.chipH
       // By date: every band at once (2026-11-03). The word that would
       // change nothing is faint.
       Row {
@@ -456,7 +527,8 @@ BorderSurface {
       // unfolds them; a click picks one.
       Row {
         id: orderRow
-        x: dashName.x + dashName.width + page.sp(14)
+        // The words, not the chips' padding, on the door's edge.
+        x: sideDoor.x - page.sp(8)
         anchors.verticalCenter: parent.verticalCenter
         spacing: 0
         Text {
@@ -475,6 +547,7 @@ BorderSurface {
           Chip {
             required property var modelData
             page: dash.page
+            rowH: dash.chipH
             keys: dash.keysHere
             at: page.dashOrder === modelData ? page.stripEnd : -1
             on: page.dashOrder === modelData
@@ -485,7 +558,7 @@ BorderSurface {
         }
       }
       // A quiet hairline between the views and the course strip while they
-      // share one line.
+      // share the line.
       Rectangle {
         visible: !strip.stacked && strip.width > 0
         x: Math.max(orderRow.x + orderRow.width, foldAllRow.visible ? foldAllRow.x + foldAllRow.width : 0) + page.sp(8)
@@ -517,7 +590,7 @@ BorderSurface {
       // so there is no binding loop): one calm line when they fit beside the
       // views, two clean left-aligned lines when the window is narrow.
       readonly property int inlineOffset: Math.max(orderRow.x + orderRow.width, foldAllRow.visible ? foldAllRow.x + foldAllRow.width : 0) + page.sp(18)
-      readonly property int inlineAvail: Math.max(0, dashTitle.width - inlineOffset - dashTitle.doorRoom)
+      readonly property int inlineAvail: Math.max(0, toolRow.width - inlineOffset)
       property int chipsNeed: 0
       function measureChips() {
         var total = 0, vis = 0
@@ -530,10 +603,12 @@ BorderSurface {
         chipsNeed = total + Math.max(0, vis - 1) * chipFlow.spacing
       }
       readonly property bool stacked: chipsNeed > inlineAvail
-      anchors.top: stacked ? dashTitle.bottom : dashTitle.top
-      anchors.topMargin: stacked ? page.sp(4) : Math.round((dashTitle.height - searchChip.height) / 2)
-      x: stacked ? dashTitle.x + (page.dashOrder === "board" ? -page.sp(8) : page.sp(2)) : dashTitle.x + inlineOffset
-      width: stacked ? Math.max(0, dashTitle.width - (page.dashOrder === "board" ? -page.sp(8) : page.sp(2)) - dashTitle.doorRoom) : inlineAvail
+      // Every chip is one height (dash.chipH), so the words share one line
+      // with the views' (until 2026-12-02 ⌕, taller, set the rest 3 px high).
+      anchors.top: stacked ? toolRow.bottom : toolRow.top
+      anchors.topMargin: stacked ? page.sp(4) : 0
+      x: stacked ? toolRow.x + orderRow.x : toolRow.x + inlineOffset
+      width: stacked ? Math.max(0, toolRow.width - orderRow.x) : inlineAvail
       height: chipFlow.implicitHeight
 
       Flow {
@@ -545,6 +620,7 @@ BorderSurface {
         Chip {
           id: searchChip
           page: dash.page
+          rowH: dash.chipH
           keys: dash.keysHere
           at: 0
           search: true
@@ -558,6 +634,7 @@ BorderSurface {
         Chip {
           id: allChip
           page: dash.page
+          rowH: dash.chipH
           keys: dash.keysHere
           at: 1
           // Shown when narrowed or while the strip's cursor stands on it,
@@ -579,6 +656,7 @@ BorderSurface {
             required property int index
             readonly property var modelData: page.stripChips[index] || ({ tag: "", label: "", count: 0 })
             page: dash.page
+            rowH: dash.chipH
             keys: dash.keysHere
             at: index + 2
             label: modelData.label
@@ -587,22 +665,6 @@ BorderSurface {
             tip: (modelData.name || modelData.label) + (index < 9 ? "  ·  " + (index + 1) : "")
             onWidthChanged: strip.measureChips()
           }
-        }
-        // The agent's: what it asks of the courses shown, and what is
-        // new since the last visit. Not a filter and not a stop of the
-        // strip: a click goes to the next thing it asks, as N does.
-        Item { width: page.sp(6); height: 1; visible: agentChip.visible }
-        Chip {
-          id: agentChip
-          page: dash.page
-          at: -2
-          visible: page.dashAgent.asks > 0
-          alert: page.dashAgent.fresh > 0
-          label: "◇ " + page.dashAgent.asks + (page.dashAgent.fresh > 0 ? " · " + page.dashAgent.fresh + " new" : "")
-          tip: page.tip("Go to the next thing the agent asks", "dashNextAsk")
-          action: page.clickAgentChip
-          onVisibleChanged: strip.measureChips()
-          onWidthChanged: strip.measureChips()
         }
       }
       Component.onCompleted: Qt.callLater(strip.measureChips)

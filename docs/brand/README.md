@@ -14,7 +14,7 @@ The files under `explorations/` are historical references.
 | Active refinement | **Open cuts**, selected by the agent for the authorised launcher trial; further optical tuning remains possible |
 | Canonical identity | `a2-open-cuts`; use the current assets below for new work |
 | Launcher | Since 2026-10-18 in the theme's colours: `tools/theme_icon.py` writes a copy of `launcher/longhand.svg` (tile = theme background, seal = accent, moved towards the foreground until it reads at 3:1) to `~/.local/state/longhand/icon/longhand-<hash>.svg`, and the desktop entry (written from `launcher/longhand.desktop`) points `Icon=` at it; an Omarchy `theme-set` hook runs it on every theme change. The hicolor symlink to the canonical file stays for anything that looks the name up |
-| Page header | **Placed 2026-10-17**: the seal hung before the date and opened the sidebar. **Moved 2026-10-21** (Pedro's call, the day-conversation grilling): the seal sits at the header's centre and opens or closes the day conversation in the right pane; the date, at the left, opens the left sidebar — the click lands on the side the thing appears. Still drawn from the master path by `plugin-page/LogoMark.qml`, still never a badge |
+| Page header | **Placed 2026-10-17**: the seal hung before the date and opened the sidebar. **Moved 2026-10-21** (Pedro's call, the day-conversation grilling): the seal sits at the header's centre and opens or closes the day conversation in the right pane; the date, at the left, opens the left sidebar — the click lands on the side the thing appears. **Changed 2026-12-02** (Pedro's call): each pane has its own door, a small window at its end of the header, and the seal moves between home and the dashboard — over the note it opens the dashboard; on the dashboard it stands in the same place, the centre of the top line, lit in the dim grey, and takes you back; it turns a fifth of a turn as the page changes under it. (Placed at the head of the dashboard's line for an hour the same day: it left the centre, outweighed the title and was dropped.) Still drawn from the master path by `plugin-page/LogoMark.qml`, still never a badge |
 | Other product placements | The first run's sheet (2026-11-29): the seal, small and faint, over "Welcome to Longhand", identifying Longhand itself; the header's is hidden meanwhile. Planned: the seal as the "made together" mark on boxes and bullets (`docs/agent.md`), an experiment; nothing in the bar or agent UI yet |
 | Theme adaptation | In the page, yes: the seal takes the theme's colours (faint, the accent on hover, the foreground while the sidebar is open). On the launcher, yes since 2026-10-18 (above); checked rendered in four themes, the live launcher after a real theme change still to be looked at |
 | Verification | SVGs rendered at 16, 24, 32, 48, 64, and 256 px; installed bytes match. Rechecked 2026-10-17 at 16–64 px on dark and light: clear from 24 px; at 16 px the five cuts nearly close into a plain flower. The live launcher itself is still unseen |
@@ -87,6 +87,21 @@ that; it never did, and since 2026-11-26 the header says only that a
 block's reply waits, "a reply".) The sidebar's
 door is the date, at the left, so a click lands on the side where the thing
 appears.
+
+**Changed (2026-12-02):** the panes got doors of their own, a small window
+at each end of the header (`PaneIcon.qml`), and the seal became the way
+between **home and the dashboard**: over the note, a click opens the
+dashboard; on the dashboard the seal stands in exactly the same place, on
+the window's centre in the top line, lit in the dim grey (faint over the
+note), and a click goes back to the note (`Ctrl+2` in the middle does the
+same). When the middle changes the seal turns a fifth of a turn, one lobe,
+so it ends in its own shape: the page turns under a mark that stays. For
+this the dashboard's head took the note's two lines — the frame (doors,
+name, seal, the agent's ◇) above, its tools (views, ⌕, courses) below.
+Tried first at the head of the dashboard's line, after the sidebar's door:
+it left Longhand's one fixed point and outweighed the title. Still
+identity, not status: it says where Longhand's two places are, and never
+carries a badge.
 
 ## Colour and theme adaptation
 

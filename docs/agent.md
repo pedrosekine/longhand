@@ -312,8 +312,10 @@ Ctrl+J and Ctrl+] until 2026-10-27) and **Ctrl+Shift+Enter** (the shifted twin o
 the whole rather than this block). Until then Ctrl+Shift+Enter worked in
 the note only and opened with the cursor's block referenced; `@` in the
 box points at a block now. The
-**seal**, moved to the centre of the header, opens and closes it; it never
-carries a badge (the brand rule stands). The **date**, at the left, opens
+**seal**, moved to the centre of the header, opened and closed it until
+2026-12-02, when the pane got a door of its own at the header's right end
+and the seal became home ↔ the dashboard; it never carries a badge (the
+brand rule stands). The **date**, at the left, opens
 the left sidebar — the click lands on the side the thing appears. The day is
 the pane's home: a block's or a task's conversation is a room stepped into
 on purpose (Alt+→ on a block, Enter on a proposal), one key back to the day.

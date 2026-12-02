@@ -65,7 +65,13 @@ reason.
 - **`Ctrl+\`** opens or closes the sidebar and **`Ctrl+|`** (Ctrl+Shift+\)
   the agent's pane, wherever the keys are: Notion's and Craft's key for the
   sidebar, and its Shift for the other side, as VS Code pairs its two.
-  Hovering over the date or the seal names both of a pane's keys.
+  Hovering over a pane's door (the small window at each end of the
+  header) names both of its keys. The seal at the header's centre is home
+  ↔ the dashboard, as `Ctrl+2` is in the middle; on the dashboard it
+  stands in the same place, lit, the way back, and turns one lobe as the
+  page changes (2026-12-02). The dashboard's head has the note's two
+  lines: the frame above (doors, name, seal, ◇), its views, ⌕ and courses
+  below, on one baseline.
 - **`Alt+←` / `Alt+→`** move to the next open pane that way, as Super+arrows
   move between Hyprland's windows. They never close anything, and open one
   thing only: `Alt+→` in the note with nothing to its right opens the

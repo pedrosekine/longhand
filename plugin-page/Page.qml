@@ -701,6 +701,11 @@ Item {
   // other split would put the edge (splitPreview), at the width it keeps.
   property bool splitPeek: false
   readonly property alias splitPreviewItem: splitPreview   // for the tests
+  // The header's line and its seal, for the dashboard's head to match
+  // exactly: the seal never moves between the two (Dashboard.qml).
+  readonly property real headLineH: header.height
+  readonly property real sealSize: seal.width
+  readonly property alias sealItem: seal         // for the tests
   readonly property string paneOther: root.paneSplit === "reading" ? "discussing" : "reading"
   readonly property int paneOtherWidth: Layout.paneWidth(root.paneOpts, root.paneOther, root.paneSaved[root.paneOther] || 0)
   // A pane over the dashboard keeps its own width (talkWidth).
@@ -3521,7 +3526,11 @@ Item {
       { text: "Cut", key: Sc.show("Ctrl+X"), enabled: sel && !ro, run: function () { editor.editAct(Qt.Key_X) } },
       { text: "Copy", key: Sc.show("Ctrl+C"), enabled: sel, run: function () { editor.editAct(Qt.Key_C) } },
       { text: "Paste", key: Sc.show("Ctrl+V"), enabled: !ro && editor.pasteText() !== "", run: function () { editor.editAct(Qt.Key_V) } },
-      { text: "Select more", key: Sc.show("Ctrl+A"), run: function () { editor.editAct(Qt.Key_A) } }
+      { text: "Select more", key: Sc.show("Ctrl+A"), run: function () { editor.editAct(Qt.Key_A) } },
+      // The mouse's way to Ctrl+Enter since the header's "chat" went
+      // (2026-12-02): the block the click put the cursor in.
+      { text: "Chat about this block", key: root.keyName("ask"), enabled: root.agentOn && !ro && root.currentHash !== "" && !root.pdfShown,
+        run: function () { root.sendCurrent() } }
     ])
   }
   function copyChatSelection(event, box) {
@@ -5583,25 +5592,6 @@ Item {
     root.requestRun(trigger, hashes.join(","))
   }
 
-  // The header's "chat" (2026-11-26, the header pass): what Ctrl+Enter
-  // does, the keys left where it leaves them — in the one chat's box with
-  // the block attached, in the note when the block was sent and the agent
-  // answers first. Lit while a block's reply is open in the margin, it
-  // closes it, as Esc there does.
-  function chatClicked() {
-    if (root.marginOpen) {
-      root.backToNote()
-      editor.focusNote()
-      return
-    }
-    if (root.chatOnBlock) { root.closeDay(); editor.focusNote(); return }
-    root.sendCurrent()
-    if (root.rightView !== "day") editor.focusNote()
-  }
-  // The one chat is open with the block under the cursor attached: the
-  // header's "chat" is lit, and a click closes it.
-  readonly property bool chatOnBlock: root.dayShown && !root.noteRoom && root.currentHash !== ""
-    && root.dayRefs.some(function (r) { return r.hash === root.currentHash })
   // A note made private lets go of the chips of its blocks, and of itself
   // (2026-12-01: "no agentic access").
   Connections {
@@ -12146,10 +12136,16 @@ Item {
 
   // The seal in the header, clicked: counted apart from the key, so the
   // stats can say whether the mark is found.
+  // The seal: home ↔ the dashboard (2026-12-02). Over the note it opens
+  // the dashboard, on the dashboard it takes you back, as Ctrl+2 does in
+  // the middle. The agent's pane has its own door at the line's right end
+  // (PaneIcon), so the seal no longer opens it (it did from 2026-10-21).
   function sealClicked() {
     if (svc.needsSetup) return
     root.used("seal")
-    root.toggleDay("")
+    if (root.dashOpen && !root.keysOpen && !root.settingsOpen) root.toggleDash()
+    else root.showDash()
+    if (root.here !== "center") root.focusCenter()
   }
 
   // The date, at the left, is the door to the left sidebar (2026-10-21):
@@ -13995,11 +13991,13 @@ Item {
           height: dateText.implicitHeight
 
           // The seal: Longhand's own mark, at the header's centre, and the
-          // door to the day conversation in the right pane (2026-10-21; it
-          // was the sidebar's before, from the left). Quiet until pointed
-          // at, lit while the conversation is open. It identifies Longhand
-          // and opens the conversation, nothing else: never a sign that the
-          // agent answered or that something waits (docs/brand/README.md).
+          // way between home and the dashboard (2026-12-02; the door to the
+          // day conversation from 2026-10-21, the sidebar's before that).
+          // Quiet until pointed at; on the dashboard it stands in the same
+          // place, lit, the way back (Dashboard.qml). It identifies
+          // Longhand and moves between the two, nothing else: never a sign
+          // that the agent answered or that something waits
+          // (docs/brand/README.md).
           LogoMark {
             id: seal
             visible: !svc.needsSetup && !setupSheet.visible     // the sheet has its own, over its name
@@ -14007,8 +14005,15 @@ Item {
             anchors.verticalCenter: dateText.verticalCenter
             width: Math.round(dateText.implicitHeight * 1.05)
             height: width
-            color: sealArea.containsMouse && root.handOn ? root.accent : root.dayShown ? root.foreground : root.faint
+            color: sealArea.containsMouse && root.handOn ? root.accent : root.faint
             Behavior on color { ColorAnimation { duration: 240 } }
+            // Back from the dashboard: a fifth of a turn the other way, one
+            // lobe, so it ends in its own shape (Dashboard.qml, dashSeal).
+            NumberAnimation on rotation { id: sealTurn; running: false; from: 72; to: 0; duration: Style.duration(320); easing.type: Easing.OutCubic }
+            Connections {
+              target: root
+              function onDashOpenChanged() { if (!root.dashOpen) sealTurn.restart() }
+            }
             MouseArea {
               id: sealArea
               anchors.fill: parent
@@ -14018,18 +14023,16 @@ Item {
               onClicked: root.sealClicked()
               Tip {
                 host: root
-                act: "day"
+                act: "pane2"
                 shown: parent.containsMouse
-                // Both of the pane's keys, so the pair is remembered (2026-10-27).
-                text: root.tips([[root.dayShown ? "Close the agent's pane" : "The agent's pane: the day's chat", "day"],
-                                 ["Go there; in it, the day's chat ↔ this one", "pane3"]])
+                text: root.tip("The dashboard: your tasks, the week and the board", "pane2")
               }
             }
           }
           KeyBadge {
             host: root
-            act: "day"
-            words: "agent"
+            act: "pane2"
+            words: "dashboard"
             place: !svc.needsSetup
             anchors.top: seal.bottom
             anchors.topMargin: root.sp(6)
@@ -14038,8 +14041,8 @@ Item {
 
           // The panes' doors at the two ends of the line (2026-12-02, the
           // folds study, C′): each on the side its pane opens, so it says
-          // what it does without a word. The date and the seal still open
-          // them too.
+          // what it does without a word. The date still opens the
+          // sidebar too; the seal is the dashboard's (sealClicked).
           PaneIcon {
             id: sideDoor
             page: root
@@ -14061,8 +14064,19 @@ Item {
             act: "day"
             anchors.right: parent.right
             anchors.verticalCenter: dateText.verticalCenter
-            tip: root.tips([[root.rightView !== "" ? "Close the agent's pane" : "The agent's pane: the day's chat", "day"]])
+            // Both of the pane's keys, so the pair is remembered (2026-10-27).
+            tip: root.tips([[root.rightView !== "" ? "Close the agent's pane" : "The agent's pane: the day's chat", "day"],
+                            ["Go there; in it, the day's chat ↔ this one", "pane3"]])
             onClicked: { if (!svc.needsSetup) { root.used("agent-door"); root.toggleRight() } }
+          }
+          KeyBadge {
+            host: root
+            act: "day"
+            words: "agent"
+            place: agentDoor.visible
+            anchors.top: agentDoor.bottom
+            anchors.topMargin: root.sp(6)
+            anchors.right: agentDoor.right
           }
 
           Text {
@@ -14191,7 +14205,9 @@ Item {
           // - A status shows only while it says something (the agent
           //   thinking, a reply waiting), after a hairline; the saved dot is
           //   the one quiet thing always there while a note can be written.
-          // - What has no room goes, in one order: the shape, then the chat.
+          // - What has no room goes, in one order: the shape, then the note's
+          //   chat. (The block's "chat" went on 2026-12-02: one word that
+          //   said little, beside Ctrl+Enter and the badge Ctrl held shows.)
           //   The privacy word, a status and the saved dot never go. Nothing
           //   is cut off, so the key badges under the words show.
           Row {
@@ -14210,18 +14226,11 @@ Item {
               + (pdfPrivate.visible ? pdfPrivate.implicitWidth + gap : 0)
               + (agentStatus.visible ? agentStatus.implicitWidth + 1 + 2 * gap : 0)
               + (savedDot.visible ? savedDot.width : 0)
-            readonly property bool chatWanted: root.agentOn && noteHere
-            readonly property bool chatFits: chatWanted && kept + chatWord.implicitWidth + gap <= room
             readonly property bool askWanted: root.noteAskable && noteHere
-            // "window", on the overlay only: in the window there is no other
-            // shape to go to (F11 fills the screen there).
-            readonly property real shapeWants: root.alongside ? 0 : pinWord.implicitWidth + gap
-            // The note's chat says its full words while "window" still fits
-            // beside them; else the short ones; else it goes.
-            readonly property bool askFull: askWanted && kept + noteAskFull.width + shapeWants + gap <= room
-            readonly property bool askFits: askWanted && (askFull || kept + noteAskShort.width + gap <= room)
-            readonly property real asked: chatFits ? chatWord.implicitWidth + gap
-              : askFits ? (askFull ? noteAskFull.width : noteAskShort.width) + gap : 0
+            // The note's chat says its words whole, or goes: "chat" alone
+            // said little (2026-12-02).
+            readonly property bool askFits: askWanted && kept + noteAskFull.width + gap <= room
+            readonly property real asked: askFits ? noteAskFull.width + gap : 0
             readonly property bool pinFits: !root.alongside && kept + asked + pinWord.implicitWidth + gap <= room
             anchors.right: agentDoor.visible ? agentDoor.left : parent.right
             anchors.rightMargin: agentDoor.visible ? gap : 0
@@ -14411,10 +14420,8 @@ Item {
               anchors.verticalCenter: parent.verticalCenter
               textFormat: Text.PlainText
               readonly property string full: "chat about this note"
-              readonly property string short: "chat"
               TextMetrics { id: noteAskFull; font: noteAsk.font; text: noteAsk.full }
-              TextMetrics { id: noteAskShort; font: noteAsk.font; text: noteAsk.short }
-              text: headerRight.askFull ? full : short
+              text: full
               color: noteAskArea.containsMouse && root.handOn ? root.accent : root.dayShown && !root.noteRoom ? root.foreground : root.faint
               font.family: root.fontFamily
               font.styleName: root.fontStyle
@@ -14449,59 +14456,9 @@ Item {
               }
             }
 
-            // This block's chat: the agent's visible way in, sending the
-            // block the cursor is in — the same path as Ctrl+Enter — from
-            // the header, outside the canvas, so nothing marks the
-            // student's own words. Dim when this block carries a sign for
-            // the agent, faint when it does not; lit while its chat is open,
-            // and a click then closes it. Its key is named at the cursor,
-            // where Ctrl held already says "chat about this block".
-            Text {
-              id: chatWord
-              visible: headerRight.chatFits
-              anchors.verticalCenter: parent.verticalCenter
-              textFormat: Text.PlainText
-              // One word, whatever the chat holds (2026-10-27).
-              text: "chat"
-              color: askArea.containsMouse && root.handOn ? root.accent
-                : root.marginOpen || root.chatOnBlock ? root.foreground
-                : (root.currentTrigger !== "" || Queue.answered(root.currentRecord) ? root.dim : root.faint)
-              font.family: root.fontFamily
-              font.styleName: root.fontStyle
-              font.pixelSize: root.fs(Style.font.bodySmall)
-              Behavior on color { ColorAnimation { duration: 240 } }
-              MouseArea {
-                id: askArea
-                anchors.fill: parent
-                // Wider than the word, so it is easy to hit (2026-11-25, the mouse pass).
-                anchors.topMargin: -root.sp(5); anchors.bottomMargin: -root.sp(5)
-                anchors.leftMargin: -root.sp(3); anchors.rightMargin: -root.sp(3)
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                // Read on the press: by the click, the chat it closes is gone.
-                property bool closing: false
-                onPressed: closing = root.marginOpen || root.chatOnBlock
-                onClicked: root.chatClicked()
-                Tip {
-                  host: root
-                  act: askArea.closing ? "" : "ask"
-                  shown: parent.containsMouse
-                  // Asked only under the hand: whether the block is private
-                  // is read from the whole note.
-                  text: !parent.containsMouse ? ""
-                    : root.marginOpen ? root.tip("Close this block's reply", "marginBack")
-                    : root.chatOnBlock ? root.tip("Close the chat", "")
-                    : root.currentHash === "" ? root.tip("Chat about the block the cursor is in", "ask")
-                    : root.blockPrivate(root.currentHash) ? root.tip("Private: the agent sees nothing of this block", "privateBlock")
-                    : root.tip(root.agentOn && root.currentTrigger !== "" && !Queue.answered(root.currentRecord)
-                      ? "Chat about this block: the agent answers first" : "Chat about this block: it goes with your next message, as a chip", "ask")
-                }
-              }
-            }
-
             // A hairline between the words to click and the agent's status.
             Rectangle {
-              visible: agentStatus.visible && (pinWord.visible || privateWord.visible || horizonMark.visible || noteAsk.visible || chatWord.visible)
+              visible: agentStatus.visible && (pinWord.visible || privateWord.visible || horizonMark.visible || noteAsk.visible)
               anchors.verticalCenter: parent.verticalCenter
               width: 1
               height: root.sp(10)
@@ -14511,7 +14468,7 @@ Item {
             // The agent's status, while it has one: thinking (the
             // foreground), or a reply waiting in this note (the accent — a
             // click opens it, as the block's gutter bar does). At rest it is
-            // not shown: "chat" already says the agent can be asked.
+            // not shown: the agent's door already says it can be asked.
             Text {
               id: agentStatus
               visible: headerRight.noteHere && (root.replyWaiting || root.working)

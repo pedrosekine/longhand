@@ -244,7 +244,6 @@ ShellRoot {
       }
       return JSON.stringify(words)
     }
-    function chatClick(): void { page.chatClicked() }
     function chatHasKeys(): bool { return page.marginItem.chatFieldRef.activeFocus }
     function agentOn(): bool { return page.agentOn }
     // `@` calling a project
@@ -329,6 +328,14 @@ ShellRoot {
     // Panels
     function sidebar(): void { page.toggleSidebar() }
     function seal(): void { page.sealClicked() }
+    // Where the seal is drawn over the note and on the dashboard, in the
+    // window: its middle, so the two can be compared.
+    function sealAt(): string {
+      var at = function (it) { var c = it.mapToItem(page.contentItem, it.width / 2, it.height / 2); return { x: Math.round(c.x * 2) / 2, y: Math.round(c.y * 2) / 2, w: it.width } }
+      return JSON.stringify({ note: at(page.sealItem), dash: at(page.dashItem.sealRef) })
+    }
+    // The agent's door at the top line's right end (PaneIcon), as a click does.
+    function agentDoor(): void { page.used("agent-door"); page.toggleRight() }
     function toggleRail(): void { page.toggleRail(true) }
     function dateClick(): void { page.dateClicked() }
     function searchKey(key: int, mods: int): bool { return page.searchFoldersKey({ key: key, text: "", modifiers: mods }) }

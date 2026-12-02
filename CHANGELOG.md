@@ -48,6 +48,18 @@ it opens after an update; a release's notes on GitHub are its section here.
   dashboard: the sidebar's at the left end, the agent's at the right, a
   small window whose side fills while that pane is open. A click opens or
   closes it. Unplanned, folded on the board, shows the same door.
+- The seal at the centre of the top line goes to the dashboard, and on
+  the dashboard, where it stands in the same place, back to your note; it
+  turns a little as the page changes under it. The agent's pane opens
+  from its door at the right end.
+- The dashboard's head has two lines, as a note's does: its name, the
+  seal and what the agent asks on the first, the views, ⌕ and your
+  courses on the second, all on one line (the courses sat higher than the
+  views, and ⌕ lower).
+- The header no longer says "chat" beside "private": `Ctrl+Enter` on a
+  block, or "Chat about this block" in the right-click menu, attaches it
+  to the chat. A note from Files says "chat about this note" whole, or
+  nothing when there is no room.
 - The chat's width says what you are doing: an open book and "reading",
   two speech bubbles and "discussing", in place of a small window that
   looked like the agent's door. Point at it and a dashed line shows where
