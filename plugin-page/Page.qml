@@ -697,6 +697,12 @@ Item {
   readonly property int marginWidth: root.paneAlone ? Math.max(0, root.paneOpts.room - root.paneStrip)
     : root.paneLive > 0 ? root.paneLive
     : Layout.paneWidth(root.paneOpts, root.paneSplit, root.paneSaved[root.paneSplit] || 0)
+  // The split's word pointed at (PaneSplit.qml): the page draws where the
+  // other split would put the edge (splitPreview), at the width it keeps.
+  property bool splitPeek: false
+  readonly property alias splitPreviewItem: splitPreview   // for the tests
+  readonly property string paneOther: root.paneSplit === "reading" ? "discussing" : "reading"
+  readonly property int paneOtherWidth: Layout.paneWidth(root.paneOpts, root.paneOther, root.paneSaved[root.paneOther] || 0)
   // A pane over the dashboard keeps its own width (talkWidth).
   readonly property bool paneSizable: root.rightView === "day" ? !root.dayBesideDash : root.rightView === "margin"
 
@@ -1598,7 +1604,11 @@ Item {
   property int dashSeenId: 0         // the highest id on the list when the dashboard was last left
   property int newAfterId: 0         // …as it was when this visit began
   onDashOpenChanged: {
-    if (root.dashOpen) { root.newAfterId = root.dashSeenId; root.dashNow = Date.now(); return }
+    if (root.dashOpen) {
+      root.newAfterId = root.dashSeenId; root.dashNow = Date.now()
+      if (root.dashOrder === "board") Qt.callLater(root.settleBoardFocus)
+      return
+    }
     var top = root.dashSeenId
     for (var i = 0; i < root.proposals.length; i++) top = Math.max(top, Number(root.proposals[i].id) || 0)
     root.dashSeenId = top
@@ -3169,16 +3179,65 @@ Item {
                        folds: root.dashFolds, weekStart: root.firstDow, now: new Date(root.dashNow) })
   }
 
-  // The board's column of what has no day (Not planned, Later) gives its
-  // room to the days while a pane stands beside it; U, or its tab at the
-  // board's edge, brings it back there (2026-12-02), and it stays so.
+  // The board's column of what has no day (Unplanned) folds to its
+  // heading, from the small pane icon in it, or U (2026-12-02, the folds
+  // study: beside a pane only until then). Two folds, each kept: beside a
+  // pane it starts folded, giving its room to the days; with none, open.
   property bool railBeside: false
-  function toggleRail() {
-    root.railBeside = !root.railBeside
+  property bool railFolded: false
+  function toggleRail(quiet) {
+    var beside = dash.paneBeside
+    if (beside) root.railBeside = !root.railBeside
+    else root.railFolded = !root.railFolded
+    var shown = beside ? root.railBeside : !root.railFolded
     root.savePageState()
-    root.used("dash", root.railBeside ? "rail-beside" : "rail-away")
-    root.showHint(root.railBeside ? "what has no day: shown beside the pane · " + root.keyName("dashRail") + " hides it"
-                                  : "what has no day: hidden beside the pane · " + root.keyName("dashRail") + " shows it")
+    root.used("dash", shown ? "rail-shown" : "rail-folded")
+    if (quiet) return
+    root.showHint(shown ? "unplanned: shown · " + root.keyName("dashRail") + " goes into it"
+                        : "unplanned: folded · " + root.keyName("dashRail") + " opens it")
+  }
+  // U to what has no day, A to what is past the week (2026-12-02: N and L
+  // were asked for, but N is the agent's next and L the day after); the
+  // same key again, back to the row the keys came from. In the week, the
+  // band; on the board, the column, and beside a pane U shows the rail
+  // first and hides it again on the way back.
+  property string bandJumpFrom: ""
+  property bool railOpenedByJump: false
+  function jumpBand(id) {
+    if (root.dashOrder !== "week" && root.dashOrder !== "board") return false
+    var board = root.dashOrder === "board"
+    var rows = root.taskRows, items = [], cur = ""
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i]
+      if (r.kind === "band") { cur = String(r.id); continue }
+      if (r.kind === "head") { cur = ""; continue }
+      if (cur !== id || !root.rowActs(r)) continue
+      if (board && r.kind !== "task" && r.kind !== "deadline" && r.kind !== "proposal" && r.kind !== "question" && r.kind !== "told") continue
+      items.push(i)
+    }
+    if (items.indexOf(root.taskFocus) >= 0) {
+      // Back where the keys were; else to today's first.
+      var back = -1
+      for (var b = 0; root.bandJumpFrom !== "" && b < rows.length; b++)
+        if (root.rowKey(rows[b]) === root.bandJumpFrom) { back = b; break }
+      root.bandJumpFrom = ""
+      // Folded again, if it was folded on the way in.
+      if (root.railOpenedByJump && dash.boardRail) root.toggleRail(true)
+      root.railOpenedByJump = false
+      if (back >= 0) root.taskFocus = back
+      else { root.taskFocus = 0; root.moveTaskFocus(0) }
+      return true
+    }
+    if (items.length === 0) {
+      root.showHint(id === "none" ? "every task has a day" : "nothing after this week")
+      return true
+    }
+    root.bandJumpFrom = root.rowKey(rows[root.taskFocus]) || ""
+    root.railOpenedByJump = id === "none" && board && !dash.boardRail
+    if (root.railOpenedByJump) root.toggleRail(true)
+    root.taskFocus = items[0]
+    root.used("dash", id === "none" ? "to-unplanned" : "to-after")
+    return true
   }
   function dayCardState(c, at) {
     var live = root.dayCardLive(c)
@@ -3996,7 +4055,23 @@ Item {
   // the next key onto another row. Only when its row is gone does the
   // cursor keep its place in the list.
   property string taskFocusKey: ""
-  onTaskFocusChanged: root.taskFocusKey = root.rowKey(root.taskRows[root.taskFocus])
+  onTaskFocusChanged: {
+    root.taskFocusKey = root.rowKey(root.taskRows[root.taskFocus])
+    if (root.dashOrder === "board") Qt.callLater(root.settleBoardFocus)
+  }
+  onDashOrderChanged: if (root.dashOrder === "board") Qt.callLater(root.settleBoardFocus)
+  // On the board the cursor is always on a card it draws (2026-12-02: left
+  // on the agent's own question, which the board does not draw, it was lit
+  // nowhere, and the board stayed scrolled to Friday, today off its edge).
+  // Off a card, to today's first, else the first card there is.
+  function settleBoardFocus() {
+    if (root.dashOrder !== "board" || !root.dashOpen) return
+    var cols = root.weekColumns()
+    for (var c = 0; c < cols.length; c++) if (cols[c].indexOf(root.taskFocus) >= 0) return
+    var days = dash.boardRail ? cols.slice(1) : cols
+    var at = days.concat(cols).filter(function (x) { return x.length > 0 })[0]
+    if (at && root.taskFocus !== at[0]) root.taskFocus = at[0]
+  }
   // The list as the dashboard draws it (2026-11-13): a model of keys, kept
   // in step with `taskRows` by key, so a row that is still there keeps its
   // drawn row. Drawn straight from `taskRows`, every letter typed into ⌕ —
@@ -4073,6 +4148,7 @@ Item {
   onDashNarrowedChanged: if (!root.dashNarrowed) Qt.callLater(root.syncDash)
   onTaskRowsChanged: {
     root.syncDash()
+    if (root.dashOrder === "board") Qt.callLater(root.settleBoardFocus)
     var rows = root.taskRows
     if (root.taskFocusKey !== "") {
       for (var i = 0; i < rows.length; i++) {
@@ -4110,22 +4186,24 @@ Item {
   }
 
   // The week and the board (2026-12-01): the rows of each day, in order —
-  // on the board the rail of what has no day and what is past the week
-  // first, as it is drawn; on the board only the boxes, which are its cards.
+  // on the board the rail of what has no day first and what is past the
+  // week last, as they are drawn; on the board only the boxes, which are
+  // its cards.
   function weekColumns() {
     var rows = root.taskRows, groups = [], cur = null
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i]
       if (r.kind === "band") { cur = { id: String(r.id), items: [] }; groups.push(cur); continue }
+      if (r.kind === "head") { cur = null; continue }       // as the board draws it (WeekBoard.groups)
       if (!cur || !root.rowActs(r)) continue
       if (root.dashOrder === "board" && r.kind !== "task" && r.kind !== "deadline" && r.kind !== "proposal" && r.kind !== "question" && r.kind !== "told") continue
       cur.items.push(i)
     }
     var days = groups.filter(function (g) { return g.id.charAt(0) === "d" || g.id.indexOf("free") === 0 })
-    var rail = groups.filter(function (g) { return g.id === "none" || g.id === "later" })
-    var railItems = [].concat.apply([], rail.map(function (g) { return g.items }))
-    if (root.dashOrder !== "board") return days.concat(rail).map(function (g) { return g.items })
-    return (dash.boardRail ? [railItems] : []).concat(days.map(function (g) { return g.items }))
+    var none = groups.filter(function (g) { return g.id === "none" })
+    var after = groups.filter(function (g) { return g.id === "later" })
+    if (root.dashOrder !== "board") return days.concat(none, after).map(function (g) { return g.items })
+    return (dash.boardRail ? none : []).concat(days, after).map(function (g) { return g.items })
   }
   // ← → to the day before or after (its first row in the week; on the
   // board, the row as far down); ↑ ↓ on the board stay in the day.
@@ -4482,6 +4560,7 @@ Item {
     zoomFile.setText(JSON.stringify({ zoom: root.zoom, dashSeen: root.dashSeenId, chatSeen: root.chatSeen,
                                       dashLens: root.dashLens, dashOrder: root.dashOrder, dashFolds: root.dashFolds, dashViews: 1,
                                       railBeside: root.railBeside ? true : undefined,
+                                      railFolded: root.railFolded ? true : undefined,
                                       welcome: root.welcome ? true : undefined }) + "\n")
   }
 
@@ -10722,7 +10801,8 @@ Item {
     if (Sc.hit(e, "dashWeek")) { root.setOrder("week"); return true }
     if (Sc.hit(e, "dashBoard")) { root.setOrder("board"); return true }
     if (Sc.hit(e, "dashOrder")) { root.cycleOrder(); return true }
-    if (Sc.hit(e, "dashRail") && root.dashOrder === "board") { root.toggleRail(); return true }
+    if (Sc.hit(e, "dashRail") && root.jumpBand("none")) return true
+    if (Sc.hit(e, "dashAfter") && root.jumpBand("later")) return true
     if (Sc.hit(e, "dayPrev")) { root.stepDay(-1); return true }
     if (Sc.hit(e, "dayNext")) { root.stepDay(1); return true }
     if (root.weekKey(e)) return true
@@ -13623,6 +13703,7 @@ Item {
         if (known.indexOf(st.dashOrder) >= 0) root.dashOrder = st.dashOrder
         if (st.welcome === true) root.welcome = true     // never put out by a read: only by typing
         root.railBeside = st.railBeside === true
+        root.railFolded = st.railFolded === true
         // A month gone by takes its band's fold with it.
         if (st.dashFolds && typeof st.dashFolds === "object") {
           var folds = {}, month = "m" + Qt.formatDate(new Date(), "yyyy-MM")
@@ -13955,15 +14036,45 @@ Item {
             anchors.horizontalCenter: seal.horizontalCenter
           }
 
+          // The panes' doors at the two ends of the line (2026-12-02, the
+          // folds study, C′): each on the side its pane opens, so it says
+          // what it does without a word. The date and the seal still open
+          // them too.
+          PaneIcon {
+            id: sideDoor
+            page: root
+            side: "left"
+            visible: !svc.needsSetup
+            open: root.sidebarOpen
+            act: "sidebar"
+            anchors.left: parent.left
+            anchors.verticalCenter: dateText.verticalCenter
+            tip: root.tips([[root.sidebarOpen ? "Close the sidebar" : "The sidebar: calendar, projects, keys and settings", "sidebar"]])
+            onClicked: root.dateClicked()
+          }
+          PaneIcon {
+            id: agentDoor
+            page: root
+            side: "right"
+            visible: !svc.needsSetup
+            open: root.rightView !== ""
+            act: "day"
+            anchors.right: parent.right
+            anchors.verticalCenter: dateText.verticalCenter
+            tip: root.tips([[root.rightView !== "" ? "Close the agent's pane" : "The agent's pane: the day's chat", "day"]])
+            onClicked: { if (!svc.needsSetup) { root.used("agent-door"); root.toggleRight() } }
+          }
+
           Text {
             id: dateText
             // The status line takes the date's place while it speaks.
             opacity: root.status === "" ? 1 : 0
-            anchors.left: parent.left
+            anchors.left: sideDoor.visible ? sideDoor.right : parent.left
+            anchors.leftMargin: sideDoor.visible ? root.sp(10) : 0
             // A file's name can be long: it stops short of the seal, leaving
             // room for the way back (2026-10-27).
             width: Math.min(implicitWidth, Math.max(root.sp(80),
-              seal.x - root.sp(36) - (backToday.visible ? backToday.implicitWidth : 0)))
+              seal.x - x - root.sp(36) - (backToday.visible ? backToday.implicitWidth : 0)))
             elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.noteLabel + (svc.readOnly ? " · the agent's, to read" : "")
@@ -14017,7 +14128,7 @@ Item {
               : root.beforeHorizon ? "back to today · before the agent's horizon"
               : root.agentDay ? "back to today" : "back to today · agent off for this note"
             TextMetrics { id: backFull; font: backToday.font; text: backToday.full }
-            text: seal.x - root.sp(36) - dateText.implicitWidth >= backFull.width ? full : "today"
+            text: seal.x - dateText.x - root.sp(36) - dateText.implicitWidth >= backFull.width ? full : "today"
             color: todayArea.containsMouse && root.handOn ? root.accent : root.faint
             font.family: root.fontFamily
             font.styleName: root.fontStyle
@@ -14053,7 +14164,7 @@ Item {
           Text {
             id: statusText
             visible: root.status !== ""
-            anchors.left: parent.left
+            anchors.left: dateText.left
             anchors.right: seal.left
             anchors.rightMargin: root.sp(16)
             anchors.verticalCenter: dateText.verticalCenter
@@ -14086,7 +14197,8 @@ Item {
           Row {
             id: headerRight
             objectName: "headerRight"   // read by tests/page (headerWords)
-            readonly property real room: Math.max(0, parent.width - (seal.x + seal.width) - root.sp(16))
+            readonly property real room: Math.max(0, parent.width - (seal.x + seal.width) - root.sp(16)
+                                                  - (agentDoor.visible ? agentDoor.width + gap : 0))
             // The note's own words: not while a PDF or the export stands
             // in the middle, where a click would reach the hidden note.
             readonly property bool noteHere: !root.pdfShown && !root.exportOpen
@@ -14111,7 +14223,8 @@ Item {
             readonly property real asked: chatFits ? chatWord.implicitWidth + gap
               : askFits ? (askFull ? noteAskFull.width : noteAskShort.width) + gap : 0
             readonly property bool pinFits: !root.alongside && kept + asked + pinWord.implicitWidth + gap <= room
-            anchors.right: parent.right
+            anchors.right: agentDoor.visible ? agentDoor.left : parent.right
+            anchors.rightMargin: agentDoor.visible ? gap : 0
             anchors.verticalCenter: parent.verticalCenter
             spacing: gap
 
@@ -15555,6 +15668,39 @@ Item {
         borderSpec: root.frameSpec
         Behavior on opacity {
           NumberAnimation { duration: Style.duration(539); easing.type: Easing.BezierSpline; easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1] }
+        }
+      }
+    }
+
+    // The split's word pointed at (PaneSplit.qml, 2026-12-02): a dashed
+    // line where the other split would put the pane's edge, and the part
+    // that would change hands lightly tinted; a click makes it so. Most
+    // telling on a narrow window, where discussing takes the note's lines;
+    // on a wide one it shows how little moves (the chat stops at what it
+    // can use). Never one at a time: there a flip swaps the sides.
+    Item {
+      id: splitPreview
+      readonly property Item pane: root.paneItem("right")
+      readonly property real atX: content.width - root.edge - root.paneOtherWidth
+      readonly property real nowX: pane ? pane.x : 0
+      readonly property bool on: root.splitPeek && !!pane && pane.visible
+        && root.paneSizable && !root.paneAlone && Math.abs(atX - nowX) > 1
+      opacity: on ? 1 : 0
+      visible: opacity > 0
+      Behavior on opacity { NumberAnimation { duration: 140 } }
+      z: 48
+      x: Math.min(atX, nowX)
+      width: Math.abs(atX - nowX)
+      y: pane ? pane.y : 0
+      height: pane ? pane.height : 0
+      Rectangle { anchors.fill: parent; color: root.accent; opacity: 0.07 }
+      Column {
+        x: splitPreview.atX < splitPreview.nowX ? 0 : parent.width - width
+        width: Math.max(1, root.sp(1))
+        spacing: root.sp(4)
+        Repeater {
+          model: Math.ceil(splitPreview.height / root.sp(10))
+          Rectangle { width: parent.width; height: root.sp(6); color: root.accent }
         }
       }
     }

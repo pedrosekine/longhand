@@ -5,8 +5,10 @@ import qs.Commons
 import "Say.js" as Say
 
 // The board (2026-12-01, docs/explorations/dashboard-week): the next seven
-// days a column each, and at the left a rail of what has no day and what is
-// past the week. Drawn from the same rows as the week (Next.js `byWeek`,
+// days a column each, at the left a rail of what has no day (Unplanned), and
+// after the last day a column of what is past the week ("After Tue 8"). The
+// board reads left to right as time: until 2026-12-02 what was past the week
+// shared the rail, beside Today, and was taken for the pile to plan. Drawn from the same rows as the week (Next.js `byWeek`,
 // order "board"), so a card is a row: the keys, the menu and every act on
 // it are the list's (Page.weekKey moves between the columns).
 //
@@ -31,6 +33,10 @@ Item {
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i]
       if (r.kind === "band") { cur = { band: r, items: [] }; out.push(cur); continue }
+      // A heading (From the agent) ends the band above it: what is under
+      // it is not that day's, nor past the week (2026-12-02: the agent's
+      // own question was drawn in After, the cursor sent off the edge).
+      if (r.kind === "head") { cur = null; continue }
       if (cur && (r.kind === "task" || r.kind === "deadline" || r.kind === "proposal" || r.kind === "question" || r.kind === "told")) {
         var ghost = r.kind === "task" && !!r.task.ghost
         var k = own ? i : ghost ? -1 : at[page.rowKey(r)]
@@ -48,8 +54,10 @@ Item {
     }
     return out
   }
-  readonly property var days: groups.filter(function (g) { return String(g.band.id).charAt(0) === "d" })
-  readonly property var railAll: groups.filter(function (g) { return g.band.id === "none" || g.band.id === "later" })
+  // The days, and "After" the last of them: a column like a day's, so the
+  // arrows and the edges reach it as they reach a day past the edge.
+  readonly property var days: groups.filter(function (g) { return String(g.band.id).charAt(0) === "d" || g.band.id === "later" })
+  readonly property var railAll: groups.filter(function (g) { return g.band.id === "none" })
   readonly property var rail: dash.boardRail ? railAll : []
   readonly property bool emptyBoard: page.taskRows.length === 0 || page.tasksError !== ""
 
@@ -64,8 +72,11 @@ Item {
   readonly property int railNamed: railAll.reduce(function (n, g) {
     return n + g.items.filter(function (x) { var l = board.line(x.row); return !!l && !!page.dayCardDays[l.key] }).length
   }, 0)
-  readonly property bool hasTab: !hasRail && dash.paneBeside && railCount > 0
-  readonly property int tabW: page.sp(22)
+  // Folded, the rail is its heading alone: the pane icon, UNPLANNED and
+  // how many (2026-12-02, the folds study, C′; a sideways tab beside a
+  // pane until then).
+  readonly property bool hasTab: !hasRail && railCount > 0
+  readonly property int tabW: Math.ceil(tabHead.implicitWidth)
   // Rail column + 1px divider + the two Row spacings around the divider;
   // or the tab and its spacing.
   readonly property int railSpace: hasRail ? railW + 1 + 2 * gap : hasTab ? tabW + gap : 0
@@ -575,49 +586,51 @@ Item {
     anchors.fill: parent
     spacing: board.gap
 
-    // Beside a pane, the rail folded: a tab at the edge says how much has
-    // no day (and how much of it a card of the chat is about), and opens it.
+    // The rail folded: its heading alone, at the top of the board — the
+    // pane icon, how much has no day (and how much of it a card of the
+    // chat is about). A click opens it.
     Item {
       id: railTab
       visible: board.hasTab
       width: board.tabW
       height: parent.height
-      Rectangle {
-        anchors.fill: parent
-        radius: Style.cornerRadius
-        color: tabArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
-        border.width: 1
-        border.color: Qt.tint(page.background, Qt.rgba(page.faint.r, page.faint.g, page.faint.b, 0.35))
-      }
-      Text {
-        // Read upwards, as a spine.
-        anchors.centerIn: parent
-        rotation: -90
-        textFormat: Text.StyledText
-        text: "NOT PLANNED  " + board.railCount
-          + (board.railNamed > 0 ? "  <font color=\"" + page.accent + "\">◇ " + board.railNamed + "</font>" : "")
-          + "  ›"
-        color: tabArea.containsMouse && page.handOn ? page.accent : page.dim
-        font.family: page.fontFamily
-        font.styleName: page.fontStyle
-        font.pixelSize: page.fs(Style.font.caption)
-        font.letterSpacing: 0.8
-      }
-      MouseArea {
-        id: tabArea
-        anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onClicked: page.toggleRail()
-        Tip {
-          host: page
-          shown: parent.containsMouse
-          text: page.tip("What has no day" + (board.railNamed > 0 ? ", " + board.railNamed + " of it in today's chat" : "") + ": show it beside the pane", "dashRail")
+      Row {
+        id: tabHead
+        spacing: page.sp(6)
+        topPadding: page.sp(2)
+        PaneIcon {
+          page: board.page
+          side: "left"
+          open: false
+          size: page.fs(Style.font.caption)
+          anchors.verticalCenter: tabWords.verticalCenter
+          act: "dashRail"
+          tip: page.tip("Unplanned" + (board.railNamed > 0 ? ", " + board.railNamed + " of it in today's chat" : "") + ": show it", "dashRail")
+          onClicked: { dash.dashKeysRef.forceActiveFocus(); page.toggleRail() }
+        }
+        Text {
+          id: tabWords
+          textFormat: Text.StyledText
+          text: "UNPLANNED  <font color=\"" + page.faint + "\">" + board.railCount + "</font>"
+            + (board.railNamed > 0 ? "  <font color=\"" + page.accent + "\">◇ " + board.railNamed + "</font>" : "")
+          color: tabArea.containsMouse && page.handOn ? page.accent : page.dim
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.caption)
+          font.letterSpacing: 0.8
+          MouseArea {
+            id: tabArea
+            anchors.fill: parent
+            anchors.margins: -page.sp(4)
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: { dash.dashKeysRef.forceActiveFocus(); page.toggleRail() }
+          }
         }
       }
     }
 
-    // The rail: what has no day, and what is past the week, scrolled within.
+    // The rail: what has no day, scrolled within.
     Flickable {
       id: railFlick
       visible: board.hasRail
@@ -647,7 +660,19 @@ Item {
             Row {
               spacing: page.sp(6)
               topPadding: page.sp(2)
+              // Its door: the pane icon, filled while open; a click folds it.
+              PaneIcon {
+                page: board.page
+                side: "left"
+                open: true
+                size: page.fs(Style.font.caption)
+                anchors.verticalCenter: railWords.verticalCenter
+                act: "dashRail"
+                tip: page.tip("Fold Unplanned: its room to the days", "dashRail")
+                onClicked: { dash.dashKeysRef.forceActiveFocus(); page.toggleRail() }
+              }
               Text {
+                id: railWords
                 text: modelData.band.text.toUpperCase()
                 textFormat: Text.PlainText
                 color: page.dim
@@ -663,25 +688,6 @@ Item {
                 font.family: page.fontFamily
                 font.styleName: page.fontStyle
                 font.pixelSize: page.fs(Style.font.caption)
-              }
-              // Beside a pane, where it was asked for: fold it back.
-              Text {
-                visible: index === 0 && dash.paneBeside
-                text: "‹ hide"
-                textFormat: Text.PlainText
-                color: hideArea.containsMouse && page.handOn ? page.accent : page.faint
-                font.family: page.fontFamily
-                font.styleName: page.fontStyle
-                font.pixelSize: page.fs(Style.font.caption)
-                MouseArea {
-                  id: hideArea
-                  anchors.fill: parent
-                  anchors.margins: -page.sp(4)
-                  hoverEnabled: true
-                  cursorShape: Qt.PointingHandCursor
-                  onClicked: page.toggleRail()
-                  Tip { host: page; shown: parent.containsMouse; text: page.tip("Give its room back to the days", "dashRail") }
-                }
               }
             }
             Repeater { model: modelData.items; Card { hostFlick: railFlick } }
@@ -733,6 +739,7 @@ Item {
         id: dayCol
         required property int index
         readonly property var modelData: board.days[board.first + index] || { band: { ms: 0, today: false }, items: [] }
+        readonly property bool after: modelData.band.id === "later"
         readonly property int open: modelData.items.filter(function (x) { return (x.row.kind === "task" && !x.row.task.ghost || x.row.kind === "deadline") && !board.done(x.row) }).length
         width: board.colW
         height: parent.height
@@ -749,17 +756,32 @@ Item {
             anchors.right: loadPips.left
             anchors.rightMargin: page.sp(6)
             elide: Text.ElideRight
-            text: Qt.formatDate(new Date(dayCol.modelData.band.ms), "ddd d") + (dayCol.modelData.band.today ? "  today" : "")
+            text: dayCol.after ? dayCol.modelData.band.text
+              : Qt.formatDate(new Date(dayCol.modelData.band.ms), "ddd d") + (dayCol.modelData.band.today ? "  today" : "")
             textFormat: Text.PlainText
-            color: dayCol.modelData.band.today ? page.accent : dayCol.modelData.items.length === 0 ? page.faint : page.foreground
+            color: dayCol.modelData.band.today ? page.accent : dayCol.after ? page.dim
+              : dayCol.modelData.items.length === 0 ? page.faint : page.foreground
             font.family: page.fontFamily
             font.styleName: page.fontStyle
             font.pixelSize: page.fs(Style.font.body)
           }
           // How full the day is: a mark for each box still open, five at most,
           // with "+N" past five so heavy days stay honest.
+          // Past the week, how many instead: a load is a day's.
+          Text {
+            visible: dayCol.after
+            anchors.right: parent.right
+            anchors.verticalCenter: dayName.verticalCenter
+            text: String(board.boxes(dayCol.modelData.items).length)
+            textFormat: Text.PlainText
+            color: page.faint
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.caption)
+          }
           Row {
             id: loadPips
+            visible: !dayCol.after
             anchors.right: parent.right
             anchors.verticalCenter: dayName.verticalCenter
             spacing: page.sp(2)
@@ -856,7 +878,12 @@ Item {
           host: page
           shown: parent.containsMouse
           readonly property int more: board.days.length - board.first - board.nCols
-          text: page.tip(more === 1 ? "1 more day" : more + " more days", "dashUnfold")
+          // The last column is "After", not a day, when there is one.
+          readonly property var last: board.days[board.days.length - 1]
+          readonly property bool after: !!last && last.band.id === "later"
+          readonly property int moreDays: more - (after ? 1 : 0)
+          text: page.tip((moreDays === 0 ? "" : moreDays === 1 ? "1 more day" : moreDays + " more days")
+                         + (after ? (moreDays > 0 ? ", then a" : "A") + last.band.text.slice(1) : ""), "dashUnfold")
         }
       }
     }

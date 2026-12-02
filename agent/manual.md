@@ -120,10 +120,12 @@ type words (in a box's words, its section or its course) or a `#tag`.
 The three views are named in the head, the one shown underlined: the week
 ({key:dashWeek}), the board ({key:dashBoard}) and by course; a click picks
 one, and {key:dashOrder} goes on to the next. The week (where it opens) shows
-a band a day for the next seven days, today first with what is late, then Not
-planned and Later; each row sits on the day you mean to work on it (⏳), or
-the day it is due (📅) when it has none. The board shows the same seven days
-as columns, with Not planned and Later in a rail at the left. {key:dashFold}
+a band a day for the next seven days, today first with what is late, then
+Unplanned (no day yet) and After the week ("After Tue 8"); each row sits on
+the day you mean to work on it (⏳), or the day it is due (📅) when it has
+none. The board shows the same seven days as columns, left to right in time:
+Unplanned at the left, then the days, then After. {key:dashRail} goes to
+Unplanned and {key:dashAfter} to After, and the same key again back. {key:dashFold}
 and {key:dashUnfold} move to the day before and after in the week and on the
 board (and fold/unfold bands like Set aside and Waiting for a grade; in a
 legacy by-date view {key:dashFoldAll} collapses every band and

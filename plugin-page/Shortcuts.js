@@ -368,7 +368,10 @@ var actions = [
   { id: "dashWeek", group: "dash", places: ["dash", "strip"], does: "The week: a band a day", keys: ["W"] },
   { id: "dashBoard", group: "dash", places: ["dash", "strip"], does: "The board: a column a day", keys: ["B"] },
   { id: "dashOrder", group: "dash", places: ["dash", "strip"], does: "The next view: the week, the board, by course", keys: ["O"] },
-  { id: "dashRail", group: "dash", places: ["dash", "margin"], does: "On the board, beside a pane: show or hide what has no day (also from a card of today's chat)", keys: ["U"] },
+  // U for Unplanned, A for After (2026-12-02; N and L were asked for, and
+  // are the agent's next and the day after).
+  { id: "dashRail", group: "dash", places: ["dash", "margin"], does: "Unplanned: to the tasks with no day, again back (beside a pane, on the board, it shows them there; from a card of today's chat, shows or hides them)", keys: ["U"] },
+  { id: "dashAfter", group: "dash", places: ["dash"], does: "After the week: to the tasks past the seven days, again back", keys: ["A"] },
   { id: "stripPrev", group: "dash", places: ["strip"], does: "The chip before (its course shown at once, until Space keeps one)", keys: ["Left"] },
   { id: "stripNext", group: "dash", places: ["strip"], does: "The chip after", keys: ["Right"] },
   { id: "stripAdd", group: "dash", places: ["strip"], does: "Keep this course, so the next Space adds another (again: take it out)", keys: ["Space"] },

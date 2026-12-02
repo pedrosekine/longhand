@@ -52,12 +52,12 @@ BorderSurface {
     return a.getMonth() === b.getMonth() ? Qt.formatDate(a, "d") + " – " + Qt.formatDate(b, "d MMMM")
       : Qt.formatDate(a, "d MMM") + " – " + Qt.formatDate(b, "d MMM")
   }
-  // The board's rail (what has no day, what is past the week) gives its
-  // room to the days while a pane stands beside the board: with it, on a
-  // laptop, three days were left, cramped (the exploration's shots). Unless
-  // asked for there (U, or its tab; 2026-12-02).
+  // The board's rail (what has no day) folds to its heading: beside a pane
+  // it starts folded, giving its room to the days (with it, on a laptop,
+  // three days were left, cramped); with none it starts open. Each fold is
+  // kept (U, or its pane icon; 2026-12-02).
   readonly property bool paneBeside: (page.talkOpen && !page.cardOpen) || page.dayBesideDash
-  readonly property bool boardRail: !paneBeside || page.railBeside
+  readonly property bool boardRail: paneBeside ? page.railBeside : !page.railFolded
   // The head, the strip and the rows share one left edge: the list's, or
   // the board's when it is shown.
   readonly property int headX: page.dashOrder === "board" ? weekBoard.x : dashFlick.x + dashColumn.x
@@ -370,10 +370,35 @@ BorderSurface {
       x: dash.headX
       width: dash.headW
       height: orderRow.height
+      // The panes' doors, one at each end of the line, as over the note
+      // (PaneIcon, 2026-12-02).
+      readonly property int doorRoom: sideDoor.width + page.sp(10)
+      PaneIcon {
+        id: sideDoor
+        page: dash.page
+        side: "left"
+        open: page.sidebarOpen
+        act: "sidebar"
+        x: page.dashOrder === "board" ? 0 : page.sp(10)
+        anchors.verticalCenter: parent.verticalCenter
+        tip: page.tips([[page.sidebarOpen ? "Close the sidebar" : "The sidebar: calendar, projects, keys and settings", "sidebar"]])
+        onClicked: { dashKeys.forceActiveFocus(); page.dateClicked() }
+      }
+      PaneIcon {
+        id: agentDoor
+        page: dash.page
+        side: "right"
+        open: page.rightView !== ""
+        act: "day"
+        x: dashTitle.width - width
+        anchors.verticalCenter: parent.verticalCenter
+        tip: page.tips([[page.rightView !== "" ? "Close the agent's pane" : "The agent's pane: the day's chat", "day"]])
+        onClicked: { page.used("agent-door"); page.toggleRight() }
+      }
       Text {
         id: dashName
-        x: page.dashOrder === "board" ? 0 : page.sp(10)
-        width: Math.min(implicitWidth, Math.max(page.sp(120), dashTitle.width - orderRow.width - page.sp(36)))
+        x: sideDoor.x + dashTitle.doorRoom
+        width: Math.min(implicitWidth, Math.max(page.sp(120), dashTitle.width - orderRow.width - page.sp(36) - 2 * dashTitle.doorRoom))
         anchors.verticalCenter: parent.verticalCenter
         elide: Text.ElideRight
         textFormat: Text.PlainText
@@ -492,7 +517,7 @@ BorderSurface {
       // so there is no binding loop): one calm line when they fit beside the
       // views, two clean left-aligned lines when the window is narrow.
       readonly property int inlineOffset: Math.max(orderRow.x + orderRow.width, foldAllRow.visible ? foldAllRow.x + foldAllRow.width : 0) + page.sp(18)
-      readonly property int inlineAvail: Math.max(0, dashTitle.width - inlineOffset)
+      readonly property int inlineAvail: Math.max(0, dashTitle.width - inlineOffset - dashTitle.doorRoom)
       property int chipsNeed: 0
       function measureChips() {
         var total = 0, vis = 0
@@ -508,7 +533,7 @@ BorderSurface {
       anchors.top: stacked ? dashTitle.bottom : dashTitle.top
       anchors.topMargin: stacked ? page.sp(4) : Math.round((dashTitle.height - searchChip.height) / 2)
       x: stacked ? dashTitle.x + (page.dashOrder === "board" ? -page.sp(8) : page.sp(2)) : dashTitle.x + inlineOffset
-      width: stacked ? Math.max(0, dashTitle.width - (page.dashOrder === "board" ? -page.sp(8) : page.sp(2))) : inlineAvail
+      width: stacked ? Math.max(0, dashTitle.width - (page.dashOrder === "board" ? -page.sp(8) : page.sp(2)) - dashTitle.doorRoom) : inlineAvail
       height: chipFlow.implicitHeight
 
       Flow {

@@ -628,9 +628,11 @@ deadline across all your daily notes, laid out as the next seven days in one
 of three views named in the head (a click picks one; `w` is the week, `b` the
 board, `o` goes round them). **The week**, where it opens, is a band a day for
 seven days — today first with what is late and what was closed today, then
-**Not planned** and **Later**: each row on the day you mean to work on it
-(⏳), or on the day it is due (📅) when it has none. **The board** shows the
-same seven days as columns, with Not planned and Later in a rail at the left.
+**Unplanned** (no day yet) and **After** the week ("After Tue 8"): each row
+on the day you mean to work on it (⏳), or on the day it is due (📅) when it
+has none. **The board** shows the same seven days as columns, left to right
+in time: Unplanned at the left, the days, then After. `u` goes to Unplanned
+and `a` to After; the same key again goes back.
 **By course** groups everything under each course. Never by the day the
 thought was written. Each row is one quiet line (its box, its words, its
 course and its dates); where the focused row was written ("Thesis · written

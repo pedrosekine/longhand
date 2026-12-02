@@ -34,10 +34,26 @@ it opens after an update; a release's notes on GitHub are its section here.
   moves. Tasks of the same day now keep the order you wrote them in
   (they changed places at every change), and the faint lines that
   flashed down the day columns are gone.
-- What has no day, beside a pane: on the board it folds to a tab at the
-  edge while a chat is open; click it, or press `U` (on the board or on
-  a card of today's chat), to show it there, and again to fold it. The
-  task the card you are on is about is lit there.
+- The board reads left to right in time. Tasks with no day are
+  "Unplanned", at the left; tasks past the week have a column after the
+  last day, named by it ("After Tue 8"), not "Later" in the same place
+  as the tasks with no day, next to Today. The week's bands say the same.
+- `U` goes to the unplanned tasks and `A` to the ones after the week, in
+  the week and on the board; the same key again takes you back.
+- Unplanned, beside a pane: on the board it folds to a tab at the edge
+  while a chat is open; click it, or press `U`, to show it there (from a
+  card of today's chat too), and again to fold it. The task the card you
+  are on is about is lit there.
+- Each pane has a door in the top line, over a note and on the
+  dashboard: the sidebar's at the left end, the agent's at the right, a
+  small window whose side fills while that pane is open. A click opens or
+  closes it. Unplanned, folded on the board, shows the same door.
+- The chat's width says what you are doing: an open book and "reading",
+  two speech bubbles and "discussing", in place of a small window that
+  looked like the agent's door. Point at it and a dashed line shows where
+  the edge would go; a click, or `Alt+Z`, puts it there.
+- The board opens on today, its first task lit. With a question from the
+  agent at the end of the list it opened days ahead, with nothing lit.
 - Accepting a card in today's chat no longer takes the keys away from the
   chat when its task is in the note open behind the dashboard.
 - On the board, what the agent proposes about a task ("do today?") is a
@@ -47,7 +63,7 @@ it opens after an update; a release's notes on GitHub are its section here.
   you point at it.
 - Ticking or dropping a task leaves the cursor where it was, on the next
   task, wherever the done one goes. On the board, a task with no day done
-  from "Not planned" moved into Today and the cursor went with it, a column
+  from "Unplanned" moved into Today and the cursor went with it, a column
   away.
 - Nothing runs under a scroll bar any more: cards, rows and highlights
   stop short of it, on the board, in the chats, the sidebar, the

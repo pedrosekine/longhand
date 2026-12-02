@@ -329,6 +329,7 @@ ShellRoot {
     // Panels
     function sidebar(): void { page.toggleSidebar() }
     function seal(): void { page.sealClicked() }
+    function toggleRail(): void { page.toggleRail(true) }
     function dateClick(): void { page.dateClicked() }
     function searchKey(key: int, mods: int): bool { return page.searchFoldersKey({ key: key, text: "", modifiers: mods }) }
     function searchFolders(): string { return JSON.stringify(page.searchData ? page.searchData.folders.map(function (f) { return f.folder + "=" + (f.on ? "on" : "off") }) : []) }
@@ -377,6 +378,14 @@ ShellRoot {
         sizable: page.paneSizable, right: page.rightView, pdfWidth: page.pdfItem.width, screen: page.paneScreen })
     }
     function paneFlip(): void { page.flipPane() }
+    // The split's word pointed at (2026-12-02): the preview of the other
+    // split's edge, and where the pane's edge is now.
+    function splitPeek(on: string): void { page.splitPeek = on === "true" }
+    function splitPreview(): string {
+      var pre = page.splitPreviewItem, pane = page.paneItem("right")
+      return JSON.stringify({ on: !!pre && pre.on, at: pre ? Math.round(pre.atX) : -1, now: pane ? Math.round(pane.x) : -1,
+        other: page.paneOther, otherWidth: page.paneOtherWidth })
+    }
     function paneNudge(by: int): void { page.nudgePane(by) }
     function paneDrag(x: int): void { page.dragPane(x); page.endPaneDrag() }
     function paneUnfold(): void { page.dayPaneItem.earlierOpen = true }
@@ -949,8 +958,14 @@ ShellRoot {
     // on the board, the days shown.
     function weekCols(): string {
       var b = page.dashItem.weekBoardRef
-      return JSON.stringify({ cols: page.weekColumns(), first: b.first, shown: b.nCols, days: b.days.length,
-                              rail: b.rail.length, order: page.dashOrder })
+      var after = b.days.filter(function (d) { return d.band.id === "later" }).length
+      return JSON.stringify({ cols: page.weekColumns(), first: b.first, shown: b.nCols, days: b.days.length - after,
+                              after: after > 0, rail: b.rail.length, order: page.dashOrder })
+    }
+    function bandText(id: string): string {
+      var rows = page.taskRows
+      for (var i = 0; i < rows.length; i++) if (rows[i].kind === "band" && String(rows[i].id) === id) return rows[i].text
+      return ""
     }
     // The board as drawn (2026-12-02): each day's cards, a copy of what a
     // card of the day's chat would move marked "~lit " or "~on "; the rail,

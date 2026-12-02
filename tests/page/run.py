@@ -6614,6 +6614,26 @@ def checks() -> int:
         check(p.call("pageKey", KEY_Z, ALT) == "true" and p.wait(lambda: ps()["width"] == st["width"]),
               f"…and discussing again keeps where the drag left it ({ps()})")
         p.call("pageKey", KEY_Z, ALT)
+        # The split's word pointed at (2026-12-02): a dashed line where the
+        # other split would put the edge, and the flip puts it there.
+        pv = lambda: json.loads(p.call("splitPreview"))  # noqa: E731
+        check(ps()["split"] == "reading" and not pv()["on"], f"at rest, no preview ({pv()})")
+        p.call("splitPeek", "true")
+        st = pv()
+        check(st["on"] and st["other"] == "discussing" and st["at"] < st["now"],
+              f"the word pointed at while reading: the edge previewed to the left, in the paper ({st})")
+        p.call("splitPeek", "false")
+        check(p.wait(lambda: not pv()["on"]), "…and gone when the hand leaves")
+        p.call("pageKey", KEY_Z, ALT)
+        check(p.wait(lambda: ps()["split"] == "discussing" and abs(pv()["now"] - st["at"]) <= 1),
+              f"…Alt+Z puts the edge where the preview drew it ({pv()}, {ps()})")
+        p.call("splitPeek", "true")
+        back = pv()
+        check(back["on"] and back["other"] == "reading" and back["at"] > back["now"],
+              f"pointed at while discussing: the edge previewed to the right, in the chat ({back})")
+        p.call("splitPeek", "false")
+        p.call("pageKey", KEY_Z, ALT)
+        check(p.wait(lambda: ps()["split"] == "reading" and abs(pv()["now"] - back["at"]) <= 1), f"…and back ({pv()})")
         # One at a time: too narrow for the paper's floor and the pane's least.
         p.resize(701, 850)
         p.call("openFile", reading_rel, "false")
@@ -6621,6 +6641,9 @@ def checks() -> int:
         p.call("pageKey", KEY_3, CTRL)
         check(p.wait(lambda: ps()["alone"] and ps()["right"] == "day" and not ps()["tucked"]),
               f"a narrow window beside a paper: the chat alone, over it ({ps()})")
+        p.call("splitPeek", "true")
+        check(not json.loads(p.call("splitPreview"))["on"], "…its word pointed at draws no edge: a flip swaps the sides")
+        p.call("splitPeek", "false")
         check(p.call("pageKey", KEY_Z, ALT) == "true" and p.wait(lambda: ps()["tucked"] and panes()["here"] == "center"),
               f"Alt+Z: the paper, the chat waiting in its strip ({ps()})")
         check(p.call("pageKey", KEY_Z, ALT) == "true" and p.wait(lambda: not ps()["tucked"] and panes()["here"] == "right"),
@@ -6854,7 +6877,13 @@ def checks() -> int:
         dd = lambda n: (dt.date.today() + dt.timedelta(days=n)).isoformat()
         (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "\n".join([
             f"- [ ] wk one ⏳ {dd(0)}", "  - start with section 2", f"- [ ] wk two ⏳ {dd(0)}",
-            f"- [ ] wk three ⏳ {dd(1)}", f"- [ ] wk four ⏳ {dd(2)}"]) + "\n")
+            f"- [ ] wk three ⏳ {dd(1)}", f"- [ ] wk four ⏳ {dd(2)}", "- [ ] wk loose", f"- [ ] wk far ⏳ {dd(10)}"]) + "\n")
+        # The agent's own question, about no box: the week lists it under
+        # From the agent; the board does not draw it.
+        props = p.state / "longhand" / "proposals.json"
+        props_was = props.read_text() if props.exists() else None
+        props.write_text(json.dumps({"items": [{"kind": "question", "id": 9101, "key": "thesis\t- no such box", "status": "open",
+                                                "at": f"{dd(0)}T09:00:00", "question": "wk is the board on today?", "recommended": "yes"}]}))
         p.open_fresh()
         p.call("dash")
         wrows = lambda: json.loads(p.call("dashRows"))
@@ -6869,8 +6898,22 @@ def checks() -> int:
               f"→ in the week: the next day's first row ({p.call('dashAt')}, {col_of(w_at('wk three'))})")
         p.call("dashKey", KEY_LEFT_W, 0)
         check(p.wait(lambda: int(p.call("dashAt")) == col_of(w_at("wk one"))[0]), "← in the week: the day before, its first row")
+        # 2026-12-02: B with the cursor on what the board does not draw left
+        # it lit nowhere, the board scrolled to a later day.
+        ask = next((i for i, r in enumerate(wrows()) if r.get("kind") == "question"), -1)
+        check(ask >= 0, f"the agent's own question is in the week ({[r.get('kind') for r in wrows()]})")
+        p.call("dashFocus", ask)
         p.call("dashType", "b")
+        check(p.wait(lambda: wcols()["order"] == "board" and int(p.call("dashAt")) in wcols()["cols"][1 if wcols()["rail"] else 0]
+                     and wcols()["first"] == 0),
+              f"B from a row the board does not draw: the cursor on today's first card, today in view ({p.call('focusedDashRow')}, {wcols()})")
+        if props_was is None:
+            props.unlink()
+        else:
+            props.write_text(props_was)
         check(p.wait(lambda: wcols()["order"] == "board" and wcols()["days"] == 7), f"B: the board, seven days ({wcols()})")
+        check(p.call("bandText", "later") == "After " + (dt.date.today() + dt.timedelta(days=6)).strftime("%a %-d"),
+              f"what is past the week is named by the last day shown ({p.call('bandText', 'later')!r})")
         p.call("dashFocus", w_at("wk one"))
         today_col = col_of(w_at("wk one"))
         pos = today_col.index(w_at("wk one"))
@@ -6884,6 +6927,21 @@ def checks() -> int:
               f"→ on the board: the next day, as far down as it goes ({p.call('dashAt')}, {next_col})")
         p.call("dashKey", KEY_LEFT_W, 0)
         check(p.wait(lambda: int(p.call("dashAt")) in today_col), "← on the board: back to the day before")
+        # The board in time order (2026-12-02): what has no day in the rail
+        # at the left, what is past the week a column after the last day;
+        # U and A go to them, and again back where the keys were.
+        cols = wcols()["cols"]
+        check(w_at("wk loose") in cols[0] and w_at("wk far") in cols[-1] and wcols()["after"],
+              f"on the board, Unplanned first and After the last day, a column of its own ({cols})")
+        was = int(p.call("dashAt"))
+        p.call("dashType", "a")
+        check(p.wait(lambda: int(p.call("dashAt")) == wcols()["cols"][-1][0]), f"A: to the first task after the week ({p.call('dashAt')})")
+        p.call("dashType", "a")
+        check(p.wait(lambda: int(p.call("dashAt")) == was), "…A again: back where the keys were")
+        p.call("dashType", "u")
+        check(p.wait(lambda: int(p.call("dashAt")) == wcols()["cols"][0][0]), f"U: to the first task with no day ({p.call('dashAt')})")
+        p.call("dashType", "u")
+        check(p.wait(lambda: int(p.call("dashAt")) == was), "…U again: back")
         p.call("dashType", "w")
         check(json.loads((p.state / "longhand" / "page.json").read_text()).get("dashOrder") == "week",
               "the view is kept in page.json")

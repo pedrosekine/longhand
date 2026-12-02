@@ -298,9 +298,11 @@ function byDate(b, s, now) {
 // each of the next seven days, today first, each row on the day it is to
 // be worked on (⏳), else the day it is due, as by date; what is late is
 // today's, as is what was closed today (after what is open). Then what has
-// no day ("Not planned") and what is past the week ("Later"). In the week
-// a run of empty days is one band; on the board (`order` "board") every
-// day keeps its own, a column each (WeekBoard.qml).
+// no day ("Unplanned") and what is past the week, named by the last day
+// shown ("After Tue 8"; "Later" until 2026-12-02, read as a priority put
+// on it rather than a date). In the week a run of empty days is one band;
+// on the board (`order` "board") every day keeps its own, a column each
+// (WeekBoard.qml), "After" the last of them.
 function byWeek(b, s, now) {
   var y = now.getFullYear(), m = now.getMonth(), d = now.getDate()
   function dayStart(k) { return new Date(y, m, d + k).getTime() }
@@ -352,8 +354,8 @@ function byWeek(b, s, now) {
          { today: e === 0, ms: dd.ms, free: items.length === 0 })
   }
   flush()
-  if (rest.length > 0) band("none", "Not planned", rest.map(function (t) { return { row: { kind: "task", task: t } } }))
-  if (later.length > 0) band("later", "Later", later)
+  if (rest.length > 0) band("none", "Unplanned", rest.map(function (t) { return { row: { kind: "task", task: t } } }))
+  if (later.length > 0) band("later", "After " + Qt.formatDate(new Date(dayStart(N - 1)), "ddd d"), later)
   return rows
 }
 

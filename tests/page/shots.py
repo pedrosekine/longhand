@@ -16,6 +16,7 @@ Run: python3 tests/page/shots.py OUT                         every scene
      python3 tests/page/shots.py OUT --order date             the dashboard's order (ask, course, date)
      python3 tests/page/shots.py OUT --root DIR               draw another checkout (a variant study)
      python3 tests/page/shots.py OUT --env NAME=VALUE         an environment variable for the page
+     python3 tests/page/shots.py OUT --size 800x700           the window's size (default 1100x850)
 Writes OUT/<scene>-<n>.png, at scale 2. Needs a running Hyprland to start
 the private one in (over SSH too: tests/desktop.py finds it).
 """
@@ -405,6 +406,78 @@ def scenes(m, p, out, which):
         p.call("dayKey", 0x55, 0)
         p.call("setOrder", "week")
         p.call("dash")
+    if which == "folds":
+        # The panes' doors and Unplanned's fold (2026-12-02, the folds
+        # study, C′): the note with no pane, the chat, both; the board with
+        # Unplanned open, folded, and beside the chat; the week.
+        d = lambda n: (dt.date.today() + dt.timedelta(days=n)).isoformat()
+        (p.daily / f"{m.TODAY}.md").write_text(m.header(m.TODAY) + "# Thesis #thesis\n\nBernd wants the cohort size before Friday.\n"
+            "The interviews read as one lab, which is a limit worth naming.\n\n" + "".join(f"- [ ] {t}\n" for t in [
+                f"Initial paper #intsem 📅 {d(-1)}", f"Cost plan #oeh ⏳ {d(0)}", f"Cantine for the party #oeh ⏳ {d(0)}",
+                f"Critical Review #respro 📅 {d(2)}", f"individual reviews #intsem 📅 {d(5)}",
+                "Book the plotter #studio", "Draft the intro #thesis", "Ask Bernd about the cohort #thesis",
+                f"Experiment Design - Group Task 1 #hfpi 📅 {d(7)}", f"Reflective Research Diary 6 #studio 📅 {d(9)}"]))
+        p.open_fresh()
+        p.wait(lambda: "Reflective Research Diary 6" in p.call("text"), 8)
+        p.call("cursorLine", 2)
+        p.wait(lambda: p.call("status") == "", 12)
+        shot("folds-0")
+        p.call("seal")
+        p.wait(lambda: p.call("dayShown") == "true", 8)
+        shot("folds-1")
+        p.call("sidebar")
+        time.sleep(0.6)
+        shot("folds-2")
+        p.call("closePanes")
+        p.call("dash")
+        p.call("setOrder", "board")
+        p.wait(lambda: sum(r.get("kind") == "task" for r in json.loads(p.call("dashRows"))) >= 8, 8)
+        time.sleep(1)
+        today = lambda: p.call("dashFocus", next(i for i, r in enumerate(json.loads(p.call("dashRows"))) if r.get("text") == "Cost plan"))  # noqa: E731
+        print("board opened on:", p.call("focusedDashRow"), "first day shown:", json.loads(p.call("weekCols"))["first"], flush=True)
+        shot("folds-3")
+        p.call("toggleRail")
+        shot("folds-4")
+        p.call("toggleRail")
+        p.call("seal")
+        p.wait(lambda: p.call("dayShown") == "true", 8)
+        today()
+        time.sleep(0.6)
+        shot("folds-5")
+        p.call("closePanes")
+        p.call("dash")
+        p.call("setOrder", "week")
+        time.sleep(0.8)
+        shot("folds-6")
+        p.call("dash")
+    if which == "split":
+        # The split's mode and word beside the agent's door (2026-12-02),
+        # and the other split's edge previewed while it is pointed at; at
+        # rest and pointed at, in both splits. Run it at several --size.
+        (p.daily / f"{m.TODAY}.md").write_text(m.header(m.TODAY) + "# Thesis #thesis\n\nBernd wants the cohort size before Friday.\n"
+            "The interviews read as one lab, which is a limit worth naming.\n\n- [ ] Draft the intro #thesis\n- [ ] Ask Bernd about the cohort #thesis\n")
+        p.open_fresh()
+        p.wait(lambda: "Ask Bernd about the cohort" in p.call("text"), 8)
+        p.call("cursorLine", 2)
+        p.wait(lambda: p.call("status") == "", 12)
+        p.call("seal")
+        p.wait(lambda: p.call("dayShown") == "true", 8)
+        p.call("dayType", "Is twelve people enough to say anything about the cohort?")
+        time.sleep(0.8)
+        print(p.call("paneSize"), flush=True)
+        shot("split-0")
+        p.call("splitPeek", "true")
+        shot("split-1")
+        p.call("splitPeek", "false")
+        p.call("paneFlip")
+        time.sleep(1)
+        print(p.call("paneSize"), flush=True)
+        shot("split-2")
+        p.call("splitPeek", "true")
+        shot("split-3")
+        p.call("splitPeek", "false")
+        p.call("paneFlip")
+        p.call("closePanes")
     if which in ("all", "note"):
         p.open_fresh()
         p.call("cursorLine", 2)
@@ -790,11 +863,17 @@ def scenes(m, p, out, which):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("out", type=pathlib.Path)
-    ap.add_argument("--scene", default="all", choices=["all", "dashboard", "note", "prose", "day", "keys", "settings", "chat", "project", "acronyms", "answers", "reach", "calm", "stop", "checkin", "one", "answer", "mention", "width", "card", "bulk"])
+    ap.add_argument("--scene", default="all", choices=["all", "dashboard", "note", "prose", "day", "keys", "settings", "chat", "project", "acronyms", "answers", "reach", "calm", "stop", "checkin", "one", "answer", "mention", "width", "card", "bulk", "folds", "split"])
     ap.add_argument("--order", default="ask", choices=["ask", "course", "date"])
     ap.add_argument("--root", type=pathlib.Path, default=HERE.parent.parent)
     ap.add_argument("--env", action="append", default=[])
+    ap.add_argument("--size", default="", help="the window, WxH in logical pixels (default 1100x850)")
     a = ap.parse_args()
+    global SIZE, MODE
+    if a.size:
+        w, h = (int(v) for v in a.size.lower().split("x"))
+        SIZE = (w, h)
+        MODE = f"{2 * (w + 100)}x{2 * (h + 50)}"
     sys.path.insert(0, str(HERE.parent))
     import desktop
     desktop.reach("the page", wake_screen=False)

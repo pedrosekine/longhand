@@ -175,10 +175,13 @@ longer only what the note leaves:
 - **Kept per screen width** (`pane-widths.json` in the state folder), and
   beside a paper apart from beside a note, so the laptop and the big screen
   each keep their own.
-- **Seen in the header:** a small glyph of the split (the chat's share
-  filled, moving with the edge) and the word *reading* or *discussing*; a
-  click flips, hovering names the three ways, the hint under the box names
-  Alt+Z. Beside the dashboard the pane keeps its own width.
+- **Seen in the header:** the mode drawn and its word, an open book and
+  *reading* or two speech bubbles and *discussing* (2026-12-02; until then a
+  small window with the chat's share filled, which looked like the agent's
+  door in the top line). Pointing at it draws a dashed line where the other
+  split would put the edge, the part that would change hands lightly
+  tinted; a click flips, hovering names the three ways, the hint under the
+  box names Alt+Z. Beside the dashboard the pane keeps its own width.
 
 ## Esc: back out one level
 
