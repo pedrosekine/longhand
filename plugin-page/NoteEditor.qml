@@ -475,13 +475,22 @@ Item {
 
   // Programmatic edits, with the cursor carried along the way TextEdit
   // carries it: text inserted at or before the cursor pushes it forward.
+  // The keys come back to the note only if they were in it: a line written
+  // from elsewhere (2026-12-02: a card of today's chat accepted, its box in
+  // the note open behind the dashboard) took them from the chat's box, as
+  // the note still counted a row as focused.
   function replace(a, b, s) {
     if (ed.readOnly) return
     var cur = ed.cursorPosition
     if (cur >= b) cur += s.length - (b - a)
     else if (cur > a) cur = a + s.length
+    var held = ed.holdsKeys()
     ed.commit(ed.text.slice(0, a) + s + ed.text.slice(b), cur)
-    ed.placeCursor(false)
+    ed.placeCursor(held ? true : null)
+  }
+  function holdsKeys() {
+    var it = ed.rowItem(ed.focusedRow)
+    return !!it && !!it.field && it.field.activeFocus
   }
   function insert(pos, s) { ed.replace(pos, pos, s) }
 
@@ -1073,7 +1082,8 @@ Item {
     }
   }
 
-  // The field follows `cursorPosition`.
+  // The field follows `cursorPosition`; it takes the keys when `focus`, or
+  // when the note had them (`focus` null: only when told).
   function placeCursor(focus) {
     if (ed.rows.length === 0) return
     var i = Rows.rowAt(ed.rows, ed.cursorPosition)
@@ -1090,7 +1100,7 @@ Item {
     ed.cursorPosition = r.start + r.prefixLen + col
     var item = ed.rowItem(i)
     if (!item) return
-    if (focus || ed.hasFocus) item.field.forceActiveFocus()
+    if (focus || focus !== null && ed.hasFocus) item.field.forceActiveFocus()
     if (item.field.cursorPosition !== col) item.field.cursorPosition = col
     ed.updateCursorRect()
   }

@@ -387,6 +387,22 @@ TestCase {
              "band:Saturday 17 0", "band:Sunday 18 0", "band:Monday 19 0", "band:Not planned 1", "band:Later 1"])
   }
 
+  // 2026-12-02: the boxes of one day, or of none, in the order they were
+  // written. Qt's sort does not keep ties as they came, so a day's boxes
+  // changed places at every save (the ÖH list, a box accepted at a time).
+  function test_a_day_keeps_the_order_they_were_written_in() {
+    var names = ["cantine", "staff party", "jäger", "santa", "punch", "beer", "karaoke", "beerpong",
+                 "cups", "balls", "catering", "music", "decoration", "photos", "printer"]
+    var tasks = names.map(function (n) { return task(n, { when: "2026-10-13" }) })
+      .concat(names.map(function (n) { return task("later " + n) }))
+    var rows = said(Next.rows(state({ order: "board", tasks: tasks })))
+    var today = rows.slice(1, 1 + names.length)
+    compare(today, names)
+    var none = rows.indexOf("band:Not planned " + names.length)
+    verify(none > 0)
+    compare(rows.slice(none + 1, none + 1 + names.length), names.map(function (n) { return "later " + n }))
+  }
+
   function test_a_band_named_by_its_own_heading() {
     var stray = task("confirm the scope", { project: "thesis", claimed: "dtm", path: ["Speculative Environments"] })
     var own = task("read Martin's thesis", { project: "thesis", claimed: "thesis", path: ["Master Thesis"] })

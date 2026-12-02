@@ -114,3 +114,42 @@ days its room), and a task's space (Enter):
   Essay 2 · written yesterday"), the 2026-10-15 answer to a title not
   understood days later. It should come back for the selected row, where
   selecting changes no row's size (the line under the list).
+
+## The board beside today's chat (2026-12-02)
+
+The ÖH afternoon: twenty boxes with no day, asked for today in the day's
+chat, a card each. Accepting them one at a time showed three faults
+(a screen recording):
+
+- **A flash down every day column.** Each save made the columns again,
+  and a new column's scroll bar, measured before its column had a
+  height, drew itself the whole way down and faded. The columns are now
+  kept (only their cards are drawn again), and a bar draws nothing while
+  its list has no height (`ScrollMark.qml`, `tst_scrollmark.qml`).
+- **Today re-sorted itself at every accept.** Boxes of the same day tie,
+  and Qt's sort does not keep ties as they came. Every sort in `Next.js`
+  now does (`steady`), so a day reads in the order its boxes were written.
+- **Each card was about a box out of sight.** Beside a pane the rail of
+  what has no day was hidden, so a card named a box that was nowhere,
+  until it landed in Today. Now:
+  - while the keys or the mouse are on a card, the board shows each box
+    of that answer that would get a day as a dashed copy on that day,
+    where it will stand: the card's own lit, the others faint; on "accept
+    all", all lit. Accepting turns the copy into the box: nothing moves
+    (`Page.boardPreview`, `Page.boardRows`);
+  - the rail folds to a tab at the board's edge ("NOT PLANNED 21 ◇ 16 ›",
+    the ◇ counting the boxes the chat's cards are about); a click or `U`
+    (on the board, or on a card of the chat) shows it beside the pane,
+    kept in `page.json` (`railBeside`); "‹ hide" folds it again;
+  - the box the shown card is about is lit where it is, and so is the
+    card's own row under it (the dashboard's proposal row, "◇ do today",
+    which a copy does not carry).
+- **Found on the way:** accepting a card wrote its line through the note
+  open behind the dashboard, and the note took the keys back from the
+  chat's box (it still counted a row as focused). A line written from
+  elsewhere now leaves the keys where they are (`NoteEditor.replace`).
+
+Considered and left: one card for a whole bulk answer (a list of the
+boxes inside, `x` to leave one out). The copies on the board already show
+the whole answer, and "accept all" already settles it; a grouped card
+would be a second kind of card to learn.

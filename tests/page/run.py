@@ -4598,10 +4598,35 @@ def checks() -> int:
         check(p.wait(lambda: json.loads(p.call("dayOpenCardKinds")) == ["do-date"] * 3, timeout=15),
               f"asked for three boxes at once, three cards, though none of them has a date or a priority ({p.call('dayCards')})")
         (p.stub / "day-reply.json").unlink()
+        # On the board beside the chat (2026-12-02): what the cards would
+        # do, shown before it is done, where it would stand; what has no
+        # day, a tab until asked for.
+        if p.call("dashOpen") != "true":
+            p.call("dash")
+        p.call("setOrder", "board")
+        p.call("dayFieldFocus")
+        board = lambda: json.loads(p.call("boardDrawn"))  # noqa: E731
+        stalls_today = lambda: [x for x in board()["days"][0] if "union stall" in x]  # noqa: E731
+        check(p.wait(lambda: board()["tab"] and not board()["rail"] and board()["named"] == 3),
+              f"beside the chat, what has no day is a tab, saying three of it are in the chat ({board()})")
+        check(p.call("dayKey", 0x01000013, 0) == "true"
+              and p.wait(lambda: stalls_today() == ["~on union stall 1", "~on union stall 2", "~lit union stall 3"]),
+              f"the keys on a card: each box of its answer stands dashed in Today, in the order written, its own lit ({stalls_today()})")
+        p.call("dayKey", 0x55, 0)
+        check(p.wait(lambda: board()["rail"] and [x for x in board()["railItems"] if "union stall" in x] == [f"union stall {i}" for i in (1, 2, 3)])
+              and json.loads((p.state / "longhand" / "page.json").read_text()).get("railBeside") is True,
+              f"U on a card shows what has no day beside the chat, and it is kept ({board()['railItems']})")
+        p.call("dayKey", 0x55, 0)
+        check(p.wait(lambda: board()["tab"] and not board()["rail"]), "…U again folds it to its tab")
         stalls = lambda: len(re.findall(r"- \[ \] union stall \d ⏳ " + TODAY_ISO, p.note()))  # noqa: E731
         check(p.call("dayKey", 0x01000013, 0) == "true" and p.call("dayKey", KEY_RETURN, 0x02000000) == "true"
               and p.wait(lambda: stalls() == 3, timeout=10),
               f"Shift+Enter on one of them accepts all three: each line has its day, written by the page ({p.note()[-200:]!r})")
+        check(p.wait(lambda: stalls_today() == ["union stall 1", "union stall 2", "union stall 3"]),
+              f"…and on the board they are where the copies stood, nothing moved ({stalls_today()})")
+        p.call("setOrder", "week")
+        p.call("dash")
+        p.call("dayFieldFocus")
         check(p.wait(lambda: [c["state"] for c in json.loads(p.call("dayCards"))][-3:] == ["accepted"] * 3
                      and json.loads(p.call("dayOpenCardKinds")) == [])
               and p.wait(lambda: sum(1 for x in json.loads(ledger_file.read_text())["items"]

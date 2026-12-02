@@ -34,6 +34,20 @@ Item {
     Rectangle { width: 300; height: 3000; color: "white" }
   }
 
+  // A list made with no height yet, as a board's day column is in its
+  // first frame: it grows into a height its few cards fit in.
+  Component {
+    id: growing
+    Flickable {
+      width: 100
+      height: 0
+      contentWidth: 100
+      contentHeight: 40
+      QC.ScrollBar.vertical: ScrollMark { page: stubPage }
+      Rectangle { width: 100; height: 40 }
+    }
+  }
+
   TestCase {
     name: "ScrollMark"
     when: windowShown
@@ -51,6 +65,19 @@ Item {
       f.contentY = 0
       wait(250)
       verify(!bar.shown)
+    }
+
+    // 2026-12-02: each day column of the board, made again on every save,
+    // drew its bar the whole height of the column for a moment, fading:
+    // made with no height, the list looked longer than its view.
+    function test_no_line_while_a_new_list_finds_its_height() {
+      var g = createTemporaryObject(growing, top)
+      var mark = g.QC.ScrollBar.vertical.contentItem.children[0]
+      g.height = 300
+      for (var i = 0; i < 8; i++) {
+        compare(mark.opacity, 0, "a list that fits never shows a line")
+        wait(25)
+      }
     }
 
     function test_a_mouse_drag_does_not_pan() {

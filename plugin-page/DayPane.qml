@@ -832,6 +832,9 @@ BorderSurface {
                   hoverEnabled: true
                   cursorShape: Qt.PointingHandCursor
                   onClicked: { if (allRow.open.length > 0) page.settleDayCards(allRow.open[0].id, allWord.modelData.how); dayField.forceActiveFocus() }
+                  // "accept all" under the mouse: the board shows all of it.
+                  onContainsMouseChanged: if (allWord.modelData.how === "accept" && allRow.open.length > 0)
+                    page.hoverDayCard(allRow.open[0].id, true, containsMouse)
                   Tip { host: dayPane.page; shown: parent.containsMouse; text: page.tip(allWord.modelData.how === "accept" ? "Do what every card of this answer says" : "Decline every card of this answer", allWord.modelData.act) }
                 }
               }
@@ -864,6 +867,8 @@ BorderSurface {
               onAccepted: page.settleDayCardById(card.modelData.id, "accept")
               onDeclinedClick: page.settleDayCardById(card.modelData.id, "decline")
               onUndone: page.undoSettledCard(card.modelData.id)
+              // Under the mouse, the board shows what it would do.
+              HoverHandler { onHoveredChanged: page.hoverDayCard(card.modelData.id, false, hovered) }
             }
           }
           // Helpful or not: the student's word on the answer, for the

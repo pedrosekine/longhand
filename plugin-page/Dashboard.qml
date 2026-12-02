@@ -54,8 +54,10 @@ BorderSurface {
   }
   // The board's rail (what has no day, what is past the week) gives its
   // room to the days while a pane stands beside the board: with it, on a
-  // laptop, three days were left, cramped (the exploration's shots).
-  readonly property bool boardRail: !((page.talkOpen && !page.cardOpen) || page.dayBesideDash)
+  // laptop, three days were left, cramped (the exploration's shots). Unless
+  // asked for there (U, or its tab; 2026-12-02).
+  readonly property bool paneBeside: (page.talkOpen && !page.cardOpen) || page.dayBesideDash
+  readonly property bool boardRail: !paneBeside || page.railBeside
   // The head, the strip and the rows share one left edge: the list's, or
   // the board's when it is shown.
   readonly property int headX: page.dashOrder === "board" ? weekBoard.x : dashFlick.x + dashColumn.x

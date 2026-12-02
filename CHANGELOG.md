@@ -27,6 +27,19 @@ it opens after an update; a release's notes on GitHub are its section here.
   gets a card for each one, also for tasks with no date or priority, and
   for more than five. `Shift+Enter` on one of the cards accepts them all
   (`Shift+Del` declines them all), and `Ctrl+Z` takes them all back.
+- On the board beside today's chat, a card shows what it would do before
+  you accept it: while the keys or the mouse are on a card, the task
+  stands dashed on the day it would get, where it will be; on "accept
+  all", every one of them. Accepting makes it solid, and nothing else
+  moves. Tasks of the same day now keep the order you wrote them in
+  (they changed places at every change), and the faint lines that
+  flashed down the day columns are gone.
+- What has no day, beside a pane: on the board it folds to a tab at the
+  edge while a chat is open; click it, or press `U` (on the board or on
+  a card of today's chat), to show it there, and again to fold it. The
+  task the card you are on is about is lit there.
+- Accepting a card in today's chat no longer takes the keys away from the
+  chat when its task is in the note open behind the dashboard.
 - A file the sync set aside (`….sync-conflict-….md`) no longer shows as a
   second project of the same name.
 

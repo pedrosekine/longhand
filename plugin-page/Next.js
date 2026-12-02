@@ -27,6 +27,18 @@ function taskOfAnchor(tasks, id) {
 // and taken back (docs/tasks.md); never in the way of what is open.
 function closed(t) { return !!t && (!!t.done || !!t.cancelled) }
 
+// A sort that keeps what ties in the order it came in (2026-12-02). Qt's
+// own does not: the boxes of a day changed places at every save, a box
+// accepted at a time from the day's chat moving all of them about. What
+// comes in is in the order it was written (the runner reads the notes in
+// order, line by line), so a tie is the order of the notes.
+function steady(list, cmp) {
+  var tagged = list.map(function (x, i) { return { x: x, i: i } })
+  tagged.sort(function (a, b) { return cmp(a.x, b.x) || a.i - b.i })
+  for (var k = 0; k < tagged.length; k++) list[k] = tagged[k].x
+  return list
+}
+
 // Open first, then the closed, each kept in the order it came in.
 function openFirst(list) {
   return list.filter(function (t) { return !closed(t) }).concat(list.filter(closed))
@@ -93,12 +105,12 @@ function buckets(s, now) {
   // Open ones first, then the closed, each by its date. (Until 2026-10-30
   // the closed were split by status, done and cancelled each sorting after
   // the other, so their order was the sort's to pick.)
-  due.sort(function (a, b) {
+  steady(due, function (a, b) {
     var ao = a.status === "open", bo = b.status === "open"
     if (ao !== bo) return ao ? -1 : 1
     return a.due - b.due
   })
-  waiting.sort(function (a, b) { return a.due - b.due })
+  steady(waiting, function (a, b) { return a.due - b.due })
   var doing = [], later = [], notes = [], shelf = []
   for (var i = 0; i < s.tasks.length; i++) {
     var t = s.tasks[i]
@@ -111,17 +123,17 @@ function buckets(s, now) {
   // On a day, what is still open comes first; a box closed today stays
   // under its own day, after it (until 2026-11-27 only deadlines did, and
   // a box ticked a minute ago stood above the next one to do).
-  doing.sort(function (a, b) {
+  steady(doing, function (a, b) {
     var ad = (a.when || a.due).split(" ")[0], bd = (b.when || b.due).split(" ")[0]
     return ad.localeCompare(bd) || (closed(a) ? 1 : 0) - (closed(b) ? 1 : 0) || (a.when || a.due).localeCompare(b.when || b.due)
   })
-  later.sort(function (a, b) { return b.priority - a.priority || a.age - b.age })
+  steady(later, function (a, b) { return b.priority - a.priority || a.age - b.age })
   later = openFirst(later)
   notes = openFirst(notes)
   var grading = s.deadlines.filter(function (d) {
     return d.status === "done" && d.grade === "" && d.doneAt * 1000 < today.getTime()
   })
-  grading.sort(function (a, b) { return b.doneAt - a.doneAt })
+  steady(grading, function (a, b) { return b.doneAt - a.doneAt })
   return { due: due, waiting: waiting, doing: doing, later: later, notes: notes, shelf: shelf, grading: grading }
 }
 
@@ -221,7 +233,7 @@ function byDate(b, s, now) {
   var rest = b.later.concat(b.notes)
   for (var c = 0; c < rest.length; c++) if (closed(rest[c])) put(today, { kind: "task", task: rest[c] }, true)
   rest = rest.filter(function (t) { return !closed(t) })
-  dated.sort(function (x, y) {
+  steady(dated, function (x, y) {
     var dx = new Date(x.ms).setHours(0, 0, 0, 0), dy = new Date(y.ms).setHours(0, 0, 0, 0)
     return dx - dy || (x.closed ? 1 : 0) - (y.closed ? 1 : 0) || x.ms - y.ms
   })
@@ -315,7 +327,7 @@ function byWeek(b, s, now) {
   for (var c = 0; c < rest.length; c++) if (closed(rest[c])) put(dayStart(0), { kind: "task", task: rest[c] }, true)
   rest = rest.filter(function (t) { return !closed(t) })
   function byMs(a, z) { return a.ms - z.ms }
-  later.sort(byMs)
+  steady(later, byMs)
   var rows = []
   function band(id, text, items, extra) {
     var r = { kind: "band", id: id, text: text, count: items.length, open: true, fixed: false, forced: true, day: true, next: null }
@@ -332,7 +344,7 @@ function byWeek(b, s, now) {
   }
   for (var e = 0; e < N; e++) {
     var dd = days[e]
-    dd.open.sort(byMs)
+    steady(dd.open, byMs)
     var items = dd.open.concat(dd.shut)
     if (foldFree && items.length === 0 && e > 0) { run.push(dd); continue }
     flush()
@@ -555,7 +567,9 @@ function withProposals(rows, props, tasks) {
   var out = []
   for (var r = 0; r < rows.length; r++) {
     out.push(rows[r])
-    var t = rows[r].kind === "task" ? rows[r].task
+    // A copy on the board of what a card would move (Page.boardRows) is
+    // not the box: the card's row stays under the box itself.
+    var t = rows[r].kind === "task" ? (rows[r].task.ghost ? null : rows[r].task)
       : rows[r].kind === "deadline" ? taskOfAnchor(tasks, rows[r].deadline.id) : null
     var mine = t && t.key ? byKey[t.key] : null
     if (!mine) continue

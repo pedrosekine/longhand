@@ -368,6 +368,7 @@ var actions = [
   { id: "dashWeek", group: "dash", places: ["dash", "strip"], does: "The week: a band a day", keys: ["W"] },
   { id: "dashBoard", group: "dash", places: ["dash", "strip"], does: "The board: a column a day", keys: ["B"] },
   { id: "dashOrder", group: "dash", places: ["dash", "strip"], does: "The next view: the week, the board, by course", keys: ["O"] },
+  { id: "dashRail", group: "dash", places: ["dash", "margin"], does: "On the board, beside a pane: show or hide what has no day (also from a card of today's chat)", keys: ["U"] },
   { id: "stripPrev", group: "dash", places: ["strip"], does: "The chip before (its course shown at once, until Space keeps one)", keys: ["Left"] },
   { id: "stripNext", group: "dash", places: ["strip"], does: "The chip after", keys: ["Right"] },
   { id: "stripAdd", group: "dash", places: ["strip"], does: "Keep this course, so the next Space adds another (again: take it out)", keys: ["Space"] },

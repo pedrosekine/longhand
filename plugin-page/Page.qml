@@ -3104,6 +3104,82 @@ Item {
     for (var i = 0; i < root.proposals.length; i++) if (root.proposals[i].id === c.id) return root.proposals[i]
     return null
   }
+
+  // What a day's card would do, on the board before it is done (2026-12-02,
+  // the ÖH afternoon: twenty boxes with no day, accepted one by one from
+  // the chat, each landing in Today out of sight until it did). While the
+  // keys are on a card, or the mouse is, the board shows each box of that
+  // answer that would get a day as a dashed copy where it would stand —
+  // the card's own lit, the others faint; on "accept all", all lit. Accept,
+  // and the copy is the box: nothing moves.
+  property string dayCardHoverId: ""    // a card of the day's chat under the mouse
+  property bool dayCardHoverAll: false  // its answer's "accept all" under the mouse
+  function hoverDayCard(id, all, on) {
+    if (on) { root.dayCardHoverId = id; root.dayCardHoverAll = !!all }
+    else if (root.dayCardHoverId === id && root.dayCardHoverAll === !!all) { root.dayCardHoverId = ""; root.dayCardHoverAll = false }
+  }
+  // Every box an open card of the day's chat would give a day, by its key:
+  // marked where the box is now ("◇ do today"), the card or not in view.
+  readonly property var dayCardDays: {
+    var out = {}, cards = root.dayOpenCards
+    for (var i = 0; i < cards.length; i++) {
+      var c = cards[i]
+      if (c.kind === "do-date" && !c.told && c.key && c.date) out[c.key] = String(c.date).slice(0, 10)
+    }
+    return out
+  }
+  readonly property var boardPreview: {
+    if (!root.dashOpen || root.dashOrder !== "board" || !root.dayShown) return null
+    // The mouse's card first, while it is open; else the keys'.
+    var id = "", all = false
+    if (root.dayCardHoverId !== "" && root.dayCardLive({ id: root.dayCardHoverId })) {
+      id = root.dayCardHoverId; all = root.dayCardHoverAll
+    } else if (root.dayCardFocus >= 0 && dayPane.dayFieldRef.activeFocus && root.dayOpenCards[root.dayCardFocus])
+      id = root.dayOpenCards[root.dayCardFocus].id
+    if (id === "") return null
+    var cards = root.dayTurnCards(id), ghosts = {}, lit = "", n = 0
+    for (var i = 0; i < cards.length; i++) {
+      var c = cards[i]
+      if (c.kind !== "do-date" || !c.key || !c.date) continue
+      var on = all || c.id === id
+      ghosts[c.key] = { date: String(c.date).slice(0, 10), lit: on }
+      if (c.id === id) lit = c.key
+      n++
+    }
+    return n === 0 ? null : { ghosts: ghosts, lit: lit, all: all, id: id }
+  }
+  // The rows the board draws: the dashboard's, and while a card is shown
+  // on it, each box it would move once more, as a copy on its new day. The
+  // copy follows its box in the list, so it stands among the day's boxes
+  // where the box will (Next.js keeps ties in the order written).
+  readonly property var boardRows: {
+    var pv = root.boardPreview
+    if (!pv) return root.taskRows
+    var tasks = []
+    for (var i = 0; i < root.tasks.length; i++) {
+      var t = root.tasks[i]
+      tasks.push(t)
+      var g = pv.ghosts[t.key]
+      if (!g || t.done || t.cancelled || String(t.when || "").slice(0, 10) === g.date) continue
+      tasks.push(Object.assign({}, t, { when: g.date, anchor: 0, ghost: g.lit ? "lit" : "on" }))
+    }
+    return Next.rows({ deadlines: dl.items, tasks: tasks, projects: root.projects, raised: root.raised,
+                       proposals: root.proposals, showShelf: root.showShelf, showGrading: root.showGrading,
+                       lens: root.dashLens, query: root.dashQuery, order: root.dashOrder,
+                       folds: root.dashFolds, weekStart: root.firstDow, now: new Date(root.dashNow) })
+  }
+
+  // The board's column of what has no day (Not planned, Later) gives its
+  // room to the days while a pane stands beside it; U, or its tab at the
+  // board's edge, brings it back there (2026-12-02), and it stays so.
+  property bool railBeside: false
+  function toggleRail() {
+    root.railBeside = !root.railBeside
+    root.savePageState()
+    root.used("dash", root.railBeside ? "rail-beside" : "rail-away")
+    root.showHint(root.railBeside ? "what has no day: shown beside the pane · " + root.keyName("dashRail") + " hides it"
+                                  : "what has no day: hidden beside the pane · " + root.keyName("dashRail") + " shows it")
+  }
   function dayCardState(c, at) {
     var live = root.dayCardLive(c)
     if (live) return live.told ? "done by itself" : "open"
@@ -3446,6 +3522,7 @@ Item {
         if (Sc.hit(event, "marginAccept")) { root.settleDayCard(root.dayCardFocus, "accept"); return true }
         if (Sc.hit(event, "marginDecline")) { root.settleDayCard(root.dayCardFocus, "decline"); return true }
         if (Sc.hit(event, "undo") && root.undoLastCard()) return true
+        if (Sc.hit(event, "dashRail") && root.dashOpen && root.dashOrder === "board") { root.toggleRail(); return true }
         if (Sc.hit(event, "marginBack")) { root.dayCardFocus = -1; return true }
         root.dayCardFocus = -1
       }
@@ -4394,6 +4471,7 @@ Item {
   function savePageState() {
     zoomFile.setText(JSON.stringify({ zoom: root.zoom, dashSeen: root.dashSeenId, chatSeen: root.chatSeen,
                                       dashLens: root.dashLens, dashOrder: root.dashOrder, dashFolds: root.dashFolds, dashViews: 1,
+                                      railBeside: root.railBeside ? true : undefined,
                                       welcome: root.welcome ? true : undefined }) + "\n")
   }
 
@@ -10618,6 +10696,7 @@ Item {
     if (Sc.hit(e, "dashWeek")) { root.setOrder("week"); return true }
     if (Sc.hit(e, "dashBoard")) { root.setOrder("board"); return true }
     if (Sc.hit(e, "dashOrder")) { root.cycleOrder(); return true }
+    if (Sc.hit(e, "dashRail") && root.dashOrder === "board") { root.toggleRail(); return true }
     if (Sc.hit(e, "dayPrev")) { root.stepDay(-1); return true }
     if (Sc.hit(e, "dayNext")) { root.stepDay(1); return true }
     if (root.weekKey(e)) return true
@@ -13517,6 +13596,7 @@ Item {
         var known = st.dashViews === 1 ? root.dashOrders.concat(["date", "ask"]) : root.dashOrders
         if (known.indexOf(st.dashOrder) >= 0) root.dashOrder = st.dashOrder
         if (st.welcome === true) root.welcome = true     // never put out by a read: only by typing
+        root.railBeside = st.railBeside === true
         // A month gone by takes its band's fold with it.
         if (st.dashFolds && typeof st.dashFolds === "object") {
           var folds = {}, month = "m" + Qt.formatDate(new Date(), "yyyy-MM")

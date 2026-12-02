@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls as QC
+import QtQuick.Shapes
 import qs.Commons
 import "Say.js" as Say
 
@@ -20,25 +21,45 @@ Item {
   readonly property var pal: page.palette
   clip: true
 
+  // Drawn from `page.boardRows`: the dashboard's rows, and while a card of
+  // the day's chat is shown on the board, the copies of what it would move
+  // (Page.boardPreview). A row's `i` is its place in `page.taskRows`, which
+  // the keys move along; a copy has none (-1).
   readonly property var groups: {
-    var out = [], cur = null, rows = page.taskRows
+    var out = [], cur = null, rows = page.boardRows, own = rows === page.taskRows, at = {}
+    if (!own) for (var j = 0; j < page.taskRows.length; j++) at[page.rowKey(page.taskRows[j])] = j
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i]
       if (r.kind === "band") { cur = { band: r, items: [] }; out.push(cur); continue }
-      if (cur && (r.kind === "task" || r.kind === "deadline" || r.kind === "proposal" || r.kind === "question" || r.kind === "told"))
-        cur.items.push({ row: r, i: i })
+      if (cur && (r.kind === "task" || r.kind === "deadline" || r.kind === "proposal" || r.kind === "question" || r.kind === "told")) {
+        var ghost = r.kind === "task" && !!r.task.ghost
+        var k = own ? i : ghost ? -1 : at[page.rowKey(r)]
+        cur.items.push({ row: r, i: k === undefined ? -1 : k })
+      }
     }
     return out
   }
   readonly property var days: groups.filter(function (g) { return String(g.band.id).charAt(0) === "d" })
-  readonly property var rail: dash.boardRail ? groups.filter(function (g) { return g.band.id === "none" || g.band.id === "later" }) : []
+  readonly property var railAll: groups.filter(function (g) { return g.band.id === "none" || g.band.id === "later" })
+  readonly property var rail: dash.boardRail ? railAll : []
   readonly property bool emptyBoard: page.taskRows.length === 0 || page.tasksError !== ""
 
   readonly property int gap: page.sp(10)
   readonly property bool hasRail: rail.length > 0
   readonly property int railW: hasRail ? Math.min(page.sp(220), Math.round(width * 0.25)) : 0
-  // Rail column + 1px divider + the two Row spacings around the divider.
-  readonly property int railSpace: hasRail ? railW + 1 + 2 * gap : 0
+  // Beside a pane, the rail folded to a tab at the board's edge, there to
+  // be opened (2026-12-02: the boxes a card of the chat talked about were
+  // out of sight, with no way to see them but to close the chat).
+  function boxes(items) { return items.filter(function (x) { return x.row.kind === "task" || x.row.kind === "deadline" }) }
+  readonly property int railCount: railAll.reduce(function (n, g) { return n + boxes(g.items).length }, 0)
+  readonly property int railNamed: railAll.reduce(function (n, g) {
+    return n + g.items.filter(function (x) { var l = board.line(x.row); return !!l && !!page.dayCardDays[l.key] }).length
+  }, 0)
+  readonly property bool hasTab: !hasRail && dash.paneBeside && railCount > 0
+  readonly property int tabW: page.sp(22)
+  // Rail column + 1px divider + the two Row spacings around the divider;
+  // or the tab and its spacing.
+  readonly property int railSpace: hasRail ? railW + 1 + 2 * gap : hasTab ? tabW + gap : 0
   readonly property int availW: Math.max(0, width - railSpace)
   readonly property int minCol: page.sp(150)
   readonly property int edge: page.sp(28)        // room for "4 →" when days wait past it
@@ -54,11 +75,23 @@ Item {
   // The first day shown: the day the keys are on stays in view.
   readonly property int focusDay: {
     for (var d = 0; d < days.length; d++)
-      for (var k = 0; k < days[d].items.length; k++) if (days[d].items[k].i === page.taskFocus) return d
+      for (var k = 0; k < days[d].items.length; k++) if (days[d].items[k].i >= 0 && days[d].items[k].i === page.taskFocus) return d
     return -1
   }
   property int first: 0
   onFocusDayChanged: if (focusDay >= 0) first = Math.max(0, Math.min(focusDay, Math.max(first, focusDay - nCols + 1)))
+  // The day a card of the chat would move its box to stays in view too.
+  readonly property int ghostDay: {
+    var pv = page.boardPreview
+    if (!pv || !pv.ghosts[pv.lit]) return -1
+    for (var d = 0; d < days.length; d++)
+      for (var k = 0; k < days[d].items.length; k++) {
+        var r = days[d].items[k].row
+        if (r.kind === "task" && r.task.ghost && r.task.key === pv.lit) return d
+      }
+    return -1
+  }
+  onGhostDayChanged: if (ghostDay >= 0) first = Math.max(0, Math.min(ghostDay, Math.max(first, ghostDay - nCols + 1)))
   onNColsChanged: first = Math.max(0, Math.min(first, Math.max(0, days.length - nCols)))
 
   // Find a rendered card by its row index (for Shift+F10 / Menu).
@@ -138,21 +171,31 @@ Item {
     // The task talked about beside the board, while the keys are elsewhere.
     readonly property bool talked: page.talkOpen && !!lineOf && !!lineOf.key
       && (page.talkTask === lineOf.key || page.talkThread === "task:" + lineOf.key || page.talkThread === lineOf.key)
+    // A copy: where a card of the day's chat would put this box ("lit", the
+    // card the keys or the mouse are on; "on", another of its answer).
+    readonly property string ghost: kind === "task" && row.task.ghost ? row.task.ghost : ""
+    // The box itself, while its card is the one shown (the card's own row,
+    // "◇ do today", stands under it).
+    readonly property bool previewed: ghost === "" && !!page.boardPreview
+      && (!!lineOf && page.boardPreview.lit === lineOf.key || asks && !!row.item && row.item.id === page.boardPreview.id)
     readonly property bool shut: board.done(row)
     readonly property bool dropped: board.cancelled(row)
     readonly property bool isLate: board.late(row)
     readonly property bool hasMeta: !shut && (asks
       ? (kind === "question" && !!(row.item && row.item.recommended)) || (!!(row.item && row.item.why))
-      : (courseText !== "" || pills.length > 0 || chatCards > 0))
+      : (courseText !== "" || pills.length > 0 || chatCards > 0 || ghost !== ""))
 
     width: parent ? parent.width : 0
     height: cardCol.implicitHeight + page.sp(12)
     radius: Style.cornerRadius
-    color: sel ? Style.selectedFill
-      : cardArea.containsMouse && page.handOn || talked ? Style.hoverFill
+    opacity: ghost === "on" ? 0.45 : 1
+    color: ghost === "lit" ? Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.1))
+      : ghost !== "" ? "transparent"
+      : sel ? Style.selectedFill
+      : cardArea.containsMouse && page.handOn || talked || previewed ? Style.hoverFill
       : asks ? Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.06))
       : "transparent"
-    border.width: 1
+    border.width: ghost !== "" ? 0 : 1
     border.color: sel ? "transparent"
       : asks ? Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.4))
       : Qt.tint(page.background, Qt.rgba(page.faint.r, page.faint.g, page.faint.b, shut ? 0.2 : 0.35))
@@ -163,21 +206,46 @@ Item {
         Qt.callLater(function () { if (b && f && c) b.revealIn(f, c) })
       }
     }
+    // The copy the card shows, and the box it moves, scrolled into view.
+    function reveal() {
+      if (!hostFlick) return
+      var b = board, f = hostFlick, c = card
+      Qt.callLater(function () { if (b && f && c) b.revealIn(f, c) })
+    }
+    onGhostChanged: if (ghost === "lit") reveal()
+    onPreviewedChanged: if (previewed) reveal()
+    Component.onCompleted: if (ghost === "lit" || previewed) reveal()
+
+    // The copy's edge: dashed, as what is not yet so.
+    Shape {
+      visible: card.ghost !== ""
+      anchors.fill: parent
+      preferredRendererType: Shape.CurveRenderer
+      ShapePath {
+        strokeColor: card.ghost === "lit" ? page.accent : page.dim
+        strokeWidth: 1
+        strokeStyle: ShapePath.DashLine
+        dashPattern: [3, 3]
+        fillColor: "transparent"
+        PathRectangle { x: 0.5; y: 0.5; width: card.width - 1; height: card.height - 1; radius: card.radius }
+      }
+    }
 
     // Left accent/chat bar: focused card, open task space, unread reply, or
-    // existing conversation.
+    // existing conversation; the box a card of the chat is about.
     Rectangle {
-      visible: card.sel || card.talked || card.chatState !== ""
+      visible: card.ghost === "" && (card.sel || card.talked || card.previewed || card.chatState !== "")
       width: page.sp(2)
       height: parent.height - page.sp(2)
       y: page.sp(1)
       radius: 1
-      color: card.sel || card.chatState === "unread" || card.chatState === "thinking" ? page.accent : page.dim
+      color: card.sel || card.previewed || card.chatState === "unread" || card.chatState === "thinking" ? page.accent : page.dim
     }
 
     MouseArea {
       id: cardArea
       anchors.fill: parent
+      enabled: card.ghost === ""
       hoverEnabled: true
       acceptedButtons: Qt.LeftButton | Qt.RightButton
       cursorShape: Qt.PointingHandCursor
@@ -266,6 +334,7 @@ Item {
             id: boxArea
             anchors.fill: parent
             anchors.margins: -page.sp(4)
+            enabled: card.ghost === ""
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: { dash.dashKeysRef.forceActiveFocus(); dash.pointAt(card.index); page.tickFocused() }
@@ -336,6 +405,15 @@ Item {
           }
         }
         Text {
+          visible: card.ghost !== ""
+          text: "◇ if accepted"
+          textFormat: Text.PlainText
+          color: page.accent
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.caption)
+        }
+        Text {
           visible: !card.asks && card.chatCards > 0
           text: "◇ " + (card.chatCards === 1 ? "a card" : card.chatCards + " cards")
           textFormat: Text.PlainText
@@ -383,6 +461,48 @@ Item {
     anchors.fill: parent
     spacing: board.gap
 
+    // Beside a pane, the rail folded: a tab at the edge says how much has
+    // no day (and how much of it a card of the chat is about), and opens it.
+    Item {
+      id: railTab
+      visible: board.hasTab
+      width: board.tabW
+      height: parent.height
+      Rectangle {
+        anchors.fill: parent
+        radius: Style.cornerRadius
+        color: tabArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+        border.width: 1
+        border.color: Qt.tint(page.background, Qt.rgba(page.faint.r, page.faint.g, page.faint.b, 0.35))
+      }
+      Text {
+        // Read upwards, as a spine.
+        anchors.centerIn: parent
+        rotation: -90
+        textFormat: Text.StyledText
+        text: "NOT PLANNED  " + board.railCount
+          + (board.railNamed > 0 ? "  <font color=\"" + page.accent + "\">◇ " + board.railNamed + "</font>" : "")
+          + "  ›"
+        color: tabArea.containsMouse && page.handOn ? page.accent : page.dim
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.caption)
+        font.letterSpacing: 0.8
+      }
+      MouseArea {
+        id: tabArea
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: page.toggleRail()
+        Tip {
+          host: page
+          shown: parent.containsMouse
+          text: page.tip("What has no day" + (board.railNamed > 0 ? ", " + board.railNamed + " of it in today's chat" : "") + ": show it beside the pane", "dashRail")
+        }
+      }
+    }
+
     // The rail: what has no day, and what is past the week, scrolled within.
     Flickable {
       id: railFlick
@@ -401,10 +521,13 @@ Item {
         width: parent.width
         spacing: page.sp(10)
         bottomPadding: page.sp(8)
+        // A column a group, kept across saves (only its cards are drawn
+        // again), so it keeps where it was scrolled.
         Repeater {
-          model: board.rail
+          model: board.rail.length
           Column {
-            required property var modelData
+            required property int index
+            readonly property var modelData: board.rail[index] || { band: { text: "" }, items: [] }
             width: parent.width
             spacing: page.sp(5)
             Row {
@@ -420,12 +543,31 @@ Item {
                 font.letterSpacing: 0.8
               }
               Text {
-                text: String(modelData.items.length)
+                text: String(board.boxes(modelData.items).length)
                 textFormat: Text.PlainText
                 color: page.faint
                 font.family: page.fontFamily
                 font.styleName: page.fontStyle
                 font.pixelSize: page.fs(Style.font.caption)
+              }
+              // Beside a pane, where it was asked for: fold it back.
+              Text {
+                visible: index === 0 && dash.paneBeside
+                text: "‹ hide"
+                textFormat: Text.PlainText
+                color: hideArea.containsMouse && page.handOn ? page.accent : page.faint
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.caption)
+                MouseArea {
+                  id: hideArea
+                  anchors.fill: parent
+                  anchors.margins: -page.sp(4)
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: page.toggleRail()
+                  Tip { host: page; shown: parent.containsMouse; text: page.tip("Give its room back to the days", "dashRail") }
+                }
               }
             }
             Repeater { model: modelData.items; Card { hostFlick: railFlick } }
@@ -468,12 +610,16 @@ Item {
       }
     }
 
+    // A column a day shown, kept across saves: only its cards are drawn
+    // again. (Made anew at every change until 2026-12-02, each column's
+    // scroll bar drew a line down it for a moment, and lost its place.)
     Repeater {
-      model: board.days.slice(board.first, board.first + board.nCols)
+      model: Math.min(board.nCols, Math.max(0, board.days.length - board.first))
       Item {
         id: dayCol
-        required property var modelData
-        readonly property int open: modelData.items.filter(function (x) { return (x.row.kind === "task" || x.row.kind === "deadline") && !board.done(x.row) }).length
+        required property int index
+        readonly property var modelData: board.days[board.first + index] || { band: { ms: 0, today: false }, items: [] }
+        readonly property int open: modelData.items.filter(function (x) { return (x.row.kind === "task" && !x.row.task.ghost || x.row.kind === "deadline") && !board.done(x.row) }).length
         width: board.colW
         height: parent.height
 

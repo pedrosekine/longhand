@@ -190,6 +190,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | The week: a band a day | `w` | in the dashboard, on the dashboard's course strip |
 | The board: a column a day | `b` | in the dashboard, on the dashboard's course strip |
 | The next view: the week, the board, by course | `o` | in the dashboard, on the dashboard's course strip |
+| On the board, beside a pane: show or hide what has no day (also from a card of today's chat) | `u` | in the dashboard, in the margin |
 | The chip before (its course shown at once, until Space keeps one) | `←` | on the dashboard's course strip |
 | The chip after | `→` | on the dashboard's course strip |
 | Keep this course, so the next Space adds another (again: take it out) | `Space` | on the dashboard's course strip |

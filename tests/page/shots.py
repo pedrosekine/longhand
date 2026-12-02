@@ -359,6 +359,39 @@ def scenes(m, p, out, which):
         p.call("talkKey", 0x01000000, 0)
         p.call("setOrder", "week")
         p.call("dash")
+    if which == "bulk":
+        # 2026-12-02: boxes with no day, asked for today from the day's chat;
+        # on the board beside it, what each card would do before it does.
+        party = ["Cantine - Pedro", "When is the staff party happening?", "Invite Jägermeister Lady again - Greta",
+                 "Voluntary secret santa (10 euros max) - Ninar", "Alcoholic and non-alcoholic punch - Artan",
+                 "Beer - Artan", "Karaoke (preferably Christmas Songs) - Yuliia", "Beerpong table - Yoshua"]
+        (p.daily / f"{m.TODAY}.md").write_text(m.header(m.TODAY) + "# Christmas Party #oeh\n"
+                                                + "".join(f"- [ ] {t}\n" for t in party))
+        p.open_fresh()
+        p.wait(lambda: party[-1] in p.call("text"), 8)
+        if p.call("dayShown") != "true":
+            p.call("seal")
+        p.wait(lambda: p.call("dayShown") == "true", 8)
+        (p.stub / "day-reply.json").write_text(json.dumps([
+            {"kind": "do-date", "key_of": t, "date": m.TODAY_ISO, "why": "ÖH afternoon, as you asked"} for t in party]))
+        p.call("dayType", "PROPOSE the ÖH tasks for today")
+        p.call("dayKey", 0x01000004, 0)
+        p.wait(lambda: len(json.loads(p.call("dayOpenCardKinds"))) == len(party), 15)
+        (p.stub / "day-reply.json").unlink()
+        p.call("dash")
+        p.call("setOrder", "board")
+        p.call("dayFieldFocus")
+        for _ in range(len(party) - 5):
+            p.call("dayKey", 0x01000013, 0)     # ↑ onto the cards, up to Beer
+        time.sleep(1)
+        shot("bulk-0")
+        p.call("dayKey", 0x55, 0)               # U: what has no day, beside
+        shot("bulk-1")
+        p.call("dayKey", 0x01000004, 0)         # Enter: accept
+        shot("bulk-2")
+        p.call("dayKey", 0x55, 0)
+        p.call("setOrder", "week")
+        p.call("dash")
     if which in ("all", "note"):
         p.open_fresh()
         p.call("cursorLine", 2)
@@ -744,7 +777,7 @@ def scenes(m, p, out, which):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("out", type=pathlib.Path)
-    ap.add_argument("--scene", default="all", choices=["all", "dashboard", "note", "prose", "day", "keys", "settings", "chat", "project", "acronyms", "answers", "reach", "calm", "stop", "checkin", "one", "answer", "mention", "width", "card"])
+    ap.add_argument("--scene", default="all", choices=["all", "dashboard", "note", "prose", "day", "keys", "settings", "chat", "project", "acronyms", "answers", "reach", "calm", "stop", "checkin", "one", "answer", "mention", "width", "card", "bulk"])
     ap.add_argument("--order", default="ask", choices=["ask", "course", "date"])
     ap.add_argument("--root", type=pathlib.Path, default=HERE.parent.parent)
     ap.add_argument("--env", action="append", default=[])

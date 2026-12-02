@@ -952,6 +952,17 @@ ShellRoot {
       return JSON.stringify({ cols: page.weekColumns(), first: b.first, shown: b.nCols, days: b.days.length,
                               rail: b.rail.length, order: page.dashOrder })
     }
+    // The board as drawn (2026-12-02): each day's cards, a copy of what a
+    // card of the day's chat would move marked "~lit " or "~on "; the rail,
+    // or its tab beside a pane.
+    function boardDrawn(): string {
+      var b = page.dashItem.weekBoardRef
+      function said(x) { return (x.row.kind === "task" && x.row.task.ghost ? "~" + x.row.task.ghost + " " : "") + b.title(x.row) }
+      return JSON.stringify({ rail: b.hasRail, tab: b.hasTab, named: b.railNamed,
+                              days: b.days.map(function (d) { return d.items.map(said) }),
+                              railItems: [].concat.apply([], b.rail.map(function (g) { return g.items.map(said) })) })
+    }
+    function dayFieldFocus(): void { page.dayFieldItem().forceActiveFocus() }
     function dashOpen(): bool { return page.dashOpen }
     function dashFocused(): bool { return page.dashItem.dashKeysRef.activeFocus }
     function dashFocus(i: int): void { page.taskFocus = i }
