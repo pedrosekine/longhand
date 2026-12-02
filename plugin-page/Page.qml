@@ -4077,10 +4077,20 @@ Item {
     if (root.taskFocusKey !== "") {
       for (var i = 0; i < rows.length; i++) {
         if (root.rowKey(rows[i]) !== root.taskFocusKey) continue
-        // A row just closed from here sinks below the open ones: the
+        // A row just closed from here moves to where done things go: the
         // cursor stays where it was, on the next thing to do, rather than
-        // following it down (ticking down a list is tick, tick, tick).
-        if (root.justClosed === root.taskFocusKey && root.rowClosed(rows[i]) && i > root.taskFocus) break
+        // following it (ticking down a list is tick, tick, tick). On the
+        // board a box with no day, done from the rail, goes up into Today,
+        // earlier in the list than the rail (2026-12-02: the cursor followed
+        // it there, a column away): so not by where it went, but by the
+        // row that came after it (closedNext).
+        if (root.justClosed === root.taskFocusKey && root.rowClosed(rows[i]) && i !== root.taskFocus) {
+          var after = -1
+          for (var n = 0; root.closedNext !== "" && n < rows.length; n++)
+            if (root.rowKey(rows[n]) === root.closedNext) { after = n; break }
+          if (after >= 0) { root.justClosed = ""; root.taskFocus = after; root.taskFocusKey = root.closedNext; return }
+          if (i > root.taskFocus) break
+        }
         if (i !== root.taskFocus) root.taskFocus = i
         return
       }
@@ -8209,6 +8219,22 @@ Item {
   }
 
   property string justClosed: ""   // the row key of what was just ticked or dropped from here
+  property string closedNext: ""   // …and of the open row after it then, where the cursor goes
+  // A row ticked or dropped from here (`key`): the cursor goes on to the
+  // open row after it, or the one before it when it was the last, and not
+  // with it to where done things go.
+  function closeFromHere(key) {
+    root.justClosed = key
+    root.closedNext = ""
+    var rows = root.taskRows
+    if (root.rowKey(rows[root.taskFocus]) !== key) return
+    var next = function (k) {
+      var r = rows[k]
+      return root.rowActs(r) && r.kind !== "band" && !r.nested && !root.rowClosed(r) && root.rowKey(r) !== "" ? root.rowKey(r) : ""
+    }
+    for (var a = root.taskFocus + 1; a < rows.length && !root.closedNext; a++) root.closedNext = next(a)
+    for (var b = root.taskFocus - 1; b >= 0 && !root.closedNext; b--) root.closedNext = next(b)
+  }
   function taskKey(date, words) { return date + "|" + String(words).replace(/\s+/g, " ").trim() }
 
   // The tick, felt (2026-10-17, after Todoist): the row is done on screen
@@ -10365,7 +10391,7 @@ Item {
     // Dropped already (it stays until tomorrow): Del again does nothing,
     // and says how it comes back.
     if (t.cancelled) { root.showHint("dropped already · " + root.keyName("dashDone") + " or " + root.keyName("dashUndo") + " brings it back"); return }
-    root.justClosed = root.rowKey({ kind: "task", task: t })
+    root.closeFromHere(root.rowKey({ kind: "task", task: t }))
     root.rememberUndo({ drop: t, say: "dropping “" + Say.taskTitle(t) + "”" })
     root.editTask(t, "drop", "")
     root.showHint("dropped “" + Say.taskTitle(t) + "” · " + root.keyName("dashUndo") + " brings it back")
@@ -10376,7 +10402,7 @@ Item {
     if (d.status === "cancelled") { root.showHint("cancelled already · " + root.keyName("dashUndo") + " brings it back"); return }
     var t = root.lineTaskOf(d)
     var say = "cancelling “" + d.title + "”"
-    root.justClosed = "d" + d.id
+    root.closeFromHere("d" + d.id)
     if (t) {
       root.rememberUndo({ drop: t, say: say })
       root.editTask(t, "drop", "")
@@ -11032,7 +11058,7 @@ Item {
         // rebuild the list mid-tick. Kept for Ctrl+Z at once, so a Ctrl+Z
         // meanwhile takes back this tick, not the one before it.
         root.markTicked(root.rowKey(row))
-        root.justClosed = root.rowKey(row)
+        root.closeFromHere(root.rowKey(row))
         var p = Object.assign({}, root.tickPending)
         p[d.id] = true
         root.tickPending = p
@@ -11226,7 +11252,7 @@ Item {
       return
     }
     root.markTicked(key)
-    root.justClosed = key
+    root.closeFromHere(key)
     root.rememberUndo({ tick: t, say: "ticking “" + Say.taskTitle(t) + "”" })
     root.editTask(t, "done", "")
     root.used("tick")

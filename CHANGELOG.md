@@ -45,6 +45,10 @@ it opens after an update; a release's notes on GitHub are its section here.
   another task. `↓` from the task goes onto it, `Space` accepts and `Del`
   declines, as before; with the mouse, its accept and decline show when
   you point at it.
+- Ticking or dropping a task leaves the cursor where it was, on the next
+  task, wherever the done one goes. On the board, a task with no day done
+  from "Not planned" moved into Today and the cursor went with it, a column
+  away.
 - Nothing runs under a scroll bar any more: cards, rows and highlights
   stop short of it, on the board, in the chats, the sidebar, the
   switcher, the lists in Settings, a task's card and a paper's find and

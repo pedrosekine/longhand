@@ -2773,6 +2773,24 @@ def checks() -> int:
         check(p.call("dashKey", KEY_Z, CTRL) == "true", "Ctrl+Z takes a drop back")
         check(p.wait(lambda: "- [ ] loose thought\n" in p.call("text")), "…with no mark left on the line")
         check(p.wait(lambda: "took back" in p.call("hint")), f"…and says so ({p.call('hint')!r})")
+        # On the board (2026-12-02): a box with no day, ticked in the rail,
+        # goes done into Today, earlier in the list than the rail. The
+        # cursor stays in the rail, on the box that came after it (it
+        # followed the done one into Today, a column away).
+        p.call("setOrder", "board")
+        def after_loose():
+            rows = json.loads(p.call("dashRows"))
+            at = next((n for n, r in enumerate(rows) if r.get("text") == "loose thought"), -1)
+            return next((r["text"] for r in rows[at + 1:] if r["kind"] == "task" and not r["done"] and not r["cancelled"]), "") if at >= 0 else ""
+        p.wait(lambda: after_loose() != "")
+        nxt = after_loose()
+        row("loose thought", lambda r: not r["done"])
+        check(p.call("dashKey", 0x20, 0) == "true" and p.wait(lambda: "- [x] loose thought" in p.call("text"))
+              and p.wait(lambda: row_now("loose thought").get("done") is True and p.call("focusedDashRow") == f"task/{nxt}"),
+              f"on the board, a box with no day ticked: the cursor goes on to the next one ({nxt!r}), not with it into Today ({p.call('focusedDashRow')})")
+        check(p.call("dashKey", KEY_Z, CTRL) == "true" and p.wait(lambda: "- [ ] loose thought\n" in p.call("text")),
+              "…and Ctrl+Z takes the tick back")
+        p.call("setOrder", "ask")
         # Esc backs out one step: the search first, then the dashboard.
         p.call("dashQuerySet", "loose")
         p.wait(lambda: json.loads(p.call("strip"))["query"] == "loose")
