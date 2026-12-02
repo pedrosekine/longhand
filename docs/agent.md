@@ -458,6 +458,16 @@ Syncthing had set aside (`thesis.sync-conflict-….md`) was a second
 project on the dashboard and was read to the agent as a knowledge file;
 such a copy is nobody's file now (`projects.files`, `read_tree`).
 
+On the Mac's model (claude-code/sonnet#high, run the same day): the day
+prompt 3ce1eefd5e passed 15/17 and 14/17, talk 2/2 twice; the prompt it
+replaces, c442b768e7, passed day 14/17 and talk 1/2, and the unchanged
+margin and plan prompts missed cases too (3/4, 3–5/5). Each run missed
+different cases: the gate's all-or-nothing cannot be met on this model by
+any of the prompts. Claude Code on macOS keeps its sign-in in the login
+keychain, which an SSH shell cannot read ("Not logged in"): the cases run
+there as a one-off launchd job in the logged-in session (`launchctl
+bootstrap gui/$(id -u) …`).
+
 **The day's chat of 2026-11-19.** Read back with the student, one morning
 of their own use. "Change my late tasks for today" was refused twice — a
 do-date could go only on a box with no day, so a late one could not be
