@@ -725,9 +725,11 @@ A model named `codex/<model>` (e.g. `"codex/gpt-6.2-sol#high"`) runs through
 the Codex CLI (`codex exec`) on your own ChatGPT sign-in, in a Codex folder
 of Longhand's own (`~/.local/state/longhand/codex`, or `"codexHome"`), so
 your own Codex's AGENTS.md, memories, plugins, hooks and skills never reach
-it. Sign in there once:
+it. Sign in there once (Codex will not sign in to a folder that does not
+exist yet, so make it first):
 
 ```bash
+mkdir -p ~/.local/state/longhand/codex
 CODEX_HOME=~/.local/state/longhand/codex codex login
 ```
 
