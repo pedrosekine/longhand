@@ -74,18 +74,25 @@ def slug(words: str) -> str:
 NUMBER_RE = re.compile(r"(?<![\w.,/:\-–])#?\d+(?![\w/\-–])(?![.:,]\d)")
 
 
-def series_stem(title: str) -> str:
-    """What a task's words are without their number, or "" when they have
-    none: "Reflective Research Diary 3" → "reflective research diary".
-    Only a number standing alone counts (a date, "ch. 4-5" or "A0" is part
-    of the words), and only one: two numbers name no series."""
+def series_name(title: str) -> str:
+    """What a task's words are without their number, as written, or ""
+    when they have none: "Reflective Research Diary 3" → "Reflective
+    Research Diary". Only a number standing alone counts (a date,
+    "ch. 4-5" or "A0" is part of the words), and only one: two numbers
+    name no series. What the card and the agent call the series."""
     words = re.sub(r"\s+", " ", str(title or "")).strip()
     found = NUMBER_RE.findall(words)
     if len(found) != 1 or re.search(r"\d\s*[-–/:.]\s*\d", words):
         return ""
     stem = re.sub(r"\s[:,.\-–](?=\s|$)", "", NUMBER_RE.sub(" ", words))
-    stem = re.sub(r"\s+", " ", stem).strip(" -–:,.#").lower()
+    stem = re.sub(r"\s+", " ", stem).strip(" -–:,.#")
     return stem if len(re.sub(r"[^\w]", "", stem)) >= 3 else ""
+
+
+def series_stem(title: str) -> str:
+    """The same in small letters, what tells one series from another:
+    "Reflective research diary 4" is one of "Reflective Research Diary"."""
+    return series_name(title).lower()
 
 
 def series_key(project: str, title: str) -> str:

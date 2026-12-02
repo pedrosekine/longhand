@@ -25,11 +25,19 @@ import "Say.js" as Say
 // the task, into its note (the person's words live only in markdown); Tab
 // or C goes into the chat, Shift+Tab back; Esc leaves, from anywhere in it. A click
 // outside leaves too. `page` is the page.
+//
+// A document of its shelf, opened, turns the card into that file
+// (2026-12-02, the student: "it looks like a task when it should look like
+// a file"): its name where the task's words were, a way back to the task
+// under it, its words drawn by the note's own editor, read-only (the
+// theme's headings, lists, code and links; words selected and copied as in
+// a note), and its versions at the right where the task's fields were.
 Item {
   id: card
   required property Item page
   property alias keysRef: keysCatch
   property alias fieldRef: field
+  property alias titleRef: title
   readonly property var t: page.cardTask
   readonly property var now: new Date(page.dashNow)
   readonly property bool shut: !!t && (!!t.done || !!t.cancelled || !!page.doneNow[page.rowKey({ kind: "task", task: t })])
@@ -87,16 +95,17 @@ Item {
     if (!t) return []
     var seen = {}
     var own = card.linksIn([t.text || ""].concat(card.details), t.date, "", seen)
-    var docs = (card.shelf.task || []).map(function (d) { return { kind: "doc", doc: d, say: d.title } })
-    var shared = (card.shelf.series || []).map(function (d) { return { kind: "doc", doc: d, say: d.title } })
+    // The documents together, the series' after the task's own (2026-12-02:
+    // the series' one stood among its tasks, and read as one of them).
+    var docs = (card.shelf.task || []).concat(card.shelf.series || []).map(function (d) { return { kind: "doc", doc: d, say: d.title } })
+    var shared = []
     var others = card.series ? card.series.others || [] : []
     for (var i = 0; i < others.length; i++) shared = shared.concat(card.linksIn(others[i].links || [], others[i].date, others[i].title, seen))
     var earlier = others.slice(0, 5).map(function (o) { return { kind: "task", title: o.title, date: o.date, line: o.line, done: o.done || o.cancelled, say: o.title } })
     var out = []
-    if (own.length > 0) out.push({ head: "Links", items: own })
     if (docs.length > 0) out.push({ head: "Documents", items: docs })
-    if (shared.length > 0 || earlier.length > 0)
-      out.push({ head: "Every “" + (card.series ? card.series.name : card.shelf.name) + "”", items: shared.concat(earlier) })
+    if (own.length > 0) out.push({ head: "Links", items: own })
+    if (shared.length > 0 || earlier.length > 0) out.push({ head: "Every “" + card.seriesName + "”", items: shared.concat(earlier) })
     return out
   }
   readonly property var items: {
@@ -134,10 +143,62 @@ Item {
     for (var i = 0; i < card.doc.versions.length; i++) if (card.doc.versions[i].n === card.doc.n) return card.doc.versions[i]
     return null
   }
-  readonly property bool docNow: !!card.doc && card.doc.versions.length > 0 && card.doc.n === card.doc.versions[card.doc.versions.length - 1].n
+  readonly property int docNewest: card.doc && card.doc.versions.length > 0 ? card.doc.versions[card.doc.versions.length - 1].n : 0
+  readonly property bool docNow: !!card.doc && card.doc.n === card.docNewest
+  readonly property var docVersions: card.doc ? card.doc.versions.slice().reverse() : []
+  // The shelf's own word on it: the task's or the series', changed by hand since.
+  readonly property var docEntry: {
+    if (!card.doc) return null
+    var all = (card.shelf.task || []).concat(card.shelf.series || [])
+    for (var i = 0; i < all.length; i++) if (all[i].rel === card.doc.rel) return all[i]
+    return null
+  }
+  readonly property string seriesName: card.series && card.series.name ? card.series.name : card.shelf.name || ""
+  // Its words, drawn by the note's editor (docLoader), and whether the
+  // keys are in them (a click there: a cursor, a selection).
+  readonly property Item docEd: docLoader.item
+  readonly property bool docKeys: !!card.docEd && card.docEd.hasFocus
+  function showDoc() {
+    var ed = card.docEd
+    if (!ed || !card.doc) return
+    ed.load(String(card.doc.text).replace(/\n+$/, ""))
+    ed.setCursor(0, false)
+    docFlick.contentY = 0
+  }
+  onDocChanged: card.showDoc()
+  // The words selected in it onto the clipboard, or (none, or `whole`) all
+  // of it, as markdown: "some", "all", or "" with no document.
+  function copyDoc(whole) {
+    var ed = card.docEd
+    if (!ed || !card.doc) return ""
+    var span = whole ? null : ed.selectedSpan()
+    ed.copyText(span ? ed.text.slice(span.a, span.b) : String(card.doc.text))
+    return span ? "some" : "all"
+  }
   function scrollDoc(dir, whole) {
     var step = whole ? Math.round(docFlick.height * 0.85) : page.sp(60)
     docFlick.contentY = Math.max(0, Math.min(Math.max(0, docFlick.contentHeight - docFlick.height), docFlick.contentY + dir * step))
+  }
+  // A sheet of paper, small: what marks a document, as a box marks a task.
+  component DocMark: Item {
+    property real size: 12
+    property color ink: "gray"
+    width: Math.round(size * 0.78)
+    height: Math.round(size)
+    Rectangle { anchors.fill: parent; radius: Math.max(1, Math.round(parent.height * 0.12)); color: "transparent"; border.width: 1; border.color: parent.ink }
+    Repeater {
+      model: [0.3, 0.5, 0.7]
+      Rectangle {
+        required property real modelData
+        required property int index
+        x: Math.round(parent.width * 0.26)
+        y: Math.round(parent.height * modelData)
+        width: Math.round(parent.width * (index === 2 ? 0.3 : 0.48))
+        height: 1
+        color: parent.ink
+        opacity: 0.8
+      }
+    }
   }
   function sayWhen(at) {
     var d = new Date(String(at))
@@ -179,7 +240,7 @@ Item {
     radius: page.overlayRadius
     color: page.background
     border.width: 1
-    border.color: keysCatch.activeFocus || field.activeFocus ? page.accent : page.faint
+    border.color: keysCatch.activeFocus || field.activeFocus || card.docKeys ? page.accent : page.faint
 
     Item {
       id: keysCatch
@@ -203,8 +264,16 @@ Item {
       width: win.width - win.pad * 2
       height: Math.max(title.y + title.implicitHeight, box.y + box.height) + page.sp(4) + crumb.implicitHeight
 
+      DocMark {
+        visible: !!card.doc
+        size: Math.round(page.fs(Style.font.title) * 0.95)
+        x: Math.round((box.width - width) / 2)
+        y: Math.max(2, Math.round((page.fs(Style.font.title) * 1.3 - height) / 2))
+        ink: page.accent
+      }
       Rectangle {
         id: box
+        visible: !card.doc
         readonly property int size: Math.max(page.sp(13), Math.round(page.fs(Style.font.title) * 0.72))
         width: size
         height: size
@@ -244,14 +313,16 @@ Item {
         wrapMode: Text.WordWrap
         maximumLineCount: 3
         elide: Text.ElideRight
-        text: card.t ? Say.taskTitle(card.t) : page.talkData && page.talkData.title ? page.talkData.title : "…"
-        font.strikeout: card.shut
-        color: card.shut ? page.dim : card.late ? page.urgent : page.foreground
+        readonly property string task: card.t ? Say.taskTitle(card.t) : page.talkData && page.talkData.title ? page.talkData.title : "…"
+        text: card.doc ? card.doc.title : task
+        font.strikeout: card.shut && !card.doc
+        color: card.doc ? page.foreground : card.shut ? page.dim : card.late ? page.urgent : page.foreground
         font.family: page.fontFamily
         font.styleName: page.fontStyle
         font.pixelSize: page.fs(Style.font.title)
         MouseArea {
           anchors.fill: parent
+          enabled: !card.doc
           cursorShape: Qt.IBeamCursor
           onDoubleClicked: if (card.t) { keysCatch.forceActiveFocus(); page.startDashRename(card.t) }
         }
@@ -280,6 +351,7 @@ Item {
         x: title.x
         y: (card.editKind === "rename" ? box.y + box.height : title.y + title.implicitHeight) + page.sp(4)
         width: head.width - x
+        visible: !card.doc
         textFormat: Text.PlainText
         elide: Text.ElideRight
         text: {
@@ -294,6 +366,52 @@ Item {
         font.family: page.fontFamily
         font.styleName: page.fontStyle
         font.pixelSize: page.fs(Style.font.caption)
+      }
+
+      // A document's: the way back to its task, and whose it is.
+      Row {
+        visible: !!card.doc
+        x: crumb.x
+        y: crumb.y
+        width: crumb.width
+        spacing: 0
+        Text {
+          id: backSays
+          width: Math.min(implicitWidth, Math.round(parent.width * 0.5))
+          elide: Text.ElideRight
+          textFormat: Text.PlainText
+          text: "‹ " + title.task
+          color: backArea.containsMouse && page.handOn ? page.accent : page.dim
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.caption)
+          MouseArea {
+            id: backArea
+            anchors.fill: parent
+            anchors.margins: -page.sp(4)
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: page.closeCardDoc()
+            Tip { host: card.page; shown: parent.containsMouse; text: page.tip("Back to the task", "marginBack") }
+          }
+        }
+        Text {
+          width: parent.width - backSays.width
+          elide: Text.ElideRight
+          textFormat: Text.PlainText
+          text: {
+            if (!card.doc) return ""
+            var e = card.docEntry
+            var parts = ["", "the agent’s, to read"]
+            if (e && e.scope === "series" && card.seriesName !== "") parts.push("for every “" + card.seriesName + "”")
+            if (e && e.hand && card.docNow) parts.push("changed by hand since")
+            return parts.join("  ·  ")
+          }
+          color: page.faint
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.caption)
+        }
       }
     }
 
@@ -446,6 +564,7 @@ Item {
 
       Column {
         id: fieldsCol
+        visible: !card.doc
         width: side.width
         Repeater {
           model: card.rows
@@ -514,7 +633,7 @@ Item {
         id: fieldSays
         readonly property var parsed: (card.editKind === "when" || card.editKind === "due") && field.text.trim() !== ""
           ? Dates.read(field.text.trim(), new Date()) : null
-        visible: card.editKind === "when" || card.editKind === "due"
+        visible: (card.editKind === "when" || card.editKind === "due") && !card.doc
         x: page.sp(10)
         y: fieldsCol.y + fieldsCol.height + page.sp(8)
         width: side.width - x
@@ -533,6 +652,7 @@ Item {
     // Under the fields: its links, its documents, its series.
     Flickable {
       id: shelfFlick
+      visible: !card.doc
       acceptedButtons: Qt.NoButton
       QC.ScrollBar.vertical: ScrollMark { page: card.page }
       TouchScroll { flickable: shelfFlick }
@@ -585,11 +705,20 @@ Item {
                 x: page.sp(10)
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
-                text: !shelfRow.it ? "" : shelfRow.it.kind === "doc" ? "◇" : shelfRow.it.kind === "link" ? "↗" : shelfRow.it.done ? "✓" : "□"
-                color: shelfRow.it && shelfRow.it.kind === "doc" ? page.accent : page.dim
+                text: !shelfRow.it || shelfRow.it.kind === "doc" ? "" : shelfRow.it.kind === "link" ? "↗" : shelfRow.it.done ? "✓" : "□"
+                width: Math.max(implicitWidth, docMark.width)
+                color: page.dim
                 font.family: page.fontFamily
                 font.styleName: page.fontStyle
                 font.pixelSize: page.fs(Style.font.caption)
+              }
+              DocMark {
+                id: docMark
+                visible: !!shelfRow.it && shelfRow.it.kind === "doc"
+                x: glyph.x
+                anchors.verticalCenter: parent.verticalCenter
+                size: Math.round(page.fs(Style.font.bodySmall) * 1.05)
+                ink: page.accent
               }
               Text {
                 id: meta
@@ -597,15 +726,15 @@ Item {
                 anchors.rightMargin: page.sp(8)
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
-                text: !shelfRow.it ? "" : shelfRow.it.kind === "doc" ? (shelfRow.it.doc.n > 1 ? "v" + shelfRow.it.doc.n : "")
-                  : shelfRow.on ? page.keyName("cardAct") : ""
+                text: !shelfRow.it ? "" : shelfRow.on ? page.keyName("cardAct")
+                  : shelfRow.it.kind === "doc" ? (shelfRow.it.doc.scope === "series" ? "every one" : "") : ""
                 color: page.faint
                 font.family: page.fontFamily
                 font.styleName: page.fontStyle
                 font.pixelSize: page.fs(Style.font.caption)
               }
               Text {
-                x: glyph.x + glyph.implicitWidth + page.sp(8)
+                x: glyph.x + glyph.width + page.sp(8)
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - x - meta.implicitWidth - page.sp(14)
                 elide: Text.ElideRight
@@ -627,7 +756,8 @@ Item {
                   host: card.page
                   shown: parent.containsMouse && !!shelfRow.it && (shelfRow.it.kind !== "task")
                   text: !shelfRow.it ? "" : shelfRow.it.kind === "doc"
-                    ? "Made by the agent in this card" + (shelfRow.it.doc.scope === "series" ? ", for every task of the series" : "") + " · version " + shelfRow.it.doc.n
+                    ? "A document the agent made in this card" + (shelfRow.it.doc.scope === "series" ? ", for every “" + card.seriesName + "”" : "")
+                      + (shelfRow.it.doc.n > 1 ? " · version " + shelfRow.it.doc.n : "")
                     : shelfRow.it.from ? "Linked under “" + shelfRow.it.from + "”" : "Linked in your note"
                 }
               }
@@ -702,7 +832,11 @@ Item {
       }
     }
 
-    // A document, read in the card: as it is, or as a version had it.
+    // A document, read in the card: as it is, or as a version had it. Its
+    // words are the note's editor's, read-only: the theme's own headings,
+    // lists, code and links, and words that can be selected and copied
+    // (2026-12-02; a Text of Qt's markdown before, in neither the theme
+    // nor the hand).
     Rectangle {
       id: docView
       visible: !!card.doc
@@ -713,66 +847,313 @@ Item {
       z: 3
       color: page.background
       MouseArea { anchors.fill: parent; onClicked: win.takeKeys(); onWheel: function (wheel) { wheel.accepted = false } }
-      Text {
-        id: docTitle
-        width: parent.width
-        elide: Text.ElideRight
-        textFormat: Text.PlainText
-        text: card.doc ? "◇ " + card.doc.title + "    version " + card.doc.n + " of " + (card.doc.versions.length > 0 ? card.doc.versions[card.doc.versions.length - 1].n : card.doc.n) : ""
-        color: page.foreground
-        font.family: page.fontFamily
-        font.styleName: page.fontStyle
-        font.pixelSize: page.fs(Style.font.bodySmall)
-      }
-      Text {
-        id: docSays
-        y: docTitle.implicitHeight + page.sp(3)
-        width: parent.width
-        wrapMode: Text.WordWrap
-        maximumLineCount: 2
-        elide: Text.ElideRight
-        textFormat: Text.PlainText
-        text: {
-          var v = card.docVersion
-          if (!v) return ""
-          var parts = [card.sayWhen(v.at), v.who === "you" ? "you" : "the agent"]
-          if (v.why !== "") parts.push("“" + v.why + "”")
-          if (v.n > 1) parts.push("+" + v.added + " −" + v.removed + " lines")
-          return (card.docNow ? "" : "An earlier version  ·  ") + parts.filter(function (x) { return x !== "" }).join("  ·  ")
+      // An earlier version says so, over its words.
+      Rectangle {
+        id: docOld
+        visible: !!card.doc && !card.docNow
+        width: parent.width - page.sp(14)
+        height: visible ? oldSays.implicitHeight + page.sp(12) : 0
+        radius: Style.cornerRadius
+        color: Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.12)
+        Text {
+          id: oldSays
+          x: page.sp(10)
+          anchors.verticalCenter: parent.verticalCenter
+          width: parent.width - x * 2
+          elide: Text.ElideRight
+          textFormat: Text.PlainText
+          text: card.doc ? "Version " + card.doc.n + " of " + card.docNewest + ", as it was  ·  " + page.keyName("cardDocRestore") + " brings it back as a new version"
+                           + "  ·  " + page.keyName("cardDocNewer") + " the one after" : ""
+          color: page.accent
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.caption)
         }
-        color: card.docNow ? page.faint : page.accent
-        font.family: page.fontFamily
-        font.styleName: page.fontStyle
-        font.pixelSize: page.fs(Style.font.caption)
       }
-      Rectangle { id: docRule; y: docSays.y + docSays.implicitHeight + page.sp(8); width: parent.width; height: 1; color: page.faint; opacity: 0.45 }
       Flickable {
         id: docFlick
         acceptedButtons: Qt.NoButton
         QC.ScrollBar.vertical: ScrollMark { page: card.page }
         TouchScroll { flickable: docFlick }
-        y: docRule.y + page.sp(10)
+        y: docOld.height + (docOld.visible ? page.sp(10) : 0)
         width: parent.width
         height: parent.height - y
         contentWidth: width
-        contentHeight: docText.implicitHeight + page.sp(12)
+        contentHeight: (docLoader.item ? docLoader.item.height : 0) + page.sp(28)
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        Text {
-          id: docText
-          width: docFlick.width - page.sp(14)
-          wrapMode: Text.WordWrap
-          textFormat: Text.MarkdownText
-          // Its headings two steps smaller: a document's first heading drew
-          // at twice the card's own title, and shouted over it.
-          text: card.doc ? String(card.doc.text).replace(/^(#{1,4}) /gm, "$1## ") : ""
-          color: card.docNow ? page.foreground : page.dim
-          linkColor: page.accent
-          font.family: page.fontFamily
-          font.styleName: page.fontStyle
-          font.pixelSize: page.fs(Style.font.bodySmall)
-          onTextChanged: docFlick.contentY = 0
+        function keep(r) {
+          if (r.y < contentY) contentY = Math.max(0, r.y - page.sp(8))
+          else if (r.y + r.height > contentY + height) contentY = Math.min(Math.max(0, contentHeight - height), r.y + r.height - height + page.sp(8))
         }
+        Loader {
+          id: docLoader
+          active: !!card.doc
+          width: docFlick.width - page.sp(14)
+          onLoaded: card.showDoc()
+          sourceComponent: NoteEditor {
+            id: docEd
+            width: docLoader.width
+            height: implicitHeight
+            readOnly: true
+            cues: false
+            viewport: docFlick
+            viewTop: docFlick.contentY
+            viewBottom: docFlick.contentY + docFlick.height
+            pixelRatio: Math.max(1, Screen.devicePixelRatio || 1)
+            resolveImage: page.resolveImage
+            resolveVersion: page.vaultIndexVersion
+            imageSize: page.imageSize
+            sizeUnknown: page.sizeUnknown
+            sizesVersion: page.imageSizesVersion
+            linkColor: page.palette.blueText
+            linkKnown: page.linkKnown
+            handOn: page.handOn
+            fontFamily: page.fontFamily
+            fontStyle: page.fontStyle
+            codeFamily: page.codeFamily
+            // The chat's size: the card's own reading size, a step under the note's.
+            textSize: page.chatSize
+            leading: page.leading
+            foreground: page.foreground
+            background: page.background
+            dim: page.dim
+            faint: page.faint
+            selectionColor: page.palette.selection
+            cornerRadius: Style.cornerRadius
+            accent: page.accent
+            urgent: page.urgent
+            headingColors: page.palette.headings
+            boxColor: page.palette.dim
+            checkColor: page.palette.greenText
+            bulletColor: page.accent
+            quoteColor: page.palette.faint
+            privateColor: page.magenta
+            codeColor: page.palette.dim
+            tabStop: 4 * page.sp(8)
+            onCursorRectChanged: if (hasFocus) docFlick.keep(cursorRect)
+            // A link in it: a web address beside the card, a note in the
+            // card's place (Page.cardOpenItem, as a link under the task).
+            onLinkActivated: function (i, l) { page.cardOpenItem({ kind: "link", link: l, date: "" }) }
+            onMenuAsked: function (x, y) { page.cardDocMenu(docEd, x, y) }
+            // The mouse's menu on its words, while open, has its keys first
+            // (Esc closes it, and lets the selection under it be).
+            firstKey: function (e) {
+              if (page.editMenuKey(e)) return true
+              page.keysSeen(e)
+              return false
+            }
+            // The keys while the cursor is in its words: the page's own
+            // first, Esc back to the task; moving and selecting (arrows,
+            // anything with Ctrl or Shift) stay the words', but Ctrl+C with
+            // nothing selected, which copies the whole; the document's
+            // letters (versions, R) answer here too. Del and Backspace do
+            // nothing in words: off the shelf is asked from beside them.
+            keyFilter: function (e) {
+              if (page.anywhereKey(e)) return true
+              var mods = e.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier)
+              var nav = [Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Home, Qt.Key_End, Qt.Key_PageUp, Qt.Key_PageDown].indexOf(e.key) >= 0
+              if (page.docCopyKey(e) && !docEd.hasSelection()) { page.copyCardDoc(true); return true }
+              if (nav || mods) return false
+              if (e.key === Qt.Key_Delete || e.key === Qt.Key_Backspace) return true
+              return page.cardDocKey(e)
+            }
+          }
+        }
+      }
+    }
+
+    // A document's side: its versions, the newest first, each with when,
+    // whose, and the words that asked for it; under them what can be done
+    // with it, and where the file is.
+    Item {
+      id: docSide
+      visible: !!card.doc
+      x: side.x
+      y: side.y
+      width: side.width
+      height: side.height
+      Text {
+        id: versionsLabel
+        x: page.sp(10)
+        textFormat: Text.PlainText
+        text: card.docVersions.length > 1 ? "Versions" : "Made"
+        color: page.faint
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.caption)
+      }
+      Flickable {
+        id: versionsFlick
+        acceptedButtons: Qt.NoButton
+        QC.ScrollBar.vertical: ScrollMark { page: card.page }
+        TouchScroll { flickable: versionsFlick }
+        y: versionsLabel.implicitHeight + page.sp(6)
+        width: docSide.width
+        height: Math.min(versionsCol.implicitHeight, Math.max(0, docSide.height - y - docActs.height - docWhere.height - page.sp(28)))
+        contentWidth: width
+        contentHeight: versionsCol.implicitHeight
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        Column {
+          id: versionsCol
+          width: versionsFlick.width
+          Repeater {
+            model: card.docVersions
+            Rectangle {
+              id: vRow
+              required property var modelData
+              readonly property bool on: !!card.doc && modelData.n === card.doc.n
+              readonly property bool many: card.docVersions.length > 1
+              width: versionsCol.width
+              height: vWhen.implicitHeight + (vWhy.visible ? vWhy.implicitHeight + page.sp(2) : 0) + page.sp(12)
+              radius: Style.cornerRadius
+              color: on && many ? Style.selectedFill : vArea.containsMouse && page.handOn && many ? Style.hoverFill : "transparent"
+              onOnChanged: if (on) {
+                if (y < versionsFlick.contentY) versionsFlick.contentY = y
+                else if (y + height > versionsFlick.contentY + versionsFlick.height) versionsFlick.contentY = y + height - versionsFlick.height
+              }
+              Rectangle { visible: vRow.on && vRow.many; width: page.sp(2); height: parent.height; color: page.accent }
+              Text {
+                id: vNum
+                visible: vRow.many
+                x: page.sp(10)
+                y: page.sp(6)
+                width: visible ? page.sp(20) : 0
+                textFormat: Text.PlainText
+                text: vRow.modelData.n
+                color: vRow.on ? page.accent : page.faint
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.bodySmall)
+              }
+              Text {
+                id: vWhen
+                x: page.sp(10) + vNum.width
+                y: page.sp(6)
+                width: parent.width - x - vDiff.implicitWidth - page.sp(14)
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                text: card.sayWhen(vRow.modelData.at) + "  ·  " + (vRow.modelData.who === "you" ? "you, by hand" : "the agent")
+                color: vRow.on || !vRow.many ? page.foreground : page.dim
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.bodySmall)
+              }
+              Text {
+                id: vDiff
+                visible: vRow.modelData.n > 1
+                anchors.right: parent.right
+                anchors.rightMargin: page.sp(8)
+                anchors.baseline: vWhen.baseline
+                textFormat: Text.PlainText
+                text: "+" + vRow.modelData.added + " −" + vRow.modelData.removed
+                color: page.faint
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.caption)
+              }
+              Text {
+                id: vWhy
+                visible: String(vRow.modelData.why || "") !== ""
+                x: vWhen.x
+                y: vWhen.y + vWhen.implicitHeight + page.sp(2)
+                width: parent.width - x - page.sp(8)
+                wrapMode: Text.WordWrap
+                maximumLineCount: 3
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                text: "“" + String(vRow.modelData.why || "") + "”"
+                color: page.faint
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.caption)
+              }
+              MouseArea {
+                id: vArea
+                anchors.fill: parent
+                enabled: vRow.many
+                hoverEnabled: true
+                cursorShape: vRow.many ? Qt.PointingHandCursor : Qt.ArrowCursor
+                onClicked: { keysCatch.forceActiveFocus(); if (!vRow.on) page.openCardDoc(card.doc.rel, vRow.modelData.n === card.docNewest ? 0 : vRow.modelData.n) }
+              }
+            }
+          }
+        }
+      }
+      // What can be done with it: a click, or the key beside it.
+      Column {
+        id: docActs
+        y: versionsFlick.y + versionsFlick.height + page.sp(16)
+        width: docSide.width
+        Repeater {
+          model: !card.doc ? [] : [
+            { say: "Copy it whole", act: "cardDocCopy", go: "copy" },
+            card.docNow ? null : { say: "Back to this version", act: "cardDocRestore", go: "restore" },
+            { say: "Take it off the shelf", act: "cardDocRemove", go: "remove" }
+          ].filter(function (a) { return a })
+          Rectangle {
+            id: actRow
+            required property var modelData
+            width: docActs.width
+            height: side.rowH
+            radius: Style.cornerRadius
+            color: actArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+            Text {
+              x: page.sp(10)
+              anchors.verticalCenter: parent.verticalCenter
+              width: parent.width - x - actKey.implicitWidth - page.sp(16)
+              elide: Text.ElideRight
+              textFormat: Text.PlainText
+              text: actRow.modelData.say
+              color: actArea.containsMouse && page.handOn ? page.foreground : page.dim
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.bodySmall)
+            }
+            Text {
+              id: actKey
+              anchors.right: parent.right
+              anchors.rightMargin: page.sp(8)
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: page.keyName(actRow.modelData.act)
+              color: page.faint
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.caption)
+            }
+            MouseArea {
+              id: actArea
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: {
+                keysCatch.forceActiveFocus()
+                if (actRow.modelData.go === "copy") page.copyCardDoc(true)
+                else if (actRow.modelData.go === "restore") page.restoreCardDoc()
+                else page.removeCardDoc()
+              }
+            }
+          }
+        }
+      }
+      // Where the file is: a plain one in the vault, under the agent's folder.
+      Text {
+        id: docWhere
+        x: page.sp(10)
+        y: docActs.y + docActs.height + page.sp(12)
+        width: docSide.width - x - page.sp(8)
+        // Broken after a folder, not inside a name.
+        wrapMode: Text.Wrap
+        maximumLineCount: 5
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+        text: card.doc ? "A file in your vault:\n" + String(card.doc.rel).replace(/\//g, "/\u200b") : ""
+        color: page.faint
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.caption)
       }
     }
 
@@ -830,10 +1211,11 @@ Item {
       textFormat: Text.PlainText
       elide: Text.ElideRight
       text: page.hint !== "" ? page.hint
-        : card.doc ? page.footKeys([[page.keyName("cardDocOlder") + " " + page.keyName("cardDocNewer") + " versions", "cardDocOlder"],
+        : card.doc ? page.footKeys([[page.keyName("cardDocCopy") + " copy", "cardDocCopy"],
+                                    card.docVersions.length > 1 ? [page.keyName("cardDocOlder") + " " + page.keyName("cardDocNewer") + " versions", "cardDocOlder"] : null,
                                     card.docNow ? null : [page.keyName("cardDocRestore") + " back to this version", "cardDocRestore"],
-                                    [page.keyName("cardDocRemove") + " off the shelf", "cardDocRemove"],
-                                    [page.keyName("marginBack") + " the card", ""], [page.keyName("keys") + " keys", "keys"]])
+                                    [page.keyName("cardDocDown") + " " + page.keyName("cardDocUp") + " scroll", "cardDocDown"],
+                                    [page.keyName("marginBack") + " the task", ""], [page.keyName("keys") + " keys", "keys"]])
         : page.footKeys([[page.keyName("cardNext") + " " + page.keyName("cardPrev") + " fields", "cardNext"],
                          [page.keyName("cardAct") + " change", "cardAct"],
                          [page.keyName("dashDone") + " done", "dashDone"],

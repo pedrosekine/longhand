@@ -119,6 +119,8 @@ def card_fixture(m, p):
                 "  - send as PDF, cc Martin\n"
                 "  - [x] Sections 1 and 3\n"
                 "  - [ ] Section 2, once the cohort size is in\n")
+        f.write("\n# Design Studio #studio\n- [x] Reflective Research Diary 2\n- [x] Reflective Research Diary 3\n"
+                f"- [ ] Reflective Research Diary 4 📅 {d0 - dt.timedelta(days=1)}\n")
 
 
 def calm_fixture(m, p):
@@ -317,6 +319,34 @@ def scenes(m, p, out, which):
         p.call("cardKey", 0x01000012, 0)        # ←: the version before
         time.sleep(0.8)
         shot("card-6")
+        p.call("cardKey", 0x01000000, 0)
+        p.call("talkKey", 0x01000000, 0)
+        # A series' template (the student's own, 2026-12-02): on every
+        # diary's card, read as a file, words selected in it.
+        TEMPLATE = ("Name: Ada Example  \nDate: \n\nAim for 300 words. Replace the prompts with your own reflections.\n\n"
+                    "## What has happened\n\nSince the last entry, what did I spend time on? What data, literature, or concepts did I work with, and what came out of it?\n\n"
+                    "## What I have learned\n\nWhat did I learn from the work, reading, or conversations with peers? What changed in how I think about the project or what I can do?\n\n"
+                    "## What I need to focus on until the next supervision\n\n1. [Small, concrete goal]\n2. [Small, concrete goal]\n3. [Optional third goal]\n\n"
+                    "Adapted from `human/Studies/Project Humans in Context/Research Diary - Template.md` lines 4–15.\n")
+        shelflib.write(shelflib.series_folder(p.vault / "agents" / "longhand", "studio", "Reflective Research Diary 4"), "Reflective Research Diary Template",
+                       TEMPLATE, "agent", "can you attach a template to the task card so I don't have to keep on asking you every time?",
+                       dt.datetime.now().isoformat(timespec="seconds"))
+        p.call("dashFocus", row("Reflective Research Diary 4"))
+        p.call("dashKey", 0x01000004, 0)
+        p.wait(lambda: json.loads(p.call("card"))["open"] and any(r.startswith("doc: ") for r in json.loads(p.call("cardShelf"))["rows"]), 8)
+        time.sleep(0.6)
+        held = json.loads(p.call("cardShelf"))
+        at = held["fields"] + [r for r in held["rows"] if not r.startswith("# ")].index("doc: Reflective Research Diary Template")
+        for _ in range(at - json.loads(p.call("card"))["field"]):
+            p.call("cardKey", 0x01000015, 0)
+        shot("card-7")
+        p.call("cardKey", 0x01000004, 0)
+        p.wait(lambda: json.loads(p.call("cardShelf"))["doc"], 6)
+        time.sleep(0.6)
+        shot("card-8")
+        p.call("cardDocSelect", TEMPLATE.index("## What has happened"), TEMPLATE.index("## What I have learned") - 2)
+        time.sleep(0.5)
+        shot("card-9")
         p.call("cardKey", 0x01000000, 0)
         p.call("talkKey", 0x01000000, 0)
         p.call("setOrder", "board")

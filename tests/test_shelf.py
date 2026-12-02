@@ -212,7 +212,7 @@ def runner(tmp: pathlib.Path) -> None:
     agent("chat", "--hash", h, "--message", "MAKE the template for the SERIES", "--date", day, "--card", "k3f9q2")
     told = calls()[-1]
     told = told["stdin"] + told["argv"][-1]
-    check("# This task's card: its documents" in told and "“reflective research diary”" in told and "No document yet." in told,
+    check("# This task's card: its documents" in told and "“Reflective Research Diary”" in told and "No document yet." in told,
           "in a card the agent is told it may make documents, the series named, the shelf as it is")
     check((series / "Diary template.md").read_text().startswith("# Diary\n") and not (tasks / "t-k3f9q2").exists(),
           f"a document for the series is written on the series' shelf ({sorted(p.name for p in tasks.iterdir())})")
@@ -221,9 +221,9 @@ def runner(tmp: pathlib.Path) -> None:
     check(len(made) == 1 and made[0]["title"] == "Diary template" and made[0]["scope"] == "series" and made[0]["n"] == 1 and made[0]["new"]
           and made[0]["rel"] == "agents/longhand/tasks/s-studio-reflective-research-diary/Diary template.md",
           f"the answer says what it made ({made})")
-    check([d["title"] for d in t["shelf"]["series"]] == ["Diary template"] and t["shelf"]["task"] == [] and t["shelf"]["name"] == "reflective research diary",
+    check([d["title"] for d in t["shelf"]["series"]] == ["Diary template"] and t["shelf"]["task"] == [] and t["shelf"]["name"] == "Reflective Research Diary",
           f"the card is told of its shelf ({t['shelf']})")
-    check(t["series"] and t["series"]["name"] == "reflective research diary"
+    check(t["series"] and t["series"]["name"] == "Reflective Research Diary"
           and [(o["title"], o["done"], o["links"]) for o in t["series"]["others"]] == [("Reflective Research Diary 2", True, ["- from [[Diary template 2025]]"])],
           f"…and of its series: the earlier one, done, and the line under it that holds a link ({t['series']})")
 

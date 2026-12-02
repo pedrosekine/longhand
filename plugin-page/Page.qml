@@ -4502,7 +4502,7 @@ Item {
   }
   readonly property string here: sidebar.sidebarKeysRef.activeFocus || sidebar.projectFieldRef.activeFocus || sidebar.filesFilterRef.activeFocus ? "left"
     : margin.marginKeysRef.activeFocus || margin.chatFieldRef.activeFocus || dayPane.dayFieldRef.activeFocus || dayPane.paperKeysRef.activeFocus
-      || taskCard.keysRef.activeFocus || taskCard.fieldRef.activeFocus ? "right"
+      || taskCard.keysRef.activeFocus || taskCard.fieldRef.activeFocus || taskCard.docKeys ? "right"
     : "center"
   // Where the keys were when a pane ("left", "right") or a view of the
   // middle ("dash", "keys", "settings") opened.
@@ -9644,9 +9644,29 @@ Item {
     root.shelfAct("remove")
     root.used("card", "doc-remove")
   }
+  // Its words onto the clipboard, as markdown: the ones selected in it, or
+  // (none selected, or `whole`) all of them (2026-12-02: nothing of a
+  // document could be selected or copied, and a template is made to be).
+  function docCopyKey(e) { return Sc.hit(e, "cardDocCopy") }
+  function copyCardDoc(whole) {
+    var did = taskCard.copyDoc(!!whole)
+    if (did === "") return
+    root.showHint(did === "all" ? "copied: the whole document, as markdown · paste it into a note" : "copied")
+    root.used("card", did === "all" ? "doc-copy" : "doc-copy-some")
+  }
+  // The mouse's menu on its words.
+  function cardDocMenu(ed, x, y) {
+    root.used("edit-menu", "doc")
+    editMenu.openAt(ed, x, y, [
+      { text: "Copy", key: Sc.show("Ctrl+C"), enabled: ed.hasSelection(), run: function () { root.copyCardDoc(false) } },
+      { text: "Copy the whole document", run: function () { root.copyCardDoc(true) } },
+      { text: "Select more", key: Sc.show("Ctrl+A"), run: function () { ed.editAct(Qt.Key_A) } }
+    ])
+  }
   function cardDocKey(e) {
     if (Sc.hit(e, "marginBack")) { root.closeCardDoc(); return true }
     if (Sc.hit(e, "keysHere")) { root.toggleKeys(); return true }
+    if (root.docCopyKey(e)) { root.copyCardDoc(false); return true }
     if (Sc.hit(e, "cardDocOlder")) { root.stepCardDoc(-1); return true }
     if (Sc.hit(e, "cardDocNewer")) { root.stepCardDoc(1); return true }
     if (Sc.hit(e, "cardDocRestore")) { root.restoreCardDoc(); return true }

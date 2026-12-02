@@ -345,6 +345,7 @@ var actions = [
   { id: "cardDocNewer", group: "dash", places: ["doc"], does: "The version after", keys: ["Right", "L"] },
   { id: "cardDocRestore", group: "dash", places: ["doc"], does: "Back to the version shown, as a new version (nothing after it is lost)", keys: ["R"] },
   { id: "cardDocRemove", group: "dash", places: ["doc"], does: "Off the shelf (its versions are kept)", keys: ["Del", "Backspace"] },
+  { id: "cardDocCopy", group: "dash", places: ["doc"], does: "Copy the words selected in it, or the whole document (as markdown)", keys: ["Ctrl+C"] },
   { id: "cardDocDown", group: "dash", places: ["doc"], does: "Scroll down", keys: ["Down", "J"] },
   { id: "cardDocUp", group: "dash", places: ["doc"], does: "Scroll up", keys: ["Up", "K"] },
   { id: "dayToCard", group: "dash", places: ["chat"], does: "In today's chat, one task attached: its card, what you wrote sent there", keys: ["Ctrl+Enter"] },

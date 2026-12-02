@@ -2188,10 +2188,9 @@ def shelf_of(cfg: dict, tid: str, project: str, title: str) -> dict:
     documents, its series' (docs/explorations/task-card), and the series'
     name ("" when the task is one of none)."""
     vault, agent = Path(cfg["vault"]), agent_folder(cfg)
-    stem = shelflib.series_stem(title)
     return {"task": shelflib.docs(shelflib.task_folder(agent, tid), vault, "task"),
             "series": shelflib.docs(shelflib.series_folder(agent, project, title), vault, "series"),
-            "name": stem}
+            "name": shelflib.series_name(title)}
 
 
 def shelf_make(cfg: dict, asked: list, tid: str, project: str, title: str, why: str, at: str) -> tuple[list[dict], list[str]]:
@@ -2286,7 +2285,7 @@ def series_of(cfg: dict, task: dict, rows: list[dict] | None = None) -> dict | N
                        "links": [l.strip() for l in under if "[[" in l or "](" in l][:8]})
         if len(others) >= 24:
             break
-    return {"key": key, "name": shelflib.series_stem(task.get("title") or ""), "others": others}
+    return {"key": key, "name": shelflib.series_name(task.get("title") or ""), "others": others}
 
 
 def cmd_chat(cfg: dict, args) -> int:
@@ -2374,7 +2373,7 @@ def cmd_chat(cfg: dict, args) -> int:
     try:
         card_shelf = shelf_of(cfg, box["tid"], card_tag, box.get("title") or "") if card else None
     except (OSError, ValueError):
-        card_shelf = {"task": [], "series": [], "name": shelflib.series_stem(box.get("title") or "")}
+        card_shelf = {"task": [], "series": [], "name": shelflib.series_name(box.get("title") or "")}
     card_parts = shelflib.payload_lines(card_shelf["task"], card_shelf["series"], Path(cfg["vault"]), card_shelf["name"]) \
         if card else []
     if card:

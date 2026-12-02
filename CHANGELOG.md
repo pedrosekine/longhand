@@ -17,6 +17,8 @@ it opens after an update; a release's notes on GitHub are its section here.
   a card's chat the agent can make documents for the task (a template, a
   checklist, a draft): they stay in the agent's folder, show in the card,
   and every version is kept, so `←` `→` look back and `R` goes back.
+  An open document reads as a file, drawn as your notes are: select its
+  words and copy them, or `Ctrl+C` with nothing selected for the whole.
   Tasks that differ only by a number ("Diary 3") share what is made for
   the series.
 - From today's chat to a task's card: with a task attached to what you

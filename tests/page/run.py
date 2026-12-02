@@ -4248,6 +4248,32 @@ def checks() -> int:
               and p.wait(lambda: held()["doc"] and held()["doc"]["n"] == 2 and "- two" in held()["doc"]["text"], 8),
               f"↓ reaches it and Enter reads it in the card, as it is now ({held()['doc']})")
         check(held()["doc"]["versions"] == [1, 2] and not held()["marginShown"], "…its versions known, the conversation out of its way")
+        # The card is that file while it is open (2026-12-02): its name in
+        # the head, its words drawn by the note's editor, read-only, to be
+        # selected and copied; its versions at the side, the newest first.
+        cdoc = lambda: json.loads(p.call("cardDoc"))  # noqa: E731
+        check(p.wait(lambda: cdoc() and cdoc()["text"] == "# Checklist\n\n- one\n- two", 5) and cdoc()["head"] == "Checklist"
+              and cdoc()["kinds"] == ["heading", "blank", "bullet", "bullet"] and cdoc()["readOnly"] and cdoc()["versions"] == [2, 1] and cdoc()["now"],
+              f"an open document is a file: its name in the head, a heading and bullets as a note draws them, its versions beside it ({cdoc()})")
+        check(cdoc()["cardKeys"] and p.call("cardKey", 0x43, CARD_CTRL) == "true"
+              and p.wait(lambda: cdoc()["clip"] == "# Checklist\n\n- one\n- two\n" and "whole document" in cdoc()["hint"], 5),
+              f"Ctrl+C with nothing selected copies the whole of it, as markdown ({cdoc()})")
+        p.call("cardDocSelect", 2, 11)
+        check(p.wait(lambda: cdoc()["selected"] == "Checklist" and cdoc()["keys"], 5) and p.call("cardDocTextKey", 0x43, CARD_CTRL) == "true"
+              and p.wait(lambda: cdoc()["clip"] == "Checklist", 5),
+              f"words selected in it are copied by Ctrl+C, they alone ({cdoc()})")
+        p.call("cardDocCursor", 11)
+        check(p.call("cardDocTextKey", 0x01000003, 0) == "true" and p.call("cardDocTextKey", 0x01000007, 0) == "true"
+              and cdoc()["text"] == "# Checklist\n\n- one\n- two" and held()["doc"]["n"] == 2 and (folder / "Checklist.md").exists(),
+              f"Backspace and Del in its words change nothing, and take nothing off the shelf ({cdoc()})")
+        p.call("cardDocSelect", 2, 11)
+        check(p.wait(lambda: cdoc()["selected"] == "Checklist", 5) and p.call("cardDocTextKey", KEY_ESC, 0) == "true"
+              and p.wait(lambda: cdoc() and cdoc()["selected"] == "" and cdoc()["keys"], 5) and held()["doc"]["n"] == 2,
+              f"Esc with words selected lets go of them, as in a note: the document stays ({p.call('cardDoc')})")
+        check(p.call("cardDocTextKey", KEY_ESC, 0) == "true" and p.wait(lambda: held()["doc"] is None and card()["open"] and card()["keys"], 5),
+              f"Esc with the cursor in its words is back at the task, the keys on its card ({held()['doc']}, {card()['keys']})")
+        check(p.call("cardKey", KEY_RETURN, 0) == "true" and p.wait(lambda: held()["doc"] and held()["doc"]["n"] == 2 and cdoc() and cdoc()["cardKeys"], 8),
+              "…and Enter reads it again")
         check(p.call("cardKey", 0x01000012, 0) == "true" and p.wait(lambda: held()["doc"]["n"] == 1 and "- two" not in held()["doc"]["text"], 8),
               f"← shows the version before ({held()['doc']})")
         check(p.call("cardKey", 0x52, 0) == "true" and p.wait(lambda: held()["doc"]["n"] == 3 and held()["doc"]["versions"] == [1, 2, 3]

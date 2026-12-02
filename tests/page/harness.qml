@@ -917,6 +917,28 @@ ShellRoot {
         doc: d ? { title: d.title, n: d.n, versions: d.versions.map(function (v) { return v.n }), text: d.text } : null,
         picking: page.cardPicking, matches: c.linkMatches.map(function (f) { return f.name || f.file }), marginShown: page.marginItem.opacity > 0 })
     }
+    // A document open in the card: the file it draws (its name in the
+    // head, its words by the note's editor), what is selected in them, the
+    // clipboard, and its versions at the side.
+    function cardDoc(): string {
+      var c = page.taskCardItem, ed = c.docEd
+      if (!ed || !page.cardDoc) return "null"
+      var s = ed.selectedSpan()
+      return JSON.stringify({ head: c.titleRef.text, keys: c.docKeys, cardKeys: c.keysRef.activeFocus, readOnly: ed.readOnly, text: ed.text,
+        kinds: ed.rows.map(function (r) { return r.kind }), selected: s ? ed.text.slice(s.a, s.b) : "", clip: ed.pasteText(),
+        versions: c.docVersions.map(function (v) { return v.n }), now: c.docNow, series: !!c.docEntry && c.docEntry.scope === "series", hint: page.hint })
+    }
+    function cardDocSelect(a: int, b: int): void { page.taskCardItem.docEd.selectSpan(a, b) }
+    function cardDocCursor(at: int): void { page.taskCardItem.docEd.setCursor(at, true) }
+    // A key pressed with the cursor in its words.
+    function cardDocTextKey(key: int, mods: int): bool {
+      var ed = page.taskCardItem.docEd
+      var item = ed ? ed.rowItem(ed.focusedRow) : null
+      if (!item) return false
+      var e = { key: key, modifiers: mods, text: "", isAutoRepeat: false, accepted: false }
+      ed.key(e, item)
+      return e.accepted
+    }
     function dayCardTask(): string { return page.dayCardTask ? Say.taskTitle(page.dayCardTask) : "" }
     function dayToCard(text: string): void { page.dayPaneItem.dayFieldRef.text = text; page.dayKey({ key: Qt.Key_Return, text: "", modifiers: Qt.ControlModifier }) }
     function talkKey(key: int, mods: int): bool { return page.talkKey({ key: key, text: "", modifiers: mods }) }

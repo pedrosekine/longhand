@@ -168,7 +168,8 @@ the agent's folder is today (read only), and every version is kept
   as a version of the student's before the agent writes over it. The same
   words again make no version. Taking a document off the shelf keeps its
   history. In the card: Enter on a document reads it, `←` `→` its
-  versions, `R` back to the one shown, `Del` off the shelf, Esc the card.
+  versions, `R` back to the one shown, `Del` off the shelf, Esc the card
+  (how it is drawn was redone the next day: "The document as a file").
 - **No prompt file changed.** How a document is made is said in the
   card's own payload, so no other chat is told and none can make one: an
   answer outside a card that tries is told "only made in a task's card".
@@ -226,8 +227,8 @@ aside (nothing is lost, the second is not listed).
   (`docs/tasks.md`). `D` says so and where to change it.
 - Project and "takes" are shown, not changed (`m` is not built).
 - The agent's steps (◇) and "what happened".
-- Taking a document out of the shelf into your own notes (a copy, an
-  export): today it is read in the card and in Files.
+- Putting a document into a note of yours in one step (into today's, or
+  under the task): today `Ctrl+C` copies it whole and you paste it.
 - An eval case for making a document (it was tried by hand, above).
 - The card from a task's line in the note: `Ctrl+Enter` there still
   answers in the margin. It needs the card to open over the note (it
@@ -236,6 +237,44 @@ aside (nothing is lost, the second is not listed).
 - The agent saying by itself, in today's chat, that a question belongs in
   a task's card: that changes its prompt, so it goes through the evals.
 - The larger and smaller sizes: one size for now.
+
+## The document as a file (2026-12-02, the student, on his first try)
+
+He asked the agent, in a diary's card, to "attach a template to the task
+card so I don't have to keep on asking you every time", and read what it
+made. Three things were wrong: "it looks like a task when it should look
+like a file", "I cannot select nor copy the text in the file", and "the
+rich editing is not following the theme of the rest of the app". The
+document was a column of Qt's own markdown inside the task's card: the
+task's box and words over it, the task's fields beside it.
+
+- **The card is that file while it is open.** Its name stands where the
+  task's words were, with a sheet for its mark where the box was; under
+  it the way back to the task (a click, or Esc) and whose it is ("the
+  agent's, to read", "for every “Reflective Research Diary”"). The
+  task's fields give their place to its versions, the newest first, each
+  with when, whose, the words that asked for it and the lines it added
+  and took out; a click reads one. Under them, what can be done with it,
+  each with its key (copy it whole, back to this version, off the shelf),
+  and where the file is in the vault.
+- **Its words are drawn by the note's own editor**, read-only
+  (`NoteEditor`, `readOnly`, the way the agent's files are read in the
+  middle): the theme's headings, bullets, numbers, code, links, tables
+  and pictures, at the chat's size. Made only while a document is open.
+- **Selected and copied as in a note.** A drag, a double click, Shift and
+  the arrows, `Ctrl+A`; `Ctrl+C` copies what is selected, and the whole
+  document, as markdown, when nothing is (so a template is one key from
+  the clipboard). The right button has the same in a menu. With the
+  cursor in the words, the arrows move it; Del and Backspace do nothing
+  there (off the shelf is asked from beside the words, or with the keys
+  on the card).
+- **In the card's own list** a document has the sheet for its mark, and
+  the documents stand together under "Documents", the series' after the
+  task's own: the series' template stood among the series' tasks, and
+  read as one of them. A series is named as its tasks are written
+  ("Reflective Research Diary", not in small letters).
+- An earlier version says so in a line over its words, with the key that
+  brings it back. With one version only, the foot does not offer `←` `→`.
 
 ## Files
 

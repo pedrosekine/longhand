@@ -173,6 +173,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | The version after | `→` · `l` | in a document of a task's card |
 | Back to the version shown, as a new version (nothing after it is lost) | `r` | in a document of a task's card |
 | Off the shelf (its versions are kept) | `Del` · `Backspace` | in a document of a task's card |
+| Copy the words selected in it, or the whole document (as markdown) | `Ctrl+C` | in a document of a task's card |
 | Scroll down | `↓` · `j` | in a document of a task's card |
 | Scroll up | `↑` · `k` | in a document of a task's card |
 | In today's chat, one task attached: its card, what you wrote sent there | `Ctrl+Enter` | in the chat's box |
