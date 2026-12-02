@@ -3047,7 +3047,58 @@ Item {
   }
   function undoLastCard() {
     if (root.cardUndoStack.length === 0) return false
-    return root.undoSettledCard(root.cardUndoStack[root.cardUndoStack.length - 1])
+    var last = root.cardUndoStack[root.cardUndoStack.length - 1]
+    // Accepted together, undone together.
+    var g = root.cardUndoGroups[last]
+    if (!g) return root.undoSettledCard(last)
+    var ids = root.cardUndoStack.filter(function (x) { return root.cardUndoGroups[x] === g })
+    for (var i = ids.length - 1; i >= 0; i--) root.undoSettledCard(ids[i])
+    root.showHint("undone: all " + ids.length + " of them")
+    return true
+  }
+  // Every card of one answer still open, at once (2026-12-02: "bring all
+  // of the ÖH tasks … for today" is twenty cards, and a key each was no
+  // bulk change). `id`: any card of the answer. What the agent did by
+  // itself and told is not among them: that is kept or undone one by one.
+  property var cardUndoGroups: ({})     // id -> the stamp of the accept-all it was one of
+  function dayTurnCards(id) {
+    var turns = root.dayTurns
+    for (var t = 0; t < turns.length; t++) {
+      var cards = turns[t].proposals || []
+      if (!cards.some(function (c) { return c.id === id })) continue
+      var out = []
+      for (var c = 0; c < cards.length; c++) {
+        var live = root.dayCardLive(cards[c])
+        if (live && !live.told) out.push(live)
+      }
+      return out
+    }
+    return []
+  }
+  function settleDayCards(id, how) {
+    var cards = root.dayTurnCards(id)
+    if (cards.length === 0) return false
+    var done = [], kept = 0
+    for (var i = 0; i < cards.length; i++) {
+      if (root.settleCard(cards[i], how)) done.push(cards[i].id)
+      else kept++
+    }
+    if (how === "accept" && done.length > 1) {
+      var g = {}, stamp = String(Date.now())
+      for (var k in root.cardUndoGroups) g[k] = root.cardUndoGroups[k]
+      for (var d = 0; d < done.length; d++) g[done[d]] = stamp
+      root.cardUndoGroups = g
+    }
+    root.used("day", "cards-" + how)
+    root.showHint(how === "accept"
+      ? done.length + " accepted" + (kept > 0 ? " · " + kept + " could not be: their boxes are not on the list any more" : "")
+        + " · " + root.keyName("undo") + " takes them all back"
+      : done.length + " declined")
+    Qt.callLater(function () {
+      var n = root.dayOpenCards.length
+      root.dayCardFocus = n === 0 ? -1 : Math.min(root.dayCardFocus, n - 1)
+    })
+    return true
   }
   function dayCardLive(c) {
     for (var i = 0; i < root.proposals.length; i++) if (root.proposals[i].id === c.id) return root.proposals[i]
@@ -3390,6 +3441,8 @@ Item {
         }
         if (Sc.hit(event, "marginUp")) { root.dayCardFocus = Math.max(0, root.dayCardFocus - 1); return true }
         if (Sc.hit(event, "marginDown")) { root.dayCardFocus = root.dayCardFocus >= n - 1 ? -1 : root.dayCardFocus + 1; return true }
+        if (Sc.hit(event, "dayAcceptAll")) { root.settleDayCards(root.dayOpenCards[root.dayCardFocus].id, "accept"); return true }
+        if (Sc.hit(event, "dayDeclineAll")) { root.settleDayCards(root.dayOpenCards[root.dayCardFocus].id, "decline"); return true }
         if (Sc.hit(event, "marginAccept")) { root.settleDayCard(root.dayCardFocus, "accept"); return true }
         if (Sc.hit(event, "marginDecline")) { root.settleDayCard(root.dayCardFocus, "decline"); return true }
         if (Sc.hit(event, "undo") && root.undoLastCard()) return true

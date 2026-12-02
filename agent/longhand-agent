@@ -411,7 +411,9 @@ def read_tree(root: Path | None, suffix: str = ".md") -> list[tuple[str, str]]:
         return []
     out = []
     for p in sorted(root.rglob(f"*{suffix}")):
-        if p.is_file():
+        # A copy the sync set aside is nobody's file: a project's stood
+        # beside it as a second project, read to the agent twice (2026-12-02).
+        if p.is_file() and ".sync-conflict-" not in p.name:
             out.append((p.relative_to(root).as_posix(), p.read_text(errors="replace")))
     return out
 
@@ -2390,7 +2392,7 @@ def cmd_chat(cfg: dict, args) -> int:
     # What it may propose: the day's whole list (one agent, the same cards
     # anywhere), with the boxes and loose deadlines that read like this
     # block named first — what a "tidy the duplicates" asks about.
-    proposable, digest = day_proposable(cfg, today, message)
+    proposable, digest = day_proposable(cfg, today, message, student_words(rec.get("chat")))
     if about:
         near, _ = margin_proposable(cfg, about)
         proposable = dict(proposable, like_this_block=[b["key"] for b in near["open_boxes"]],
@@ -3728,7 +3730,7 @@ def project_list(cfg: dict, now: dt.datetime, events: list[dict] | None = None) 
     folder = Paths(cfg, now.date()).knowledge / "projects"
     out = []
     pages = doclib.load_cache(DOCS_CACHE)
-    for f in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+    for f in projlib.files(folder):
         try:
             text = f.read_text()
         except OSError:
@@ -3804,7 +3806,7 @@ def doc_folders(cfg: dict) -> None:
     (documents.py, 2026-11-19), for everything that files or lists them."""
     folder = Paths(cfg, dt.date.today()).knowledge / "projects"
     rows = []
-    for f in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+    for f in projlib.files(folder):
         try:
             text = f.read_text()
         except OSError:
@@ -3818,7 +3820,7 @@ def course_codes(cfg: dict, today: dt.date) -> list[tuple[str, str, str]]:
     course code; code "" for those that do not."""
     out = []
     folder = Paths(cfg, today).knowledge / "projects"
-    for f in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+    for f in projlib.files(folder):
         try:
             text = f.read_text()
         except OSError:
@@ -5473,19 +5475,40 @@ def downloads_papers(cfg: dict) -> list[dict]:
     return out
 
 
-def day_proposable(cfg: dict, today: dt.date, message: str = "") -> tuple[dict, str]:
+def student_words(turns: list | None) -> list[str]:
+    """What the student said in a chat so far: the words its list of boxes
+    goes by (`day_proposable`)."""
+    return [str(t.get("text") or "") for t in turns or [] if isinstance(t, dict) and t.get("role") == "student"]
+
+
+def day_proposable(cfg: dict, today: dt.date, message: str = "", said: list[str] | None = None) -> tuple[dict, str]:
     """What the day's agent may propose about (docs/agent.md, "The day
     conversation", slice 3): the planner's own inputs — the fortnight, the
     boxes without a day, every open box, the kinds the student allows — and
     a hash of them, so a later message carries them again only when they
     changed. A message about downloads or papers also carries the papers
-    waiting in Downloads (2026-11-19)."""
+    waiting in Downloads (2026-11-19).
+
+    With more open boxes than a list holds (plan.py MAX_BOXES), the ones
+    the student's words name are in it too — this message's and, so the
+    list stays as it was while they go on about them, their earlier ones
+    today (`said`) — and `not_listed` counts the rest by course
+    (2026-12-02: "bring all of the ÖH tasks that have no date for today"
+    was answered "none of those boxes is available to schedule", twice;
+    the list was the forty oldest)."""
     tasks, deadlines, days, cands, boxes, notes, allowed = plan_inputs(cfg, today)
+    every = planlib.open_boxes(tasks, deadlines, today, limit=None)
+    if len(every) > len(boxes):
+        named = planlib.named_boxes(every, projlib.read(Paths(cfg, today).knowledge / "projects"), [message] + list(said or []))
+        boxes = planlib.open_boxes(tasks, deadlines, today, named=named)
     loose = [{"deadline": d["id"], "title": d["title"], "due": d["due"].strftime("%Y-%m-%d %H:%M"),
               "project": d.get("project") or ""} for d in deadlines if not d.get("linked")]
     data = {"fortnight": days, "candidates": cands, "open_boxes": boxes, "deadlines_with_no_line": loose,
             "ticked_lately": [{k: b[k] for k in ("key", "title", "project")} for b in ticked_boxes(cfg)][-30:],
             "you_may": sorted(k for k, v in allowed.items() if v != "never" and k != "file")}
+    rest = planlib.left_out(every, boxes)
+    if rest:
+        data["not_listed"] = rest
     # Filing is not a card: the student asks, local code files (`day_file`).
     # What waits in the inbox is named so a request can point at it; absent,
     # filing is "never" or there is no inbox.
@@ -5524,12 +5547,17 @@ def ledger_proposals(cfg: dict, proposals: list[dict], result: dict, payload_fil
     tasks, deadlines, days, cands, boxes, notes, allowed = plan_inputs(cfg, today, notes=False)
     if shown is not None:
         cands, boxes = shown.get("candidates") or [], shown.get("open_boxes") or []
+    else:
+        # Against every open box, not the ones a list had room for: what
+        # the agent was shown changes with the words; what is open does not.
+        cands = planlib.candidates(tasks, deadlines, today, limit=None)
+        boxes = planlib.open_boxes(tasks, deadlines, today, limit=None)
     lock = planlib.hold(PROPOSALS)
     ledger = planlib.load_ledger(PROPOSALS)
     closed = planlib.store_deadlines(STATE_HOME / "deadlines.tsv", ("done", "cancelled"))
     props, _ = planlib.validate({"proposals": proposals, "questions": []}, cands, days, ledger, today,
                                 boxes, deadlines, allowed, closed, project_tags(cfg), asked=True,
-                                ticked=ticked_boxes(cfg))
+                                ticked=ticked_boxes(cfg), most=planlib.MAX_ASKED if shown is None else None)
     for item in props:
         item.update({"from": frm, "prompt": result.get("prompt", ""), "model": result.get("model", ""),
                      "payload": str(payload_file)})
@@ -5995,7 +6023,7 @@ def cmd_day(cfg: dict, args) -> int:
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     payload_file = paths.payloads / f"{stamp}-day.md"
     day_cfg = dict(cfg, agent=cfg.get("dayAgent", "longhand-day"))
-    proposable, digest = day_proposable(cfg, today, message)
+    proposable, digest = day_proposable(cfg, today, message, student_words(day.get("turns")))
     day["session"] = session_fits(day_cfg, day.get("session", ""))
     # The one conversation's memory (2026-11-18): what was said elsewhere
     # today — the margin, a note's or a paper's chat, the planner, the
@@ -6361,7 +6389,7 @@ def cmd_note(cfg: dict, args) -> int:
     # What it may propose when the student asks (slice 4 of "One
     # conversation": from anywhere), as the day's chat; again only when it
     # changed.
-    proposable, digest = day_proposable(cfg, today, message)
+    proposable, digest = day_proposable(cfg, today, message, student_words(talk["turns"]))
     offer = proposable_parts(proposable, again=bool(talk["session"])) \
         if not talk["session"] or digest != talk.get("proposable") else []
     at = dt.datetime.now().isoformat(timespec="seconds")

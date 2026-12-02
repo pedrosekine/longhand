@@ -91,6 +91,8 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 |---|---|---|
 | Chat about this block (with a sign for the agent: it answers first; else the agent's pane, the block attached) | `Ctrl+Enter` | in the note |
 | The agent's chat (beside a PDF: the paper's) | `Ctrl+Shift+Enter` | everywhere |
+| In the agent's pane, on one of an answer's cards (↑ from the box): accept all the cards of that answer | `Shift+Enter` | in the margin |
+| In the agent's pane, on one of an answer's cards: decline all the cards of that answer | `Shift+Del` | in the margin |
 | In the agent's pane: its last answer was helpful (again: take it back) | `Alt+=` | in the chat's box |
 | In the agent's pane: its last answer was not helpful (again: take it back) | `Alt+-` | in the chat's box |
 | In the agent's pane: the question you asked before (the first time, your last); before the first, the earlier sessions unfold | `Alt+↑` | in the chat's box |

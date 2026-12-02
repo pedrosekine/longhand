@@ -236,6 +236,8 @@ var actions = [
   // since 2026-12-01 (docs/agent.md), a block a chip in it.
   { id: "ask", group: "agent", places: ["note"], does: "Chat about this block (with a sign for the agent: it answers first; else the agent's pane, the block attached)", keys: ["Ctrl+Enter"] },
   { id: "dayChat", group: "agent", places: ["any"], does: "The agent's chat (beside a PDF: the paper's)", keys: ["Ctrl+Shift+Enter"] },
+  { id: "dayAcceptAll", group: "agent", places: ["margin"], does: "In the agent's pane, on one of an answer's cards (↑ from the box): accept all the cards of that answer", keys: ["Shift+Enter"] },
+  { id: "dayDeclineAll", group: "agent", places: ["margin"], does: "In the agent's pane, on one of an answer's cards: decline all the cards of that answer", keys: ["Shift+Del"] },
   { id: "dayHelpful", group: "agent", places: ["chat"], does: "In the agent's pane: its last answer was helpful (again: take it back)", keys: ["Alt+="] },
   { id: "dayNotHelpful", group: "agent", places: ["chat"], does: "In the agent's pane: its last answer was not helpful (again: take it back)", keys: ["Alt+-"] },
   // A long chat (2026-11-22): your own questions one after another, as

@@ -23,6 +23,12 @@ it opens after an update; a release's notes on GitHub are its section here.
   the series.
 - From today's chat to a task's card: with a task attached to what you
   are writing, `Ctrl+Enter` opens its card and sends your words there.
+- Many tasks at once from the chat: "bring all my ÖH tasks to today" now
+  gets a card for each one, also for tasks with no date or priority, and
+  for more than five. `Shift+Enter` on one of the cards accepts them all
+  (`Shift+Del` declines them all), and `Ctrl+Z` takes them all back.
+- A file the sync set aside (`….sync-conflict-….md`) no longer shows as a
+  second project of the same name.
 
 ## v0.4.0 — 2026-12-01
 

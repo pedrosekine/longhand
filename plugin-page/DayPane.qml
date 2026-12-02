@@ -794,6 +794,49 @@ BorderSurface {
             flick: dayFlick
             onLinkActivated: function (link) { page.openCitation(link) }
           }
+          // Many proposed at once (2026-12-02): one word, or one key, for
+          // all of this answer's cards still open.
+          Row {
+            id: allRow
+            readonly property var open: modelData.role === "agent" && (modelData.proposals || []).length > 1
+              ? page.dayTurnCards(modelData.proposals[0].id) : []
+            readonly property bool keysHere: page.dayCardFocus >= 0 && !!page.dayOpenCards[page.dayCardFocus]
+              && open.some(function (c) { return c.id === page.dayOpenCards[page.dayCardFocus].id })
+            visible: open.length > 1
+            topPadding: page.sp(6)
+            bottomPadding: page.sp(2)
+            spacing: page.sp(14)
+            Text {
+              textFormat: Text.PlainText
+              text: allRow.open.length + " changes"
+              color: page.dim
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.bodySmall)
+            }
+            Repeater {
+              model: [{ say: "accept all", how: "accept", act: "dayAcceptAll" }, { say: "decline all", how: "decline", act: "dayDeclineAll" }]
+              Text {
+                id: allWord
+                required property var modelData
+                textFormat: Text.PlainText
+                text: modelData.say + (allRow.keysHere ? "  " + page.keyName(modelData.act) : "")
+                color: allArea.containsMouse && page.handOn ? page.accent : modelData.how === "accept" ? page.foreground : page.dim
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.bodySmall)
+                MouseArea {
+                  id: allArea
+                  anchors.fill: parent
+                  anchors.margins: -page.sp(4)
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: { if (allRow.open.length > 0) page.settleDayCards(allRow.open[0].id, allWord.modelData.how); dayField.forceActiveFocus() }
+                  Tip { host: dayPane.page; shown: parent.containsMouse; text: page.tip(allWord.modelData.how === "accept" ? "Do what every card of this answer says" : "Decline every card of this answer", allWord.modelData.act) }
+                }
+              }
+            }
+          }
           // What it proposed: a card each, the same item as the dashboard's
           // row — structured, not prose: ◇ and its kind, the box and what
           // changes in it, the day as a pill, the reason faint.

@@ -4582,6 +4582,33 @@ def checks() -> int:
               "Alt+= says the day's last answer was helpful, kept on its turn")
         p.call("dayKey", 0x3d, 0x08000000)
         check(p.wait(lambda: "rating" not in json.loads(day_state.read_text())["day"]["turns"][-1]), "…and again takes it back")
+        # Many at once (2026-12-02: "bring all of the ÖH tasks … for
+        # today"): a card each, and one key for all of the answer's — boxes
+        # with no date or priority, which a plan never gives a day.
+        (p.daily / f"{TODAY}.md").write_text(p.note().rstrip("\n") + "\n- [ ] union stall 1\n- [ ] union stall 2\n- [ ] union stall 3\n")
+        p.open_fresh()
+        p.wait(lambda: "union stall 3" in p.call("text"))
+        if p.call("dayShown") != "true":
+            p.call("seal")
+        p.wait(lambda: p.call("dayShown") == "true")
+        (p.stub / "day-reply.json").write_text(json.dumps([
+            {"kind": "do-date", "key_of": f"union stall {i}", "date": TODAY_ISO, "why": "asked for today"} for i in (1, 2, 3)]))
+        p.call("dayType", "PROPOSE the union stalls for today")
+        p.call("dayKey", KEY_RETURN, 0)
+        check(p.wait(lambda: json.loads(p.call("dayOpenCardKinds")) == ["do-date"] * 3, timeout=15),
+              f"asked for three boxes at once, three cards, though none of them has a date or a priority ({p.call('dayCards')})")
+        (p.stub / "day-reply.json").unlink()
+        stalls = lambda: len(re.findall(r"- \[ \] union stall \d ⏳ " + TODAY_ISO, p.note()))  # noqa: E731
+        check(p.call("dayKey", 0x01000013, 0) == "true" and p.call("dayKey", KEY_RETURN, 0x02000000) == "true"
+              and p.wait(lambda: stalls() == 3, timeout=10),
+              f"Shift+Enter on one of them accepts all three: each line has its day, written by the page ({p.note()[-200:]!r})")
+        check(p.wait(lambda: [c["state"] for c in json.loads(p.call("dayCards"))][-3:] == ["accepted"] * 3
+                     and json.loads(p.call("dayOpenCardKinds")) == [])
+              and p.wait(lambda: sum(1 for x in json.loads(ledger_file.read_text())["items"]
+                                     if x["kind"] == "do-date" and x.get("from") == "day" and x["status"] == "accepted") >= 3),
+              f"…the cards say so, and the one ledger ({p.call('dayCards')})")
+        check(p.call("dayKey", 0x5a, 0x04000000) == "true" and p.wait(lambda: stalls() == 0, timeout=10),
+              f"Ctrl+Z takes all three back, as they came ({p.note()[-200:]!r})")
         # What one message can do from anywhere (slice 4 of "One
         # conversation"): a task asked for, a card that writes it into
         # today's note under its course; a box ticked because the student

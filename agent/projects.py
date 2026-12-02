@@ -40,10 +40,18 @@ def stub(name: str, tag: str) -> str:
     return f"# {name}\n\n- Tag: `#{tag}`\n"
 
 
+def files(folder: Path) -> list[Path]:
+    """The project files of a folder. A copy the sync set aside
+    (`name.sync-conflict-….md`) is not one: it stood as a second project
+    of the same name, on the dashboard and in what the agent reads
+    (2026-12-02)."""
+    return [f for f in sorted(folder.glob("*.md")) if ".sync-conflict-" not in f.name] if folder.is_dir() else []
+
+
 def read(folder: Path) -> list[dict]:
     """Every project file: its file, name and tag."""
     out = []
-    for f in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+    for f in files(folder):
         try:
             text = f.read_text()
         except OSError:

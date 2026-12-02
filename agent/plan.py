@@ -26,6 +26,7 @@ import tempfile
 from pathlib import Path
 
 import re
+import unicodedata
 
 import lifespan
 
@@ -35,6 +36,8 @@ MAX_PROPOSALS = 5            # of every kind together, a run
 MAX_QUESTIONS = 2
 MAX_CANDIDATES = 12
 MAX_BOXES = 40               # the open boxes the planner sees for the other actions
+MAX_NAMED = 80               # the open boxes a conversation is shown besides: the ones the student's words name
+MAX_ASKED = 40               # the changes one answer may make when the student asks for many at once
 MAX_STEPS = 5
 STEP_CHARS = 100
 
@@ -188,11 +191,17 @@ def candidates(tasks: list[dict], deadlines: list[dict], today: dt.date, limit: 
     return out[:limit]
 
 
-def open_boxes(tasks: list[dict], deadlines: list[dict], today: dt.date, limit: int | None = MAX_BOXES) -> list[dict]:
+def open_boxes(tasks: list[dict], deadlines: list[dict], today: dt.date, limit: int | None = MAX_BOXES,
+               named: set[str] | None = None) -> list[dict]:
     """Every open box the agent may see, for the actions that are not about a
     day: a priority, steps under it, dropping it, whether it is done. Quiet
     and shelved ones too (`quiet`) — a box gone quiet is what dropping is
-    for. Nearest due first, then the oldest."""
+    for. Nearest due first, then the oldest. With more than `limit`, the
+    first of them and, in a conversation, the ones the student's words
+    name (`named`, their keys; MAX_NAMED of them): until 2026-12-02 the cut
+    was by age alone, and "bring my ÖH tasks to today" met a list holding
+    none of the twenty-one, written a week before (`left_out` says what a
+    list does not hold)."""
     by_anchor = {x["id"]: x for x in deadlines}
     out = []
     for t in tasks:
@@ -211,7 +220,72 @@ def open_boxes(tasks: list[dict], deadlines: list[dict], today: dt.date, limit: 
                     "age_days": t.get("age", 0), "quiet": bool(t.get("away")), "kind": t.get("kind") or "task",
                     "deadline": t["anchor"] if t.get("anchor") in by_anchor else 0})
     out.sort(key=lambda b: (b["due"] or "9999", -b["age_days"]))
-    return out[:limit]
+    if limit is None:
+        return out
+    extra = [b["key"] for b in out[limit:] if b["key"] in (named or ())][:MAX_NAMED]
+    return [b for i, b in enumerate(out) if i < limit or b["key"] in extra]
+
+
+def left_out(every: list[dict], shown: list[dict]) -> dict:
+    """The open boxes a list does not hold: how many, and of which
+    projects ("" for none), or {} when it holds them all. So the agent
+    says "eleven more in thesis", never that there are none."""
+    held = {b["key"] for b in shown}
+    rest = [b for b in every if b["key"] not in held]
+    if not rest:
+        return {}
+    by: dict[str, int] = {}
+    for b in rest:
+        by[b["project"] or "no course"] = by.get(b["project"] or "no course", 0) + 1
+    return {"open_boxes": len(rest), "by_course": dict(sorted(by.items(), key=lambda kv: (-kv[1], kv[0])))}
+
+
+def folds(text: str) -> list[str]:
+    """Words as they are compared, in the two ways an umlaut is written:
+    out, as German does ("ÖH" → "oeh"), and bare ("oh"). Small letters, no
+    accents, no marks but a tag's `#`."""
+    low = str(text or "").lower()
+    out = []
+    for form in (low.replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss"), low):
+        plain = "".join(c for c in unicodedata.normalize("NFKD", form) if not unicodedata.combining(c))
+        out.append(" ".join(re.sub(r"[^a-z0-9#]+", " ", plain).split()))
+    return out
+
+
+SMALL_WORDS = {"this", "that", "with", "from", "have", "into", "about", "your", "their", "what", "when", "will",
+               "today", "tomorrow", "task", "tasks", "please", "them", "they", "there", "for", "and", "the", "all",
+               "next", "week", "more", "some", "work", "make", "does", "need", "were", "been", "then", "than"}
+
+
+def named_boxes(boxes: list[dict], projects: list[dict], said: list[str]) -> set[str]:
+    """The keys of the open boxes the student's words name: every box of a
+    project they name (its tag, alone or after a `#`; or its name), and a
+    box one of whose own longer words they say ("anything about the bike"
+    names "fix the bike light"). Wide on purpose: only what a list shows is
+    decided by this, MAX_NAMED of them at most; what may be changed is
+    checked against every open box."""
+    words = " " + "  ".join(folds(" ".join(said))) + " "
+    if not words.strip():
+        return set()
+
+    def has(phrase: str) -> bool:
+        return bool(phrase) and f" {phrase} " in words
+
+    tags = set()
+    for p in projects:
+        tag, name = str(p.get("tag") or ""), str(p.get("name") or "")
+        if any(has("#" + t) or (len(t) > 2 and has(t)) for t in folds(tag)) \
+                or any(len(n) > 4 and has(n) for n in folds(name)):
+            tags.add(tag.lower())
+    out = set()
+    for b in boxes:
+        if b.get("project") and b["project"].lower() in tags:
+            out.add(b["key"])
+            continue
+        own = {w for w in folds(b.get("title") or "")[0].split() if len(w) > 3 and w not in SMALL_WORDS}
+        if any(has(w) for w in own):
+            out.add(b["key"])
+    return out
 
 
 def inputs_hash(cands: list[dict], days: list[dict]) -> str:
@@ -366,11 +440,13 @@ def validate(reply: dict, cands: list[dict], days: list[dict], ledger: dict, tod
              boxes: list[dict] | None = None, deadlines: list[dict] | None = None,
              allowed: dict[str, str] | None = None, closed: list[dict] | None = None,
              projects: list[str] | None = None, asked: bool = False,
-             ticked: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
+             ticked: list[dict] | None = None, most: int | None = None) -> tuple[list[dict], list[dict]]:
     """What the model said, kept only where it holds: every kind checked
     against what it was shown, against what the person already refused, and
     against what the person allows ("never" drops it). At most
-    MAX_PROPOSALS of all kinds, in the model's order, and MAX_QUESTIONS.
+    MAX_PROPOSALS of all kinds, in the model's order, and MAX_QUESTIONS
+    (`most` in their place, a conversation's: the student asked, and may
+    have asked for many at once).
     `asked`: a conversation, where the person is there and talking — a
     drop they ask for (a duplicate, a box no longer wanted) is offered
     whatever its age or due date, with its reason (2026-10-27); and so is a
@@ -395,7 +471,7 @@ def validate(reply: dict, cands: list[dict], days: list[dict], ledger: dict, tod
     tags = {t.lower() for t in projects or []}
     props, seen = [], set()
     for p in reply.get("proposals") or []:
-        if len(props) >= MAX_PROPOSALS:
+        if len(props) >= (most or MAX_PROPOSALS):
             break
         if not isinstance(p, dict):
             continue
@@ -414,12 +490,20 @@ def validate(reply: dict, cands: list[dict], days: list[dict], ledger: dict, tod
             # (2026-11-19: "change my late tasks for today" was refused
             # twice, since only boxes with no day were candidates). The day
             # it had is kept, for undoing.
+            # And any open box at all, when they ask (2026-12-02): one put
+            # away, one past its due date, one the twelve candidates had no
+            # room for, and a note box — a box with no date and no priority
+            # is "thinking, not work" to a plan, but asking for its day is
+            # what makes it work ("my ÖH tasks to today" named twenty-one
+            # of them, every one a note box, and got none).
             b = by_box.get(key) if not c and asked else None
-            if b and b.get("when") and b.get("kind", "task") != "note":
-                c, was = b, str(b["when"])[:10]
-            if not c or date not in window or (key, date) in no_day or date == was:
+            if b:
+                c, was = b, str(b.get("when") or "")[:10]
+            if not c or date not in window or (key, date) in no_day or (was and date == was):
                 continue
-            if c["due"] and date >= c["due"][:10]:
+            # A box already past its due date has only days after it left.
+            overdue = asked and bool(c["due"]) and c["due"][:10] < today.isoformat()
+            if c["due"] and date >= c["due"][:10] and not overdue:
                 # Never on or after its own due date: a do-date on the due
                 # day only repeats the date the dashboard already shows
                 # (2026-11-14: six such, accepted, had planned nothing).
