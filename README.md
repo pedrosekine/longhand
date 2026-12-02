@@ -539,7 +539,11 @@ keeps a picture of the screen as an artifact (`docs/install.md`; not a
 - no fixed port, lock or shared file name between files;
 - it never reads the terminal: the runner gives every file empty input, and a
   program it starts that might read input gets `stdin=subprocess.DEVNULL`;
-- it waits on a condition, not on a long fixed sleep.
+- it waits on a condition, not on a long fixed sleep;
+- it never takes the keys from the person working at the machine: a test
+  that opens a real window draws it in `tests/desktop.py`'s `Private`
+  Hyprland (a headless output of its own, whose own window in the session
+  opens hidden and without the keys), never on the session's desktop.
 
 `tests/test_parallel.py` checks the first three from the source. A file that
 truly cannot run beside the others goes in `SERIAL` in `tests/run_all.py`

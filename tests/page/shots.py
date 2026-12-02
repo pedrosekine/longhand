@@ -387,6 +387,11 @@ def scenes(m, p, out, which):
         shot("bulk-0")
         p.call("dayKey", 0x55, 0)               # U: what has no day, beside
         shot("bulk-1")
+        rows = json.loads(p.call("dashRows"))
+        p.call("dashFocus", next(i for i, r in enumerate(rows) if r.get("text") == party[1]))
+        p.call("dashKey", 0x01000015, 0)        # ↓ onto its line
+        shot("bulk-3")
+        p.call("dayFieldFocus")
         p.call("dayKey", 0x01000004, 0)         # Enter: accept
         shot("bulk-2")
         p.call("dayKey", 0x55, 0)

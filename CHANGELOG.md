@@ -40,6 +40,11 @@ it opens after an update; a release's notes on GitHub are its section here.
   task the card you are on is about is lit there.
 - Accepting a card in today's chat no longer takes the keys away from the
   chat when its task is in the note open behind the dashboard.
+- On the board, what the agent proposes about a task ("do today?") is a
+  line inside the task's card, not a card of its own that looked like
+  another task. `↓` from the task goes onto it, `Space` accepts and `Del`
+  declines, as before; with the mouse, its accept and decline show when
+  you point at it.
 - A file the sync set aside (`….sync-conflict-….md`) no longer shows as a
   second project of the same name.
 

@@ -34,6 +34,15 @@ Item {
       if (cur && (r.kind === "task" || r.kind === "deadline" || r.kind === "proposal" || r.kind === "question" || r.kind === "told")) {
         var ghost = r.kind === "task" && !!r.task.ghost
         var k = own ? i : ghost ? -1 : at[page.rowKey(r)]
+        // What the agent proposes or asks about a box is a line in the
+        // box's card, not a card of its own (2026-12-02: "do today" drawn
+        // as if it were a task, under every box). The keys still stop on
+        // it, as on the list's row: ↓ from the box, Space, Del.
+        var host = cur.items.length > 0 ? cur.items[cur.items.length - 1] : null
+        if (r.nested && host && (host.row.kind === "task" || host.row.kind === "deadline")) {
+          host.asks = (host.asks || []).concat([{ row: r, i: k === undefined ? -1 : k }])
+          continue
+        }
         cur.items.push({ row: r, i: k === undefined ? -1 : k })
       }
     }
@@ -75,7 +84,11 @@ Item {
   // The first day shown: the day the keys are on stays in view.
   readonly property int focusDay: {
     for (var d = 0; d < days.length; d++)
-      for (var k = 0; k < days[d].items.length; k++) if (days[d].items[k].i >= 0 && days[d].items[k].i === page.taskFocus) return d
+      for (var k = 0; k < days[d].items.length; k++) {
+        var x = days[d].items[k]
+        if (x.i >= 0 && x.i === page.taskFocus) return d
+        if ((x.asks || []).some(function (a) { return a.i >= 0 && a.i === page.taskFocus })) return d
+      }
     return -1
   }
   property int first: 0
@@ -158,6 +171,10 @@ Item {
     readonly property string kind: row.kind
     readonly property bool asks: kind === "proposal" || kind === "question" || kind === "told"
     readonly property bool sel: page.taskFocus === index && page.here === "center" && page.stripAt < 0
+    // The agent's lines about this box, and the one the keys are on.
+    readonly property var asksIn: modelData.asks || []
+    readonly property bool askSel: page.here === "center" && page.stripAt < 0
+      && asksIn.some(function (a) { return a.i >= 0 && a.i === page.taskFocus })
     readonly property var lineOf: board.line(row)
     readonly property string author: page.rowAuthor(row)
     readonly property var chat: page.chatOf(row)
@@ -192,7 +209,7 @@ Item {
     color: ghost === "lit" ? Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.1))
       : ghost !== "" ? "transparent"
       : sel ? Style.selectedFill
-      : cardArea.containsMouse && page.handOn || talked || previewed ? Style.hoverFill
+      : cardArea.containsMouse && page.handOn || talked || previewed || askSel ? Style.hoverFill
       : asks ? Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.06))
       : "transparent"
     border.width: ghost !== "" ? 0 : 1
@@ -213,6 +230,7 @@ Item {
       Qt.callLater(function () { if (b && f && c) b.revealIn(f, c) })
     }
     onGhostChanged: if (ghost === "lit") reveal()
+    onAskSelChanged: if (askSel && !dash.mouseLed) reveal()
     onPreviewedChanged: if (previewed) reveal()
     Component.onCompleted: if (ghost === "lit" || previewed) reveal()
 
@@ -433,6 +451,99 @@ Item {
           font.family: page.fontFamily
           font.styleName: page.fontStyle
           font.pixelSize: page.fs(Style.font.caption)
+        }
+      }
+      // What the agent proposes or asks about it: a line each, in the
+      // accent, its why and its two answers when the keys or the mouse are
+      // on it (the same acts as the list's row: Space, Del).
+      Repeater {
+        model: card.asksIn
+        Rectangle {
+          id: ask
+          required property var modelData
+          readonly property var item: modelData.row.item || {}
+          readonly property int boardCardIndex: modelData.i      // the menu's anchor (cardItem)
+          readonly property string askKind: modelData.row.kind
+          readonly property bool on: page.taskFocus === modelData.i && modelData.i >= 0 && page.here === "center" && page.stripAt < 0
+          readonly property bool lit: !!page.boardPreview && item.id === page.boardPreview.id
+          readonly property bool open: on || lit || askArea.containsMouse && page.handOn
+          x: cardBox.width + cardHead.spacing - page.sp(5)
+          width: cardCol.width - x
+          height: askCol.implicitHeight + page.sp(6)
+          radius: Style.cornerRadius
+          color: on ? Style.selectedFill
+            : open ? Style.hoverFill
+            : Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.07))
+          MouseArea {
+            id: askArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: { dash.dashKeysRef.forceActiveFocus(); dash.pointAt(ask.modelData.i) }
+          }
+          Column {
+            id: askCol
+            x: page.sp(5)
+            y: page.sp(3)
+            width: parent.width - page.sp(10)
+            spacing: page.sp(2)
+            Text {
+              width: parent.width
+              text: "◇ " + board.title(ask.modelData.row) + (ask.askKind === "proposal" ? "?" : "")
+              textFormat: Text.PlainText
+              wrapMode: Text.WordWrap
+              maximumLineCount: ask.open ? 4 : 1
+              elide: Text.ElideRight
+              color: page.accent
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.caption)
+            }
+            Text {
+              visible: ask.open && text !== ""
+              width: parent.width
+              text: ask.askKind === "question" ? "recommended: " + (ask.item.recommended || "") : (ask.item.why || "")
+              textFormat: Text.PlainText
+              wrapMode: Text.WordWrap
+              maximumLineCount: 3
+              elide: Text.ElideRight
+              color: page.faint
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.caption)
+            }
+            Row {
+              visible: ask.open
+              spacing: page.sp(10)
+              Repeater {
+                model: [{ say: ask.askKind === "told" ? "let it stand" : "accept", act: "dashDone", yes: true },
+                        { say: ask.askKind === "told" ? "undo it" : "decline", act: "dashDrop", yes: false }]
+                Text {
+                  id: askWord
+                  required property var modelData
+                  text: modelData.say + (ask.on ? "  " + page.keyName(modelData.act) : "")
+                  textFormat: Text.PlainText
+                  color: wordArea.containsMouse && page.handOn ? page.accent : modelData.yes ? page.foreground : page.dim
+                  font.family: page.fontFamily
+                  font.styleName: page.fontStyle
+                  font.pixelSize: page.fs(Style.font.caption)
+                  MouseArea {
+                    id: wordArea
+                    anchors.fill: parent
+                    anchors.margins: -page.sp(3)
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                      dash.dashKeysRef.forceActiveFocus()
+                      dash.pointAt(ask.modelData.i)
+                      if (askWord.modelData.yes) page.tickFocused()
+                      else page.dropFocused()
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     }

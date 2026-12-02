@@ -958,7 +958,11 @@ ShellRoot {
     function boardDrawn(): string {
       var b = page.dashItem.weekBoardRef
       function said(x) { return (x.row.kind === "task" && x.row.task.ghost ? "~" + x.row.task.ghost + " " : "") + b.title(x.row) }
-      return JSON.stringify({ rail: b.hasRail, tab: b.hasTab, named: b.railNamed,
+      var asks = {}
+      b.groups.forEach(function (g) { g.items.forEach(function (x) {
+        if (x.asks) asks[b.title(x.row)] = x.asks.map(function (a) { return b.title(a.row) })
+      }) })
+      return JSON.stringify({ rail: b.hasRail, tab: b.hasTab, named: b.railNamed, asks: asks,
                               days: b.days.map(function (d) { return d.items.map(said) }),
                               railItems: [].concat.apply([], b.rail.map(function (g) { return g.items.map(said) })) })
     }

@@ -100,7 +100,7 @@ def lua(code: str) -> None:
 class Private:
     """A private Hyprland, nested in the running one, drawing on a headless
     output; this process (and so whatever it starts) is pointed at it, and
-    pointed back on the way out.
+    pointed back on the way out. It never takes the keys (QUIET).
 
     A headless output is drawn on its own clock, so a window there gets its
     frames whatever the session is doing: the Air at home with its lid shut,
@@ -114,7 +114,21 @@ class Private:
     def __init__(self, mode: str = "2400x1800", scale: int = 2, rules: list[str] = ()):
         self.mode, self.scale, self.rules = mode, scale, list(rules)
 
+    # The private Hyprland is a window of the session's while it starts (its
+    # Wayland output, "aquamarine - WAYLAND-1"), until it is turned off below:
+    # the session's Hyprland gave it the keys, and every test run took them
+    # from whatever the person was working in (2026-12-02). So the session
+    # is told, by name, once per session (the same rule again replaces it),
+    # to open such a window on a hidden workspace without the keys. A rule
+    # made this way lasts until the session's config is reloaded.
+    QUIET = ('hl.window_rule({ name = "longhand-test-desktop", match = { class = "^aquamarine$" }, '
+             'no_initial_focus = true, workspace = "special:longhand-tests silent" })')
+
     def __enter__(self):
+        try:
+            lua(self.QUIET)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            print(f"     could not keep the test desktop out of the way ({e}); it may take the keys while it starts", flush=True)
         self.dir = pathlib.Path(tempfile.mkdtemp(prefix="longhand-hypr-"))
         conf = self.dir / "hyprland.lua"
         # Nothing of its own drawn around the window: no border, gap,

@@ -4616,6 +4616,15 @@ def checks() -> int:
         check(p.wait(lambda: board()["rail"] and [x for x in board()["railItems"] if "union stall" in x] == [f"union stall {i}" for i in (1, 2, 3)])
               and json.loads((p.state / "longhand" / "page.json").read_text()).get("railBeside") is True,
               f"U on a card shows what has no day beside the chat, and it is kept ({board()['railItems']})")
+        check(all(board()["asks"].get(f"union stall {i}") == ["do today"] for i in (1, 2, 3))
+              and not any(x == "do today" for x in board()["railItems"]),
+              f"what the agent proposes about a box is a line in the box's card, not a card of its own ({board()['asks']})")
+        stall1 = next(i for i, r in enumerate(json.loads(p.call("dashRows"))) if r.get("text") == "union stall 1")
+        p.call("dashFocus", stall1)
+        p.call("dashKey", 0x01000015, 0)       # ↓
+        check(p.wait(lambda: p.call("focusedDashRow") == "proposal/do-date"),
+              f"↓ from the box: its line, where Space accepts and Del declines ({p.call('focusedDashRow')})")
+        p.call("dayFieldFocus")
         p.call("dayKey", 0x55, 0)
         check(p.wait(lambda: board()["tab"] and not board()["rail"]), "…U again folds it to its tab")
         stalls = lambda: len(re.findall(r"- \[ \] union stall \d ⏳ " + TODAY_ISO, p.note()))  # noqa: E731

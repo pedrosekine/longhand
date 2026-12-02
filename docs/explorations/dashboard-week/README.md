@@ -153,3 +153,13 @@ Considered and left: one card for a whole bulk answer (a list of the
 boxes inside, `x` to leave one out). The copies on the board already show
 the whole answer, and "accept all" already settles it; a grouped card
 would be a second kind of card to learn.
+
+**The agent's rows on the board (2026-12-02, later).** With the rail shown
+beside the chat, every box had a second card under it, "◇ do today · ÖH
+afternoon, as you asked": the proposal's row, drawn as a card like the
+box's ("as if it was a task makes no sense"). On the board a row the agent
+nests under a box is now a line in the box's card, in the accent; its why
+and its two answers show when the keys or the mouse are on it, or while
+its card in the chat is the one shown. The keys did not change: the row is
+still in the list, so `↓` from the box stops on it and `Space`/`Del`
+answer it. The week (the list) still draws it as its own indented row.
