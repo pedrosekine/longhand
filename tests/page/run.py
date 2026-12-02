@@ -4616,6 +4616,12 @@ def checks() -> int:
         check(p.wait(lambda: board()["rail"] and [x for x in board()["railItems"] if "union stall" in x] == [f"union stall {i}" for i in (1, 2, 3)])
               and json.loads((p.state / "longhand" / "page.json").read_text()).get("railBeside") is True,
               f"U on a card shows what has no day beside the chat, and it is kept ({board()['railItems']})")
+        # 2026-12-02: the cards ran their border under the scroll bars,
+        # the rail's and the chat's. Whatever fills a list leaves the bar
+        # its room (harness barOverlaps: every bar showing, all it covers).
+        over = json.loads(p.call("barOverlaps"))
+        check(over["bars"] and not over["over"],
+              f"nothing is drawn under a scroll bar, on the board or in the chat ({over})")
         check(all(board()["asks"].get(f"union stall {i}") == ["do today"] for i in (1, 2, 3))
               and not any(x == "do today" for x in board()["railItems"]),
               f"what the agent proposes about a box is a line in the box's card, not a card of its own ({board()['asks']})")
@@ -4688,6 +4694,8 @@ def checks() -> int:
 
         p.call("keys")
         check(p.call("keysOpen") == "true", "the keys sheet opens")
+        over = json.loads(p.call("barOverlaps"))
+        check("KeysSheet" in over["bars"] and not over["over"], f"…its rows clear of its scroll bar ({over})")
         check(keys_of("bold") == [kshow("Ctrl+B")] and keys_of("dashPriority") == ["p"], "…listing every key, bold on Ctrl+B")
         p.call("keysFind", "bold")
         p.call("keysKey", KEY_RETURN, 0)

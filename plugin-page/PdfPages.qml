@@ -303,7 +303,15 @@ Item {
     onContentYChanged: pages.updateRange()
     onHeightChanged: pages.updateRange()
     onContentWidthChanged: Qt.callLater(pages.settleX)
-    ScrollBar.vertical: ScrollMark { page: pages.page }
+    // Beside the pages, not on them (2026-12-02: its line lay on the paper),
+    // in the gutter past the view, as the note's own bar is (Page.barLane).
+    ScrollBar.vertical: ScrollMark {
+      page: pages.page
+      parent: pages
+      x: flick.x + flick.width
+      y: flick.y
+      height: flick.height
+    }
     // Only when the pages are sized past the fit: fitted, nothing moves sideways.
     ScrollBar.horizontal: ScrollMark { page: pages.page; visible: pages.canSideways() }
 

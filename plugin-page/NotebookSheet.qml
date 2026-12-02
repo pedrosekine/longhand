@@ -107,7 +107,7 @@ BorderSurface {
       ListView {
         id: notebookView
         acceptedButtons: Qt.NoButton
-        QC.ScrollBar.vertical: ScrollMark { page: notebookSheet.page }
+        QC.ScrollBar.vertical: ScrollMark { id: notebookBar; page: notebookSheet.page }
         TouchScroll { flickable: notebookView }
         anchors.top: notebookIntro.bottom
         anchors.topMargin: page.sp(16)
@@ -131,7 +131,7 @@ BorderSurface {
           readonly property bool lit: picked && !head && page.here === "center" && notebookSheet.visible
           onLitChanged: page.selected(nbRow, "center", lit)
           Component.onCompleted: if (lit) page.selected(nbRow, "center", true)
-          width: notebookView.width
+          width: notebookView.width - notebookBar.lane   // clear of the scroll bar (2026-12-02)
           height: nbCol.implicitHeight + (head ? page.sp(index === 0 ? 4 : 20) : page.sp(8))
 
           Rectangle {

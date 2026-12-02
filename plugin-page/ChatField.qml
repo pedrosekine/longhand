@@ -165,7 +165,7 @@ FocusScope {
   Flickable {
     id: flick
     acceptedButtons: Qt.NoButton
-    QC.ScrollBar.vertical: ScrollMark { page: box.page }
+    QC.ScrollBar.vertical: ScrollMark { id: fieldBar; page: box.page }
     TouchScroll { flickable: flick }
     anchors.fill: parent
     clip: true
@@ -187,7 +187,7 @@ FocusScope {
       // once sent, in its bubble.
       font.pixelSize: page.chatSize
       leftPadding: Style.spacing.controlPaddingX + Border.left(box.borderSpec)
-      rightPadding: Style.spacing.controlPaddingX + Border.right(box.borderSpec) + (box.busy ? stopArea.width + page.sp(6) : 0)
+      rightPadding: Math.max(Style.spacing.controlPaddingX, fieldBar.lane) + Border.right(box.borderSpec) + (box.busy ? stopArea.width + page.sp(6) : 0)   // clear of the scroll bar (2026-12-02)
       topPadding: Style.spacing.inputPaddingY + Border.top(box.borderSpec) + (box.replying ? replyBar.height + page.sp(6) : 0)
       bottomPadding: Style.spacing.inputPaddingY + Border.bottom(box.borderSpec)
       Keys.onPressed: function (event) {

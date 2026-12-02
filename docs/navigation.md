@@ -286,7 +286,14 @@ it, besides the clicks above and the hover marks in [hints.md](hints.md):
   the touchpad (`TouchScroll`, now on every list) and the bar scroll it.
 - **A bar at each list's edge** (`ScrollMark.qml`): how long the list is,
   where you are, a handle to drag. Nothing at rest or when everything fits;
-  a thin line while the list moves; wider under the hand.
+  a thin line while the list moves; wider under the hand. Nothing is drawn
+  under it (2026-12-02: cards ran their border under the line): a list
+  either keeps its bar in the padding beside its content (`Page.barLane`,
+  the content as wide as before, e.g. the chats, the sidebar, the sheets,
+  a paper's pages) or leaves it room while it shows
+  (`width: flick.width - bar.lane`, e.g. the board's columns, the
+  switcher). The live test checks it (`barOverlaps` in
+  tests/page/harness.qml; tests/page/shots.py prints any it finds).
 - **Ctrl and the wheel is the zoom, everywhere**, as `Ctrl+=` and `Ctrl+-`;
   a PDF sizes its own pages. It was three things: the PDF's zoom, the
   sidebar's spaces (now the sideways swipe only) and a plain scroll.

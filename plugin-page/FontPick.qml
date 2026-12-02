@@ -50,13 +50,13 @@ Column {
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     model: pick.open ? pick.page.fontList : []
-    QC.ScrollBar.vertical: ScrollMark { page: pick.page }
+    QC.ScrollBar.vertical: ScrollMark { id: listBar; page: pick.page }
     delegate: Rectangle {
       id: face
       required property var modelData
       required property int index
       readonly property bool on: index === pick.page.fontFocus
-      width: list.width
+      width: list.width - listBar.lane   // clear of the scroll bar (2026-12-02)
       height: pick.page.sp(34)
       radius: Style.cornerRadius
       color: on ? Style.selectedFill : faceArea.containsMouse && pick.page.handOn ? Style.hoverFill : "transparent"

@@ -14750,14 +14750,14 @@ Item {
             currentIndex: root.dayTaskAt
             highlightFollowsCurrentItem: false
             onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
-            QC.ScrollBar.vertical: ScrollMark { page: root }
+            QC.ScrollBar.vertical: ScrollMark { id: dayListBar; page: root }
             delegate: Item {
               id: dayRow
               required property var modelData
               required property int index
               readonly property bool late: !modelData.done && dayBand.past
               readonly property bool lit: root.dayTaskAt === index
-              width: dayList.width
+              width: dayList.width - dayListBar.lane   // clear of the scroll bar (2026-12-02)
               height: dayList.rowHeight
               Rectangle {
                 anchors.fill: parent

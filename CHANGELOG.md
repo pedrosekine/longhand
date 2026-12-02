@@ -45,6 +45,10 @@ it opens after an update; a release's notes on GitHub are its section here.
   another task. `↓` from the task goes onto it, `Space` accepts and `Del`
   declines, as before; with the mouse, its accept and decline show when
   you point at it.
+- Nothing runs under a scroll bar any more: cards, rows and highlights
+  stop short of it, on the board, in the chats, the sidebar, the
+  switcher, the lists in Settings, a task's card and a paper's find and
+  acronym lists. A paper's bar sits beside the page instead of on it.
 - A file the sync set aside (`….sync-conflict-….md`) no longer shows as a
   second project of the same name.
 

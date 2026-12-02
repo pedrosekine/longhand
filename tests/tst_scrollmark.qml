@@ -48,6 +48,22 @@ Item {
     }
   }
 
+  // A column of wrapped words that fills its list, but the bar's room
+  // (2026-12-02: the board's cards ran their border under the bar).
+  Component {
+    id: wrapping
+    Flickable {
+      id: wf
+      property alias words: words
+      width: 120
+      height: 100
+      contentWidth: width
+      contentHeight: words.implicitHeight
+      QC.ScrollBar.vertical: ScrollMark { id: wbar; page: stubPage }
+      Text { id: words; width: wf.width - wbar.lane; wrapMode: Text.WordWrap; text: "" }
+    }
+  }
+
   TestCase {
     name: "ScrollMark"
     when: windowShown
@@ -84,6 +100,31 @@ Item {
       f.contentY = 0
       mouseDrag(f, 150, 250, 0, -200)
       compare(f.contentY, 0)
+    }
+
+    // What fills a list leaves the bar its room while the bar is drawn,
+    // and has it back when it is not: and the two never chase each other
+    // (narrower words are taller, so the bar stays).
+    function test_what_fills_a_list_leaves_the_bar_its_room() {
+      var w = createTemporaryObject(wrapping, top)
+      var b = w.QC.ScrollBar.vertical
+      w.words.text = "a few words"
+      wait(50)
+      verify(!b.needed, "it fits: no bar")
+      compare(b.lane, 0)
+      compare(w.words.width, 120)
+      w.words.text = Array(60).join("words that wrap ")
+      wait(50)
+      verify(b.needed, "more than fits: the bar")
+      compare(b.lane, 10)
+      compare(w.words.width, 110, "the words leave its room")
+      var mark = b.contentItem.children[0]
+      var drawnLeft = mark.mapToItem(w, 0, 0).x
+      verify(w.words.x + w.words.width <= drawnLeft, "nothing drawn under the line: " + (w.words.x + w.words.width) + " ≤ " + drawnLeft)
+      w.words.text = "a few words"
+      wait(50)
+      verify(!b.needed)
+      compare(w.words.width, 120, "and have it back")
     }
   }
 }

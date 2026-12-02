@@ -512,8 +512,11 @@ Item {
               font.styleName: page.fontStyle
               font.pixelSize: page.fs(Style.font.caption)
             }
-            Row {
+            // A Flow: in a narrow card, with its keys, the two ran out of
+            // the card and under the scroll bar (2026-12-02).
+            Flow {
               visible: ask.open
+              width: parent.width
               spacing: page.sp(10)
               Repeater {
                 model: [{ say: ask.askKind === "told" ? "let it stand" : "accept", act: "dashDone", yes: true },
@@ -625,11 +628,11 @@ Item {
       contentHeight: railCol.implicitHeight
       boundsBehavior: Flickable.StopAtBounds
       acceptedButtons: Qt.NoButton
-      QC.ScrollBar.vertical: ScrollMark { page: board.page }
+      QC.ScrollBar.vertical: ScrollMark { id: railBar; page: board.page }
       TouchScroll { flickable: railFlick }
       Column {
         id: railCol
-        width: parent.width
+        width: parent.width - railBar.lane   // the bar's room, when it is drawn
         spacing: page.sp(10)
         bottomPadding: page.sp(8)
         // A column a group, kept across saves (only its cards are drawn
@@ -804,11 +807,11 @@ Item {
           contentHeight: dayCards.implicitHeight
           boundsBehavior: Flickable.StopAtBounds
           acceptedButtons: Qt.NoButton
-          QC.ScrollBar.vertical: ScrollMark { page: board.page }
+          QC.ScrollBar.vertical: ScrollMark { id: dayBar; page: board.page }
           TouchScroll { flickable: dayFlick }
           Column {
             id: dayCards
-            width: parent.width
+            width: parent.width - dayBar.lane   // the bar's room, when it is drawn
             spacing: page.sp(5)
             bottomPadding: page.sp(8)
             Repeater { model: dayCol.modelData.items; Card { hostFlick: dayFlick } }

@@ -967,6 +967,81 @@ ShellRoot {
                               railItems: [].concat.apply([], b.rail.map(function (g) { return g.items.map(said) })) })
     }
     function dayFieldFocus(): void { page.dayFieldItem().forceActiveFocus() }
+    // Anything drawn under a scroll bar's line (2026-12-02: the board's
+    // cards and the day chat's ran their right border under it). Every
+    // ScrollMark showing on the page, every visible thing drawn in its list:
+    // a box with a fill or a border, a text's letters, a picture. What
+    // reaches into the lane the line is drawn in (at its widest, under the
+    // hand) is listed as "Where · what", what being the nearest words.
+    function barOverlaps(): string {
+      var found = []
+      var named = function (it) {
+        for (var a = it; a; a = a.parent) {
+          var n = String(a).split("(")[0].replace(/_QMLTYPE_\d+|_QML_\d+/, "")
+          if (n.indexOf("QQuick") !== 0 && n !== "QObject") return n
+        }
+        return "?"
+      }
+      var words = function (it) {
+        if (it.text !== undefined && String(it.text).trim()) return String(it.text).replace(/<[^>]*>/g, "").trim().slice(0, 40)
+        var kids = it.children || []
+        for (var i = 0; i < kids.length; i++) { var w = words(kids[i]); if (w) return w }
+        return ""
+      }
+      var shown = function (it) { return it.visible && it.opacity > 0.01 }
+      var drawnEdge = function (it, upright) {
+        // How far it draws, along the bar's cross axis, in its own frame.
+        var isText = it.contentWidth !== undefined && it.font !== undefined && it.text !== undefined
+        if (isText) {
+          if (!String(it.text).trim()) return -1
+          if (!upright) return Math.min(it.height, it.contentHeight)
+          var al = it.effectiveHorizontalAlignment !== undefined ? it.effectiveHorizontalAlignment : it.horizontalAlignment
+          return al === Text.AlignRight || al === Text.AlignHCenter ? it.width - (al === Text.AlignHCenter ? (it.width - Math.min(it.width, it.contentWidth)) / 2 : 0)
+                                                                    : Math.min(it.width, it.contentWidth)
+        }
+        var isBox = it.border !== undefined && it.radius !== undefined && it.color !== undefined
+        if (isBox && (it.color.a > 0.01 || it.border.width > 0 && it.border.color.a > 0.01)) return upright ? it.width : it.height
+        var isPicture = it.sourceSize !== undefined && it.status !== undefined && it.paintedWidth !== undefined
+        if (isPicture && it.status === Image.Ready) return upright ? it.width : it.height
+        var isShape = it.containsMode !== undefined && it.preferredRendererType !== undefined
+        if (isShape) return upright ? it.width : it.height
+        return -1
+      }
+      var visit = function (bar, it, line, upright) {
+        if (!shown(it)) return
+        if (it === bar) return
+        var edge = drawnEdge(it, upright)
+        if (edge > 0) {
+          var p = it.mapToItem(bar, upright ? edge : 0, upright ? 0 : edge)
+          var q = it.mapToItem(bar, 0, 0)
+          var inView = upright ? (q.y < bar.height && q.y + it.height > 0) : (q.x < bar.width && q.x + it.width > 0)
+          var into = (upright ? p.x : p.y) - line
+          if (inView && into > 0.5) found.push(named(bar.parent) + " · " + (words(it) || String(it).split("(")[0]) + " · " + Math.round(into) + "px")
+        }
+        var kids = it.children || []
+        for (var i = 0; i < kids.length; i++) visit(bar, kids[i], line, upright)
+      }
+      var bars = []
+      var find = function (it) {
+        if (!it || !shown(it)) return
+        if (it.upright !== undefined && it.page !== undefined && it.size !== undefined && it.orientation !== undefined) bars.push(it)
+        var kids = it.children || []
+        for (var i = 0; i < kids.length; i++) find(kids[i])
+      }
+      find(page.contentItem)
+      for (var b = 0; b < bars.length; b++) {
+        var bar = bars[b]
+        if (!(bar.size < 1) || (bar.upright ? bar.height : bar.width) <= 0) continue
+        var flick = bar.parent
+        if (!flick || !flick.contentItem) continue
+        // A PDF sized past its width runs on under its sideways bar, as the
+        // paper goes on both ways; its upright bar is beside the pages.
+        if (named(flick) === "PdfPages") continue
+        var line = (bar.upright ? bar.width - bar.rightPadding : bar.height - bar.bottomPadding) - page.sp(6)
+        visit(bar, flick.contentItem, line, bar.upright)
+      }
+      return JSON.stringify({ bars: bars.filter(function (x) { return x.size < 1 }).map(function (x) { return named(x.parent) }), over: found })
+    }
     function dashOpen(): bool { return page.dashOpen }
     function dashFocused(): bool { return page.dashItem.dashKeysRef.activeFocus }
     function dashFocus(i: int): void { page.taskFocus = i }

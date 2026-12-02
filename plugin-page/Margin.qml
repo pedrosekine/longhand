@@ -204,7 +204,7 @@ BorderSurface {
     anchors.left: parent.left
     anchors.leftMargin: margin.contentLeftInset
     anchors.right: parent.right
-    anchors.rightMargin: margin.contentRightInset
+    anchors.rightMargin: margin.contentRightInset - page.barLane   // the bar in the padding (2026-12-02)
     anchors.bottom: chatBox.top
     anchors.bottomMargin: page.sp(10)
     clip: true
@@ -238,8 +238,9 @@ BorderSurface {
 
     Column {
       id: marginColumn
-      // At the chat's measure, however wide the pane (2026-11-22).
-      width: Math.min(parent.width, page.chatMeasure)
+      // At the chat's measure, however wide the pane (2026-11-22), and
+      // clear of the scroll bar's room (2026-12-02).
+      width: Math.min(parent.width - page.barLane, page.chatMeasure)
       spacing: page.sp(12)
 
       // "About this" (docs/agent.md, "One conversation", slice 2): the one

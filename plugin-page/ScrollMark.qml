@@ -15,6 +15,16 @@ ScrollBar {
   required property Item page
   readonly property bool upright: orientation === Qt.Vertical
   readonly property bool shown: size < 1 && (active || hovered && page.handOn)
+  // Whether it is drawn at all: there is more than the view holds, and a
+  // view to hold it (a list with no height yet is not longer than it).
+  readonly property bool needed: size < 1 && (upright ? height : width) > 0
+  // The room it is drawn in, at the list's edge, when it is drawn
+  // (2026-12-02: cards ran their border under the line, on the board and
+  // in the day's chat). What fills the list leaves it: `width: flick.width
+  // - bar.lane`. Steady: what leaves it only gets taller, so the bar stays,
+  // and what has it back only gets shorter. A list that always leaves the
+  // room, or keeps it outside the content, uses Page.barLane instead.
+  readonly property real lane: needed ? (upright ? implicitWidth : implicitHeight) : 0
 
   policy: ScrollBar.AsNeeded
   minimumSize: 0.06
@@ -40,7 +50,7 @@ ScrollBar {
       // again looked, in its first frame, longer than its empty view, and
       // its line faded out down the whole of it — on the board, in every
       // day column, at each change.
-      opacity: bar.size >= 1 || (bar.upright ? bar.height : bar.width) <= 0 ? 0 : bar.shown ? (bar.hovered || bar.pressed ? 0.7 : 0.45) : bar.size < 0.98 ? 0.18 : 0
+      opacity: !bar.needed ? 0 : bar.shown ? (bar.hovered || bar.pressed ? 0.7 : 0.45) : bar.size < 0.98 ? 0.18 : 0
       Behavior on opacity { NumberAnimation { duration: 180 } }
       Behavior on width { NumberAnimation { duration: 120 } }
       Behavior on height { NumberAnimation { duration: 120 } }

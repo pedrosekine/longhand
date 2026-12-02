@@ -144,10 +144,14 @@ BorderSurface {
   // The rail of quoted words, beside a paper's answers when the pane is wide
   // enough for the measure (at least about 53 characters) and a rail of
   // 180 px; the measure gives way to it down to 440 px.
-  readonly property int railFor: page.paper.room && dayFlick.width >= page.sp(440) + page.railGap + page.sp(180)
-    ? Math.max(page.sp(180), Math.min(page.railWidth, dayFlick.width - page.railGap - page.chatMeasure)) : 0
-  readonly property int columnWidth: dayPane.railFor > 0 ? Math.min(page.chatMeasure, dayFlick.width - page.railGap - dayPane.railFor)
-    : Math.min(dayFlick.width, page.chatMeasure)
+  readonly property int railFor: page.paper.room && dayPane.room >= page.sp(440) + page.railGap + page.sp(180)
+    ? Math.max(page.sp(180), Math.min(page.railWidth, dayPane.room - page.railGap - page.chatMeasure)) : 0
+  readonly property int columnWidth: dayPane.railFor > 0 ? Math.min(page.chatMeasure, dayPane.room - page.railGap - dayPane.railFor)
+    : Math.min(dayPane.room, page.chatMeasure)
+  // What the conversation may fill: the list but its scroll bar's room,
+  // which is in the pane's padding (2026-12-02: the cards ran their
+  // border under the bar). So the cards still line up with the field.
+  readonly property real room: dayFlick.width - page.barLane
   visible: page.dayShown && (besideDash || (page.marginWidth > 0 && page.problem === ""))
   // Against the window's right edge, beside the note or the dashboard;
   // past it while one at a time the middle is shown (Page.paneTucked).
@@ -332,7 +336,7 @@ BorderSurface {
     ListView {
       id: paperListView
       acceptedButtons: Qt.NoButton
-      QC.ScrollBar.vertical: ScrollMark { page: dayPane.page }
+      QC.ScrollBar.vertical: ScrollMark { id: paperListBar; page: dayPane.page }
       TouchScroll { flickable: paperListView }
       width: parent.width
       height: parent.height - y - paperFoot.implicitHeight - page.sp(8)
@@ -365,7 +369,7 @@ BorderSurface {
         readonly property string state_: page.paper.markState(modelData)
         // Its "chat": on the lit row, and on the one under the hand.
         readonly property bool offersChat: hot || shown || (markHover.hovered && page.handOn)
-        width: paperListView.width
+        width: paperListView.width - paperListBar.lane   // clear of the scroll bar (2026-12-02)
         height: markColumn.implicitHeight + page.sp(8)
         radius: Style.cornerRadius
         color: hot || shown ? Style.selectedFill : markHover.hovered && page.handOn ? Style.hoverFill : "transparent"
@@ -531,7 +535,7 @@ BorderSurface {
     anchors.left: parent.left
     anchors.leftMargin: dayPane.contentLeftInset
     anchors.right: parent.right
-    anchors.rightMargin: dayPane.contentRightInset
+    anchors.rightMargin: dayPane.contentRightInset - page.barLane   // the bar in the padding
     anchors.bottom: dayBox.top
     anchors.bottomMargin: page.sp(10)
     clip: true
@@ -796,8 +800,11 @@ BorderSurface {
           }
           // Many proposed at once (2026-12-02): one word, or one key, for
           // all of this answer's cards still open.
-          Row {
+          // A Flow (2026-12-02): in a narrow pane, with the keys shown, the
+          // words ran out of the chat and under its scroll bar.
+          Flow {
             id: allRow
+            width: parent.width
             readonly property var open: modelData.role === "agent" && (modelData.proposals || []).length > 1
               ? page.dayTurnCards(modelData.proposals[0].id) : []
             readonly property bool keysHere: page.dayCardFocus >= 0 && !!page.dayOpenCards[page.dayCardFocus]

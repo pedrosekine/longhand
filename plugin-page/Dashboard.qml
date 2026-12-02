@@ -646,10 +646,10 @@ BorderSurface {
           contentHeight: unfoldCol.implicitHeight
           boundsBehavior: Flickable.StopAtBounds
           interactive: contentHeight > height
-          QC.ScrollBar.vertical: ScrollMark { page: dash.page }
+          QC.ScrollBar.vertical: ScrollMark { id: unfoldBar; page: dash.page }
         Column {
           id: unfoldCol
-          width: parent.width
+          width: parent.width - unfoldBar.lane   // clear of the scroll bar (2026-12-02)
           spacing: 0
           Unfolded {
             page: dash.page

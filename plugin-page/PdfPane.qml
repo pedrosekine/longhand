@@ -1749,7 +1749,7 @@ Item {
       ListView {
         id: findRows
         acceptedButtons: Qt.NoButton
-        QC.ScrollBar.vertical: ScrollMark { page: pane.page }
+        QC.ScrollBar.vertical: ScrollMark { id: findRowsBar; page: pane.page }
         TouchScroll { flickable: findRows }
         visible: pane.findHits.length > 0
         width: parent.width
@@ -1761,7 +1761,7 @@ Item {
         delegate: Rectangle {
           required property var modelData
           required property int index
-          width: findRows.width
+          width: findRows.width - findRowsBar.lane   // clear of the scroll bar (2026-12-02)
           height: findRowText.implicitHeight + page.sp(4)
           radius: Style.cornerRadius
           // The mouse's faint fill only while the hand is on it, never over
@@ -1876,7 +1876,7 @@ Item {
       ListView {
         id: acroRows
         acceptedButtons: Qt.NoButton
-        QC.ScrollBar.vertical: ScrollMark { page: pane.page }
+        QC.ScrollBar.vertical: ScrollMark { id: acroRowsBar; page: pane.page }
         TouchScroll { flickable: acroRows }
         width: parent.width
         height: Math.min(contentHeight, page.sp(300))
@@ -1887,7 +1887,7 @@ Item {
         delegate: Rectangle {
           required property var modelData
           required property int index
-          width: acroRows.width
+          width: acroRows.width - acroRowsBar.lane   // clear of the scroll bar (2026-12-02)
           height: acroRowText.implicitHeight + page.sp(4)
           radius: Style.cornerRadius
           color: pane.acroFocus === index ? Style.selectedFill : acroRowArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"

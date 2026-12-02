@@ -247,6 +247,14 @@ def scenes(m, p, out, which):
         path = out / f"{name}.png"
         grab(path)
         shots.append(path)
+        # Anything drawn under a scroll bar's line, said beside the shot
+        # (2026-12-02): a checkout older than the check has none to say.
+        try:
+            over = json.loads(p.call("barOverlaps")).get("over", [])
+        except (ValueError, RuntimeError, AttributeError):
+            over = []
+        for o in over:
+            print(f"     {name}: under a scroll bar: {o}", flush=True)
 
     if which in ("all", "dashboard"):
         p.call("dash")

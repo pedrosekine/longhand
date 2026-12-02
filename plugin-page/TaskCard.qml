@@ -654,7 +654,7 @@ Item {
       id: shelfFlick
       visible: !card.doc
       acceptedButtons: Qt.NoButton
-      QC.ScrollBar.vertical: ScrollMark { page: card.page }
+      QC.ScrollBar.vertical: ScrollMark { id: shelfBar; page: card.page }
       TouchScroll { flickable: shelfFlick }
       x: side.x
       y: side.y + fieldsCol.height + (fieldSays.visible ? fieldSays.height + page.sp(8) : 0) + page.sp(16)
@@ -666,7 +666,7 @@ Item {
       boundsBehavior: Flickable.StopAtBounds
       Column {
         id: shelfCol
-        width: shelfFlick.width
+        width: shelfFlick.width - shelfBar.lane   // clear of the scroll bar (2026-12-02)
         Repeater {
           model: card.sideRows
           Item {
@@ -986,7 +986,7 @@ Item {
       Flickable {
         id: versionsFlick
         acceptedButtons: Qt.NoButton
-        QC.ScrollBar.vertical: ScrollMark { page: card.page }
+        QC.ScrollBar.vertical: ScrollMark { id: versionsBar; page: card.page }
         TouchScroll { flickable: versionsFlick }
         y: versionsLabel.implicitHeight + page.sp(6)
         width: docSide.width
@@ -997,7 +997,7 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         Column {
           id: versionsCol
-          width: versionsFlick.width
+          width: versionsFlick.width - versionsBar.lane   // clear of the scroll bar (2026-12-02)
           Repeater {
             model: card.docVersions
             Rectangle {
