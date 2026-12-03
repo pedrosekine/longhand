@@ -244,7 +244,6 @@ ShellRoot {
       }
       return JSON.stringify(words)
     }
-    function chatClick(): void { page.chatClicked() }
     function chatHasKeys(): bool { return page.marginItem.chatFieldRef.activeFocus }
     function agentOn(): bool { return page.agentOn }
     // `@` calling a project
@@ -329,6 +328,15 @@ ShellRoot {
     // Panels
     function sidebar(): void { page.toggleSidebar() }
     function seal(): void { page.sealClicked() }
+    // Where the seal is drawn over the note and on the dashboard, in the
+    // window: its middle, so the two can be compared.
+    function sealAt(): string {
+      var at = function (it) { var c = it.mapToItem(page.contentItem, it.width / 2, it.height / 2); return { x: Math.round(c.x * 2) / 2, y: Math.round(c.y * 2) / 2, w: it.width } }
+      return JSON.stringify({ note: at(page.sealItem), dash: at(page.dashItem.sealRef) })
+    }
+    // The agent's door at the top line's right end (PaneIcon), as a click does.
+    function agentDoor(): void { page.used("agent-door"); page.toggleRight() }
+    function toggleRail(): void { page.toggleRail(true) }
     function dateClick(): void { page.dateClicked() }
     function searchKey(key: int, mods: int): bool { return page.searchFoldersKey({ key: key, text: "", modifiers: mods }) }
     function searchFolders(): string { return JSON.stringify(page.searchData ? page.searchData.folders.map(function (f) { return f.folder + "=" + (f.on ? "on" : "off") }) : []) }
@@ -377,6 +385,14 @@ ShellRoot {
         sizable: page.paneSizable, right: page.rightView, pdfWidth: page.pdfItem.width, screen: page.paneScreen })
     }
     function paneFlip(): void { page.flipPane() }
+    // The split's word pointed at (2026-12-02): the preview of the other
+    // split's edge, and where the pane's edge is now.
+    function splitPeek(on: string): void { page.splitPeek = on === "true" }
+    function splitPreview(): string {
+      var pre = page.splitPreviewItem, pane = page.paneItem("right")
+      return JSON.stringify({ on: !!pre && pre.on, at: pre ? Math.round(pre.atX) : -1, now: pane ? Math.round(pane.x) : -1,
+        other: page.paneOther, otherWidth: page.paneOtherWidth })
+    }
     function paneNudge(by: int): void { page.nudgePane(by) }
     function paneDrag(x: int): void { page.dragPane(x); page.endPaneDrag() }
     function paneUnfold(): void { page.dayPaneItem.earlierOpen = true }
@@ -895,6 +911,52 @@ ShellRoot {
     function sayDate(d: string): string { return Say.sayDate(d) }
     function noteTurns(): string { return JSON.stringify(page.noteTurns.map(function (t) { return (t.who === "planner" ? "planner " : "") + t.role + ": " + t.text })) }
     function talkSend(text: string): void { page.marginItem.chatFieldRef.text = text; page.sendTalk() }
+    // A task's card (TaskCard.qml): whether it is open, where its window and
+    // its chat are, what its fields say, where the keys are.
+    function card(): string {
+      var c = page.taskCardItem, m = page.marginItem, t = page.cardTask
+      return JSON.stringify({ open: page.cardOpen, field: page.cardField, keys: c.keysRef.activeFocus, fieldFocus: c.fieldRef.activeFocus,
+        editing: !!page.dashWhenFor, kind: page.dashWhenFor ? page.dashFieldKind : "", error: page.dashWhenError,
+        title: t ? Say.taskTitle(t) : "", anchor: t ? t.anchor : 0, date: t ? t.date : "",
+        rows: c.rows.map(function (r) { return { id: r.id, value: r.value } }),
+        chat: { x: m.x, y: m.y, w: m.width, h: m.height, z: m.z }, rect: { x: c.chatRect.x, y: c.chatRect.y, w: c.chatRect.width, h: c.chatRect.height },
+        width: c.width, height: c.height, chatFocus: m.chatFieldRef.activeFocus, dayShown: page.dayShown })
+    }
+    function cardKey(key: int, mods: int): bool { return page.cardKey({ key: key, text: "", modifiers: mods }) }
+    function cardKeys(): void { page.taskCardItem.keysRef.forceActiveFocus() }
+    function cardType(text: string): void { page.taskCardItem.fieldRef.text = text; page.commitDashWhen() }
+    function cardFieldText(text: string): void { page.taskCardItem.fieldRef.text = text }
+    function cardShelf(): string {
+      var c = page.taskCardItem, d = page.cardDoc
+      return JSON.stringify({ field: page.cardField, fields: page.cardFields.length,
+        rows: c.sideRows.map(function (r) { return r.head ? "# " + r.head : r.item.kind + ": " + r.item.say + (r.item.from ? " (" + r.item.from + ")" : "") }),
+        doc: d ? { title: d.title, n: d.n, versions: d.versions.map(function (v) { return v.n }), text: d.text } : null,
+        picking: page.cardPicking, matches: c.linkMatches.map(function (f) { return f.name || f.file }), marginShown: page.marginItem.opacity > 0 })
+    }
+    // A document open in the card: the file it draws (its name in the
+    // head, its words by the note's editor), what is selected in them, the
+    // clipboard, and its versions at the side.
+    function cardDoc(): string {
+      var c = page.taskCardItem, ed = c.docEd
+      if (!ed || !page.cardDoc) return "null"
+      var s = ed.selectedSpan()
+      return JSON.stringify({ head: c.titleRef.text, keys: c.docKeys, cardKeys: c.keysRef.activeFocus, readOnly: ed.readOnly, text: ed.text,
+        kinds: ed.rows.map(function (r) { return r.kind }), selected: s ? ed.text.slice(s.a, s.b) : "", clip: ed.pasteText(),
+        versions: c.docVersions.map(function (v) { return v.n }), now: c.docNow, series: !!c.docEntry && c.docEntry.scope === "series", hint: page.hint })
+    }
+    function cardDocSelect(a: int, b: int): void { page.taskCardItem.docEd.selectSpan(a, b) }
+    function cardDocCursor(at: int): void { page.taskCardItem.docEd.setCursor(at, true) }
+    // A key pressed with the cursor in its words.
+    function cardDocTextKey(key: int, mods: int): bool {
+      var ed = page.taskCardItem.docEd
+      var item = ed ? ed.rowItem(ed.focusedRow) : null
+      if (!item) return false
+      var e = { key: key, modifiers: mods, text: "", isAutoRepeat: false, accepted: false }
+      ed.key(e, item)
+      return e.accepted
+    }
+    function dayCardTask(): string { return page.dayCardTask ? Say.taskTitle(page.dayCardTask) : "" }
+    function dayToCard(text: string): void { page.dayPaneItem.dayFieldRef.text = text; page.dayKey({ key: Qt.Key_Return, text: "", modifiers: Qt.ControlModifier }) }
     function talkKey(key: int, mods: int): bool { return page.talkKey({ key: key, text: "", modifiers: mods }) }
     function dash(): void { page.toggleDash() }
     function setOrder(o: string): void { page.setOrder(o) }
@@ -903,8 +965,104 @@ ShellRoot {
     // on the board, the days shown.
     function weekCols(): string {
       var b = page.dashItem.weekBoardRef
-      return JSON.stringify({ cols: page.weekColumns(), first: b.first, shown: b.nCols, days: b.days.length,
-                              rail: b.rail.length, order: page.dashOrder })
+      var after = b.days.filter(function (d) { return d.band.id === "later" }).length
+      return JSON.stringify({ cols: page.weekColumns(), first: b.first, shown: b.nCols, days: b.days.length - after,
+                              after: after > 0, rail: b.rail.length, order: page.dashOrder })
+    }
+    function bandText(id: string): string {
+      var rows = page.taskRows
+      for (var i = 0; i < rows.length; i++) if (rows[i].kind === "band" && String(rows[i].id) === id) return rows[i].text
+      return ""
+    }
+    // The board as drawn (2026-12-02): each day's cards, a copy of what a
+    // card of the day's chat would move marked "~lit " or "~on "; the rail,
+    // or its tab beside a pane.
+    function boardDrawn(): string {
+      var b = page.dashItem.weekBoardRef
+      function said(x) { return (x.row.kind === "task" && x.row.task.ghost ? "~" + x.row.task.ghost + " " : "") + b.title(x.row) }
+      var asks = {}
+      b.groups.forEach(function (g) { g.items.forEach(function (x) {
+        if (x.asks) asks[b.title(x.row)] = x.asks.map(function (a) { return b.title(a.row) })
+      }) })
+      return JSON.stringify({ rail: b.hasRail, tab: b.hasTab, named: b.railNamed, asks: asks,
+                              days: b.days.map(function (d) { return d.items.map(said) }),
+                              railItems: [].concat.apply([], b.rail.map(function (g) { return g.items.map(said) })) })
+    }
+    function dayFieldFocus(): void { page.dayFieldItem().forceActiveFocus() }
+    // Anything drawn under a scroll bar's line (2026-12-02: the board's
+    // cards and the day chat's ran their right border under it). Every
+    // ScrollMark showing on the page, every visible thing drawn in its list:
+    // a box with a fill or a border, a text's letters, a picture. What
+    // reaches into the lane the line is drawn in (at its widest, under the
+    // hand) is listed as "Where · what", what being the nearest words.
+    function barOverlaps(): string {
+      var found = []
+      var named = function (it) {
+        for (var a = it; a; a = a.parent) {
+          var n = String(a).split("(")[0].replace(/_QMLTYPE_\d+|_QML_\d+/, "")
+          if (n.indexOf("QQuick") !== 0 && n !== "QObject") return n
+        }
+        return "?"
+      }
+      var words = function (it) {
+        if (it.text !== undefined && String(it.text).trim()) return String(it.text).replace(/<[^>]*>/g, "").trim().slice(0, 40)
+        var kids = it.children || []
+        for (var i = 0; i < kids.length; i++) { var w = words(kids[i]); if (w) return w }
+        return ""
+      }
+      var shown = function (it) { return it.visible && it.opacity > 0.01 }
+      var drawnEdge = function (it, upright) {
+        // How far it draws, along the bar's cross axis, in its own frame.
+        var isText = it.contentWidth !== undefined && it.font !== undefined && it.text !== undefined
+        if (isText) {
+          if (!String(it.text).trim()) return -1
+          if (!upright) return Math.min(it.height, it.contentHeight)
+          var al = it.effectiveHorizontalAlignment !== undefined ? it.effectiveHorizontalAlignment : it.horizontalAlignment
+          return al === Text.AlignRight || al === Text.AlignHCenter ? it.width - (al === Text.AlignHCenter ? (it.width - Math.min(it.width, it.contentWidth)) / 2 : 0)
+                                                                    : Math.min(it.width, it.contentWidth)
+        }
+        var isBox = it.border !== undefined && it.radius !== undefined && it.color !== undefined
+        if (isBox && (it.color.a > 0.01 || it.border.width > 0 && it.border.color.a > 0.01)) return upright ? it.width : it.height
+        var isPicture = it.sourceSize !== undefined && it.status !== undefined && it.paintedWidth !== undefined
+        if (isPicture && it.status === Image.Ready) return upright ? it.width : it.height
+        var isShape = it.containsMode !== undefined && it.preferredRendererType !== undefined
+        if (isShape) return upright ? it.width : it.height
+        return -1
+      }
+      var visit = function (bar, it, line, upright) {
+        if (!shown(it)) return
+        if (it === bar) return
+        var edge = drawnEdge(it, upright)
+        if (edge > 0) {
+          var p = it.mapToItem(bar, upright ? edge : 0, upright ? 0 : edge)
+          var q = it.mapToItem(bar, 0, 0)
+          var inView = upright ? (q.y < bar.height && q.y + it.height > 0) : (q.x < bar.width && q.x + it.width > 0)
+          var into = (upright ? p.x : p.y) - line
+          if (inView && into > 0.5) found.push(named(bar.parent) + " · " + (words(it) || String(it).split("(")[0]) + " · " + Math.round(into) + "px")
+        }
+        var kids = it.children || []
+        for (var i = 0; i < kids.length; i++) visit(bar, kids[i], line, upright)
+      }
+      var bars = []
+      var find = function (it) {
+        if (!it || !shown(it)) return
+        if (it.upright !== undefined && it.page !== undefined && it.size !== undefined && it.orientation !== undefined) bars.push(it)
+        var kids = it.children || []
+        for (var i = 0; i < kids.length; i++) find(kids[i])
+      }
+      find(page.contentItem)
+      for (var b = 0; b < bars.length; b++) {
+        var bar = bars[b]
+        if (!(bar.size < 1) || (bar.upright ? bar.height : bar.width) <= 0) continue
+        var flick = bar.parent
+        if (!flick || !flick.contentItem) continue
+        // A PDF sized past its width runs on under its sideways bar, as the
+        // paper goes on both ways; its upright bar is beside the pages.
+        if (named(flick) === "PdfPages") continue
+        var line = (bar.upright ? bar.width - bar.rightPadding : bar.height - bar.bottomPadding) - page.sp(6)
+        visit(bar, flick.contentItem, line, bar.upright)
+      }
+      return JSON.stringify({ bars: bars.filter(function (x) { return x.size < 1 }).map(function (x) { return named(x.parent) }), over: found })
     }
     function dashOpen(): bool { return page.dashOpen }
     function dashFocused(): bool { return page.dashItem.dashKeysRef.activeFocus }

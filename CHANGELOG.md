@@ -6,6 +6,84 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## Unreleased
 
+- A task opens as a card: Enter on a task in the dashboard shows it in a
+  window of its own over the page, with when it is due, the day you mean
+  to do it, its priority, its project, what your note says under it, and
+  its chat. `T`, `P` and `D` change the day, the priority and the due
+  date; `N` writes a line under it, into your note; `Tab` goes into the
+  chat; Esc leaves. Today's chat stays in its pane.
+- Links and documents in a task's card. The links on a task's line and
+  under it show in its card; `L` links a note or a paper by its name. In
+  a card's chat the agent can make documents for the task (a template, a
+  checklist, a draft): they stay in the agent's folder, show in the card,
+  and every version is kept, so `←` `→` look back and `R` goes back.
+  An open document reads as a file, drawn as your notes are: select its
+  words and copy them, or `Ctrl+C` with nothing selected for the whole.
+  Tasks that differ only by a number ("Diary 3") share what is made for
+  the series.
+- From today's chat to a task's card: with a task attached to what you
+  are writing, `Ctrl+Enter` opens its card and sends your words there.
+- Many tasks at once from the chat: "bring all my ÖH tasks to today" now
+  gets a card for each one, also for tasks with no date or priority, and
+  for more than five. `Shift+Enter` on one of the cards accepts them all
+  (`Shift+Del` declines them all), and `Ctrl+Z` takes them all back.
+- On the board beside today's chat, a card shows what it would do before
+  you accept it: while the keys or the mouse are on a card, the task
+  stands dashed on the day it would get, where it will be; on "accept
+  all", every one of them. Accepting makes it solid, and nothing else
+  moves. Tasks of the same day now keep the order you wrote them in
+  (they changed places at every change), and the faint lines that
+  flashed down the day columns are gone.
+- The board reads left to right in time. Tasks with no day are
+  "Unplanned", at the left; tasks past the week have a column after the
+  last day, named by it ("After Tue 8"), not "Later" in the same place
+  as the tasks with no day, next to Today. The week's bands say the same.
+- `U` goes to the unplanned tasks and `A` to the ones after the week, in
+  the week and on the board; the same key again takes you back.
+- Unplanned, beside a pane: on the board it folds to a tab at the edge
+  while a chat is open; click it, or press `U`, to show it there (from a
+  card of today's chat too), and again to fold it. The task the card you
+  are on is about is lit there.
+- Each pane has a door in the top line, over a note and on the
+  dashboard: the sidebar's at the left end, the agent's at the right, a
+  small window whose side fills while that pane is open. A click opens or
+  closes it. Unplanned, folded on the board, shows the same door.
+- The seal at the centre of the top line goes to the dashboard, and on
+  the dashboard, where it stands in the same place, back to your note; it
+  turns a little as the page changes under it. The agent's pane opens
+  from its door at the right end.
+- The dashboard's head has two lines, as a note's does: its name, the
+  seal and what the agent asks on the first, the views, ⌕ and your
+  courses on the second, all on one line (the courses sat higher than the
+  views, and ⌕ lower).
+- The header no longer says "chat" beside "private": `Ctrl+Enter` on a
+  block, or "Chat about this block" in the right-click menu, attaches it
+  to the chat. A note from Files says "chat about this note" whole, or
+  nothing when there is no room.
+- The chat's width says what you are doing: an open book and "reading",
+  two speech bubbles and "discussing", in place of a small window that
+  looked like the agent's door. Point at it and a dashed line shows where
+  the edge would go; a click, or `Alt+Z`, puts it there.
+- The board opens on today, its first task lit. With a question from the
+  agent at the end of the list it opened days ahead, with nothing lit.
+- Accepting a card in today's chat no longer takes the keys away from the
+  chat when its task is in the note open behind the dashboard.
+- On the board, what the agent proposes about a task ("do today?") is a
+  line inside the task's card, not a card of its own that looked like
+  another task. `↓` from the task goes onto it, `Space` accepts and `Del`
+  declines, as before; with the mouse, its accept and decline show when
+  you point at it.
+- Ticking or dropping a task leaves the cursor where it was, on the next
+  task, wherever the done one goes. On the board, a task with no day done
+  from "Unplanned" moved into Today and the cursor went with it, a column
+  away.
+- Nothing runs under a scroll bar any more: cards, rows and highlights
+  stop short of it, on the board, in the chats, the sidebar, the
+  switcher, the lists in Settings, a task's card and a paper's find and
+  acronym lists. A paper's bar sits beside the page instead of on it.
+- A file the sync set aside (`….sync-conflict-….md`) no longer shows as a
+  second project of the same name.
+
 ## v0.4.0 — 2026-12-01
 
 - One chat with the agent. It is today's, whatever the middle shows:

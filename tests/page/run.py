@@ -336,7 +336,7 @@ if cmd == "projects":
     sys.exit(rc)
 LOCAL = {"accept", "projects", "project", "project-page", "sections", "next", "dated", "tasks", "box", "timetable",
          "plan", "proposals", "proposal", "talk", "thread", "rate", "notebook", "autonomy", "day", "search", "horizon",
-         "note", "export", "checkin", "conversation", "find"}
+         "note", "export", "checkin", "conversation", "find", "shelf"}
 if cmd in LOCAL:
     sys.exit(run([sys.executable, agent, *argv]))
 if cmd == "run":
@@ -454,7 +454,7 @@ if [ "$1" = projects ]; then
   exit $rc
 fi
 case "$1" in
-  accept|projects|project|project-page|sections|next|dated|tasks|box|timetable|plan|proposals|proposal|talk|thread|rate|notebook|autonomy|day|search|horizon|note|export|checkin|conversation|find) exec "{ROOT}/agent/longhand-agent" "$@" ;;
+  accept|projects|project|project-page|sections|next|dated|tasks|box|timetable|plan|proposals|proposal|talk|thread|rate|notebook|autonomy|day|search|horizon|note|export|checkin|conversation|find|shelf) exec "{ROOT}/agent/longhand-agent" "$@" ;;
   run) sleep 2; exec python3 "{runstub}" "{self.vault}/agents/longhand/daily" "$@" ;;
   chat) sleep 2; exec python3 "{chatstub}" "{self.vault}/agents/longhand/daily" "$@" ;;
 esac
@@ -1973,8 +1973,7 @@ def checks() -> int:
         text = p.call("text")
         check("by 30 oct" not in text and "by 15 jan" not in text,
               f"…with its cue words gone ({text.count(' ^d')} of 3)")
-        # The header's "chat" is the visible way in, on the same path as
-        # Ctrl+Enter: it reads the sign on the block under the cursor.
+        # Ctrl+Enter reads the sign on the block under the cursor.
         p.call("cursor", p.offset_of_line(p.line_of("Initial paper")) + 10)
         check(p.wait(lambda: p.call("sign") == "checkbox"), f"a box is a sign the header can see ({p.call('sign')})")
         p.call("cursor", 1)
@@ -2111,23 +2110,17 @@ def checks() -> int:
         hw = lambda: json.loads(p.call("headerWords"))
         # In the window there is no other shape to offer: no "window", no
         # "pin" (2026-11-27, the shape pass).
-        check(p.wait(lambda: hw()[-3:] == ["private", "chat", "●"] or hw()[-5:-2] == ["private", "chat", "|"]),
-              f"the header reads private, chat, the saved dot ({hw()})")
+        check(p.wait(lambda: hw()[-2:] == ["private", "●"] or hw()[-4:-2] == ["private", "|"]),
+              f"the header reads private, the saved dot: no \"chat\" (2026-12-02) ({hw()})")
         check("pin" not in hw() and "window" not in hw(), f"…and in the window, no word for the shape ({hw()})")
-        # "chat" clicked does what Ctrl+Enter does: on a block with no sign
-        # for the agent, the one chat opens with the block attached and the
-        # keys in its box, not back in the note (2026-12-01).
+        # Ctrl+Enter on a block with no sign for the agent: the one chat
+        # opens with the block attached (2026-12-01).
         p.call("cursorEnd")
-        p.call("chatClick")
-        check(p.wait(lambda: json.loads(p.call("panes"))["right"] == "day" and json.loads(p.call("panes"))["here"] == "right"
-                     and len(json.loads(p.call("dayRefs"))) == 1),
-              f"a click on chat opens the one chat, the block attached, the keys in its box ({p.call('panes')}, {p.call('dayRefs')})")
-        p.call("chatClick")
-        check(p.wait(lambda: json.loads(p.call("panes"))["right"] == ""), "…and, lit, a click closes it")
+        p.call("askNow")
+        check(p.wait(lambda: json.loads(p.call("panes"))["right"] == "day" and len(json.loads(p.call("dayRefs"))) == 1),
+              f"Ctrl+Enter opens the one chat, the block attached ({p.call('panes')}, {p.call('dayRefs')})")
         # Made private with the one chat open on its block, the block's chip
         # is let go: the agent sees nothing of it.
-        p.call("chatClick")
-        p.wait(lambda: len(json.loads(p.call("dayRefs"))) == 1)
         p.call("togglePrivate")
         check(p.wait(lambda: p.call("isPrivate") == "true"), "the header's word marks the note private")
         check(p.wait(lambda: p.note().startswith("---\nagent: false\n---\n")),
@@ -2773,6 +2766,27 @@ def checks() -> int:
         check(p.call("dashKey", KEY_Z, CTRL) == "true", "Ctrl+Z takes a drop back")
         check(p.wait(lambda: "- [ ] loose thought\n" in p.call("text")), "…with no mark left on the line")
         check(p.wait(lambda: "took back" in p.call("hint")), f"…and says so ({p.call('hint')!r})")
+        # On the board (2026-12-02): a box with no day, ticked in the rail,
+        # goes done into Today, earlier in the list than the rail. The
+        # cursor stays in the rail, on the box that came after it (it
+        # followed the done one into Today, a column away).
+        p.call("setOrder", "board")
+        def after_loose():
+            rows = json.loads(p.call("dashRows"))
+            at = next((n for n, r in enumerate(rows) if r.get("text") == "loose thought"), -1)
+            return next((r["text"] for r in rows[at + 1:] if r["kind"] == "task" and not r["done"] and not r["cancelled"]), "") if at >= 0 else ""
+        p.wait(lambda: after_loose() != "")
+        # The row after it read once the list stops moving (row() waits for
+        # that): Ctrl+Z's re-read can still land after the order is set
+        # (a slow `longhand-agent tasks` on the Mac and Windows runners).
+        row("loose thought", lambda r: not r["done"])
+        nxt = after_loose()
+        check(p.call("dashKey", 0x20, 0) == "true" and p.wait(lambda: "- [x] loose thought" in p.call("text"))
+              and p.wait(lambda: row_now("loose thought").get("done") is True and p.call("focusedDashRow") == f"task/{nxt}"),
+              f"on the board, a box with no day ticked: the cursor goes on to the next one ({nxt!r}), not with it into Today ({p.call('focusedDashRow')})")
+        check(p.call("dashKey", KEY_Z, CTRL) == "true" and p.wait(lambda: "- [ ] loose thought\n" in p.call("text")),
+              "…and Ctrl+Z takes the tick back")
+        p.call("setOrder", "ask")
         # Esc backs out one step: the search first, then the dashboard.
         p.call("dashQuerySet", "loose")
         p.wait(lambda: json.loads(p.call("strip"))["query"] == "loose")
@@ -3163,10 +3177,22 @@ def checks() -> int:
         p.call("openDay", TODAY)
         p.wait(lambda: p.call("header").startswith(dt.date.today().strftime("%A")))
         was = p.call("sidebarOpen")
+        # The seal is home ↔ the dashboard (2026-12-02); the agent's door
+        # opens the day's conversation.
         p.call("seal")
+        check(p.wait(lambda: p.call("dashOpen") == "true") and p.call("sidebarOpen") == was and p.call("dayShown") == "false",
+              "the seal opens the dashboard, and nothing else")
+        sa = json.loads(p.call("sealAt"))
+        check(abs(sa["note"]["x"] - sa["dash"]["x"]) <= 1.5 and abs(sa["note"]["y"] - sa["dash"]["y"]) <= 1.5 and sa["note"]["w"] == sa["dash"]["w"],
+              f"…where the seal stands in the same place, the same size: the one fixed point ({sa})")
+        p.call("seal")
+        check(p.wait(lambda: p.call("dashOpen") == "false")
+              and p.wait(lambda: p.call("header").startswith(dt.date.today().strftime("%A"))),
+              "…and, on the dashboard, takes you back to the note")
+        p.call("agentDoor")
         check(p.wait(lambda: p.call("dayShown") == "true") and p.call("sidebarOpen") == was,
-              "the seal opens the day's conversation, and nothing else")
-        p.call("seal")
+              "the agent's door opens the day's conversation, and nothing else")
+        p.call("agentDoor")
         check(p.wait(lambda: p.call("dayShown") == "false"), "…and closes it")
         p.call("dateClick")
         check(p.wait(lambda: p.call("sidebarOpen") != was), "the date opens or closes the sidebar")
@@ -4129,7 +4155,171 @@ def checks() -> int:
         check(p.wait(lambda: "agent: stub answer to: help me think it through" in json.loads(p.call("talk"))["turns"], 10),
               f"…a message there is answered by the margin agent, in the same conversation ({json.loads(p.call('talk'))['turns'][-3:]})")
         th_key = json.loads(p.call("talk"))["thread"]
+        # A task's own talk is its card (2026-12-01, docs/explorations/
+        # task-card): one window over the darkened page, the dashboard as
+        # wide as it was, the conversation drawn inside the window.
+        def card():
+            return json.loads(p.call("card"))
+        def card_row(rid):
+            return next(r for r in card()["rows"] if r["id"] == rid)["value"]
+        def hint():
+            return json.loads(p.call("checkState"))["hint"]
+        c = card()
+        check(c["open"] and json.loads(p.call("talk"))["dashWidth"] == wide,
+              f"a task's talk is a card over the page, the dashboard as wide as it was ({c}, {wide})")
+        check({k: c["chat"][k] for k in "xywh"} == c["rect"] and c["chat"]["z"] > 0
+              and 0 < c["rect"]["x"] and c["rect"]["x"] + c["rect"]["w"] < c["width"]
+              and 0 < c["rect"]["y"] and c["rect"]["y"] + c["rect"]["h"] < c["height"],
+              f"…its conversation inside the window, over the page ({c})")
+        check(c["chatFocus"] and not c["keys"], f"C: the keys start in its chat ({c})")
+        check(c["title"] == talked, f"…the card is the task's ({c['title']!r})")
         p.call("talkKey", KEY_ESC, 0)
+        check(p.wait(lambda: not card()["open"]) and p.call("dashOpen") == "true", "Esc leaves the card, back on the list")
+        # Enter: the same card, the keys on its fields.
+        CARD_TAB, CARD_DOWN, CARD_UP, CARD_SHIFT, CARD_CTRL = 0x01000001, 0x01000015, 0x01000013, 0x02000000, 0x04000000
+        def card_line():
+            return next((l for l in p.lines() if re.match(r"- \[.\] " + re.escape(talked) + r"( |$)", l)), "")
+        was_line = card_line()
+        p.call("dashFocus", task_row())
+        check(p.call("dashKey", KEY_RETURN, 0) == "true" and p.wait(lambda: card()["open"] and card()["keys"] and not card()["chatFocus"]),
+              f"Enter on a task opens its card, the keys on its fields ({card()})")
+        check(card()["field"] == 0 and p.call("cardKey", CARD_DOWN, 0) == "true" and card()["field"] == 1
+              and p.call("cardKey", CARD_UP, 0) == "true" and card()["field"] == 0, f"↓ and ↑ walk its fields ({card()})")
+        # P: its priority, written on its line.
+        was_prio = card_row("prio")
+        check(p.call("cardKey", 0x50, 0) == "true" and p.wait(lambda: card_row("prio") != was_prio and card()["field"] == 2),
+              f"P changes its priority in the card ({was_prio!r} → {card_row('prio')!r})")
+        check(p.wait(lambda: card_line() != was_line), f"…on its line in the note ({card_line()!r})")
+        # T: the day, in the card's own field, over the row it changes.
+        later = (dt.date.today() + dt.timedelta(days=5)).isoformat()
+        check(p.call("cardKey", 0x54, 0) == "true" and p.wait(lambda: card()["editing"] and card()["kind"] == "when" and card()["fieldFocus"]),
+              f"T opens the day's field in the card ({card()})")
+        # The keys off the field (a click beside it): Esc still ends it.
+        p.call("cardKeys")
+        check(p.call("cardKey", KEY_ESC, 0) == "true" and p.wait(lambda: not card()["editing"]) and card()["open"],
+              f"Esc with the keys beside an open field ends the field, not the card ({card()})")
+        p.call("cardKey", 0x54, 0)
+        p.wait(lambda: card()["editing"] and card()["fieldFocus"])
+        p.call("cardType", "not a day at all")
+        check(p.wait(lambda: card()["error"] != "") and card()["editing"], f"…words that are no date stay, said so ({card()})")
+        p.call("cardType", "in 5 days")
+        check(p.wait(lambda: "⏳ " + later in card_line()) and p.wait(lambda: card()["keys"] and not card()["editing"]),
+              f"…a day typed is written on its line, the keys back on the card ({card_line()!r}, {card()})")
+        # D: a due date, on a plain box; a deadline's is its line's for now.
+        if card()["anchor"] > 0:
+            check(p.call("cardKey", 0x44, 0) == "true" and not card()["editing"] and "deadline" in hint(),
+                  f"D on a deadline's line says where its date is changed ({hint()!r})")
+        else:
+            check(p.call("cardKey", 0x44, 0) == "true" and p.wait(lambda: card()["editing"] and card()["kind"] == "due"), f"D opens the due field ({card()})")
+            p.call("cardType", "in 6 days")
+            due = (dt.date.today() + dt.timedelta(days=6)).isoformat()
+            check(p.wait(lambda: "📅 " + due in card_line()), f"…a due date typed is written on its line ({card_line()!r})")
+            check(p.call("cardKey", 0x5a, CARD_CTRL) == "true" and p.wait(lambda: "📅 " + due not in card_line()), "…Ctrl+Z takes it back")
+        # Ctrl+Z, twice: the day and the priority as they were.
+        p.call("cardKey", 0x5a, CARD_CTRL)
+        p.call("cardKey", 0x5a, CARD_CTRL)
+        check(p.wait(lambda: card_line() == was_line), f"Ctrl+Z takes each change back ({card_line()!r}, was {was_line!r})")
+        # N: a line of the student's own under it, written into its note
+        # after what it has, one level in.
+        check(p.call("cardKey", 0x4e, 0) == "true" and p.wait(lambda: card()["editing"] and card()["kind"] == "under" and card()["fieldFocus"]),
+              f"N opens a line to write under the task ({card()})")
+        p.call("cardType", "asked Bernd again  after the seminar")
+        def under_it():
+            ls = p.lines()
+            at = next((i for i, l in enumerate(ls) if re.match(r"- \[.\] " + re.escape(talked) + r"( |$)", l)), -1)
+            out = []
+            for l in ls[at + 1:] if at >= 0 else []:
+                if l.strip() == "":
+                    continue
+                if not l.startswith("  "):
+                    break
+                out.append(l)
+            return out
+        check(p.wait(lambda: under_it()[-1:] == ["  - asked Bernd again after the seminar"]),
+              f"…written under it in the note, after what it had, one level in ({under_it()})")
+        check(p.wait(lambda: "- asked Bernd again after the seminar" in json.loads(p.call("talkDetails")), 8) and p.wait(lambda: card()["keys"]),
+              f"…and listed in the card, the keys back on it ({p.call('talkDetails')})")
+        p.call("cardKey", 0x4e, 0)
+        p.call("cardType", "a second line")
+        check(p.wait(lambda: under_it()[-2:] == ["  - asked Bernd again after the seminar", "  - a second line"]),
+              f"…a second one goes after the first ({under_it()})")
+        # L: a link under it. A web address goes as a link named by its
+        # site; the names typed are matched against the notes and papers.
+        def held():
+            return json.loads(p.call("cardShelf"))
+        check(p.call("cardKey", 0x4c, 0) == "true" and p.wait(lambda: held()["picking"] and not held()["marginShown"] and card()["fieldFocus"]),
+              f"L opens a link to pick, its matches in the conversation's place ({held()})")
+        p.call("cardType", "https://www.example.org/diary/template?x=1")
+        check(p.wait(lambda: under_it()[-1:] == ["  - [example.org](https://www.example.org/diary/template?x=1)"]),
+              f"…a web address is written under the task as a link named by its site ({under_it()[-1:]})")
+        check(p.wait(lambda: not held()["picking"] and held()["marginShown"] and card()["keys"]), "…and the conversation is back, the keys on the card")
+        check(p.wait(lambda: "link: example.org" in held()["rows"] and held()["rows"][0] == "# Links", 8),
+              f"…and the card lists it under Links ({held()['rows']})")
+        # The documents the agent made for it (agent/shelf.py): listed, read
+        # in the card, each version, and back to one.
+        sys.path.insert(0, str(ROOT / "agent"))
+        import shelf as shelflib
+        tid = re.search(r" \^t([a-z0-9]{6})", card_line()).group(1)
+        folder = p.vault / "agents" / "longhand" / "tasks" / f"t-{tid}"
+        shelflib.write(folder, "Checklist", "# Checklist\n\n- one\n", "agent", "make a checklist", "2026-12-01T10:00:00")
+        shelflib.write(folder, "Checklist", "# Checklist\n\n- one\n- two\n", "agent", "add a second point", "2026-12-01T10:05:00")
+        p.call("cardKey", 0x4e, 0)                    # a line written: the card reads its task again
+        p.call("cardType", "a third line")
+        check(p.wait(lambda: "doc: Checklist" in held()["rows"] and "# Documents" in held()["rows"], 8),
+              f"a document made for the task is on its card ({held()['rows']})")
+        at = held()["fields"] + [r for r in held()["rows"] if not r.startswith("# ")].index("doc: Checklist")
+        for _ in range(at - card()["field"]):
+            p.call("cardKey", CARD_DOWN, 0)
+        check(card()["field"] == at and p.call("cardKey", KEY_RETURN, 0) == "true"
+              and p.wait(lambda: held()["doc"] and held()["doc"]["n"] == 2 and "- two" in held()["doc"]["text"], 8),
+              f"↓ reaches it and Enter reads it in the card, as it is now ({held()['doc']})")
+        check(held()["doc"]["versions"] == [1, 2] and not held()["marginShown"], "…its versions known, the conversation out of its way")
+        # The card is that file while it is open (2026-12-02): its name in
+        # the head, its words drawn by the note's editor, read-only, to be
+        # selected and copied; its versions at the side, the newest first.
+        cdoc = lambda: json.loads(p.call("cardDoc"))  # noqa: E731
+        check(p.wait(lambda: cdoc() and cdoc()["text"] == "# Checklist\n\n- one\n- two", 5) and cdoc()["head"] == "Checklist"
+              and cdoc()["kinds"] == ["heading", "blank", "bullet", "bullet"] and cdoc()["readOnly"] and cdoc()["versions"] == [2, 1] and cdoc()["now"],
+              f"an open document is a file: its name in the head, a heading and bullets as a note draws them, its versions beside it ({cdoc()})")
+        check(cdoc()["cardKeys"] and p.call("cardKey", 0x43, CARD_CTRL) == "true"
+              and p.wait(lambda: cdoc()["clip"] == "# Checklist\n\n- one\n- two\n" and "whole document" in cdoc()["hint"], 5),
+              f"Ctrl+C with nothing selected copies the whole of it, as markdown ({cdoc()})")
+        p.call("cardDocSelect", 2, 11)
+        check(p.wait(lambda: cdoc()["selected"] == "Checklist" and cdoc()["keys"], 5) and p.call("cardDocTextKey", 0x43, CARD_CTRL) == "true"
+              and p.wait(lambda: cdoc()["clip"] == "Checklist", 5),
+              f"words selected in it are copied by Ctrl+C, they alone ({cdoc()})")
+        p.call("cardDocCursor", 11)
+        check(p.call("cardDocTextKey", 0x01000003, 0) == "true" and p.call("cardDocTextKey", 0x01000007, 0) == "true"
+              and cdoc()["text"] == "# Checklist\n\n- one\n- two" and held()["doc"]["n"] == 2 and (folder / "Checklist.md").exists(),
+              f"Backspace and Del in its words change nothing, and take nothing off the shelf ({cdoc()})")
+        p.call("cardDocSelect", 2, 11)
+        check(p.wait(lambda: cdoc()["selected"] == "Checklist", 5) and p.call("cardDocTextKey", KEY_ESC, 0) == "true"
+              and p.wait(lambda: cdoc() and cdoc()["selected"] == "" and cdoc()["keys"], 5) and held()["doc"]["n"] == 2,
+              f"Esc with words selected lets go of them, as in a note: the document stays ({p.call('cardDoc')})")
+        check(p.call("cardDocTextKey", KEY_ESC, 0) == "true" and p.wait(lambda: held()["doc"] is None and card()["open"] and card()["keys"], 5),
+              f"Esc with the cursor in its words is back at the task, the keys on its card ({held()['doc']}, {card()['keys']})")
+        check(p.call("cardKey", KEY_RETURN, 0) == "true" and p.wait(lambda: held()["doc"] and held()["doc"]["n"] == 2 and cdoc() and cdoc()["cardKeys"], 8),
+              "…and Enter reads it again")
+        check(p.call("cardKey", 0x01000012, 0) == "true" and p.wait(lambda: held()["doc"]["n"] == 1 and "- two" not in held()["doc"]["text"], 8),
+              f"← shows the version before ({held()['doc']})")
+        check(p.call("cardKey", 0x52, 0) == "true" and p.wait(lambda: held()["doc"]["n"] == 3 and held()["doc"]["versions"] == [1, 2, 3]
+                                                               and "- two" not in held()["doc"]["text"], 10),
+              f"R goes back to it as a new version, the one after kept ({held()['doc']})")
+        check((folder / "Checklist.md").read_text() == "# Checklist\n\n- one\n" and shelflib.read(folder, "Checklist", 2).endswith("- two\n"),
+              "…on the shelf: the file is version 1's words again, version 2 still there")
+        check(p.call("cardKey", KEY_ESC, 0) == "true" and p.wait(lambda: held()["doc"] is None and held()["marginShown"]) and card()["open"] and card()["keys"],
+              f"Esc leaves the document for the card, not the card ({held()}, {card()})")
+        # A key that takes the keys elsewhere leaves the card first: they
+        # never go to rows under the dark.
+        check(p.call("pageKey", 0x32, CARD_CTRL) == "true" and p.wait(lambda: not card()["open"] and p.call("dashFocused") == "true"),
+              f"Ctrl+2 in a card leaves it for the rows ({card()})")
+        p.call("dashFocus", task_row())
+        p.call("dashKey", KEY_RETURN, 0)
+        p.wait(lambda: card()["open"] and card()["keys"])
+        # Tab: into its chat; Esc there leaves the card.
+        check(p.call("cardKey", CARD_TAB, 0) == "true" and p.wait(lambda: card()["chatFocus"] and not card()["keys"]), f"Tab goes into its chat ({card()})")
+        p.call("talkKey", KEY_ESC, 0)
+        check(p.wait(lambda: not card()["open"] and p.call("dashFocused") == "true"), "…and Esc there leaves the card, the keys back on the rows")
         # Its row, in brief (slice 2): the gutter bar's state, and where the
         # chat left off. Read while it was open, so not unread.
         def chat_row():
@@ -4383,7 +4573,7 @@ def checks() -> int:
         (p.daily / f"{TODAY}.md").write_text(p.note().rstrip("\n") + "\n\n- [ ] read the ethics chapter\n")
         p.open_fresh()
         p.wait(lambda: "read the ethics chapter" in p.call("text"))
-        p.call("seal")
+        p.call("agentDoor")
         p.wait(lambda: p.call("dayShown") == "true")
         p.call("dayType", "about @ethics")
         check(p.wait(lambda: json.loads(p.call("dayMention")) and "read the ethics chapter" in json.loads(p.call("dayMention"))[0]),
@@ -4418,6 +4608,73 @@ def checks() -> int:
               "Alt+= says the day's last answer was helpful, kept on its turn")
         p.call("dayKey", 0x3d, 0x08000000)
         check(p.wait(lambda: "rating" not in json.loads(day_state.read_text())["day"]["turns"][-1]), "…and again takes it back")
+        # Many at once (2026-12-02: "bring all of the ÖH tasks … for
+        # today"): a card each, and one key for all of the answer's — boxes
+        # with no date or priority, which a plan never gives a day.
+        (p.daily / f"{TODAY}.md").write_text(p.note().rstrip("\n") + "\n- [ ] union stall 1\n- [ ] union stall 2\n- [ ] union stall 3\n")
+        p.open_fresh()
+        p.wait(lambda: "union stall 3" in p.call("text"))
+        if p.call("dayShown") != "true":
+            p.call("agentDoor")
+        p.wait(lambda: p.call("dayShown") == "true")
+        (p.stub / "day-reply.json").write_text(json.dumps([
+            {"kind": "do-date", "key_of": f"union stall {i}", "date": TODAY_ISO, "why": "asked for today"} for i in (1, 2, 3)]))
+        p.call("dayType", "PROPOSE the union stalls for today")
+        p.call("dayKey", KEY_RETURN, 0)
+        check(p.wait(lambda: json.loads(p.call("dayOpenCardKinds")) == ["do-date"] * 3, timeout=15),
+              f"asked for three boxes at once, three cards, though none of them has a date or a priority ({p.call('dayCards')})")
+        (p.stub / "day-reply.json").unlink()
+        # On the board beside the chat (2026-12-02): what the cards would
+        # do, shown before it is done, where it would stand; what has no
+        # day, a tab until asked for.
+        if p.call("dashOpen") != "true":
+            p.call("dash")
+        p.call("setOrder", "board")
+        p.call("dayFieldFocus")
+        board = lambda: json.loads(p.call("boardDrawn"))  # noqa: E731
+        stalls_today = lambda: [x for x in board()["days"][0] if "union stall" in x]  # noqa: E731
+        check(p.wait(lambda: board()["tab"] and not board()["rail"] and board()["named"] == 3),
+              f"beside the chat, what has no day is a tab, saying three of it are in the chat ({board()})")
+        check(p.call("dayKey", 0x01000013, 0) == "true"
+              and p.wait(lambda: stalls_today() == ["~on union stall 1", "~on union stall 2", "~lit union stall 3"]),
+              f"the keys on a card: each box of its answer stands dashed in Today, in the order written, its own lit ({stalls_today()})")
+        p.call("dayKey", 0x55, 0)
+        check(p.wait(lambda: board()["rail"] and [x for x in board()["railItems"] if "union stall" in x] == [f"union stall {i}" for i in (1, 2, 3)])
+              and json.loads((p.state / "longhand" / "page.json").read_text()).get("railBeside") is True,
+              f"U on a card shows what has no day beside the chat, and it is kept ({board()['railItems']})")
+        # 2026-12-02: the cards ran their border under the scroll bars,
+        # the rail's and the chat's. Whatever fills a list leaves the bar
+        # its room (harness barOverlaps: every bar showing, all it covers).
+        over = json.loads(p.call("barOverlaps"))
+        check(over["bars"] and not over["over"],
+              f"nothing is drawn under a scroll bar, on the board or in the chat ({over})")
+        check(all(board()["asks"].get(f"union stall {i}") == ["do today"] for i in (1, 2, 3))
+              and not any(x == "do today" for x in board()["railItems"]),
+              f"what the agent proposes about a box is a line in the box's card, not a card of its own ({board()['asks']})")
+        stall1 = next(i for i, r in enumerate(json.loads(p.call("dashRows"))) if r.get("text") == "union stall 1")
+        p.call("dashFocus", stall1)
+        p.call("dashKey", 0x01000015, 0)       # ↓
+        check(p.wait(lambda: p.call("focusedDashRow") == "proposal/do-date"),
+              f"↓ from the box: its line, where Space accepts and Del declines ({p.call('focusedDashRow')})")
+        p.call("dayFieldFocus")
+        p.call("dayKey", 0x55, 0)
+        check(p.wait(lambda: board()["tab"] and not board()["rail"]), "…U again folds it to its tab")
+        stalls = lambda: len(re.findall(r"- \[ \] union stall \d ⏳ " + TODAY_ISO, p.note()))  # noqa: E731
+        check(p.call("dayKey", 0x01000013, 0) == "true" and p.call("dayKey", KEY_RETURN, 0x02000000) == "true"
+              and p.wait(lambda: stalls() == 3, timeout=10),
+              f"Shift+Enter on one of them accepts all three: each line has its day, written by the page ({p.note()[-200:]!r})")
+        check(p.wait(lambda: stalls_today() == ["union stall 1", "union stall 2", "union stall 3"]),
+              f"…and on the board they are where the copies stood, nothing moved ({stalls_today()})")
+        p.call("setOrder", "week")
+        p.call("dash")
+        p.call("dayFieldFocus")
+        check(p.wait(lambda: [c["state"] for c in json.loads(p.call("dayCards"))][-3:] == ["accepted"] * 3
+                     and json.loads(p.call("dayOpenCardKinds")) == [])
+              and p.wait(lambda: sum(1 for x in json.loads(ledger_file.read_text())["items"]
+                                     if x["kind"] == "do-date" and x.get("from") == "day" and x["status"] == "accepted") >= 3),
+              f"…the cards say so, and the one ledger ({p.call('dayCards')})")
+        check(p.call("dayKey", 0x5a, 0x04000000) == "true" and p.wait(lambda: stalls() == 0, timeout=10),
+              f"Ctrl+Z takes all three back, as they came ({p.note()[-200:]!r})")
         # What one message can do from anywhere (slice 4 of "One
         # conversation"): a task asked for, a card that writes it into
         # today's note under its course; a box ticked because the student
@@ -4463,6 +4720,8 @@ def checks() -> int:
 
         p.call("keys")
         check(p.call("keysOpen") == "true", "the keys sheet opens")
+        over = json.loads(p.call("barOverlaps"))
+        check("KeysSheet" in over["bars"] and not over["over"], f"…its rows clear of its scroll bar ({over})")
         check(keys_of("bold") == [kshow("Ctrl+B")] and keys_of("dashPriority") == ["p"], "…listing every key, bold on Ctrl+B")
         p.call("keysFind", "bold")
         p.call("keysKey", KEY_RETURN, 0)
@@ -4937,10 +5196,32 @@ def checks() -> int:
         p.call("pageKey", KEY_2, CTRL)
         check(p.wait(lambda: panes()["here"] == "center" and panes()["center"] == "dash", 2),
               f"Ctrl+2: back on the rows ({panes()})")
-        check(p.call("dashKey", 0x43, 0) == "true" and p.wait(lambda: panes()["right"] == "talk" and panes()["here"] == "right", 2),
-              f"C on a task: its chat in the day's place ({panes()})")
-        check(p.call("talkKey", KEY_ESC, 0) == "true" and p.wait(lambda: panes()["right"] == "day" and panes()["here"] == "right", 2),
-              f"…Esc: back to the day's conversation, the pane's home, with the keys ({panes()})")
+        check(p.call("dashKey", 0x43, 0) == "true" and p.wait(lambda: panes()["right"] == "talk" and panes()["here"] == "right", 2)
+              and json.loads(p.call("card"))["open"] and json.loads(p.call("card"))["dayShown"],
+              f"C on a task: its card, today's chat still in the pane under it ({panes()}, {p.call('card')})")
+        # Today's chat hands the task to its card (2026-12-01): with one
+        # task attached, Ctrl+Enter in today's box opens its card and what
+        # was written is sent there, not in today's chat.
+        p.call("talkKey", KEY_ESC, 0)
+        p.wait(lambda: not json.loads(p.call("card"))["open"], 2)
+        p.call("pageKey", KEY_3, CTRL)
+        check(p.wait(lambda: panes()["here"] == "right" and panes()["right"] == "day", 2) and p.wait(lambda: p.call("dayCardTask") == "write the intro", 3),
+              f"in today's chat beside the dashboard, the task the list is on is the one attached ({p.call('dayCardTask')!r}, {p.call('dayFoot')!r})")
+        check("its card" in p.call("dayFoot"), f"…and the line under the box names the card's key ({p.call('dayFoot')!r})")
+        p.call("dayToCard", "plan this one with me")
+        check(p.wait(lambda: json.loads(p.call("card"))["open"] and json.loads(p.call("card"))["title"] == "write the intro", 4),
+              f"Ctrl+Enter there opens the task's card ({p.call('card')})")
+        check(p.wait(lambda: "student: plan this one with me" in json.loads(p.call("talk"))["turns"], 10),
+              f"…what was written is sent in the card ({json.loads(p.call('talk'))['turns'][-3:]})")
+        check(p.wait(lambda: any("stub answer to: plan this one with me" in t for t in json.loads(p.call("talk"))["turns"]), 12),
+              f"…and answered there ({json.loads(p.call('talk'))['turns'][-3:]})")
+        # A card is left for the rows it was opened from (2026-12-01); until
+        # then a task's chat was the pane's, and Esc went to the day's.
+        check(p.call("talkKey", KEY_ESC, 0) == "true" and p.wait(lambda: panes()["right"] == "day" and panes()["here"] == "center", 2)
+              and p.call("dashFocused") == "true",
+              f"…Esc: the card leaves, the keys back on the rows, the day's chat beside them as it was ({panes()})")
+        p.call("pageKey", KEY_3, CTRL)
+        p.wait(lambda: panes()["here"] == "right", 2)
         p.call("dayKey", KEY_ESC, 0)
         check(p.wait(lambda: panes()["panes"] == ["center"] and panes()["center"] == "dash" and p.call("dashFocused") == "true", 2),
               f"…and Esc again closes the pane, the keys back on the dashboard ({panes()})")
@@ -6341,6 +6622,26 @@ def checks() -> int:
         check(p.call("pageKey", KEY_Z, ALT) == "true" and p.wait(lambda: ps()["width"] == st["width"]),
               f"…and discussing again keeps where the drag left it ({ps()})")
         p.call("pageKey", KEY_Z, ALT)
+        # The split's word pointed at (2026-12-02): a dashed line where the
+        # other split would put the edge, and the flip puts it there.
+        pv = lambda: json.loads(p.call("splitPreview"))  # noqa: E731
+        check(ps()["split"] == "reading" and not pv()["on"], f"at rest, no preview ({pv()})")
+        p.call("splitPeek", "true")
+        st = pv()
+        check(st["on"] and st["other"] == "discussing" and st["at"] < st["now"],
+              f"the word pointed at while reading: the edge previewed to the left, in the paper ({st})")
+        p.call("splitPeek", "false")
+        check(p.wait(lambda: not pv()["on"]), "…and gone when the hand leaves")
+        p.call("pageKey", KEY_Z, ALT)
+        check(p.wait(lambda: ps()["split"] == "discussing" and abs(pv()["now"] - st["at"]) <= 1),
+              f"…Alt+Z puts the edge where the preview drew it ({pv()}, {ps()})")
+        p.call("splitPeek", "true")
+        back = pv()
+        check(back["on"] and back["other"] == "reading" and back["at"] > back["now"],
+              f"pointed at while discussing: the edge previewed to the right, in the chat ({back})")
+        p.call("splitPeek", "false")
+        p.call("pageKey", KEY_Z, ALT)
+        check(p.wait(lambda: ps()["split"] == "reading" and abs(pv()["now"] - back["at"]) <= 1), f"…and back ({pv()})")
         # One at a time: too narrow for the paper's floor and the pane's least.
         p.resize(701, 850)
         p.call("openFile", reading_rel, "false")
@@ -6348,6 +6649,9 @@ def checks() -> int:
         p.call("pageKey", KEY_3, CTRL)
         check(p.wait(lambda: ps()["alone"] and ps()["right"] == "day" and not ps()["tucked"]),
               f"a narrow window beside a paper: the chat alone, over it ({ps()})")
+        p.call("splitPeek", "true")
+        check(not json.loads(p.call("splitPreview"))["on"], "…its word pointed at draws no edge: a flip swaps the sides")
+        p.call("splitPeek", "false")
         check(p.call("pageKey", KEY_Z, ALT) == "true" and p.wait(lambda: ps()["tucked"] and panes()["here"] == "center"),
               f"Alt+Z: the paper, the chat waiting in its strip ({ps()})")
         check(p.call("pageKey", KEY_Z, ALT) == "true" and p.wait(lambda: not ps()["tucked"] and panes()["here"] == "right"),
@@ -6581,7 +6885,13 @@ def checks() -> int:
         dd = lambda n: (dt.date.today() + dt.timedelta(days=n)).isoformat()
         (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "\n".join([
             f"- [ ] wk one ⏳ {dd(0)}", "  - start with section 2", f"- [ ] wk two ⏳ {dd(0)}",
-            f"- [ ] wk three ⏳ {dd(1)}", f"- [ ] wk four ⏳ {dd(2)}"]) + "\n")
+            f"- [ ] wk three ⏳ {dd(1)}", f"- [ ] wk four ⏳ {dd(2)}", "- [ ] wk loose", f"- [ ] wk far ⏳ {dd(10)}"]) + "\n")
+        # The agent's own question, about no box: the week lists it under
+        # From the agent; the board does not draw it.
+        props = p.state / "longhand" / "proposals.json"
+        props_was = props.read_text() if props.exists() else None
+        props.write_text(json.dumps({"items": [{"kind": "question", "id": 9101, "key": "thesis\t- no such box", "status": "open",
+                                                "at": f"{dd(0)}T09:00:00", "question": "wk is the board on today?", "recommended": "yes"}]}))
         p.open_fresh()
         p.call("dash")
         wrows = lambda: json.loads(p.call("dashRows"))
@@ -6596,8 +6906,23 @@ def checks() -> int:
               f"→ in the week: the next day's first row ({p.call('dashAt')}, {col_of(w_at('wk three'))})")
         p.call("dashKey", KEY_LEFT_W, 0)
         check(p.wait(lambda: int(p.call("dashAt")) == col_of(w_at("wk one"))[0]), "← in the week: the day before, its first row")
+        # 2026-12-02: B with the cursor on what the board does not draw left
+        # it lit nowhere, the board scrolled to a later day.
+        ask = next((i for i, r in enumerate(wrows()) if r.get("kind") == "question"), -1)
+        check(ask >= 0, f"the agent's own question is in the week ({[r.get('kind') for r in wrows()]})")
+        p.call("dashFocus", ask)
         p.call("dashType", "b")
+        check(p.wait(lambda: wcols()["order"] == "board" and int(p.call("dashAt")) in wcols()["cols"][1 if wcols()["rail"] else 0]
+                     and wcols()["first"] == 0),
+              f"B from a row the board does not draw: the cursor on today's first card, today in view ({p.call('focusedDashRow')}, {wcols()})")
+        if props_was is None:
+            props.unlink()
+        else:
+            props.write_text(props_was)
         check(p.wait(lambda: wcols()["order"] == "board" and wcols()["days"] == 7), f"B: the board, seven days ({wcols()})")
+        last = dt.date.today() + dt.timedelta(days=6)   # %-d is not Windows' strftime
+        check(p.call("bandText", "later") == f"After {last:%a} {last.day}",
+              f"what is past the week is named by the last day shown ({p.call('bandText', 'later')!r})")
         p.call("dashFocus", w_at("wk one"))
         today_col = col_of(w_at("wk one"))
         pos = today_col.index(w_at("wk one"))
@@ -6611,6 +6936,21 @@ def checks() -> int:
               f"→ on the board: the next day, as far down as it goes ({p.call('dashAt')}, {next_col})")
         p.call("dashKey", KEY_LEFT_W, 0)
         check(p.wait(lambda: int(p.call("dashAt")) in today_col), "← on the board: back to the day before")
+        # The board in time order (2026-12-02): what has no day in the rail
+        # at the left, what is past the week a column after the last day;
+        # U and A go to them, and again back where the keys were.
+        cols = wcols()["cols"]
+        check(w_at("wk loose") in cols[0] and w_at("wk far") in cols[-1] and wcols()["after"],
+              f"on the board, Unplanned first and After the last day, a column of its own ({cols})")
+        was = int(p.call("dashAt"))
+        p.call("dashType", "a")
+        check(p.wait(lambda: int(p.call("dashAt")) == wcols()["cols"][-1][0]), f"A: to the first task after the week ({p.call('dashAt')})")
+        p.call("dashType", "a")
+        check(p.wait(lambda: int(p.call("dashAt")) == was), "…A again: back where the keys were")
+        p.call("dashType", "u")
+        check(p.wait(lambda: int(p.call("dashAt")) == wcols()["cols"][0][0]), f"U: to the first task with no day ({p.call('dashAt')})")
+        p.call("dashType", "u")
+        check(p.wait(lambda: int(p.call("dashAt")) == was), "…U again: back")
         p.call("dashType", "w")
         check(json.loads((p.state / "longhand" / "page.json").read_text()).get("dashOrder") == "week",
               "the view is kept in page.json")

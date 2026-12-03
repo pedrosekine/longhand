@@ -360,7 +360,7 @@ Item {
   ListView {
     id: list
     acceptedButtons: Qt.NoButton
-    QC.ScrollBar.vertical: ScrollMark { page: files.page }
+    QC.ScrollBar.vertical: ScrollMark { id: listBar; page: files.page }
     anchors.top: filterField.visible ? filterField.bottom : parent.top
     anchors.topMargin: filterField.visible ? page.sp(8) : 0
     anchors.bottom: parent.bottom
@@ -391,7 +391,7 @@ Item {
       readonly property bool here: !row.modelData.dir && !row.modelData.none && row.modelData.rel === files.openRel
       onLitChanged: page.selected(row, "left", lit)
       Component.onCompleted: if (lit) page.selected(row, "left", true)
-      width: list.width
+      width: list.width - listBar.lane   // clear of the scroll bar (2026-12-02)
       height: line.implicitHeight + page.sp(modelData.head && index > 0 ? 16 : 6)
 
       Rectangle {
@@ -470,7 +470,7 @@ Item {
       readonly property color ground: files.sidebar.color
       visible: modelData ? list.contentY > list.originY + 1 : list.contentY + list.height < list.originY + list.contentHeight - 1
       x: list.x
-      width: list.width
+      width: list.width - listBar.lane   // clear of the scroll bar (2026-12-02)
       y: modelData ? list.y : list.y + list.height - height
       height: page.sp(28)
       z: 5

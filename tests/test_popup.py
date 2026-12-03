@@ -165,7 +165,14 @@ def run(tmp: pathlib.Path, env: dict) -> str:
 
 
 def main() -> int:
-    desktop.reach("the popup")
+    # In a private Hyprland of its own (2026-12-02): drawn in the session,
+    # the popup took the keys from whatever the person was working in.
+    desktop.reach("the popup", wake_screen=False)
+    with desktop.Private():
+        return popup()
+
+
+def popup() -> int:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="popup-test-"))
     shell = tmp / "shell"
     shell.mkdir()

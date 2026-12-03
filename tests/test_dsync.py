@@ -166,9 +166,12 @@ def two_machines() -> None:
 
     # A deadline from the other machine whose note has not arrived yet is
     # not cancelled for want of its line.
-    held = daily / "2026-11-17.md"
-    late = int(pomo("xmg", "add", "Finish the Themenvorschlag", "--project", "thesis", "2026-11-17").split("#")[1].split()[0])
-    held.write_text(f"- [ ] Finish the Themenvorschlag #thesis 📅 2026-11-17 ^d{late}\n")
+    # A note of last week, whatever today is: with a fixed day (17 Nov) the
+    # case began to fail on 2 Dec 2026, when that day was fifteen days back.
+    recent = (dt.date.today() - dt.timedelta(days=5)).isoformat()
+    held = daily / f"{recent}.md"
+    late = int(pomo("xmg", "add", "Finish the Themenvorschlag", "--project", "thesis", recent).split("#")[1].split()[0])
+    held.write_text(f"- [ ] Finish the Themenvorschlag #thesis 📅 {recent} ^d{late}\n")
     run("xmg")                                   # xmg binds it to its line
     away = tmp / "held.md"
     held.rename(away)                            # …and the note has not reached the Air yet

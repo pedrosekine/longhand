@@ -368,7 +368,8 @@ BorderSurface {
     anchors.bottom: footTop.top
     anchors.topMargin: sidebar.contentTopInset
     anchors.leftMargin: sidebar.contentLeftInset
-    anchors.rightMargin: sidebar.contentRightInset
+    // Its scroll bar in the pane's padding, clear of the rows (2026-12-02).
+    anchors.rightMargin: sidebar.contentRightInset - page.barLane
     clip: true
     contentWidth: width
     contentHeight: calendar.implicitHeight
@@ -377,7 +378,7 @@ BorderSurface {
 
     Column {
       id: calendar
-      width: timeFlick.width
+      width: timeFlick.width - page.barLane
       spacing: page.sp(10)
 
       readonly property real cell: Math.floor(width / 7)
@@ -1166,7 +1167,7 @@ BorderSurface {
     anchors.bottom: footTop.top
     anchors.topMargin: page.sp(6)
     anchors.leftMargin: sidebar.contentLeftInset
-    anchors.rightMargin: sidebar.contentRightInset
+    anchors.rightMargin: sidebar.contentRightInset - page.barLane   // the bar in the padding
     clip: true
     contentWidth: width
     contentHeight: projectColumn.implicitHeight
@@ -1181,7 +1182,7 @@ BorderSurface {
 
     Column {
       id: projectColumn
-      width: parent.width
+      width: parent.width - page.barLane
       spacing: page.sp(4)
 
       // The project as one list (ProjectView.js, 2026-11-16): what is open

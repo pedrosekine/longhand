@@ -312,8 +312,10 @@ Ctrl+J and Ctrl+] until 2026-10-27) and **Ctrl+Shift+Enter** (the shifted twin o
 the whole rather than this block). Until then Ctrl+Shift+Enter worked in
 the note only and opened with the cursor's block referenced; `@` in the
 box points at a block now. The
-**seal**, moved to the centre of the header, opens and closes it; it never
-carries a badge (the brand rule stands). The **date**, at the left, opens
+**seal**, moved to the centre of the header, opened and closed it until
+2026-12-02, when the pane got a door of its own at the header's right end
+and the seal became home ↔ the dashboard; it never carries a badge (the
+brand rule stands). The **date**, at the left, opens
 the left sidebar — the click lands on the side the thing appears. The day is
 the pane's home: a block's or a task's conversation is a room stepped into
 on purpose (Alt+→ on a block, Enter on a proposal), one key back to the day.
@@ -416,6 +418,57 @@ number that is not open is no card, and is said back; a new deadline with
 others alike says which ("beside #63, #32"), so it is never taken for a
 move. The day conversation is shown the deadlines with no line as well.
 Tests: `tests/test_margin_cards.py`, and 10b' in `tests/page/run.py`.
+
+**The day's chat of 2026-12-02: many boxes at once.** "Can you bring all
+of the ÖH related tasks that have no date for today?" was answered, twice,
+that none of those boxes could be scheduled. Four limits met, each made
+for a plan nobody asked for, none for a student asking:
+
+- *The list was the forty oldest* (`MAX_BOXES`, nearest due then oldest):
+  of 81 open boxes, his 21 were a week old and not in it. Now a
+  conversation's list also holds every box the student's words name
+  (`plan.named_boxes`: a project by its tag or name, "ÖH" for `#oeh`; a
+  box by one of its own longer words), this message's and the earlier
+  ones of the chat, so the list stands still while they go on about them;
+  and `not_listed` counts the rest by course, so the agent says "eleven
+  more in thesis" in place of "none". What a proposal is checked against
+  is every open box, whatever the list showed.
+- *A day could go only to one of twelve candidates* (`MAX_CANDIDATES`,
+  the nearest due): now, asked, to any open box.
+- *A box with no date and no priority is a note box*, "thinking, not
+  work", never given a day: all 21 were. Asking for its day is what makes
+  it work: asked, a note box gets one; a plan still leaves it alone.
+- *Five proposals an answer* (`MAX_PROPOSALS`): forty when asked
+  (`MAX_ASKED`). The cards of one answer are accepted together
+  (`Shift+Enter` on one of them, or "accept all" over them; `Shift+Del`
+  declines them all) and undone together.
+
+A box past its due date may have a day after it, asked. Tried with the
+model he runs (a vault of 72 boxes, his sentence): 21 cards for today, one
+sentence saying so. Tests: `tests/test_bulk.py`, and 12i' in
+`tests/page/run.py`. The prompt changed (`longhand-day.md`: many at once,
+the list and `not_listed`, any box a day when asked), so the cases ran,
+three times whole on `codex/gpt-6.2-sol#high`: 28 of 28; 25 of 28; 26 of
+28. The day's seventeen passed whole twice, with one miss of
+`day-seed-email-date` (then 4 of 4 alone). The talk's two are not steady:
+`talk-overdue-due-date` passed 4 of 6 alone with this prompt and 2 of 6
+with the one before, so its misses are the case's own; `talk-test-mark-done`
+missed once ("I ticked") and passed 5 of 5 alone with each prompt. The
+record says "passed" for talk by a run of one case: a run of one case
+should not count as a job's (not changed here). Found beside it: a copy of a project's file that
+Syncthing had set aside (`thesis.sync-conflict-….md`) was a second
+project on the dashboard and was read to the agent as a knowledge file;
+such a copy is nobody's file now (`projects.files`, `read_tree`).
+
+On the Mac's model (claude-code/sonnet#high, run the same day): the day
+prompt 3ce1eefd5e passed 15/17 and 14/17, talk 2/2 twice; the prompt it
+replaces, c442b768e7, passed day 14/17 and talk 1/2, and the unchanged
+margin and plan prompts missed cases too (3/4, 3–5/5). Each run missed
+different cases: the gate's all-or-nothing cannot be met on this model by
+any of the prompts. Claude Code on macOS keeps its sign-in in the login
+keychain, which an SSH shell cannot read ("Not logged in"): the cases run
+there as a one-off launchd job in the logged-in session (`launchctl
+bootstrap gui/$(id -u) …`).
 
 **The day's chat of 2026-11-19.** Read back with the student, one morning
 of their own use. "Change my late tasks for today" was refused twice — a

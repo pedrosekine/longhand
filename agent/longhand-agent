@@ -77,6 +77,7 @@ import checkin as checkinlib  # noqa: E402
 import evals as evallib  # noqa: E402
 import notebook as nb  # noqa: E402
 import documents as doclib  # noqa: E402
+import shelf as shelflib  # noqa: E402
 import manual  # noqa: E402
 import search as searchlib  # noqa: E402
 import timetable  # noqa: E402
@@ -410,7 +411,9 @@ def read_tree(root: Path | None, suffix: str = ".md") -> list[tuple[str, str]]:
         return []
     out = []
     for p in sorted(root.rglob(f"*{suffix}")):
-        if p.is_file():
+        # A copy the sync set aside is nobody's file: a project's stood
+        # beside it as a second project, read to the agent twice (2026-12-02).
+        if p.is_file() and ".sync-conflict-" not in p.name:
             out.append((p.relative_to(root).as_posix(), p.read_text(errors="replace")))
     return out
 
@@ -1766,7 +1769,7 @@ def record_cost(ledger: Path, at: str, stamp: str, trigger: str, block: str, res
 def parse_reply(text: str) -> dict:
     """The contract is one fenced JSON block; anything else becomes the reply."""
     empty = {"reply": "", "proposals": [], "suggestions": [], "knowledge": [], "read": [], "search": [], "recall": [],
-             "file": [], "open": []}
+             "file": [], "open": [], "documents": []}
     m = None
     for m in re.finditer(r"```(?:json)?\s*\n(.*?)\n```", text, re.S):
         pass
@@ -1780,7 +1783,7 @@ def parse_reply(text: str) -> dict:
         if isinstance(obj, dict):
             out = dict(empty)
             out["reply"] = str(obj.get("reply") or "")
-            for k in ("proposals", "suggestions", "knowledge", "read", "search", "recall", "file", "open"):
+            for k in ("proposals", "suggestions", "knowledge", "read", "search", "recall", "file", "open", "documents"):
                 v = obj.get(k)
                 out[k] = [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
             return out
@@ -2173,6 +2176,120 @@ def chat_card(p: dict) -> dict:
     return out
 
 
+# ------------------------------------------------- a task's shelf (shelf.py)
+
+DOCS_A_REPLY = 3      # documents one answer may make or change
+
+
+def agent_folder(cfg: dict) -> Path:
+    return Path(cfg["vault"]) / cfg.get("agentDir", "agents/longhand")
+
+
+def shelf_of(cfg: dict, tid: str, project: str, title: str) -> dict:
+    """A task's shelf, as the card and the agent are told it: its own
+    documents, its series' (docs/explorations/task-card), and the series'
+    name ("" when the task is one of none)."""
+    vault, agent = Path(cfg["vault"]), agent_folder(cfg)
+    return {"task": shelflib.docs(shelflib.task_folder(agent, tid), vault, "task"),
+            "series": shelflib.docs(shelflib.series_folder(agent, project, title), vault, "series"),
+            "name": shelflib.series_name(title)}
+
+
+def shelf_make(cfg: dict, asked: list, tid: str, project: str, title: str, why: str, at: str) -> tuple[list[dict], list[str]]:
+    """The documents an answer in a card made or changed, written to the
+    task's shelf or its series' — local code, and only into those two
+    folders. Returns (what was made, what was not and why)."""
+    agent = agent_folder(cfg)
+    made, refused = [], []
+    for d in asked[:DOCS_A_REPLY]:
+        name = shelflib.clean_title(d.get("title") or "")
+        scope = "series" if str(d.get("scope") or "").strip().lower() == "series" else "task"
+        folder = shelflib.series_folder(agent, project, title) if scope == "series" else None
+        if folder is None:
+            # In no series, or its own: the task's shelf.
+            scope, folder = "task", shelflib.task_folder(agent, tid)
+        if folder is None:
+            refused.append(f"document “{name}”: this task has no id yet")
+            continue
+        try:
+            done = shelflib.write(folder, name, str(d.get("text") or ""), "agent", why, at)
+        except (shelflib.Refused, OSError) as e:
+            refused.append(f"document: {e}")
+            continue
+        if not done["same"]:
+            rel = (folder / f"{done['title']}.md").relative_to(Path(cfg["vault"])).as_posix()
+            made.append({"title": done["title"], "scope": scope, "n": done["n"], "added": done["added"],
+                         "removed": done["removed"], "new": done["new"], "rel": rel})
+    refused += [f"document “{shelflib.clean_title(d.get('title') or '')}”: more than {DOCS_A_REPLY} in one answer"
+                for d in asked[DOCS_A_REPLY:]]
+    return made, refused
+
+
+def card_box(block: dict, tid: str | None) -> dict | None:
+    """The box a card is about, in its block: the one with the card's id,
+    else the block's first box."""
+    boxes = [b for b in (tasklib.parse(l) for l in (block.get("text") or "").split("\n")) if b]
+    want = re.sub(r"[^a-z0-9]", "", str(tid or "").lower())
+    return next((b for b in boxes if want and b.get("tid") == want), None) or (boxes[0] if boxes else None)
+
+
+def shelf_text(cfg: dict, asked: str) -> dict | None:
+    """A document of a shelf asked for in `read`, by its path: the agent's
+    own writing, read whatever the folder switches say (its folder is
+    never one of them). None when the path is no shelf's."""
+    try:
+        folder, title = shelflib.locate(agent_folder(cfg), Path(cfg["vault"]), asked)
+        return {"path": asked, "complete": True, "text": shelflib.read(folder, title)}
+    except (shelflib.Refused, OSError):
+        return None
+
+
+def cmd_shelf(cfg: dict, args) -> int:
+    """A document on a task's shelf, for the card: its words (now, or as a
+    version had them), back to a version, or off the shelf. Named by its
+    path in the vault, which must be a shelf's."""
+    try:
+        folder, title = shelflib.locate(agent_folder(cfg), Path(cfg["vault"]), args.rel)
+        if args.act == "read":
+            vs = shelflib.versions(folder, title)
+            n = int(args.version or 0)
+            print(json.dumps({"title": title, "rel": args.rel, "n": n or (vs[-1]["n"] if vs else 0), "versions": vs,
+                              "text": shelflib.read(folder, title, n)}, ensure_ascii=False))
+        elif args.act == "restore":
+            print(json.dumps(shelflib.restore(folder, title, int(args.version or 0)), ensure_ascii=False))
+        elif args.act == "remove":
+            print(json.dumps({"title": title, "removed": shelflib.remove(folder, title)}, ensure_ascii=False))
+    except shelflib.Refused as e:
+        raise Fail(str(e))
+    return 0
+
+
+def series_of(cfg: dict, task: dict, rows: list[dict] | None = None) -> dict | None:
+    """The series a task is one of (shelf.py): its name, and the other
+    tasks of it the agent may see, newest first, each with the lines under
+    it that hold a link — what an earlier one was given, a later one finds."""
+    key = shelflib.series_key(task.get("project") or "", task.get("title") or "")
+    if not key:
+        return None
+    others = []
+    for b in (rows if rows is not None else outcomes(cfg, days=3650, visible_only=True)):
+        if b is task or (b["date"] == task.get("date") and b["line"] == task.get("line")):
+            continue
+        if shelflib.series_key(b.get("project") or "", b.get("title") or "") != key:
+            continue
+        try:
+            lines = Path(b["file"]).read_text().split("\n")
+            under = [lines[b["line"]]] + tasklib.detail_lines(lines, b["line"], b.get("indent", 0), b.get("quoted", 0))
+        except (OSError, IndexError):
+            under = []
+        others.append({"title": b.get("title") or b.get("text", ""), "date": b["date"], "line": b["line"],
+                       "done": bool(b.get("done")), "cancelled": bool(b.get("cancelled")),
+                       "links": [l.strip() for l in under if "[[" in l or "](" in l][:8]})
+        if len(others) >= 24:
+            break
+    return {"key": key, "name": shelflib.series_name(task.get("title") or ""), "others": others}
+
+
 def cmd_chat(cfg: dict, args) -> int:
     """The student talks about one block — in its margin, or a task beside
     the dashboard. Answered by the one agent (`longhand-day`, since slice 3
@@ -2247,6 +2364,22 @@ def cmd_chat(cfg: dict, args) -> int:
     props_seen = sorted(x["id"] for x in open_props)
     if open_props:
         pointed += [""] + props_lines
+    # In a task's card (`--card`): its shelf, and how a document is made
+    # there. Only a box with its lasting id has a card.
+    # `--card <id>` names the task: a block may begin with a line that is no
+    # box (a bullet the box hangs from, a callout's head) or hold several
+    # boxes, and the card is one of them.
+    box = card_box(about, getattr(args, "card", None)) if about else None
+    card = getattr(args, "card", None) is not None and bool(box and box.get("tid"))
+    card_tag = (box.get("project") if box else "") or tag
+    try:
+        card_shelf = shelf_of(cfg, box["tid"], card_tag, box.get("title") or "") if card else None
+    except (OSError, ValueError):
+        card_shelf = {"task": [], "series": [], "name": shelflib.series_name(box.get("title") or "")}
+    card_parts = shelflib.payload_lines(card_shelf["task"], card_shelf["series"], Path(cfg["vault"]), card_shelf["name"]) \
+        if card else []
+    if card:
+        pointed += [""] + card_parts
     docs = filed_docs(cfg, paths, tag)
     if docs:
         pointed += ["", f"# Documents filed for #{tag} (an index only: their contents are not available to you; ask to"
@@ -2259,7 +2392,7 @@ def cmd_chat(cfg: dict, args) -> int:
     # What it may propose: the day's whole list (one agent, the same cards
     # anywhere), with the boxes and loose deadlines that read like this
     # block named first — what a "tidy the duplicates" asks about.
-    proposable, digest = day_proposable(cfg, today, message)
+    proposable, digest = day_proposable(cfg, today, message, student_words(rec.get("chat")))
     if about:
         near, _ = margin_proposable(cfg, about)
         proposable = dict(proposable, like_this_block=[b["key"] for b in near["open_boxes"]],
@@ -2303,6 +2436,10 @@ def cmd_chat(cfg: dict, args) -> int:
         # message — the whole index again, once.
         if open_props and props_seen != rec.get("props_seen"):
             parts += props_lines + [""]
+        # The card's shelf, as it is now: a session saw it as it was, and
+        # one begun outside the card never saw how a document is made.
+        if card:
+            parts += card_parts + [""]
         if {d["name"] for d in docs} - set(rec.get("docs_seen") or []):
             parts += [f"# Documents filed for #{tag} since, the index as it is now (ask to read one in `read` by its"
                       " name)", ""] + doc_lines(docs) + [""]
@@ -2335,6 +2472,16 @@ def cmd_chat(cfg: dict, args) -> int:
         cards = [dict({k: v for k, v in x.items() if k != "id"}, ledger=x["id"], at=at) for x in made]
     filed, unfiled = day_file(cfg, reply.get("file") or [], message, at) if not result["error"] else ([], [])
     unoffered += [f"not filed: {x}" for x in unfiled]
+    # Documents: made at once, inside the card (the student's rule: there
+    # it may create things), and never outside one.
+    made = []
+    asked_docs = reply.get("documents") or []
+    if asked_docs and not result["error"]:
+        if card:
+            made, not_made = shelf_make(cfg, asked_docs, box["tid"], card_tag, box.get("title") or "", message, at)
+            unoffered += not_made
+        else:
+            unoffered += ["document: only made in a task's card"]
     state = apply(cfg, paths, "chat", [], visible, result, reply, payload_file, hash_=args.hash, message=message,
                   ledger_cards=cards, unoffered=unoffered, carried=convolib.carry(carried, mem_ids))
     if not result["error"]:
@@ -2354,6 +2501,8 @@ def cmd_chat(cfg: dict, args) -> int:
             if last is not None and (fetched["searched"] or fetched["files"] or fetched["recalled"] or filed or opened):
                 last.update(searched=fetched["searched"], files=fetched["files"], recalled=fetched["recalled"],
                             filed=filed, open=opened)
+            if last is not None and made:
+                last["made"] = made
         write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
     convo_merge(cfg)
     if result["error"]:
@@ -3581,7 +3730,7 @@ def project_list(cfg: dict, now: dt.datetime, events: list[dict] | None = None) 
     folder = Paths(cfg, now.date()).knowledge / "projects"
     out = []
     pages = doclib.load_cache(DOCS_CACHE)
-    for f in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+    for f in projlib.files(folder):
         try:
             text = f.read_text()
         except OSError:
@@ -3657,7 +3806,7 @@ def doc_folders(cfg: dict) -> None:
     (documents.py, 2026-11-19), for everything that files or lists them."""
     folder = Paths(cfg, dt.date.today()).knowledge / "projects"
     rows = []
-    for f in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+    for f in projlib.files(folder):
         try:
             text = f.read_text()
         except OSError:
@@ -3671,7 +3820,7 @@ def course_codes(cfg: dict, today: dt.date) -> list[tuple[str, str, str]]:
     course code; code "" for those that do not."""
     out = []
     folder = Paths(cfg, today).knowledge / "projects"
-    for f in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+    for f in projlib.files(folder):
         try:
             text = f.read_text()
         except OSError:
@@ -4438,7 +4587,7 @@ def margin_turns(rec: dict | None) -> list[dict]:
     out += [dict({"role": t["role"], "text": t["text"], "at": t.get("at", ""), "who": "margin"},
                  **({"cards": cards(t.get("proposals") or []), "unoffered": t.get("unoffered") or [],
                      "error": t.get("error", ""),
-                     **{k: t.get(k) or [] for k in ("searched", "files", "documents", "filed")}}
+                     **{k: t.get(k) or [] for k in ("searched", "files", "documents", "filed", "made")}}
                     if t["role"] == "agent" else {}))
             for t in chat]
     return out
@@ -4497,7 +4646,11 @@ def cmd_thread(cfg: dict, args) -> int:
     """A task's one conversation, for the dashboard: the margin's turns
     about its box and the planner's, merged by time, and where a message
     about the task itself goes (the margin's `chat`, on its block)."""
-    tasks = plan_tasks(cfg)
+    # Every box the agent may see, read once: the open ones are the tasks,
+    # and a card stays its task's when it is ticked (2026-12-01: a task
+    # finished in its card left the card empty, its documents out of reach).
+    rows = outcomes(cfg, days=3650, visible_only=True)
+    tasks = lifespan.apply([r for r in rows if not r["done"] and not r["cancelled"]], SILENCE)
     ledger = planlib.load_ledger(PROPOSALS)
     item = None
     if args.id >= 0:
@@ -4508,6 +4661,9 @@ def cmd_thread(cfg: dict, args) -> int:
     else:
         key = planlib.root_key(args.key, tasks)
     task = next((t for t in tasks if t["key"] == key), None)
+    if task is None and args.id < 0:
+        closed = next((r for r in rows if (r["done"] or r["cancelled"]) and key in lifespan.keys_of(r)), None)
+        task = dict(closed, key=key) if closed else None
     title = (task or {}).get("title") or planlib.task_thread(ledger, key, tasks).get("title") or (item or {}).get("title", "") \
         or (item or {}).get("question", "")
     margin, chat, details = [], None, []
@@ -4522,11 +4678,19 @@ def cmd_thread(cfg: dict, args) -> int:
             details = [l.strip() for l in tasklib.detail_lines(lines, task["line"], task.get("indent", 0), task.get("quoted", 0))][:40]
         except OSError:
             details = []
+    # Its card (2026-12-01): what was made for it, and the series it is one of.
+    shelf, series = {"task": [], "series": [], "name": ""}, None
+    if task and found:
+        try:
+            shelf = shelf_of(cfg, task.get("tid") or "", task.get("project") or "", task.get("title") or "")
+            series = series_of(cfg, task, rows)
+        except (OSError, ValueError):
+            pass
     turns = merged_turns(margin, planlib.task_thread(ledger, key, tasks)["turns"])
-    print(json.dumps({"thread": key, "title": title, "chat": chat, "details": details,
+    print(json.dumps({"thread": key, "title": title, "chat": chat, "details": details, "shelf": shelf, "series": series,
                       "turns": [dict({k: t.get(k, "") for k in ("role", "text", "at", "who", "about", "revised", "settled", "error")},
                                      cards=t.get("cards") or [],
-                                     **{k: t.get(k) or [] for k in ("searched", "files", "documents", "filed", "unoffered")})
+                                     **{k: t.get(k) or [] for k in ("searched", "files", "documents", "filed", "unoffered", "made")})
                                for t in turns]}, ensure_ascii=False))
     return 0
 
@@ -5311,19 +5475,40 @@ def downloads_papers(cfg: dict) -> list[dict]:
     return out
 
 
-def day_proposable(cfg: dict, today: dt.date, message: str = "") -> tuple[dict, str]:
+def student_words(turns: list | None) -> list[str]:
+    """What the student said in a chat so far: the words its list of boxes
+    goes by (`day_proposable`)."""
+    return [str(t.get("text") or "") for t in turns or [] if isinstance(t, dict) and t.get("role") == "student"]
+
+
+def day_proposable(cfg: dict, today: dt.date, message: str = "", said: list[str] | None = None) -> tuple[dict, str]:
     """What the day's agent may propose about (docs/agent.md, "The day
     conversation", slice 3): the planner's own inputs — the fortnight, the
     boxes without a day, every open box, the kinds the student allows — and
     a hash of them, so a later message carries them again only when they
     changed. A message about downloads or papers also carries the papers
-    waiting in Downloads (2026-11-19)."""
+    waiting in Downloads (2026-11-19).
+
+    With more open boxes than a list holds (plan.py MAX_BOXES), the ones
+    the student's words name are in it too — this message's and, so the
+    list stays as it was while they go on about them, their earlier ones
+    today (`said`) — and `not_listed` counts the rest by course
+    (2026-12-02: "bring all of the ÖH tasks that have no date for today"
+    was answered "none of those boxes is available to schedule", twice;
+    the list was the forty oldest)."""
     tasks, deadlines, days, cands, boxes, notes, allowed = plan_inputs(cfg, today)
+    every = planlib.open_boxes(tasks, deadlines, today, limit=None)
+    if len(every) > len(boxes):
+        named = planlib.named_boxes(every, projlib.read(Paths(cfg, today).knowledge / "projects"), [message] + list(said or []))
+        boxes = planlib.open_boxes(tasks, deadlines, today, named=named)
     loose = [{"deadline": d["id"], "title": d["title"], "due": d["due"].strftime("%Y-%m-%d %H:%M"),
               "project": d.get("project") or ""} for d in deadlines if not d.get("linked")]
     data = {"fortnight": days, "candidates": cands, "open_boxes": boxes, "deadlines_with_no_line": loose,
             "ticked_lately": [{k: b[k] for k in ("key", "title", "project")} for b in ticked_boxes(cfg)][-30:],
             "you_may": sorted(k for k, v in allowed.items() if v != "never" and k != "file")}
+    rest = planlib.left_out(every, boxes)
+    if rest:
+        data["not_listed"] = rest
     # Filing is not a card: the student asks, local code files (`day_file`).
     # What waits in the inbox is named so a request can point at it; absent,
     # filing is "never" or there is no inbox.
@@ -5362,12 +5547,17 @@ def ledger_proposals(cfg: dict, proposals: list[dict], result: dict, payload_fil
     tasks, deadlines, days, cands, boxes, notes, allowed = plan_inputs(cfg, today, notes=False)
     if shown is not None:
         cands, boxes = shown.get("candidates") or [], shown.get("open_boxes") or []
+    else:
+        # Against every open box, not the ones a list had room for: what
+        # the agent was shown changes with the words; what is open does not.
+        cands = planlib.candidates(tasks, deadlines, today, limit=None)
+        boxes = planlib.open_boxes(tasks, deadlines, today, limit=None)
     lock = planlib.hold(PROPOSALS)
     ledger = planlib.load_ledger(PROPOSALS)
     closed = planlib.store_deadlines(STATE_HOME / "deadlines.tsv", ("done", "cancelled"))
     props, _ = planlib.validate({"proposals": proposals, "questions": []}, cands, days, ledger, today,
                                 boxes, deadlines, allowed, closed, project_tags(cfg), asked=True,
-                                ticked=ticked_boxes(cfg))
+                                ticked=ticked_boxes(cfg), most=planlib.MAX_ASKED if shown is None else None)
     for item in props:
         item.update({"from": frm, "prompt": result.get("prompt", ""), "model": result.get("model", ""),
                      "payload": str(payload_file)})
@@ -5681,7 +5871,8 @@ def day_fetch(cfg: dict, paths: Paths, tag: str, reply: dict, paper: dict | None
             if paper and asked == paper["rel"]:
                 r = paper_whole(paper)
             else:
-                r = searchlib.read(paths.vault, on, asked, SEARCH_TEXT, horizon_hide(cfg))
+                # A document it made on a task's shelf: its own, read whole.
+                r = shelf_text(cfg, asked) or searchlib.read(paths.vault, on, asked, SEARCH_TEXT, horizon_hide(cfg))
             if r.get("error"):
                 parts += [f"## {q['file']}", "", f"(not read: {r['error']})", ""]
                 continue
@@ -5832,7 +6023,7 @@ def cmd_day(cfg: dict, args) -> int:
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     payload_file = paths.payloads / f"{stamp}-day.md"
     day_cfg = dict(cfg, agent=cfg.get("dayAgent", "longhand-day"))
-    proposable, digest = day_proposable(cfg, today, message)
+    proposable, digest = day_proposable(cfg, today, message, student_words(day.get("turns")))
     day["session"] = session_fits(day_cfg, day.get("session", ""))
     # The one conversation's memory (2026-11-18): what was said elsewhere
     # today — the margin, a note's or a paper's chat, the planner, the
@@ -6198,7 +6389,7 @@ def cmd_note(cfg: dict, args) -> int:
     # What it may propose when the student asks (slice 4 of "One
     # conversation": from anywhere), as the day's chat; again only when it
     # changed.
-    proposable, digest = day_proposable(cfg, today, message)
+    proposable, digest = day_proposable(cfg, today, message, student_words(talk["turns"]))
     offer = proposable_parts(proposable, again=bool(talk["session"])) \
         if not talk["session"] or digest != talk.get("proposable") else []
     at = dt.datetime.now().isoformat(timespec="seconds")
@@ -7342,6 +7533,12 @@ def main(argv: list[str]) -> int:
     p.add_argument("--message", required=True)
     p.add_argument("--refs", default="", help='what else the message points at, JSON, as `day --refs`')
     p.add_argument("--date", default="")
+    p.add_argument("--card", nargs="?", const="", default=None, metavar="ID",
+                   help="said in a task's card (its lasting id): documents may be made there (shelf.py)")
+    p = sub.add_parser("shelf", help="a document on a task's shelf: its words, back to a version, off the shelf")
+    p.add_argument("act", choices=("read", "restore", "remove"))
+    p.add_argument("--rel", required=True, help="its path in the vault (a task's shelf only)")
+    p.add_argument("--version", type=int, default=0)
     p = sub.add_parser("ack")
     p.add_argument("--hash", required=True)
     p.add_argument("--date", default="")
@@ -7504,7 +7701,7 @@ def main(argv: list[str]) -> int:
                 "next": cmd_next, "dated": cmd_dated, "box": cmd_box, "rate": cmd_rate, "eval": cmd_eval, "review": cmd_review, "plan": cmd_plan, "proposals": cmd_proposals, "proposal": cmd_proposal, "talk": cmd_talk, "thread": cmd_thread, "timetable": cmd_timetable, "notebook": cmd_notebook, "documents": cmd_documents, "day": cmd_day, "search": cmd_search, "find": cmd_find, "horizon": cmd_horizon, "note": cmd_note, "autonomy": cmd_autonomy, "dismiss": cmd_dismiss, "curriculum": cmd_curriculum,
                 "context": cmd_context, "state": cmd_state, "install": cmd_install, "stats": cmd_stats,
                 "projects": cmd_projects, "project": cmd_project, "export": cmd_export, "checkin": cmd_checkin,
-                "conversation": cmd_conversation}[args.cmd](cfg, args)
+                "conversation": cmd_conversation, "shelf": cmd_shelf}[args.cmd](cfg, args)
     except Fail as e:
         print(f"longhand-agent: {e}", file=sys.stderr)
         return 2

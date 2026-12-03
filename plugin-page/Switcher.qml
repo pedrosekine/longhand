@@ -63,7 +63,7 @@ Rectangle {
     Flickable {
       id: listFlick
       acceptedButtons: Qt.NoButton
-      QC.ScrollBar.vertical: ScrollMark { page: sw.page }
+      QC.ScrollBar.vertical: ScrollMark { id: listBar; page: sw.page }
       TouchScroll { flickable: listFlick }
       width: col.width
       height: Math.max(0, Math.min(listCol.implicitHeight, page.sp(360), sw.room))
@@ -82,7 +82,7 @@ Rectangle {
       }
       Column {
         id: listCol
-        width: listFlick.width
+        width: listFlick.width - listBar.lane   // clear of the scroll bar (2026-12-02)
         spacing: page.sp(2)
         Repeater {
           id: listRep

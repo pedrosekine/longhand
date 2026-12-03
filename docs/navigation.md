@@ -65,7 +65,13 @@ reason.
 - **`Ctrl+\`** opens or closes the sidebar and **`Ctrl+|`** (Ctrl+Shift+\)
   the agent's pane, wherever the keys are: Notion's and Craft's key for the
   sidebar, and its Shift for the other side, as VS Code pairs its two.
-  Hovering over the date or the seal names both of a pane's keys.
+  Hovering over a pane's door (the small window at each end of the
+  header) names both of its keys. The seal at the header's centre is home
+  ↔ the dashboard, as `Ctrl+2` is in the middle; on the dashboard it
+  stands in the same place, lit, the way back, and turns one lobe as the
+  page changes (2026-12-02). The dashboard's head has the note's two
+  lines: the frame above (doors, name, seal, ◇), its views, ⌕ and courses
+  below, on one baseline.
 - **`Alt+←` / `Alt+→`** move to the next open pane that way, as Super+arrows
   move between Hyprland's windows. They never close anything, and open one
   thing only: `Alt+→` in the note with nothing to its right opens the
@@ -175,10 +181,13 @@ longer only what the note leaves:
 - **Kept per screen width** (`pane-widths.json` in the state folder), and
   beside a paper apart from beside a note, so the laptop and the big screen
   each keep their own.
-- **Seen in the header:** a small glyph of the split (the chat's share
-  filled, moving with the edge) and the word *reading* or *discussing*; a
-  click flips, hovering names the three ways, the hint under the box names
-  Alt+Z. Beside the dashboard the pane keeps its own width.
+- **Seen in the header:** the mode drawn and its word, an open book and
+  *reading* or two speech bubbles and *discussing* (2026-12-02; until then a
+  small window with the chat's share filled, which looked like the agent's
+  door in the top line). Pointing at it draws a dashed line where the other
+  split would put the edge, the part that would change hands lightly
+  tinted; a click flips, hovering names the three ways, the hint under the
+  box names Alt+Z. Beside the dashboard the pane keeps its own width.
 
 ## Esc: back out one level
 
@@ -286,7 +295,14 @@ it, besides the clicks above and the hover marks in [hints.md](hints.md):
   the touchpad (`TouchScroll`, now on every list) and the bar scroll it.
 - **A bar at each list's edge** (`ScrollMark.qml`): how long the list is,
   where you are, a handle to drag. Nothing at rest or when everything fits;
-  a thin line while the list moves; wider under the hand.
+  a thin line while the list moves; wider under the hand. Nothing is drawn
+  under it (2026-12-02: cards ran their border under the line): a list
+  either keeps its bar in the padding beside its content (`Page.barLane`,
+  the content as wide as before, e.g. the chats, the sidebar, the sheets,
+  a paper's pages) or leaves it room while it shows
+  (`width: flick.width - bar.lane`, e.g. the board's columns, the
+  switcher). The live test checks it (`barOverlaps` in
+  tests/page/harness.qml; tests/page/shots.py prints any it finds).
 - **Ctrl and the wheel is the zoom, everywhere**, as `Ctrl+=` and `Ctrl+-`;
   a PDF sizes its own pages. It was three things: the PDF's zoom, the
   sidebar's spaces (now the sideways swipe only) and a plain scroll.

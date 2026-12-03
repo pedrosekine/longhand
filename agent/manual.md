@@ -120,10 +120,12 @@ type words (in a box's words, its section or its course) or a `#tag`.
 The three views are named in the head, the one shown underlined: the week
 ({key:dashWeek}), the board ({key:dashBoard}) and by course; a click picks
 one, and {key:dashOrder} goes on to the next. The week (where it opens) shows
-a band a day for the next seven days, today first with what is late, then Not
-planned and Later; each row sits on the day you mean to work on it (⏳), or
-the day it is due (📅) when it has none. The board shows the same seven days
-as columns, with Not planned and Later in a rail at the left. {key:dashFold}
+a band a day for the next seven days, today first with what is late, then
+Unplanned (no day yet) and After the week ("After Tue 8"); each row sits on
+the day you mean to work on it (⏳), or the day it is due (📅) when it has
+none. The board shows the same seven days as columns, left to right in time:
+Unplanned at the left, then the days, then After. {key:dashRail} goes to
+Unplanned and {key:dashAfter} to After, and the same key again back. {key:dashFold}
 and {key:dashUnfold} move to the day before and after in the week and on the
 board (and fold/unfold bands like Set aside and Waiting for a grade; in a
 legacy by-date view {key:dashFoldAll} collapses every band and
@@ -153,8 +155,9 @@ note, a note from Files, the dashboard. Only a paper and a task's space have
 a chat of their own, shown only while you are in them, never in this one.
 {key:day} opens and closes the pane; {key:pane3} goes there, and in it
 switches to the paper's or the task's own chat and back; beside a note it
-attaches the block under the cursor. The seal at the centre of the header
-opens and closes it; the date at the left opens the sidebar. What the next
+attaches the block under the cursor. The small window at the right end of
+the header opens and closes it, and the one at the left end the sidebar;
+the seal at the centre goes to the dashboard, and on the dashboard back. What the next
 message is about is a row of chips above the box: what you are looking at
 attaches itself, dimmer (the block under the cursor, the selected task, a
 note from Files), and {key:ask} on a block, or "chat about this note" in a
@@ -192,8 +195,8 @@ gets no brief.
 ## The agent
 
 The agent answers in the margin, beside the note. Nothing interrupts the
-writing to offer it: {key:ask}, or the "chat" in the header, on the block
-the cursor is in. A block with a sign for the agent (a checkbox, or a line
+writing to offer it: {key:ask}, or "Chat about this block" in the menu a
+right-click opens, on the block the cursor is in. A block with a sign for the agent (a checkbox, or a line
 ending in `?`) is sent, and you stay in the note: the answer comes as the
 block's mark in the gutter, and {key:ask} again opens it ("nothing to add"
 in the header when the agent has nothing); a click on that mark opens the

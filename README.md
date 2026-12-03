@@ -355,7 +355,7 @@ Turning it off puts the day back. For part of a note rather than a whole day,
 a `> [!private]` callout hides that block.
 
 Nothing ever interrupts your writing to offer the agent. You reach for it:
-`Ctrl+Enter`, or **chat** in the header. A block that carries a sign for the
+`Ctrl+Enter`, or **Chat about this block** in the right-click menu. A block that carries a sign for the
 agent (a checkbox, an `@` line, a line ending in `?`, a ticked box) is sent,
 and you stay in the note: the answer arrives as the block's gutter mark, and
 `Ctrl+Enter` again opens it; any other block opens its chat with the box ready.
@@ -391,7 +391,7 @@ whole, and a private line stays in its block (cut and paste moves it out);
 accepts one and runs it through `pomo`), then the chat — and `Esc` comes back
 with the cursor where it was. Drop
 course material into `agents/longhand/curriculum/` and run
-`longhand-agent curriculum` once for PDFs. Turn on **Settings → Notes → File papers from a folder** (or set `inbox`, e.g. `~/Downloads`; the first run leaves it off, so no folder is read until you choose one) and the PDFs there that belong to a course — its code, title or tag in the file name or on the first two pages, or downloaded during or just after one of its classes — are proposed in the dashboard for filing into `<vault>/projects/<tag>/docs/`; nothing else in the folder is ever listed. Or ask the day's conversation to file one ("put today's two papers into hfpi"): asking is the consent, so it is filed at once into the project you name and its dashboard row goes; a PDF the inbox did not match is found only by the name you give it. A course's documents are in its project in the sidebar, and the agent sees their titles on a run about the course. The **day's conversation** — `Ctrl+3` (or `Ctrl+|`) from anywhere, `Ctrl+Shift+Enter` from a block, or the seal at the header's centre — is the agent to talk to about the day rather than one line: one conversation a day in the right pane, seeing today's note and today's other conversations, and able to search your files — the folders you switch on in Settings → what the agent may search, never private notes, `_Secrets` or documents of identity, money, health or contracts — citing what it found as links; the date at the left opens the sidebar. Ask the agent how to do something in Longhand ("how do I reschedule a deadline?") and it answers from its manual
+`longhand-agent curriculum` once for PDFs. Turn on **Settings → Notes → File papers from a folder** (or set `inbox`, e.g. `~/Downloads`; the first run leaves it off, so no folder is read until you choose one) and the PDFs there that belong to a course — its code, title or tag in the file name or on the first two pages, or downloaded during or just after one of its classes — are proposed in the dashboard for filing into `<vault>/projects/<tag>/docs/`; nothing else in the folder is ever listed. Or ask the day's conversation to file one ("put today's two papers into hfpi"): asking is the consent, so it is filed at once into the project you name and its dashboard row goes; a PDF the inbox did not match is found only by the name you give it. A course's documents are in its project in the sidebar, and the agent sees their titles on a run about the course. The **day's conversation** — `Ctrl+3` (or `Ctrl+|`) from anywhere, `Ctrl+Shift+Enter` from a block, or the small window at the header's right end — is the agent to talk to about the day rather than one line: one conversation a day in the right pane, seeing today's note and today's other conversations, and able to search your files — the folders you switch on in Settings → what the agent may search, never private notes, `_Secrets` or documents of identity, money, health or contracts — citing what it found as links; the date, or the small window at the left end, opens the sidebar, and the seal at the centre goes to the dashboard and back. Ask the agent how to do something in Longhand ("how do I reschedule a deadline?") and it answers from its manual
 (`agent/manual.md`), naming your own keys. List your `languages` in Settings → Advanced, or the config (the first run writes the system's language, and English); the agent answers in the one the
 block is written in. Add your calendars in **Settings → Calendars** (`Ctrl+,`, or **settings** at the foot of the
 sidebar): paste an `.ics` or `webcal://` address and each calendar is fetched at once and says whether it works. Classes are
@@ -539,7 +539,11 @@ keeps a picture of the screen as an artifact (`docs/install.md`; not a
 - no fixed port, lock or shared file name between files;
 - it never reads the terminal: the runner gives every file empty input, and a
   program it starts that might read input gets `stdin=subprocess.DEVNULL`;
-- it waits on a condition, not on a long fixed sleep.
+- it waits on a condition, not on a long fixed sleep;
+- it never takes the keys from the person working at the machine: a test
+  that opens a real window draws it in `tests/desktop.py`'s `Private`
+  Hyprland (a headless output of its own, whose own window in the session
+  opens hidden and without the keys), never on the session's desktop.
 
 `tests/test_parallel.py` checks the first three from the source. A file that
 truly cannot run beside the others goes in `SERIAL` in `tests/run_all.py`
@@ -624,9 +628,11 @@ deadline across all your daily notes, laid out as the next seven days in one
 of three views named in the head (a click picks one; `w` is the week, `b` the
 board, `o` goes round them). **The week**, where it opens, is a band a day for
 seven days — today first with what is late and what was closed today, then
-**Not planned** and **Later**: each row on the day you mean to work on it
-(⏳), or on the day it is due (📅) when it has none. **The board** shows the
-same seven days as columns, with Not planned and Later in a rail at the left.
+**Unplanned** (no day yet) and **After** the week ("After Tue 8"): each row
+on the day you mean to work on it (⏳), or on the day it is due (📅) when it
+has none. **The board** shows the same seven days as columns, left to right
+in time: Unplanned at the left, the days, then After. `u` goes to Unplanned
+and `a` to After; the same key again goes back.
 **By course** groups everything under each course. Never by the day the
 thought was written. Each row is one quiet line (its box, its words, its
 course and its dates); where the focused row was written ("Thesis · written
@@ -721,9 +727,11 @@ A model named `codex/<model>` (e.g. `"codex/gpt-6.2-sol#high"`) runs through
 the Codex CLI (`codex exec`) on your own ChatGPT sign-in, in a Codex folder
 of Longhand's own (`~/.local/state/longhand/codex`, or `"codexHome"`), so
 your own Codex's AGENTS.md, memories, plugins, hooks and skills never reach
-it. Sign in there once:
+it. Sign in there once (Codex will not sign in to a folder that does not
+exist yet, so make it first):
 
 ```bash
+mkdir -p ~/.local/state/longhand/codex
 CODEX_HOME=~/.local/state/longhand/codex codex login
 ```
 

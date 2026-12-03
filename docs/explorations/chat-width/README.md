@@ -81,6 +81,16 @@ Settled after the visualizations:
   the split, whose filled part is the chat's share of the window, so it
   moves while you drag or nudge. Hovering it shows the tooltip, with the
   shortcut first (`board-5-glyph.png`).
+  - **Replaced 2026-12-02.** The top line got a door for each pane (a
+    small window, its side filled while the pane is open), and the
+    split's glyph, a few centimetres away, looked like the agent's. Of the
+    ten looks studied (two words, a slider, a grip on the edge, a ruler,
+    an arrow, the mode drawn, a notch, a preview), the one built draws the
+    mode, not the layout: a book and *reading*, two speech bubbles and
+    *discussing*. Pointing at it draws where the other split would put the
+    edge. Tried at 800, 1100, 1440 and 1920 px wide (`shots.py --scene
+    split --size WxH`): on a narrow window the preview shows the note's
+    lines discussing would take; on a wide one, how little moves.
 - **The chat's ceiling wins on the laptop.** A drag stops when the chat
   reaches what it can use (about 930 px with the rail), so there the paper's
   smallest is about 490 px, not 360. The chat never grows empty margins.

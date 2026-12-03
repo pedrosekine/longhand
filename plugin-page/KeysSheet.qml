@@ -120,6 +120,7 @@ BorderSurface {
         anchors.topMargin: page.sp(12)
         anchors.left: parent.left
         anchors.right: parent.right
+        anchors.rightMargin: -page.barLane   // its scroll bar in the sheet's padding (2026-12-02)
         anchors.bottom: keysFoot.top
         anchors.bottomMargin: page.sp(10)
         clip: true
@@ -155,7 +156,7 @@ BorderSurface {
 
         Column {
           id: keysList
-          width: parent.width
+          width: parent.width - page.barLane
 
           Text {
             width: parent.width

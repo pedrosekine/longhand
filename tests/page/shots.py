@@ -16,6 +16,7 @@ Run: python3 tests/page/shots.py OUT                         every scene
      python3 tests/page/shots.py OUT --order date             the dashboard's order (ask, course, date)
      python3 tests/page/shots.py OUT --root DIR               draw another checkout (a variant study)
      python3 tests/page/shots.py OUT --env NAME=VALUE         an environment variable for the page
+     python3 tests/page/shots.py OUT --size 800x700           the window's size (default 1100x850)
 Writes OUT/<scene>-<n>.png, at scale 2. Needs a running Hyprland to start
 the private one in (over SSH too: tests/desktop.py finds it).
 """
@@ -104,6 +105,23 @@ def fixture(m, p):
     # Written yesterday for today: the band above today's note counts it.
     (p.daily / f"{m.YDAY}.md").write_text(m.header(m.YDAY) + f"- [ ] Print the A0 poster #studio 📅 {d0} 16:00\n"
                                           f"- [x] Book the plotter #studio ⏳ {d0} ✅ {d0}\n")
+
+
+def card_fixture(m, p):
+    """The usual three boxes, and one written yesterday with lines under
+    it: notes, a step done and one open (a task's card shows them)."""
+    fixture(m, p)
+    d0 = dt.date.today()
+    d1 = d0 + dt.timedelta(days=1)
+    with (p.daily / f"{m.YDAY}.md").open("a") as f:
+        f.write("\n# Thesis #thesis\n## Themenvorschlag\n"
+                f"- [ ] Finish the Themenvorschlag and send it to Bernd [est:: 2h] ⏫ ⏳ {d0} 📅 {d1}\n"
+                "  - Section 2 waits on the cohort size from Bernd\n"
+                "  - send as PDF, cc Martin\n"
+                "  - [x] Sections 1 and 3\n"
+                "  - [ ] Section 2, once the cohort size is in\n")
+        f.write("\n# Design Studio #studio\n- [x] Reflective Research Diary 2\n- [x] Reflective Research Diary 3\n"
+                f"- [ ] Reflective Research Diary 4 📅 {d0 - dt.timedelta(days=1)}\n")
 
 
 def calm_fixture(m, p):
@@ -230,6 +248,14 @@ def scenes(m, p, out, which):
         path = out / f"{name}.png"
         grab(path)
         shots.append(path)
+        # Anything drawn under a scroll bar's line, said beside the shot
+        # (2026-12-02): a checkout older than the check has none to say.
+        try:
+            over = json.loads(p.call("barOverlaps")).get("over", [])
+        except (ValueError, RuntimeError, AttributeError):
+            over = []
+        for o in over:
+            print(f"     {name}: under a scroll bar: {o}", flush=True)
 
     if which in ("all", "dashboard"):
         p.call("dash")
@@ -250,6 +276,208 @@ def scenes(m, p, out, which):
         shot("chat-0")
         p.call("closePanes")
         p.call("dash")
+    if which == "card":
+        # A task's card (docs/explorations/task-card): on the week and on
+        # the board, its fields walked, a day being typed, its chat.
+        p.call("dash")
+        p.wait(lambda: sum(r.get("kind") in ("task", "deadline") for r in json.loads(p.call("dashRows"))) >= 3, 8)
+        time.sleep(1)
+        def row(words):
+            return next(i for i, r in enumerate(json.loads(p.call("dashRows"))) if words in (r.get("text") or ""))
+        p.call("dashFocus", row("Finish the Themenvorschlag"))
+        p.call("dashKey", 0x01000004, 0)        # Enter: its card, the keys on its fields
+        p.wait(lambda: json.loads(p.call("card"))["open"], 5)
+        time.sleep(1)
+        shot("card-0")
+        p.call("cardKey", 0x54, 0)              # T: the day's field
+        time.sleep(0.4)
+        p.call("cardFieldText", "friday")
+        shot("card-1")
+        p.call("cardFieldText", "")
+        p.call("cardType", "")
+        p.call("cardKey", 0x4e, 0)              # N: a line under it
+        time.sleep(0.4)
+        p.call("cardFieldText", "asked Bernd again after the seminar")
+        shot("card-3")
+        p.call("cardFieldText", "")
+        p.call("cardType", "")
+        # Its shelf: a link under it, a document of two versions, read in the card.
+        import re
+        sys.path.insert(0, str(HERE.parent.parent / "agent"))
+        import shelf as shelflib
+        ynote = p.daily / f"{m.YDAY}.md"
+        p.wait(lambda: re.search(r"Bernd .*\^t([a-z0-9]{6})", ynote.read_text()), 5)
+        tid = re.search(r"Bernd .*\^t([a-z0-9]{6})", ynote.read_text()).group(1)
+        folder = p.vault / "agents" / "longhand" / "tasks" / f"t-{tid}"
+        shelflib.write(folder, "Outline for Bernd", "# Themenvorschlag\n\n## 1 Motivation\n\nWhy this topic, in three sentences.\n\n## 2 Cohort\n\nWaits on the cohort size.\n",
+                       "agent", "draft an outline from my notes", dt.datetime.now().isoformat(timespec="seconds"))
+        shelflib.write(folder, "Outline for Bernd", "# Themenvorschlag\n\n## 1 Motivation\n\nWhy this topic, in three sentences.\n\n## 2 Cohort\n\nWaits on the cohort size.\n\n## 3 Methods\n\n- interviews\n- a survey\n",
+                       "agent", "add a methods section", dt.datetime.now().isoformat(timespec="seconds"))
+        p.call("cardKey", 0x4c, 0)              # L: a link
+        p.call("cardType", "https://www.example.org/themenvorschlag-guide")
+        p.wait(lambda: any(r.startswith("doc: ") for r in json.loads(p.call("cardShelf"))["rows"]), 8)
+        held = json.loads(p.call("cardShelf"))
+        at = held["fields"] + [r for r in held["rows"] if not r.startswith("# ")].index("doc: Outline for Bernd")
+        for _ in range(at - json.loads(p.call("card"))["field"]):
+            p.call("cardKey", 0x01000015, 0)
+        shot("card-4")
+        print("enter:", p.call("cardKey", 0x01000004, 0), json.loads(p.call("card"))["field"], at, p.call("checkState"))
+        p.wait(lambda: json.loads(p.call("cardShelf"))["doc"], 6)
+        print("doc:", str(json.loads(p.call("cardShelf"))["doc"])[:120], p.call("checkState"))
+        shot("card-5")
+        p.call("cardKey", 0x01000012, 0)        # ←: the version before
+        time.sleep(0.8)
+        shot("card-6")
+        p.call("cardKey", 0x01000000, 0)
+        p.call("talkKey", 0x01000000, 0)
+        # A series' template (the student's own, 2026-12-02): on every
+        # diary's card, read as a file, words selected in it.
+        TEMPLATE = ("Name: Ada Example  \nDate: \n\nAim for 300 words. Replace the prompts with your own reflections.\n\n"
+                    "## What has happened\n\nSince the last entry, what did I spend time on? What data, literature, or concepts did I work with, and what came out of it?\n\n"
+                    "## What I have learned\n\nWhat did I learn from the work, reading, or conversations with peers? What changed in how I think about the project or what I can do?\n\n"
+                    "## What I need to focus on until the next supervision\n\n1. [Small, concrete goal]\n2. [Small, concrete goal]\n3. [Optional third goal]\n\n"
+                    "Adapted from `human/Studies/Project Humans in Context/Research Diary - Template.md` lines 4–15.\n")
+        shelflib.write(shelflib.series_folder(p.vault / "agents" / "longhand", "studio", "Reflective Research Diary 4"), "Reflective Research Diary Template",
+                       TEMPLATE, "agent", "can you attach a template to the task card so I don't have to keep on asking you every time?",
+                       dt.datetime.now().isoformat(timespec="seconds"))
+        p.call("dashFocus", row("Reflective Research Diary 4"))
+        p.call("dashKey", 0x01000004, 0)
+        p.wait(lambda: json.loads(p.call("card"))["open"] and any(r.startswith("doc: ") for r in json.loads(p.call("cardShelf"))["rows"]), 8)
+        time.sleep(0.6)
+        held = json.loads(p.call("cardShelf"))
+        at = held["fields"] + [r for r in held["rows"] if not r.startswith("# ")].index("doc: Reflective Research Diary Template")
+        for _ in range(at - json.loads(p.call("card"))["field"]):
+            p.call("cardKey", 0x01000015, 0)
+        shot("card-7")
+        p.call("cardKey", 0x01000004, 0)
+        p.wait(lambda: json.loads(p.call("cardShelf"))["doc"], 6)
+        time.sleep(0.6)
+        shot("card-8")
+        p.call("cardDocSelect", TEMPLATE.index("## What has happened"), TEMPLATE.index("## What I have learned") - 2)
+        time.sleep(0.5)
+        shot("card-9")
+        p.call("cardKey", 0x01000000, 0)
+        p.call("talkKey", 0x01000000, 0)
+        p.call("setOrder", "board")
+        time.sleep(0.6)
+        p.call("dashFocus", row("Revise Themenvorschlag"))
+        p.call("dashKey", 0x43, 0)              # C: its card, the keys in its chat
+        p.wait(lambda: json.loads(p.call("card"))["open"], 5)
+        time.sleep(1.2)
+        shot("card-2")
+        p.call("talkKey", 0x01000000, 0)
+        p.call("setOrder", "week")
+        p.call("dash")
+    if which == "bulk":
+        # 2026-12-02: boxes with no day, asked for today from the day's chat;
+        # on the board beside it, what each card would do before it does.
+        party = ["Cantine - Pedro", "When is the staff party happening?", "Invite Jägermeister Lady again - Greta",
+                 "Voluntary secret santa (10 euros max) - Ninar", "Alcoholic and non-alcoholic punch - Artan",
+                 "Beer - Artan", "Karaoke (preferably Christmas Songs) - Yuliia", "Beerpong table - Yoshua"]
+        (p.daily / f"{m.TODAY}.md").write_text(m.header(m.TODAY) + "# Christmas Party #oeh\n"
+                                                + "".join(f"- [ ] {t}\n" for t in party))
+        p.open_fresh()
+        p.wait(lambda: party[-1] in p.call("text"), 8)
+        if p.call("dayShown") != "true":
+            p.call("agentDoor")
+        p.wait(lambda: p.call("dayShown") == "true", 8)
+        (p.stub / "day-reply.json").write_text(json.dumps([
+            {"kind": "do-date", "key_of": t, "date": m.TODAY_ISO, "why": "ÖH afternoon, as you asked"} for t in party]))
+        p.call("dayType", "PROPOSE the ÖH tasks for today")
+        p.call("dayKey", 0x01000004, 0)
+        p.wait(lambda: len(json.loads(p.call("dayOpenCardKinds"))) == len(party), 15)
+        (p.stub / "day-reply.json").unlink()
+        p.call("dash")
+        p.call("setOrder", "board")
+        p.call("dayFieldFocus")
+        for _ in range(len(party) - 5):
+            p.call("dayKey", 0x01000013, 0)     # ↑ onto the cards, up to Beer
+        time.sleep(1)
+        shot("bulk-0")
+        p.call("dayKey", 0x55, 0)               # U: what has no day, beside
+        shot("bulk-1")
+        rows = json.loads(p.call("dashRows"))
+        p.call("dashFocus", next(i for i, r in enumerate(rows) if r.get("text") == party[1]))
+        p.call("dashKey", 0x01000015, 0)        # ↓ onto its line
+        shot("bulk-3")
+        p.call("dayFieldFocus")
+        p.call("dayKey", 0x01000004, 0)         # Enter: accept
+        shot("bulk-2")
+        p.call("dayKey", 0x55, 0)
+        p.call("setOrder", "week")
+        p.call("dash")
+    if which == "folds":
+        # The panes' doors and Unplanned's fold (2026-12-02, the folds
+        # study, C′): the note with no pane, the chat, both; the board with
+        # Unplanned open, folded, and beside the chat; the week.
+        d = lambda n: (dt.date.today() + dt.timedelta(days=n)).isoformat()
+        (p.daily / f"{m.TODAY}.md").write_text(m.header(m.TODAY) + "# Thesis #thesis\n\nBernd wants the cohort size before Friday.\n"
+            "The interviews read as one lab, which is a limit worth naming.\n\n" + "".join(f"- [ ] {t}\n" for t in [
+                f"Initial paper #intsem 📅 {d(-1)}", f"Cost plan #oeh ⏳ {d(0)}", f"Cantine for the party #oeh ⏳ {d(0)}",
+                f"Critical Review #respro 📅 {d(2)}", f"individual reviews #intsem 📅 {d(5)}",
+                "Book the plotter #studio", "Draft the intro #thesis", "Ask Bernd about the cohort #thesis",
+                f"Experiment Design - Group Task 1 #hfpi 📅 {d(7)}", f"Reflective Research Diary 6 #studio 📅 {d(9)}"]))
+        p.open_fresh()
+        p.wait(lambda: "Reflective Research Diary 6" in p.call("text"), 8)
+        p.call("cursorLine", 2)
+        p.wait(lambda: p.call("status") == "", 12)
+        shot("folds-0")
+        p.call("agentDoor")
+        p.wait(lambda: p.call("dayShown") == "true", 8)
+        shot("folds-1")
+        p.call("sidebar")
+        time.sleep(0.6)
+        shot("folds-2")
+        p.call("closePanes")
+        p.call("dash")
+        p.call("setOrder", "board")
+        p.wait(lambda: sum(r.get("kind") == "task" for r in json.loads(p.call("dashRows"))) >= 8, 8)
+        time.sleep(1)
+        today = lambda: p.call("dashFocus", next(i for i, r in enumerate(json.loads(p.call("dashRows"))) if r.get("text") == "Cost plan"))  # noqa: E731
+        print("board opened on:", p.call("focusedDashRow"), "first day shown:", json.loads(p.call("weekCols"))["first"], flush=True)
+        shot("folds-3")
+        p.call("toggleRail")
+        shot("folds-4")
+        p.call("toggleRail")
+        p.call("agentDoor")
+        p.wait(lambda: p.call("dayShown") == "true", 8)
+        today()
+        time.sleep(0.6)
+        shot("folds-5")
+        p.call("closePanes")
+        p.call("dash")
+        p.call("setOrder", "week")
+        time.sleep(0.8)
+        shot("folds-6")
+        p.call("dash")
+    if which == "split":
+        # The split's mode and word beside the agent's door (2026-12-02),
+        # and the other split's edge previewed while it is pointed at; at
+        # rest and pointed at, in both splits. Run it at several --size.
+        (p.daily / f"{m.TODAY}.md").write_text(m.header(m.TODAY) + "# Thesis #thesis\n\nBernd wants the cohort size before Friday.\n"
+            "The interviews read as one lab, which is a limit worth naming.\n\n- [ ] Draft the intro #thesis\n- [ ] Ask Bernd about the cohort #thesis\n")
+        p.open_fresh()
+        p.wait(lambda: "Ask Bernd about the cohort" in p.call("text"), 8)
+        p.call("cursorLine", 2)
+        p.wait(lambda: p.call("status") == "", 12)
+        p.call("agentDoor")
+        p.wait(lambda: p.call("dayShown") == "true", 8)
+        p.call("dayType", "Is twelve people enough to say anything about the cohort?")
+        time.sleep(0.8)
+        print(p.call("paneSize"), flush=True)
+        shot("split-0")
+        p.call("splitPeek", "true")
+        shot("split-1")
+        p.call("splitPeek", "false")
+        p.call("paneFlip")
+        time.sleep(1)
+        print(p.call("paneSize"), flush=True)
+        shot("split-2")
+        p.call("splitPeek", "true")
+        shot("split-3")
+        p.call("splitPeek", "false")
+        p.call("paneFlip")
+        p.call("closePanes")
     if which in ("all", "note"):
         p.open_fresh()
         p.call("cursorLine", 2)
@@ -635,11 +863,17 @@ def scenes(m, p, out, which):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("out", type=pathlib.Path)
-    ap.add_argument("--scene", default="all", choices=["all", "dashboard", "note", "prose", "day", "keys", "settings", "chat", "project", "acronyms", "answers", "reach", "calm", "stop", "checkin", "one", "answer", "mention", "width"])
+    ap.add_argument("--scene", default="all", choices=["all", "dashboard", "note", "prose", "day", "keys", "settings", "chat", "project", "acronyms", "answers", "reach", "calm", "stop", "checkin", "one", "answer", "mention", "width", "card", "bulk", "folds", "split"])
     ap.add_argument("--order", default="ask", choices=["ask", "course", "date"])
     ap.add_argument("--root", type=pathlib.Path, default=HERE.parent.parent)
     ap.add_argument("--env", action="append", default=[])
+    ap.add_argument("--size", default="", help="the window, WxH in logical pixels (default 1100x850)")
     a = ap.parse_args()
+    global SIZE, MODE
+    if a.size:
+        w, h = (int(v) for v in a.size.lower().split("x"))
+        SIZE = (w, h)
+        MODE = f"{2 * (w + 100)}x{2 * (h + 50)}"
     sys.path.insert(0, str(HERE.parent))
     import desktop
     desktop.reach("the page", wake_screen=False)
@@ -652,7 +886,7 @@ def main() -> int:
                                    f'size = {{ {SIZE[0]}, {SIZE[1]} }} }})']):
         p = page(m, a.order)
         try:
-            (calm_fixture if a.scene == "calm" else fixture)(m, p)
+            (calm_fixture if a.scene == "calm" else card_fixture if a.scene == "card" else fixture)(m, p)
             p.open_fresh()
             for path in scenes(m, p, a.out, a.scene):
                 print(path)

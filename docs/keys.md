@@ -91,6 +91,8 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 |---|---|---|
 | Chat about this block (with a sign for the agent: it answers first; else the agent's pane, the block attached) | `Ctrl+Enter` | in the note |
 | The agent's chat (beside a PDF: the paper's) | `Ctrl+Shift+Enter` | everywhere |
+| In the agent's pane, on one of an answer's cards (↑ from the box): accept all the cards of that answer | `Shift+Enter` | in the margin |
+| In the agent's pane, on one of an answer's cards: decline all the cards of that answer | `Shift+Del` | in the margin |
 | In the agent's pane: its last answer was helpful (again: take it back) | `Alt+=` | in the chat's box |
 | In the agent's pane: its last answer was not helpful (again: take it back) | `Alt+-` | in the chat's box |
 | In the agent's pane: the question you asked before (the first time, your last); before the first, the earlier sessions unfold | `Alt+↑` | in the chat's box |
@@ -144,13 +146,13 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | The day after (in the week, on the board); elsewhere open a folded band, and on an open one, into it | `→` · `l` | in the dashboard |
 | By date: collapse every band (the words above the list too) | `Shift+←` · `Shift+H` | in the dashboard |
 | By date: expand every band (the words above the list too) | `Shift+→` · `Shift+L` | in the dashboard |
-| Open the task: its space beside, what the note says under it and its conversation; on what the agent proposes, asks or did, its chat | `Enter` | in the dashboard |
-| Go to its line, in its note | `Shift+Enter` | in the dashboard |
-| Done (again: not done); on the agent's proposal, accept | `Space` · `e` · `Ctrl+L` | in the dashboard |
-| Do on: set the day you mean to work on it (⏳) | `t` · `Ctrl+D` | in the dashboard |
-| Take its date off (the day to work on it) | `Shift+T` | in the dashboard |
-| Cycle its priority | `p` | in the dashboard |
-| Rename it (its line's words) | `Ctrl+E` · `F2` | in the dashboard |
+| Open the task: its card over the page, with its dates, its priority, what the note says under it and its conversation; on what the agent proposes, asks or did, its chat | `Enter` | in the dashboard |
+| Go to its line, in its note | `Shift+Enter` | in the dashboard, in a task's card |
+| Done (again: not done); on the agent's proposal, accept | `Space` · `e` · `Ctrl+L` | in the dashboard, in a task's card |
+| Do on: set the day you mean to work on it (⏳) | `t` · `Ctrl+D` | in the dashboard, in a task's card |
+| Take its date off (the day to work on it) | `Shift+T` | in the dashboard, in a task's card |
+| Cycle its priority | `p` | in the dashboard, in a task's card |
+| Rename it (its line's words) | `Ctrl+E` · `F2` | in the dashboard, in a task's card |
 | Cancel it (the line stays, as cancelled); on the agent's proposal, decline | `Del` · `Backspace` | in the dashboard |
 | Set aside: out of the list for now (again: back) | `s` | in the dashboard |
 | Renew: its clock starts again | `r` | in the dashboard |
@@ -159,9 +161,26 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Next thing from the agent to settle (round again at the end) | `n` | in the dashboard |
 | The one before it | `Shift+N` | in the dashboard |
 | Follow the link in its line (a paper: open it where it was left) | `Alt+Enter` | in the dashboard |
-| Chat about it (the agent's pane opens on it) | `c` · `Ctrl+Enter` | in the dashboard |
+| Chat about it (its card opens, the keys in its chat) | `c` · `Ctrl+Enter` | in the dashboard, in a task's card |
+| Into the card's chat | `Tab` | in a task's card |
+| In a task's card: from its chat back to its fields | `Shift+Tab` | in the chat's box |
+| The next field of the card | `↓` · `j` | in a task's card |
+| The field before | `↑` · `k` | in a task's card |
+| Change the field the keys are on | `Enter` | in a task's card |
+| Due: the day it is owed (📅) | `d` | in a task's card |
+| Take its due date off | `Shift+D` | in a task's card |
+| Write a line under the task, in its note | `n` | in a task's card |
+| Link a note or a paper under the task, picked by its name | `l` | in a task's card |
+| The version before | `←` · `h` | in a document of a task's card |
+| The version after | `→` · `l` | in a document of a task's card |
+| Back to the version shown, as a new version (nothing after it is lost) | `r` | in a document of a task's card |
+| Off the shelf (its versions are kept) | `Del` · `Backspace` | in a document of a task's card |
+| Copy the words selected in it, or the whole document (as markdown) | `Ctrl+C` | in a document of a task's card |
+| Scroll down | `↓` · `j` | in a document of a task's card |
+| Scroll up | `↑` · `k` | in a document of a task's card |
+| In today's chat, one task attached: its card, what you wrote sent there | `Ctrl+Enter` | in the chat's box |
 | Export its section as a PDF, named after it (it stays open) | `Ctrl+Shift+E` | in the dashboard |
-| Take back the last change made here (it says which); in the sidebar, a deadline ticked | `Ctrl+Z` | in the dashboard, in the sidebar's lists |
+| Take back the last change made here (it says which); in the sidebar, a deadline ticked | `Ctrl+Z` | in the dashboard, in a task's card, in the sidebar's lists |
 | Clear the search; then back to the note | `Esc` | in the dashboard |
 | How Longhand feels this week: the one-minute check-in | `f` | in the dashboard |
 | Search the list: the strip's ⌕, typing (words, or a #tag) | `/` · `Ctrl+F` | in the dashboard, on the dashboard's course strip |
@@ -171,6 +190,8 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | The week: a band a day | `w` | in the dashboard, on the dashboard's course strip |
 | The board: a column a day | `b` | in the dashboard, on the dashboard's course strip |
 | The next view: the week, the board, by course | `o` | in the dashboard, on the dashboard's course strip |
+| Unplanned: to the tasks with no day, again back (beside a pane, on the board, it shows them there; from a card of today's chat, shows or hides them) | `u` | in the dashboard, in the margin |
+| After the week: to the tasks past the seven days, again back | `a` | in the dashboard |
 | The chip before (its course shown at once, until Space keeps one) | `←` | on the dashboard's course strip |
 | The chip after | `→` | on the dashboard's course strip |
 | Keep this course, so the next Space adds another (again: take it out) | `Space` | on the dashboard's course strip |

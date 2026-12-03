@@ -82,23 +82,35 @@ BorderSurface {
   // dashboard, on a proposal the person is talking with the planner about
   // (`talk`, 2026-10-20) — the same margin, the same keys.
   readonly property bool talk: page.talkOpen
+  // A task's own talk is drawn in its card (TaskCard.qml, 2026-12-01): the
+  // same conversation, box and keys, in the place the card keeps for them,
+  // over the darkened page. What the card says itself (the task, its
+  // facts, the lines under it) is not said again here.
+  readonly property bool inCard: page.cardOpen
+  readonly property rect cardRect: page.taskCardItem.chatRect
   visible: talk || (page.marginWidth > 0 && page.problem === "" && page.marginOpen && !page.wideOpen)
+  z: inCard ? 97 : 0
+  // A document read in the card takes the conversation's place for a while.
+  opacity: inCard && (page.cardDoc || page.cardPicking) ? 0 : 1
+  enabled: !(inCard && (page.cardDoc || page.cardPicking))
   // Against the window's right edge, beside the note or the dashboard;
   // past it while one at a time the middle is shown (Page.paneTucked).
-  x: page.paneAlone && page.paneTucked && !talk ? page.contentItem.width + page.sp(40) : page.contentItem.width - page.edge - width
-  y: talk ? (page.alongside ? 0 : page.sheetMargin) : sheet.y
-  height: talk ? (page.alongside ? page.contentItem.height : page.contentItem.height - page.sheetMargin * 2) : sheet.height
-  width: talk ? page.talkWidth : page.marginWidth
-  radius: page.alongside ? 0 : page.overlayRadius
-  color: page.background
+  x: inCard ? cardRect.x
+    : page.paneAlone && page.paneTucked && !talk ? page.contentItem.width + page.sp(40) : page.contentItem.width - page.edge - width
+  y: inCard ? cardRect.y : talk ? (page.alongside ? 0 : page.sheetMargin) : sheet.y
+  height: inCard ? cardRect.height
+    : talk ? (page.alongside ? page.contentItem.height : page.contentItem.height - page.sheetMargin * 2) : sheet.height
+  width: inCard ? cardRect.width : talk ? page.talkWidth : page.marginWidth
+  radius: inCard ? Style.cornerRadius : page.alongside ? 0 : page.overlayRadius
+  color: inCard ? Qt.tint(page.background, Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.035)) : page.background
   borderSpec: page.cardSpec
-  padding: page.sp(22)
+  padding: inCard ? page.sp(12) : page.sp(22)
 
   // A click in the pane is the keys into it, as everywhere (docs/navigation.md).
   MouseArea { anchors.fill: parent; onClicked: page.focusPane("right") }
 
   // Its edge, dragged, and which split it is in (PaneEdge, PaneSplit).
-  PaneEdge { page: margin.page }
+  PaneEdge { page: margin.page; visible: on && !margin.inCard }
 
   // The header's line, as the day's pane has it (2026-11-28): what this
   // chat is about, and the split's word at its right. It scrolled away with
@@ -114,7 +126,7 @@ BorderSurface {
   }
   Text {
     id: aboutTitle
-    visible: page.aboutChip !== null
+    visible: page.aboutChip !== null && !margin.inCard
     anchors.verticalCenter: titleRow.verticalCenter
     anchors.left: parent.left
     anchors.leftMargin: margin.contentLeftInset
@@ -149,7 +161,7 @@ BorderSurface {
   // In the window the pane sits on the same ground as the note; a
   // hairline keeps them apart, as the sidebar's does on its side.
   Rectangle {
-    visible: page.alongside
+    visible: page.alongside && !margin.inCard
     // On the pane's own edge, where the focus frame is drawn too.
     anchors.left: parent.left
     width: 1
@@ -192,7 +204,7 @@ BorderSurface {
     anchors.left: parent.left
     anchors.leftMargin: margin.contentLeftInset
     anchors.right: parent.right
-    anchors.rightMargin: margin.contentRightInset
+    anchors.rightMargin: margin.contentRightInset - page.barLane   // the bar in the padding (2026-12-02)
     anchors.bottom: chatBox.top
     anchors.bottomMargin: page.sp(10)
     clip: true
@@ -226,8 +238,9 @@ BorderSurface {
 
     Column {
       id: marginColumn
-      // At the chat's measure, however wide the pane (2026-11-22).
-      width: Math.min(parent.width, page.chatMeasure)
+      // At the chat's measure, however wide the pane (2026-11-22), and
+      // clear of the scroll bar's room (2026-12-02).
+      width: Math.min(parent.width - page.barLane, page.chatMeasure)
       spacing: page.sp(12)
 
       // "About this" (docs/agent.md, "One conversation", slice 2): the one
@@ -250,7 +263,7 @@ BorderSurface {
         readonly property var spacePills: spaceTask ? page.pillsFor({ kind: "task", task: spaceTask }) : []
         readonly property var spaceDetails: isTaskSpace && page.talkData && page.talkData.details ? page.talkData.details : []
         onHotChanged: { page.selected(pinned, "right", hot); if (hot) Qt.callLater(function () { page.revealIn(marginFlick, pinned) }) }
-        visible: margin.talk
+        visible: margin.talk && !margin.inCard
         width: marginColumn.width
         height: pinnedCol.implicitHeight + page.sp(20)
         radius: Style.cornerRadius
@@ -939,7 +952,7 @@ BorderSurface {
         page: margin.page
         width: parent.width
         fixed: true
-        visible: chatField.visible && page.aboutChip !== null
+        visible: chatField.visible && page.aboutChip !== null && !margin.inCard
         refs: page.aboutChip ? [page.aboutChip] : []
         onDrop: page.aboutToDay()
       }
@@ -985,6 +998,7 @@ BorderSurface {
         if (page.anywhereKey(event)) { event.accepted = true; return }
         if (margin.paneKeys(event)) { event.accepted = true; return }
         if (margin.talk) {
+          if (margin.inCard && Sc.hit(event, "cardFields")) { page.cardKeys(); event.accepted = true; return }
           if (Sc.hit(event, "chatSend")) { page.sendTalk(); if (text === "") margin.toFoot() }
           else if (Sc.hit(event, "marginBack") && page.stopAgent("talk")) {}
           else if (Sc.hit(event, "marginBack")) page.leaveTalk()
@@ -1026,6 +1040,7 @@ BorderSurface {
            [page.keyName("chatSend") + " sends", "chatSend"], [page.keyName("chatAnswer") + " more", "chatAnswer"], [page.keyName("keys") + " keys", "keys"]]
         : [chip, [page.keyName("chatSend") + " sends", "chatSend"], page.marginCanPoint ? ["@ attach", "mention"] : null,
            [page.keyName("chatAnswer") + " reply", "chatAnswer"], [page.keyName("marginBack") + (margin.talk ? " the list" : " back"), "marginBack"],
+           margin.inCard ? [page.keyName("cardFields") + " its fields", "cardFields"] : null,
            [page.keyName("keys") + " keys", "keys"]])
       color: page.faint
       font.family: page.fontFamily

@@ -144,10 +144,14 @@ BorderSurface {
   // The rail of quoted words, beside a paper's answers when the pane is wide
   // enough for the measure (at least about 53 characters) and a rail of
   // 180 px; the measure gives way to it down to 440 px.
-  readonly property int railFor: page.paper.room && dayFlick.width >= page.sp(440) + page.railGap + page.sp(180)
-    ? Math.max(page.sp(180), Math.min(page.railWidth, dayFlick.width - page.railGap - page.chatMeasure)) : 0
-  readonly property int columnWidth: dayPane.railFor > 0 ? Math.min(page.chatMeasure, dayFlick.width - page.railGap - dayPane.railFor)
-    : Math.min(dayFlick.width, page.chatMeasure)
+  readonly property int railFor: page.paper.room && dayPane.room >= page.sp(440) + page.railGap + page.sp(180)
+    ? Math.max(page.sp(180), Math.min(page.railWidth, dayPane.room - page.railGap - page.chatMeasure)) : 0
+  readonly property int columnWidth: dayPane.railFor > 0 ? Math.min(page.chatMeasure, dayPane.room - page.railGap - dayPane.railFor)
+    : Math.min(dayPane.room, page.chatMeasure)
+  // What the conversation may fill: the list but its scroll bar's room,
+  // which is in the pane's padding (2026-12-02: the cards ran their
+  // border under the bar). So the cards still line up with the field.
+  readonly property real room: dayFlick.width - page.barLane
   visible: page.dayShown && (besideDash || (page.marginWidth > 0 && page.problem === ""))
   // Against the window's right edge, beside the note or the dashboard;
   // past it while one at a time the middle is shown (Page.paneTucked).
@@ -332,7 +336,7 @@ BorderSurface {
     ListView {
       id: paperListView
       acceptedButtons: Qt.NoButton
-      QC.ScrollBar.vertical: ScrollMark { page: dayPane.page }
+      QC.ScrollBar.vertical: ScrollMark { id: paperListBar; page: dayPane.page }
       TouchScroll { flickable: paperListView }
       width: parent.width
       height: parent.height - y - paperFoot.implicitHeight - page.sp(8)
@@ -365,7 +369,7 @@ BorderSurface {
         readonly property string state_: page.paper.markState(modelData)
         // Its "chat": on the lit row, and on the one under the hand.
         readonly property bool offersChat: hot || shown || (markHover.hovered && page.handOn)
-        width: paperListView.width
+        width: paperListView.width - paperListBar.lane   // clear of the scroll bar (2026-12-02)
         height: markColumn.implicitHeight + page.sp(8)
         radius: Style.cornerRadius
         color: hot || shown ? Style.selectedFill : markHover.hovered && page.handOn ? Style.hoverFill : "transparent"
@@ -531,7 +535,7 @@ BorderSurface {
     anchors.left: parent.left
     anchors.leftMargin: dayPane.contentLeftInset
     anchors.right: parent.right
-    anchors.rightMargin: dayPane.contentRightInset
+    anchors.rightMargin: dayPane.contentRightInset - page.barLane   // the bar in the padding
     anchors.bottom: dayBox.top
     anchors.bottomMargin: page.sp(10)
     clip: true
@@ -794,6 +798,55 @@ BorderSurface {
             flick: dayFlick
             onLinkActivated: function (link) { page.openCitation(link) }
           }
+          // Many proposed at once (2026-12-02): one word, or one key, for
+          // all of this answer's cards still open.
+          // A Flow (2026-12-02): in a narrow pane, with the keys shown, the
+          // words ran out of the chat and under its scroll bar.
+          Flow {
+            id: allRow
+            width: parent.width
+            readonly property var open: modelData.role === "agent" && (modelData.proposals || []).length > 1
+              ? page.dayTurnCards(modelData.proposals[0].id) : []
+            readonly property bool keysHere: page.dayCardFocus >= 0 && !!page.dayOpenCards[page.dayCardFocus]
+              && open.some(function (c) { return c.id === page.dayOpenCards[page.dayCardFocus].id })
+            visible: open.length > 1
+            topPadding: page.sp(6)
+            bottomPadding: page.sp(2)
+            spacing: page.sp(14)
+            Text {
+              textFormat: Text.PlainText
+              text: allRow.open.length + " changes"
+              color: page.dim
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.bodySmall)
+            }
+            Repeater {
+              model: [{ say: "accept all", how: "accept", act: "dayAcceptAll" }, { say: "decline all", how: "decline", act: "dayDeclineAll" }]
+              Text {
+                id: allWord
+                required property var modelData
+                textFormat: Text.PlainText
+                text: modelData.say + (allRow.keysHere ? "  " + page.keyName(modelData.act) : "")
+                color: allArea.containsMouse && page.handOn ? page.accent : modelData.how === "accept" ? page.foreground : page.dim
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.bodySmall)
+                MouseArea {
+                  id: allArea
+                  anchors.fill: parent
+                  anchors.margins: -page.sp(4)
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: { if (allRow.open.length > 0) page.settleDayCards(allRow.open[0].id, allWord.modelData.how); dayField.forceActiveFocus() }
+                  // "accept all" under the mouse: the board shows all of it.
+                  onContainsMouseChanged: if (allWord.modelData.how === "accept" && allRow.open.length > 0)
+                    page.hoverDayCard(allRow.open[0].id, true, containsMouse)
+                  Tip { host: dayPane.page; shown: parent.containsMouse; text: page.tip(allWord.modelData.how === "accept" ? "Do what every card of this answer says" : "Decline every card of this answer", allWord.modelData.act) }
+                }
+              }
+            }
+          }
           // What it proposed: a card each, the same item as the dashboard's
           // row — structured, not prose: ◇ and its kind, the box and what
           // changes in it, the day as a pill, the reason faint.
@@ -821,6 +874,8 @@ BorderSurface {
               onAccepted: page.settleDayCardById(card.modelData.id, "accept")
               onDeclinedClick: page.settleDayCardById(card.modelData.id, "decline")
               onUndone: page.undoSettledCard(card.modelData.id)
+              // Under the mouse, the board shows what it would do.
+              HoverHandler { onHoveredChanged: page.hoverDayCard(card.modelData.id, false, hovered) }
             }
           }
           // Helpful or not: the student's word on the answer, for the
@@ -829,8 +884,11 @@ BorderSurface {
           // while the pointer is on it, or once chosen (2026-11-19): "helpful
           // not helpful" under every answer was noise between the turns. Its
           // room is kept, so nothing moves when it shows.
-          Row {
+          // A Flow: in a narrow pane "not helpful" goes to the next line,
+          // not under the scroll bar (2026-12-03, the Mac's wider font).
+          Flow {
             id: rateRow
+            width: parent.width
             readonly property bool last: turn.index === dayPane.lastAnswer
             readonly property bool rated: page.dayRatingOf(turn.index) !== ""
             visible: modelData.role === "agent" && !modelData.error && !!modelData.text
@@ -1137,7 +1195,8 @@ BorderSurface {
             [page.keyName("chatSend") + " sends", "chatSend"], [page.keyName("chatAnswer") + " more", "chatAnswer"], [page.keyName("keys") + " keys", "keys"]]
         : page.paper.room ? [chip, [page.keyName("chatSend") + " sends", "chatSend"], ["^ mark", "paperMark"], ["@ paper", "mention"], flip,
             [page.keyName("marginBack") + " marks", "marginBack"], [page.keyName("keys") + " keys", "keys"]]
-        : [chip, [page.keyName("chatSend") + " sends", "chatSend"], ["@ attach", "mention"], [page.keyName("chatAnswer") + " reply", "chatAnswer"], flip,
+        : [chip, [page.keyName("chatSend") + " sends", "chatSend"], page.dayCardTask ? [page.keyName("dayToCard") + " its card", "dayToCard"] : null,
+            ["@ attach", "mention"], [page.keyName("chatAnswer") + " reply", "chatAnswer"], flip,
             [page.keyName("keys") + " keys", "keys"]])
       color: page.faint
       font.family: page.fontFamily
