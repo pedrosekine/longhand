@@ -494,6 +494,7 @@ python3 tests/run_all.py --failed           # only what failed last time
 python3 tests/run_all.py --list             # the names it knows
 python3 tests/run_all.py --page             # and the page itself, live, in the window shape
 python3 tests/run_all.py --page --overlay   # and the overlay too
+python3 tests/page/run.py --only one_state  # one self-contained pass of the live page (one_chat, updates, …)
 ```
 
 The runner starts one file per core at once (`-j 1` for one at a time); the

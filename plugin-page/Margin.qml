@@ -30,6 +30,7 @@ BorderSurface {
   readonly property string thinkingText: thinking.text
   property alias marginKeysRef: marginKeys
   property alias flickRef: marginFlick
+  property alias pinnedRef: pinned          // the card at the top: the task, its state, its steps (tests/page)
   function toFoot() {
     marginFlick.atFoot = true
     marginFlick.contentY = Math.max(0, marginFlick.contentHeight - marginFlick.height)
@@ -256,9 +257,12 @@ BorderSurface {
         readonly property bool isTaskSpace: !page.talkItem && page.talkSettled === ""
         readonly property var spaceTask: !isTaskSpace || page.talkTask === "" ? null
           : page.taskOfKey(page.talkData ? page.talkData.thread : "") || page.taskOfKey(page.talkTask)
-        readonly property bool spaceShut: !!spaceTask && (!!spaceTask.done || !!spaceTask.cancelled || !!page.doneNow[page.rowKey({ kind: "task", task: spaceTask })])
-        readonly property bool spaceDropped: !!spaceTask && !!spaceTask.cancelled
-        readonly property bool spaceLate: !!spaceTask && page.taskLate(spaceTask)
+        // As its row says it, this frame (page.rowShut): a box bound to a
+        // deadline is ticked on the deadline's row.
+        readonly property var spaceRow: spaceTask ? { kind: "task", task: spaceTask } : null
+        readonly property bool spaceShut: page.rowShut(spaceRow)
+        readonly property bool spaceDropped: !!spaceRow && page.rowDropped(spaceRow)
+        readonly property bool spaceLate: page.rowLate(spaceRow)
         readonly property string spacePrio: Say.taskMark(spaceTask)
         readonly property var spacePills: spaceTask ? page.pillsFor({ kind: "task", task: spaceTask }) : []
         readonly property var spaceDetails: isTaskSpace && page.talkData && page.talkData.details ? page.talkData.details : []
@@ -414,6 +418,11 @@ BorderSurface {
                 id: detailRow
                 required property string modelData
                 readonly property var box: Task.parse(modelData)
+                // The step's state as its own row has it (page.boxRow), so a
+                // tick there shows here in the same frame.
+                readonly property var live: box ? page.boxRow(box, pinned.spaceTask ? pinned.spaceTask.date : "") : null
+                readonly property bool shut: page.rowShut(live)
+                readonly property bool dropped: shut && page.rowDropped(live)
                 readonly property string words: {
                   if (!box) return Say.plainLine(modelData)
                   var w = box.text.replace(Task.ANCHOR_RE, "").replace(Task.TID_RE, "")
@@ -434,16 +443,15 @@ BorderSurface {
                     width: page.sp(9)
                     height: width
                     radius: Math.max(1, Math.round(Style.cornerRadius / 2))
-                    color: detailRow.box && (detailRow.box.done || detailRow.box.cancelled)
-                      ? (detailRow.box.cancelled ? page.dim : page.palette.green) : "transparent"
-                    border.width: detailRow.box && (detailRow.box.done || detailRow.box.cancelled) ? 0 : 1
+                    color: detailRow.shut ? (detailRow.dropped ? page.dim : page.palette.green) : "transparent"
+                    border.width: detailRow.shut ? 0 : 1
                     border.color: page.faint
                     Text {
-                      visible: !!detailRow.box && (detailRow.box.done || detailRow.box.cancelled)
+                      visible: detailRow.shut
                       anchors.centerIn: parent
                       renderType: Text.QtRendering
                       textFormat: Text.PlainText
-                      text: detailRow.box && detailRow.box.cancelled ? "–" : "✓"
+                      text: detailRow.dropped ? "–" : "✓"
                       color: page.background
                       font.family: page.fontFamily
                       font.styleName: "Bold"
@@ -464,8 +472,8 @@ BorderSurface {
                   textFormat: Text.PlainText
                   wrapMode: Text.WordWrap
                   text: detailRow.words
-                  font.strikeout: !!detailRow.box && (detailRow.box.done || detailRow.box.cancelled)
-                  color: detailRow.box && (detailRow.box.done || detailRow.box.cancelled) ? page.faint : page.dim
+                  font.strikeout: detailRow.shut
+                  color: detailRow.shut ? page.faint : page.dim
                   font.family: page.fontFamily
                   font.styleName: page.fontStyle
                   font.pixelSize: page.fs(Style.font.bodySmall)

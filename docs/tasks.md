@@ -323,6 +323,35 @@ Built in two slices, the same day.
 id (a line copied) — both answer to it, so their conversations would be
 one; the check should tell them apart, and does not yet.
 
+## One thing, one state, on one screen (2026-12-02)
+
+The same box is often drawn in more than one place at once: its row on the
+dashboard or the board, its card beside them, the sidebar's deadlines, a
+step in its parent's card. Each used to work out "done" on its own, from
+the task list, the store or the tick drawn this frame, and they drifted: a
+box bound to a deadline, ticked on the dashboard with its card open, said
+done on its row and open on its card until the next check, minutes later.
+
+- **Every place asks the page.** `rowShut`, `rowDropped`, `rowLate`,
+  `deadlineState` and `boxRow` (Page.qml) are the one answer: what was
+  pressed this moment (`doneNow`) first, then the store (written at once,
+  `Deadlines.ask`), then the line. No view reads `doneNow`, a deadline's
+  `status` or a box's `done` itself; `tests/test_one_state.py` holds every
+  view file to it, a new one included, and names the few that draw
+  something else.
+- **A box bound to a deadline is that deadline**: one key (`thingKey`,
+  `d` + its number), so a tick on either shows on both.
+- **A tick reaches its line at once, in any note.** A deadline's line in
+  another day's note is written as a box's tick from the dashboard is
+  (`editFile`), not left to the next check.
+- **A card follows the list.** When the task list is read again, an open
+  card is read again too, and a box closed since is still its card's (its
+  steps, its block to chat on).
+
+The live page test's `one_state` pass (`tests/page/run.py --only one_state`)
+ticks a bound box and a step with the card open and checks the card in the
+same frame.
+
 ## Parked
 
 - **A project as one continuous page:** every section of a project in one

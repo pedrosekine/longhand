@@ -65,7 +65,7 @@ Rectangle {
       text: "◇ " + (card.listed ? card.page.dayCardKind(card.p)
           : card.p.moves ? "move deadline" : card.p.kind === "deadline" ? "new deadline" : (card.p.kind || ""))
         + (card.listed ? (card.listedState !== "" && card.listedState !== "arriving" ? " · " + card.listedState : "")
-           : card.done ? " · " + (card.p.accepted.moved ? "moved" : "added")
+           : card.done ? " · " + (card.p.accepted.moved ? "moved" : "added")   // one-state: a proposal accepted, not a box
            : card.isDeclined ? " · declined"
            : card.replaced ? " · replaced by a later one" : card.p.error ? " · failed" : "")
       color: card.live ? page.accent : page.faint

@@ -8306,6 +8306,71 @@ Item {
   }
   function taskKey(date, words) { return date + "|" + String(words).replace(/\s+/g, " ").trim() }
 
+  // ------------------------------------------------ one thing, one state
+  // The same box is often on screen in more than one place at once: its row
+  // on the dashboard or the board, its card beside them, the sidebar's
+  // deadlines, a step under it in its parent's card. Each asks here — never
+  // the task list, the store or `doneNow` on its own — so a key pressed on
+  // any of them shows on all of them in the same frame (2026-12-02: a box
+  // bound to a deadline, ticked on the dashboard, stayed open on its card
+  // until the next check, minutes later). tests/test_one_state.py keeps the
+  // views to it.
+  //
+  // A box bound to a deadline is that deadline: one thing, one key.
+  function thingKey(row) {
+    if (row && row.kind === "task" && row.task.anchor > 0) return "d" + row.task.anchor
+    return root.rowKey(row)
+  }
+  // The store's word on a bound box (written at once, Deadlines.ask), else the line's.
+  function rowDeadline(row) {
+    if (!row) return null
+    if (row.kind === "deadline") return row.deadline
+    if (row.kind === "task" && row.task.anchor > 0) return dl.byId[row.task.anchor] || null
+    return null
+  }
+  // Done or dropped: what was pressed this moment first, then the store, then the line.
+  function rowShut(row) {
+    if (!row) return false
+    if (root.doneNow[root.rowKey(row)]) return true
+    if (row.kind === "task" && row.task.anchor > 0 && root.doneNow[root.thingKey(row)]) return true
+    var d = root.rowDeadline(row)
+    if (d) return d.status !== "open"
+    return row.kind === "task" && (!!row.task.done || !!row.task.cancelled)
+  }
+  // Closed but not done: drawn as the note draws `[-]`.
+  function rowDropped(row) {
+    var d = root.rowDeadline(row)
+    if (d) return d.status === "cancelled"
+    return !!row && row.kind === "task" && !!row.task.cancelled
+  }
+  function rowLate(row) {
+    if (!row || root.rowShut(row)) return false
+    if (row.kind === "deadline") return row.deadline.due * 1000 < root.dashNow
+    if (row.kind === "task") return root.taskLate(row.task)
+    return false
+  }
+  // A deadline's status as every place draws it: the store's, or done
+  // while its tick is being drawn and the store not written yet.
+  function deadlineState(d) {
+    if (!d) return ""
+    return d.status === "open" && root.doneNow["d" + d.id] ? "done" : d.status
+  }
+  // A step as its parent's card has it from the note (Task.parse): the
+  // same box in the task list, when the list has it, so a tick on its own
+  // row shows in the card at once too.
+  // Found by its id, else by its words in the parent's note (`date`).
+  function boxRow(box, date) {
+    if (!box) return null
+    var i
+    if (box.tid) for (i = 0; i < root.tasks.length; i++) if (root.tasks[i].tid === box.tid) return { kind: "task", task: root.tasks[i] }
+    if (date) {
+      var key = root.taskKey(date, Task.wordsOf(box.text !== undefined ? box.text : box.title || ""))
+      for (i = 0; i < root.tasks.length; i++)
+        if (root.tasks[i].date === date && root.taskKey(date, Task.wordsOf(root.tasks[i].text)) === key) return { kind: "task", task: root.tasks[i] }
+    }
+    return { kind: "task", task: box }
+  }
+
   // The tick, felt (2026-10-17, after Todoist): the row is done on screen
   // this frame, plays its tick, and stays — the list is not read again
   // until the tick has been seen.
@@ -10755,6 +10820,7 @@ Item {
     if (how === "done") return Task.setField(Task.setField(Task.setState(line, "x"), "❌", ""), "✅", Qt.formatDate(new Date(), "yyyy-MM-dd"))
     if (how === "undone") return Task.setField(Task.setState(line, " "), "✅", "")
     if (how === "rename") return Task.setWords(line, arg)
+    if (how === "ticked") return Bound.ticked(line, arg, Qt.formatDate(new Date(), "yyyy-MM-dd"))
     if (how === "tid") return Task.withTaskId(line, arg)
     // Steps under a box: new boxes, one level in.
     if (how === "steps") return line + arg.map(function (x) { return "\n" + root.leadOf(line) + "  - [ ] " + x }).join("")
@@ -11193,9 +11259,15 @@ Item {
   }
 
   // With the day it was done, or without it, as every tick in the page.
+  // A line in another day's note is written there now, as a box's tick
+  // from the dashboard is (editFile): until 2026-12-02 it waited for the
+  // next check, minutes away, and the box's card, read from the task list,
+  // said open all that time while its row said done.
   function tickBoundLine(id, done) {
     var r = root.rowByDeadline(id)
-    if (r) root.writeLine(r, Bound.ticked(r.raw, done, Qt.formatDate(new Date(), "yyyy-MM-dd")))
+    if (r) { root.writeLine(r, Bound.ticked(r.raw, done, Qt.formatDate(new Date(), "yyyy-MM-dd"))); return }
+    var t = root.taskOfAnchor(id)
+    if (t && t.file && t.date !== svc.noteDate && !!t.done !== done) editFile.add(t, "ticked", done)
   }
 
   // A deadline no line stands for gets one in today's note, where a step's
@@ -12744,8 +12816,10 @@ Item {
         root.justTicked = ""
         root.taskFocus = Math.min(root.taskFocus, Math.max(0, root.taskRows.length - 1))
         // Read after a box ticked, moved or put aside from the dashboard:
-        // the project's list beside it counts them too.
+        // the project's list beside it counts them too, and its card the
+        // note's lines under it (its steps, ticked on their own rows).
         root.notesChanged()
+        if (root.talkThread !== "") root.fetchTalk()
         root.refreshDated()
         if (root.tasksAgain) { root.tasksAgain = false; Qt.callLater(root.refreshTasks) }
       }

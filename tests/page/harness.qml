@@ -9,6 +9,7 @@ import qs.Commons as Commons
 import "page"
 import "page/Shortcuts.js" as Sc
 import "page/Say.js" as Say
+import "page/Task.js" as Task
 import "page/Queue.js" as Queue
 
 // The page under test: a stand-in for omarchy-shell (toggle / summon / hide
@@ -960,6 +961,17 @@ ShellRoot {
     function talkKey(key: int, mods: int): bool { return page.talkKey({ key: key, text: "", modifiers: mods }) }
     function dash(): void { page.toggleDash() }
     function setOrder(o: string): void { page.setOrder(o) }
+    // The task's card as it is drawn this frame (TaskCard.qml): its box,
+    // and each step under it, by the page's one state (rowShut).
+    function taskCard(): string {
+      var c = page.taskCardItem
+      var t = c.t
+      return JSON.stringify({ open: page.cardOpen, task: t ? Say.taskTitle(t) : "", shut: c.shut, dropped: c.dropped,
+        steps: c.details.map(function (l) { var b = Task.parse(l); return b ? { text: Say.taskTitle(b), shut: page.rowShut(page.boxRow(b, t ? t.date : "")) } : null })
+                             .filter(function (x) { return x !== null }) })
+    }
+    // A row as the dashboard draws it this frame (rowShut), not as the list read it.
+    function dashShut(i: int): bool { return page.rowShut(page.taskRows[i]) }
     function talkDetails(): string { return JSON.stringify(page.talkData && page.talkData.details ? page.talkData.details : []) }
     // The week and the board (2026-12-01): each day's rows, as the arrows go;
     // on the board, the days shown.

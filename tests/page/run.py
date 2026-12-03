@@ -1244,6 +1244,7 @@ def main() -> int:
     ap.add_argument("--smoke", action="store_true", help="run only the theme-switch & weekly check-in smoke pass")
     ap.add_argument("--updates", action="store_true", help="run only the pass of what's new and the update")
     ap.add_argument("--shots", type=pathlib.Path, help="with --updates: pictures of the line and the card here")
+    ap.add_argument("--only", metavar="PASS", help="run only one self-contained pass, e.g. one_state, one_chat")
     args = ap.parse_args()
     global SHOTS
     SHOTS = args.shots
@@ -1252,6 +1253,19 @@ def main() -> int:
         updates_pass()
         print("PASS" if failures == 0 else f"{failures} FAILED")
         return 1 if failures else 0
+    if args.only:
+        fn = globals().get(args.only + "_pass")
+        if fn is None:
+            ap.error(f"no pass named {args.only!r}")
+        def only() -> int:
+            fn()
+            print("PASS" if failures == 0 else f"{failures} FAILED")
+            return 1 if failures else 0
+        if HOST == "qt":
+            return only()
+        desktop.reach("the page", wake_screen=False)
+        with desktop.Private():
+            return only()
     if HOST == "qt":
         if args.smoke:
             theme_switch()
@@ -1478,12 +1492,79 @@ def one_chat_pass() -> None:
         p.close()
 
 
+def one_state_pass() -> None:
+    """One thing, one state (2026-12-02): a box on screen in two places at
+    once says the same in both, in the same frame. A box bound to a
+    deadline, its line in yesterday's note, ticked with Ctrl+L on its
+    dashboard row while its card is open: the card says done at once (it
+    waited for the next check, minutes away), and the line in yesterday's
+    note is ticked now, not then. A step ticked on its own row: done in its
+    parent's card at once. tests/test_one_state.py keeps the views to it."""
+    CTRL, KEY_L, KEY_RETURN, KEY_ESC = 0x04000000, 0x4c, 0x01000004, 0x01000000
+    p = Page()
+    try:
+        out = p.pomo("add", "Essay draft", "2030-01-05")
+        eid = int(re.search(r"#(\d+)", out).group(1))
+        p.pomo("set", str(eid), "--link", f"[[{YDAY}#^d{eid}]]")
+        (p.daily / f"{YDAY}.md").write_text(header(YDAY) + f"- [ ] Essay draft 📅 2030-01-05 ^d{eid}\n"
+                                            "  - [ ] outline it\n  - [ ] write the intro\n")
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Today's page.\n")
+        p.open_fresh()
+        p.call("dash")
+        rows = lambda: json.loads(p.call("dashRows"))  # noqa: E731
+        card = lambda: json.loads(p.call("taskCard"))  # noqa: E731
+
+        def at(text, kind=None):
+            return next((n for n, r in enumerate(rows()) if r.get("text") == text and (kind is None or r.get("kind") == kind)), -1)
+        check(p.wait(lambda: at("Essay draft", "deadline") >= 0 and at("outline it", "task") >= 0, 8),
+              f"the bound box is a deadline's row, its steps rows of their own ({[(r.get('kind'), r.get('text')) for r in rows()]})")
+        p.call("dashFocus", at("Essay draft", "deadline"))
+        p.call("dashKey", KEY_RETURN, 0)
+        check(p.wait(lambda: card()["task"] == "Essay draft" and len(card()["steps"]) == 2, 8),
+              f"Enter opens its card beside, its steps under it ({card()})")
+        check(not card()["shut"] and not any(s["shut"] for s in card()["steps"]), "…open, and so are its steps")
+
+        # Ctrl+L on its row, the card open: both say done, in the same frame.
+        p.call("dashFocus", at("Essay draft", "deadline"))
+        check(p.call("dashKey", KEY_L, CTRL) == "true", "Ctrl+L on the bound box's row is taken")
+        now = card()
+        check(p.call("dashShut", at("Essay draft", "deadline")) == "true" and now["shut"],
+              f"…its row and its card say done in the same frame ({now})")
+        check(p.wait(lambda: p.deadline(eid)["status"] == "done", 5), f"…the deadline is done ({p.deadline(eid)})")
+        ticked = re.compile(r"- \[x\] Essay draft 📅 2030-01-05 ✅ " + dt.date.today().isoformat() + r"( \^t\w+)? \^d" + str(eid))
+        check(p.wait(lambda: ticked.search(p.note(YDAY)) is not None, 5),
+              f"…and its line in yesterday's note is ticked now, not at the next check ({p.note(YDAY)!r})")
+        check(p.wait(lambda: card()["shut"], 3) and (time.sleep(1.0) or card()["shut"]),
+              f"…and the card stays done once the list is read again ({card()})")
+
+        # A step ticked on its own row: done in its parent's card at once.
+        p.call("dashFocus", at("outline it", "task"))
+        check(p.call("dashKey", KEY_L, CTRL) == "true", "Ctrl+L on a step's row is taken")
+        now = card()
+        check(now["steps"][0]["shut"] and not now["steps"][1]["shut"],
+              f"…the step is done in its parent's card in the same frame ({now['steps']})")
+        check(p.wait(lambda: "  - [x] outline it" in p.note(YDAY), 5), f"…its line ticked ({p.note(YDAY)!r})")
+        check(p.wait(lambda: card()["steps"][0]["shut"], 3) and (time.sleep(1.0) or card()["steps"][0]["shut"]),
+              f"…and still done once the card is read again ({card()['steps']})")
+
+        # And back: Ctrl+L again on the bound box opens it everywhere.
+        p.call("dashFocus", at("Essay draft", "deadline"))
+        p.call("dashKey", KEY_L, CTRL)
+        check(p.wait(lambda: p.deadline(eid)["status"] == "open" and not card()["shut"], 5)
+              and p.wait(lambda: re.search(r"- \[ \] Essay draft 📅 2030-01-05( \^t\w+)? \^d" + str(eid), p.note(YDAY)) is not None, 5),
+              f"Ctrl+L again: open on its row, its card and its line ({card()}, {p.note(YDAY)!r})")
+        p.call("talkKey", KEY_ESC, 0)
+    finally:
+        p.close()
+
+
 def checks() -> int:
     theme_switch()
     first_run()
     first_run_keys()
     updates_pass()
     one_chat_pass()
+    one_state_pass()
     p = Page()
     try:
         # 0. The first open after the shell starts asks the note for the keys
