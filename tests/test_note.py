@@ -306,6 +306,35 @@ def main() -> int:
     r = agent("note", "--file", paper, "--message", "x", "--refs", "not json", ok=False)
     check(r.returncode != 0 and "--refs" in r.stderr, "…and --refs that is not JSON is refused")
 
+    # A task pointed at with `@` in a paper's chat (2026-12-03, the student:
+    # "in the paper chat … I cannot mention (@) a task"): today's or another
+    # day's, by its line as the page sends it, as the day's chat carries it;
+    # never "the block" (that is a note's own), never a private one.
+    import datetime as _dt
+    today = _dt.date.today().isoformat()
+    (vault / "human" / "Daily" / f"{today}.md").write_text(
+        "# Today\n\n- [ ] TODAY-TASK outline the critical review\n\n> [!private]\n> - [ ] HIDDEN-TASK\n")
+    (vault / "human" / "Daily" / "2026-11-30.md").write_text("Monday.\n\n- [ ] OLD-TASK email Moser about the data\n")
+    agent("note", "--file", paper, "--message", "does this help the review?", "--refs", json.dumps([
+        {"date": today, "line": 2}, {"date": "2026-11-30", "line": 2}, {"date": today, "line": 5}, {"file": other}]))
+    msg = sent()
+    check("# The blocks the student points at" in msg and "In today's note (a task):" in msg
+          and "> - [ ] TODAY-TASK outline" in msg and "In the note of 2026-11-30 (a task):" in msg
+          and "> - [ ] OLD-TASK email Moser" in msg,
+          "a paper's chat may point at tasks, today's and another day's, by their line")
+    check("# The block the student points at\n" not in msg and "HIDDEN-TASK" not in msg
+          and "(1 more they pointed at cannot be shown" in msg,
+          "…never as the note's own block; a private one is counted, not shown")
+    check(f"# The paper the student points at: Moser 2026 (`{other}`)" in msg, "…beside a paper pointed at too")
+    t = json.loads(ptalk.read_text())
+    asked = next(x for x in t["turns"] if x.get("text") == "does this help the review?")
+    kinds = [(x.get("date"), x.get("kind")) for x in asked.get("refs") or []]
+    check(kinds == [(today, "task"), ("2026-11-30", "task"), (None, "paper")]
+          and all(x.get("hash") for x in asked["refs"][:2]),
+          f"…the turn keeps them, by their date and block, for its chips ({kinds})")
+    agent("note", "--file", rel, "--message", "and for this session?", "--refs", json.dumps([{"date": "2026-11-30", "line": 2}]))
+    check("> - [ ] OLD-TASK email Moser" in sent(), "a note's chat may point at a task too")
+
     r = agent("note", "--file", "human/Personal/garden plans.pdf", "--message", "x", ok=False)
     check(r.returncode != 0 and "private" in r.stderr,
           f"a PDF in a private folder is never talked about ({r.stderr.strip()})")

@@ -1844,10 +1844,11 @@ Item {
     var k = root.refKey(r)
     if (root.dayRefs.some(function (x) { return root.refKey(x) === k })) return
     // A note's own chat points at one block of it (`note --block`), and at
-    // other notes and papers besides (`note --refs`, 2026-11-19).
+    // other notes and papers (`note --refs`, 2026-11-19) and tasks of any
+    // day (2026-12-03) besides. Its own blocks carry no date.
     root.dayRefs = !root.noteRoom ? root.dayRefs.concat([r]).slice(-6)
-      : r.file ? root.dayRefs.concat([r]).slice(-6)
-      : root.dayRefs.filter(function (x) { return !!x.file }).concat([r])
+      : r.file || r.date ? root.dayRefs.concat([r]).slice(-6)
+      : root.dayRefs.filter(function (x) { return !!x.file || !!x.date }).concat([r])
   }
   // The chips the day's box shows: a note's own chat shows only what was
   // pointed at, never the automatic one (DayPane's Chips).
@@ -2837,6 +2838,12 @@ Item {
   Timer { id: thinkHoldTimer; interval: 700; onTriggered: root.thinkHeld = "" }
   function holdThinking(where) { root.thinkHeld = where; thinkHoldTimer.restart() }
 
+  // A chip as `--refs` carries it: a note or a paper, a block, a task.
+  function refSent(r) {
+    var o = r.file ? { file: r.file } : r.hash ? { date: r.date, hash: r.hash } : { date: r.date, line: r.line }
+    if (r.auto) o.auto = true                      // the chip that followed the cursor: the agent is told
+    return o
+  }
   function sendDay(text) {
     // One message at a time (2026-11-28): a second, sent while the first
     // was answered, took its place on screen and Esc stopped both.
@@ -2854,15 +2861,11 @@ Item {
     var chips = root.noteRoom ? savedRefs : root.dayChips.slice()
     if (root.noteRoom) {
       if (root.dayBlock !== "") cmd = cmd.concat(["--block", root.dayBlock])
-      var others = chips.filter(function (r) { return !!r.file })
-      if (others.length > 0) cmd = cmd.concat(["--refs", JSON.stringify(others.map(function (r) { return { file: r.file } }))])
+      var others = chips.filter(function (r) { return !!r.file || !!r.date })
+      if (others.length > 0) cmd = cmd.concat(["--refs", JSON.stringify(others.map(root.refSent))])
     }
     else if (chips.length > 0)
-      cmd = cmd.concat(["--refs", JSON.stringify(chips.map(function (r) {
-        var o = r.file ? { file: r.file } : r.hash ? { date: r.date, hash: r.hash } : { date: r.date, line: r.line }
-        if (r.auto) o.auto = true                  // the chip that followed the cursor: the agent is told
-        return o
-      }))])
+      cmd = cmd.concat(["--refs", JSON.stringify(chips.map(root.refSent))])
     var marks = root.paper.room ? root.paper.marks.slice() : []
     if (marks.length > 0) cmd = cmd.concat(["--marks", marks.join(",")])
     root.paper.marks = []
@@ -2943,6 +2946,21 @@ Item {
     root.showHint("nothing here is called “@" + m.query + "” · " + root.keyName("chatSend") + " again sends it as written")
     return true
   }
+  // The open tasks `@` offers, as items: those whose words hold `q`, at
+  // most `cap`; `notToday`: not today's note's (offered as its blocks).
+  function mentionTasks(q, cap, notToday) {
+    var seen = {}
+    return root.tasks.filter(function (t) {
+      var name = root.taskName(t)
+      if (!t.key || t.private || !t.date || (notToday && t.date === svc.noteDate) || seen[t.key] || name === "") return false
+      if (q !== "" && name.toLowerCase().indexOf(q) < 0) return false
+      seen[t.key] = true
+      return true
+    }).slice(0, Math.max(0, cap)).map(function (t) {
+      var name = root.taskName(t).slice(0, 80)
+      return { task: t, name: name, head: "task · " + name }
+    })
+  }
   function updateMarginMention() { root.updateDayMention(true) }
   function updateDayMention(inMargin) {
     inMargin = inMargin === true
@@ -2964,22 +2982,11 @@ Item {
     }).reverse().slice(0, blockCap).map(function (b) {
       return { hash: b.hash, head: root.blockHead(b.hash), kind: /^\s*[-*+] \[.\] /.test(b.text.split("\n")[0]) ? "task" : "block" }
     })
-    // …and, in the day's chat, the open tasks of other days (slice 2 of
-    // "One conversation"): a task is talked about from anywhere.
-    if (inMargin || !root.noteRoom) {
-      var seen = {}
-      var taskCap = q === "" ? Math.max(0, 6 - items.length) : Math.max(0, 8 - items.length)
-      items = items.concat(root.tasks.filter(function (t) {
-        var name = root.taskName(t)
-        if (!t.key || t.private || !t.date || t.date === svc.noteDate || seen[t.key] || name === "") return false
-        if (q !== "" && name.toLowerCase().indexOf(q) < 0) return false
-        seen[t.key] = true
-        return true
-      }).slice(0, taskCap).map(function (t) {
-        var name = root.taskName(t).slice(0, 80)
-        return { task: t, name: name, head: "task · " + name }
-      }))
-    }
+    // …and the open tasks (slice 2 of "One conversation"): a task is
+    // talked about from anywhere. Beside today's note, today's are its
+    // blocks already; in a note's chat every day's (2026-12-03).
+    var taskCap = q === "" ? Math.max(0, 6 - items.length) : Math.max(0, 8 - items.length)
+    items = items.concat(root.mentionTasks(q, taskCap, inMargin || !root.noteRoom))
     // …and the notes and papers it may see (shown on bare `@` too so papers
     // and notes are discoverable without already knowing their filenames).
     if (items.length < 8)

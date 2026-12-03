@@ -799,6 +799,8 @@ ShellRoot {
     // The day's deadline list as the keyboard drives it: focus a row, a key.
     function dueKey(i: int, key: int, mods: int): bool { page.dueFocus = i; return page.dueKey({ key: key, text: "", modifiers: mods }) }
     function tasks(): void { page.toggleTasks() }
+    function dayFocusMention(i: int): void { page.dayMentionFocus = i }
+    function openTaskNames(): string { return JSON.stringify(page.tasks.filter(function (t) { return t.key && !t.private && t.date }).map(function (t) { return page.taskName(t) })) }
     function rows(): string { return JSON.stringify(page.taskRows.map(function (r) { return r.kind + ":" + (r.deadline ? r.deadline.title : (r.date || "")) })) }
     function focusRow(i: int): void { page.taskFocus = i }
     function activate(): void { page.activateTask() }

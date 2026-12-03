@@ -5115,14 +5115,16 @@ def paper_reading(rel: str) -> list[str]:
     return [head, "", "What they have marked in it, in page order (the ids are this paper's own):", ""] + paper_marks(st)
 
 
-def refs_parts(refs: list[dict], gone: int, today: str) -> list[str]:
-    """The payload's words for what the student points at."""
+def refs_parts(refs: list[dict], gone: int, today: str, elsewhere: bool = False) -> list[str]:
+    """The payload's words for what the student points at. `elsewhere`:
+    said in a note's or a paper's chat, where a block of today's note is
+    never "the block" (that one is the note's own, `--block`)."""
     def quoted(r):
         return "\n".join("> " + l for l in r["text"].split("\n"))
     files = [r for r in refs if r.get("file")]
     blocks_ = [r for r in refs if not r.get("file")]
     out = []
-    if len(blocks_) == 1 and blocks_[0]["date"] == today:
+    if len(blocks_) == 1 and blocks_[0]["date"] == today and not elsewhere:
         out = ["", "# The block the student points at", "", quoted(blocks_[0])] \
             + (["", AUTO_REF] if blocks_[0].get("auto") else [])
     elif blocks_:
@@ -6457,14 +6459,18 @@ def cmd_note(cfg: dict, args) -> int:
         if horizon_hide(cfg)(rel) and not horizon_attach(cfg):
             raise Fail(f"before the horizon, and Settings says never: {rel}")
     # Other notes and papers the message points at (`@` in a note's or a
-    # paper's chat, 2026-11-19): carried as the day's chat carries them; the
-    # note or paper talked about is already here.
+    # paper's chat, 2026-11-19), and tasks of any day's note (2026-12-03,
+    # the student, in a paper's chat: "I cannot mention (@) a task"):
+    # carried as the day's chat carries them; the note or paper talked
+    # about is already here.
     try:
-        asked = [r for r in (json.loads(args.refs) if args.refs else []) if isinstance(r, dict) and r.get("file")]
+        asked = [r for r in (json.loads(args.refs) if args.refs else []) if isinstance(r, dict)
+                 and (r.get("file") or (r.get("date") and (r.get("hash") or isinstance(r.get("line"), int))))]
     except (ValueError, TypeError):
         raise Fail("--refs is not a JSON list")
-    refs, gone = resolve_refs(cfg, paths.stamp, [r for r in asked if str(r["file"]).strip().lstrip("/") != rel])
-    pointed = refs_parts(refs, gone, paths.stamp) if refs or gone else []
+    refs, gone = resolve_refs(cfg, paths.stamp, [r for r in asked if not r.get("file")
+                                                 or str(r["file"]).strip().lstrip("/") != rel])
+    pointed = refs_parts(refs, gone, paths.stamp, elsewhere=True) if refs or gone else []
     where = paths.agent_dir / NOTES_DIR / f"{note_key(rel)}.json"
     try:
         talk = json.loads(where.read_text())
@@ -6550,7 +6556,8 @@ def cmd_note(cfg: dict, args) -> int:
     if marks:
         turn["marks"] = marks
     if refs:
-        turn["refs"] = [{k: r[k] for k in ("file", "kind", "head")} for r in refs]
+        turn["refs"] = [{k: r[k] for k in ("file", "kind", "head")} if r.get("file") else
+                        {k: r[k] for k in ("date", "hash", "kind", "head")} for r in refs]
     if result["error"] != STOPPED:
         talk["turns"].append(turn)
     if result["error"] == STOPPED:

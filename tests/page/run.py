@@ -6059,6 +6059,27 @@ def checks() -> int:
         check(asked_other.get("refs") == [{"file": "Studies/Course A/Other 2026.pdf", "kind": "paper", "head": "Other 2026"}]
               and json.loads(p.call("dayRefs")) == [],
               f"…the turn keeps the paper it pointed at, and the box lets go of it ({asked_other.get('refs')})")
+        # A task too (2026-12-03, the student: "in the paper chat … I cannot
+        # mention (@) a task"): offered beside the papers, a chip, sent by
+        # its line, kept on the turn by its day and block.
+        open_tasks = [n for n in json.loads(p.call("openTaskNames")) if n]
+        named = open_tasks[0] if open_tasks else "(no open task)"
+        p.call("dayType", "@" + named.split()[-1])
+        check(p.wait(lambda: "task · " + named in json.loads(p.call("dayMention")), 10),
+              f"@ in a paper's chat offers a task ({named!r}: {p.call('dayMention')}, open: {open_tasks})")
+        p.call("dayFocusMention", json.loads(p.call("dayMention")).index("task · " + named)
+               if "task · " + named in json.loads(p.call("dayMention")) else 0)
+        check(p.call("dayKey", KEY_ENTER, 0) == "true"
+              and p.wait(lambda: [(r["kind"], r["head"]) for r in json.loads(p.call("dayRefs"))] == [("task", named)]),
+              f"…Enter makes it a chip ({p.call('dayRefs')})")
+        p.call("daySend", "is this what the rubric wants?")
+        check(p.wait(lambda: json.loads(paper_talk.read_text())["turns"][-1]["role"] == "agent"
+                     and json.loads(paper_talk.read_text())["turns"][-2].get("text") == "is this what the rubric wants?", 20),
+              "…the message is answered in the paper's chat")
+        asked_task = json.loads(paper_talk.read_text())["turns"][-2].get("refs") or []
+        check(len(asked_task) == 1 and asked_task[0].get("kind") == "task" and asked_task[0].get("date")
+              and asked_task[0].get("hash") and json.loads(p.call("dayRefs")) == [],
+              f"…the turn keeps the task by its day and block, and the box lets go of it ({asked_task})")
         links = p.call("paperLinks", "It says “Stress hotspots on the commute” (`Studies/Course A/Other 2026.pdf`, p. 1).")
         check("[“Stress hotspots on the commute” (Other 2026, p. 1)](pquote:1:" in links and "cite:" not in links,
               f"a quote of the other paper is one link, by its name and page ({links})")

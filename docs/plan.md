@@ -1476,6 +1476,13 @@ from 2026-09/10 and still stand.
   sentence"); what would tell: whether the rules — Backspace gives back the
   `@`, an edit inside makes it words — ever take a name the student meant
   to keep, and whether the drawn colour ever sits off the box's own words.
+  Tasks too (built 2026-12-03, the student, in a paper's chat: "I cannot
+  mention (@) a task, is that so?"): `@` there and in a note's chat offers
+  the open tasks of any day beside the papers, at least four papers kept
+  in the list; the task travels as the day's chat sends it (`note --refs`
+  with `{date, line}`), shown to the agent as a task of that day's note,
+  never as the note's own block. What would tell: whether a task pointed
+  at from a paper leads to answers that tie the reading to it.
 
 - **A page showing another page's picture, on opening** (fixed
   2026-11-18, the student's screenshot: page 2's words under page 5's two
