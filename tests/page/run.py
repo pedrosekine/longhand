@@ -4429,8 +4429,10 @@ def checks() -> int:
         check(quiet and any(r.get("chat") == "" for r in quiet), "a box never talked about shows nothing")
         p.call("dash")
         p.call("cursor", p.offset_of_line(next(i for i, l in enumerate(p.lines()) if re.match(r"- \[.\] " + re.escape(talked) + r"( |$)", l))) + 8)
+        # The box's own chat is read when the cursor lands on it: a cold
+        # `longhand-agent` on the macOS runner took past the 6 s (2026-12-03).
         check(p.wait(lambda: "planner agent: Another day, then." in p.call("noteTurns")
-                     and "agent: stub answer to: help me think it through" in p.call("noteTurns")),
+                     and "agent: stub answer to: help me think it through" in p.call("noteTurns"), 15),
               f"the note's margin on the box shows the same one conversation ({p.call('noteTurns')}; chat {p.call('chat')}; line {p.call('cursorLine')})")
         p.call("dash")
         # A box never proposed about. The first candidate by date is the
