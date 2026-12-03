@@ -6,6 +6,8 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## Unreleased
 
+## v0.5.0 — 2026-12-03
+
 - A task opens as a card: Enter on a task in the dashboard shows it in a
   window of its own over the page, with when it is due, the day you mean
   to do it, its priority, its project, what your note says under it, and
@@ -77,6 +79,11 @@ it opens after an update; a release's notes on GitHub are its section here.
   task, wherever the done one goes. On the board, a task with no day done
   from "Unplanned" moved into Today and the cursor went with it, a column
   away.
+- A task you tick is done everywhere it shows, at once: its row, its
+  card, the week, the sidebar and its line in the note it was written in.
+  Ticking a task with a deadline while its card was open left the card
+  saying open for about a minute, and a step ticked on its own row stayed
+  open in its parent's card.
 - Nothing runs under a scroll bar any more: cards, rows and highlights
   stop short of it, on the board, in the chats, the sidebar, the
   switcher, the lists in Settings, a task's card and a paper's find and
