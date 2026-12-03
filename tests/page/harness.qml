@@ -932,7 +932,7 @@ ShellRoot {
       return JSON.stringify({ field: page.cardField, fields: page.cardFields.length,
         rows: c.sideRows.map(function (r) { return r.head ? "# " + r.head : r.item.kind + ": " + r.item.say + (r.item.from ? " (" + r.item.from + ")" : "") }),
         doc: d ? { title: d.title, n: d.n, versions: d.versions.map(function (v) { return v.n }), text: d.text } : null,
-        picking: page.cardPicking, matches: c.linkMatches.map(function (f) { return f.name || f.file }), marginShown: page.marginItem.opacity > 0 })
+        picking: page.cardPicking, matches: c.linkMatches.map(function (f) { return f.name || f.rel }), marginShown: page.marginItem.opacity > 0 })
     }
     // A document open in the card: the file it draws (its name in the
     // head, its words by the note's editor), what is selected in them, the

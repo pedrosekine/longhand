@@ -10056,9 +10056,11 @@ Item {
     var web = /^[a-z][a-z0-9+.-]*:\/\/([^\/\s?#]+)\S*$/i.exec(words)
     if (web) line = "[" + web[1].replace(/^www\./, "") + "](" + words + ")"
     else if (pick) {
-      var base = Links.baseOf(pick.file).toLowerCase()
-      var twins = root.refFiles.filter(function (f) { return Links.baseOf(f.file).toLowerCase() === base }).length
-      line = "[[" + (twins > 1 ? pick.file : Links.baseOf(pick.file)).replace(/\.md$/i, "") + "]]"
+      // A row of `conversation --files`: its path is `rel` (it was read as
+      // `file`, undefined, and Enter on a picked name threw: 2026-12-03).
+      var base = Links.baseOf(pick.rel).toLowerCase()
+      var twins = root.refFiles.filter(function (f) { return Links.baseOf(f.rel).toLowerCase() === base }).length
+      line = "[[" + (twins > 1 ? pick.rel : Links.baseOf(pick.rel)).replace(/\.md$/i, "") + "]]"
     }
     if (line === "") { root.dashWhenError = "no note or paper named like “" + words + "”"; return }
     var why = root.addUnderTask(t, line)

@@ -4336,6 +4336,23 @@ def checks() -> int:
         check(p.wait(lambda: not held()["picking"] and held()["marginShown"] and card()["keys"]), "…and the conversation is back, the keys on the card")
         check(p.wait(lambda: "link: example.org" in held()["rows"] and held()["rows"][0] == "# Links", 8),
               f"…and the card lists it under Links ({held()['rows']})")
+        # A paper picked by a few letters of its name (2026-12-03: Enter on
+        # a picked name threw, the row's path read as `file`, not `rel`).
+        sys.path.insert(0, str(ROOT / "tests"))
+        from test_documents import pdf as make_pdf
+        jones = p.vault / "projects" / "respro" / "docs" / "Jones 2021 The Rise of Research Teams.pdf"
+        jones.parent.mkdir(parents=True, exist_ok=True)
+        make_pdf(jones, "Teams in economics.")
+        check(p.call("cardKey", 0x4c, 0) == "true" and p.wait(lambda: held()["picking"]), "L again, for a paper")
+        p.call("cardFieldText", "jones teams")
+        check(p.wait(lambda: held()["matches"][:1] == ["Jones 2021 The Rise of Research Teams"], 8),
+              f"…a few letters of its name find the paper ({held()['matches']})")
+        p.call("cardType", "jones teams")
+        check(p.wait(lambda: under_it()[-1:] == ["  - [[Jones 2021 The Rise of Research Teams.pdf]]"]),
+              f"…Enter writes it under the task as a link to the PDF ({under_it()[-1:]})")
+        check(p.wait(lambda: not held()["picking"] and any(r.startswith("link: ") and "Jones 2021" in r for r in held()["rows"]), 8),
+              f"…and the card lists it under Links ({held()['rows']})")
+        jones.unlink()                                 # the papers the checks after this count are their own
         # The documents the agent made for it (agent/shelf.py): listed, read
         # in the card, each version, and back to one.
         sys.path.insert(0, str(ROOT / "agent"))

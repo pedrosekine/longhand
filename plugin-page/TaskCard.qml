@@ -134,7 +134,7 @@ Item {
     var out = []
     for (var i = 0; i < page.refFiles.length && out.length < 7 && q.length > 0; i++) {
       var f = page.refFiles[i]
-      var hay = (String(f.name || "") + " " + String(f.file || "")).toLowerCase()
+      var hay = (String(f.name || "") + " " + String(f.rel || "")).toLowerCase()
       if (q.every(function (w) { return hay.indexOf(w) >= 0 })) out.push(f)
     }
     return out
@@ -801,7 +801,7 @@ Item {
               width: parent.width - x - kindSays.implicitWidth - page.sp(20)
               elide: Text.ElideRight
               textFormat: Text.PlainText
-              text: modelData.name || modelData.file
+              text: modelData.name || modelData.rel
               color: page.foreground
               font.family: page.fontFamily
               font.styleName: page.fontStyle
