@@ -72,17 +72,29 @@ def slug(words: str) -> str:
 
 
 NUMBER_RE = re.compile(r"(?<![\w.,/:\-–])#?\d+(?![\w/\-–])(?![.:,]\d)")
+QUANTITY_RE = re.compile(
+    r"^\s+(?:words?|pages?|pp\.?|papers?|articles?|sources?|slides?|entries|entry|paragraphs?|lines?|sentences?|"
+    r"items?|tasks?|points?|examples?|refs?|references?|citations?|figures?|tables?|plots?|charts?|"
+    r"minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?|times?|percent|eur|euros?|usd|cm|mm|km|kg|mg|ml|gb|mb)\b",
+    re.I,
+)
 
 
 def series_name(title: str) -> str:
     """What a task's words are without their number, as written, or ""
     when they have none: "Reflective Research Diary 3" → "Reflective
-    Research Diary". Only a number standing alone counts (a date,
-    "ch. 4-5" or "A0" is part of the words), and only one: two numbers
-    name no series. What the card and the agent call the series."""
+    Research Diary". Only a number standing alone counts (a date, a year,
+    a quantity like "500 words", "ch. 4-5" or "A0" is part of the words),
+    and only one: two numbers name no series."""
     words = re.sub(r"\s+", " ", str(title or "")).strip()
-    found = NUMBER_RE.findall(words)
-    if len(found) != 1 or re.search(r"\d\s*[-–/:.]\s*\d", words):
+    matches = list(NUMBER_RE.finditer(words))
+    if len(matches) != 1 or re.search(r"\d\s*[-–/:.]\s*\d", words):
+        return ""
+    m = matches[0]
+    digits = m.group(0).lstrip("#")
+    if len(digits) == 4 and digits.startswith(("19", "20")):
+        return ""
+    if not m.group(0).startswith("#") and QUANTITY_RE.match(words[m.end():]):
         return ""
     stem = re.sub(r"\s[:,.\-–](?=\s|$)", "", NUMBER_RE.sub(" ", words))
     stem = re.sub(r"\s+", " ", stem).strip(" -–:,.#")
@@ -312,7 +324,12 @@ def read(folder: Path, title: str, n: int = 0) -> str:
 
 
 def restore(folder: Path, title: str, n: int, at: str = "") -> dict:
-    """Back to version `n`, as a new version: nothing after it is lost."""
+    """Back to version `n` (or the newest kept, when `n` is 0), as a new version: nothing after it is lost."""
+    if not n:
+        nums = _numbers(folder, title)
+        if not nums:
+            raise Refused(f"“{title}” has no kept version")
+        n = nums[-1]
     text = read(folder, title, n)
     at = at or dt.datetime.now().isoformat(timespec="seconds")
     _adopt(folder, title, at)

@@ -44,9 +44,15 @@ function openFirst(list) {
   return list.filter(function (t) { return !closed(t) }).concat(list.filter(closed))
 }
 
+function taskHasKey(t, key) {
+  if (!t || !key) return false
+  if (t.key === key) return true
+  return !!(t.keys && t.keys.indexOf(key) >= 0)
+}
+
 function taskOfKey(tasks, key) {
   if (!key) return null
-  for (var i = 0; i < tasks.length; i++) if (tasks[i].key === key) return tasks[i]
+  for (var i = 0; i < tasks.length; i++) if (taskHasKey(tasks[i], key)) return tasks[i]
   return null
 }
 
@@ -573,12 +579,16 @@ function withProposals(rows, props, tasks) {
     // not the box: the card's row stays under the box itself.
     var t = rows[r].kind === "task" ? (rows[r].task.ghost ? null : rows[r].task)
       : rows[r].kind === "deadline" ? taskOfAnchor(tasks, rows[r].deadline.id) : null
-    var mine = t && t.key ? byKey[t.key] : null
-    if (!mine) continue
-    for (var m = 0; m < mine.length; m++) {
-      if (used[mine[m].id]) continue
-      used[mine[m].id] = true
-      out.push({ kind: Say.askKind(mine[m]), item: mine[m], task: t, nested: true })
+    var tkeys = !t ? [] : (t.keys && t.keys.length > 0 ? t.keys : (t.key ? [t.key] : []))
+    if (tkeys.length === 0) continue
+    for (var k = 0; k < tkeys.length; k++) {
+      var mine = byKey[tkeys[k]]
+      if (!mine) continue
+      for (var m = 0; m < mine.length; m++) {
+        if (used[mine[m].id]) continue
+        used[mine[m].id] = true
+        out.push({ kind: Say.askKind(mine[m]), item: mine[m], task: t, nested: true })
+      }
     }
   }
   // A document to file, or a deadline found in the writing — about no box

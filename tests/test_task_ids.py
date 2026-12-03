@@ -122,6 +122,14 @@ def main() -> int:
     check(status[2] == "open", f"a proposal under an id not seen here waits for its note ({status[2]})")
     check(status[3] == "moot", f"a proposal whose box is gone is still moot ({status[3]})")
 
+    # lifespan.apply exposes both keys (`keys`) so views match proposals filed
+    # before the task was stamped with ^tX.
+    tmp_life = pathlib.Path(tempfile.mkdtemp(prefix="task-ids-life-"))
+    rows_life = [dict(with_id)]
+    lifespan.apply(rows_life, tmp_life / "lifespan.json", dt.date(2026, 12, 1))
+    check(rows_life[0]["key"] == "^tk3f9q2" and rows_life[0]["keys"] == ["^tk3f9q2", wk],
+          f"lifespan exposes both the id key and the prior words key ({rows_life[0].get('keys')})")
+
     # The margin: a record found by the id after the words changed.
     agent = load("longhand_agent_task_ids", ROOT / "agent" / "longhand-agent")
     check(agent.block_tid("- [ ] reread ^tk3f9q2\n  - a detail") == "k3f9q2", "a block's id is its first line's")

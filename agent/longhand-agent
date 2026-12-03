@@ -1908,6 +1908,7 @@ def apply(cfg: dict, paths: Paths, trigger: str, fired: list[dict], visible: lis
             made, fresh = card_places(props, reply["proposals"] + list(ledger_cards or []), at)
             turns.append({"role": "agent", "text": reply["reply"], "at": at, "cost": result["cost"],
                           "prompt": result.get("prompt", ""), "model": result.get("model", ""),
+                          "payload": str(payload_file),
                           "documents": result.get("reads", []), "proposals": made})
             if refused:
                 turns[-1]["unoffered"] = refused
@@ -2240,7 +2241,11 @@ def shelf_link(cfg: dict, asked: list, tid: str, project: str, title: str, filed
                     rel = (fp if fp.is_absolute() else vault / fp).resolve().relative_to(vault.resolve()).as_posix()
                 except ValueError:
                     continue
-                if plain in (re.sub(r"\.pdf$", "", str(f.get("name") or "").lower()), re.sub(r"\.pdf$", "", str(f.get("asked") or "").lower())):
+                base = plain.rsplit("/", 1)[-1]
+                dir_ok = "/" not in plain or rel.lower().startswith(plain.rsplit("/", 1)[0] + "/")
+                if plain == re.sub(r"\.pdf$", "", rel.lower()) or (dir_ok and base in (
+                        re.sub(r"\.pdf$", "", str(f.get("name") or "").lower()),
+                        re.sub(r"\.pdf$", "", str(f.get("asked") or "").lower()))):
                     to = rel
             if not to:
                 hits = [r for r in seen if r.lower() == low] or \
@@ -2331,8 +2336,11 @@ def cmd_shelf(cfg: dict, args) -> int:
         if args.act == "read":
             vs = shelflib.versions(folder, title)
             n = int(args.version or 0)
-            print(json.dumps({"title": title, "rel": args.rel, "n": n or (vs[-1]["n"] if vs else 0), "versions": vs,
-                              "text": shelflib.read(folder, title, n)}, ensure_ascii=False))
+            text = shelflib.read(folder, title, n)
+            hand = bool(vs) and shelflib._norm(shelflib.read(folder, title, vs[-1]["n"])) != shelflib._norm(shelflib.read(folder, title, 0))
+            print(json.dumps({"title": title, "rel": args.rel,
+                              "n": n if n else (0 if hand else (vs[-1]["n"] if vs else 0)),
+                              "hand": hand, "versions": vs, "text": text}, ensure_ascii=False))
         elif args.act == "restore":
             print(json.dumps(shelflib.restore(folder, title, int(args.version or 0)), ensure_ascii=False))
         elif args.act == "remove":
@@ -2547,7 +2555,7 @@ def cmd_chat(cfg: dict, args) -> int:
     asked = [x for x in props if x.get("kind") not in ("deadline", "move")]
     cards, unoffered = [], []
     if asked and not result["error"]:
-        made, unoffered = ledger_proposals(cfg, asked, result, payload_file, at, "margin", proposable)
+        made, unoffered = ledger_proposals(cfg, asked, result, payload_file, at, "margin")
         cards = [dict({k: v for k, v in x.items() if k != "id"}, ledger=x["id"], at=at) for x in made]
     filed, unfiled = day_file(cfg, reply.get("file") or [], message, at) if not result["error"] else ([], [])
     unoffered += [f"not filed: {x}" for x in unfiled]
@@ -2585,12 +2593,12 @@ def cmd_chat(cfg: dict, args) -> int:
             extra = refs[1:] if about else refs
             if asked_turn is not None and extra:
                 asked_turn["refs"] = [{k: x[k] for k in ("file", "kind", "head")} if x.get("file") else
-                                      {k: x[k] for k in ("date", "hash", "kind", "head")} for x in extra]
+                                      {k: x[k] for k in ("date", "hash", "line", "kind", "head") if k in x} for x in extra]
             last = next((tt for tt in reversed(r.get("chat") or []) if tt.get("role") == "agent"), None)
             opened = open_targets(cfg, reply.get("open") or [])
-            if last is not None and (fetched["searched"] or fetched["files"] or fetched["recalled"] or filed or opened):
+            if last is not None and (fetched["searched"] or fetched["files"] or fetched["recalled"] or fetched["withheld"] or filed or opened):
                 last.update(searched=fetched["searched"], files=fetched["files"], recalled=fetched["recalled"],
-                            filed=filed, open=opened)
+                            withheld=fetched["withheld"], filed=filed, open=opened)
             if last is not None and made:
                 last["made"] = made
             if last is not None and linked:
@@ -4405,8 +4413,11 @@ def cmd_proposals(cfg: dict, args) -> int:
     out = []
     for x in planlib.open_items(ledger):
         t = by_key.get(x["key"]) if x["key"] else None
-        out.append(dict(x, thread=planlib.thread_key(x, tasks),
-                        where={"date": t["date"], "line": t["line"], "text": t["text"]} if t else None))
+        item = dict(x, thread=planlib.thread_key(x, tasks),
+                    where={"date": t["date"], "line": t["line"], "text": t["text"]} if t else None)
+        if t and t.get("key") and item.get("key") != t["key"]:
+            item["key"] = t["key"]
+        out.append(item)
     # Every box's conversation with the planner, settled or not: the note's
     # margin shows it with the box's own (one conversation per task).
     threads = {k: [{"role": u["role"], "text": u["text"], "at": u.get("at", ""), "about": u.get("about"),
@@ -4414,8 +4425,11 @@ def cmd_proposals(cfg: dict, args) -> int:
                    for u in planlib.thread(ledger, k).get("turns") or []]
                for k in (ledger.get("threads") or {})}
     since = (dt.date.today() - dt.timedelta(days=planlib.DAYS)).isoformat()
-    accepted = [{"key": x["key"], "date": x["date"]} for x in ledger["items"]
-                if x["kind"] == "do-date" and x["status"] == "accepted" and x.get("resolved", "") >= since]
+    accepted = []
+    for x in ledger["items"]:
+        if x["kind"] == "do-date" and x["status"] == "accepted" and x.get("resolved", "") >= since:
+            t = by_key.get(x["key"]) if x["key"] else None
+            accepted.append({"key": (t["key"] if t and t.get("key") else x["key"]), "date": x["date"]})
     told = [dict(x, where=None) for x in planlib.told(ledger)]
     print(json.dumps({"open": out, "told": told, "accepted": accepted, "threads": threads, "trimmed": trimmed,
                       "count": len(out) + len(told), "inboxUnread": INBOX_UNREAD[0] if INBOX_UNREAD else ""},
@@ -4678,9 +4692,10 @@ def margin_turns(rec: dict | None) -> list[dict]:
             "cards": cards([i for i in range(len(props)) if i not in claimed])}] if rec.get("reply") else []
     out += [dict({"role": t["role"], "text": t["text"], "at": t.get("at", ""), "who": "margin"},
                  **({"cards": cards(t.get("proposals") or []), "unoffered": t.get("unoffered") or [],
-                     "error": t.get("error", ""),
-                     **{k: t.get(k) or [] for k in ("searched", "files", "documents", "filed", "made", "linked")}}
-                    if t["role"] == "agent" else {}))
+                     "error": t.get("error", ""), "payload": t.get("payload", ""),
+                     "withheld": t.get("withheld") or {},
+                     **{k: t.get(k) or [] for k in ("searched", "files", "documents", "recalled", "filed", "open", "made", "linked")}}
+                    if t["role"] == "agent" else {"refs": t.get("refs") or []}))
             for t in chat]
     return out
 
@@ -4780,9 +4795,10 @@ def cmd_thread(cfg: dict, args) -> int:
             pass
     turns = merged_turns(margin, planlib.task_thread(ledger, key, tasks)["turns"])
     print(json.dumps({"thread": key, "title": title, "chat": chat, "details": details, "shelf": shelf, "series": series,
-                      "turns": [dict({k: t.get(k, "") for k in ("role", "text", "at", "who", "about", "revised", "settled", "error")},
+                      "turns": [dict({k: t.get(k, "") for k in ("role", "text", "at", "who", "about", "revised", "settled", "error", "payload")},
                                      cards=t.get("cards") or [],
-                                     **{k: t.get(k) or [] for k in ("searched", "files", "documents", "filed", "unoffered", "made", "linked")})
+                                     withheld=t.get("withheld") or {},
+                                     **{k: t.get(k) or [] for k in ("refs", "searched", "files", "documents", "recalled", "filed", "open", "unoffered", "made", "linked")})
                                for t in turns]}, ensure_ascii=False))
     return 0
 
@@ -5651,7 +5667,7 @@ def ledger_proposals(cfg: dict, proposals: list[dict], result: dict, payload_fil
     closed = planlib.store_deadlines(STATE_HOME / "deadlines.tsv", ("done", "cancelled"))
     props, _ = planlib.validate({"proposals": proposals, "questions": []}, cands, days, ledger, today,
                                 boxes, deadlines, allowed, closed, project_tags(cfg), asked=True,
-                                ticked=ticked_boxes(cfg), most=planlib.MAX_ASKED if shown is None else None)
+                                ticked=ticked_boxes(cfg), most=planlib.MAX_ASKED)
     for item in props:
         item.update({"from": frm, "prompt": result.get("prompt", ""), "model": result.get("model", ""),
                      "payload": str(payload_file)})

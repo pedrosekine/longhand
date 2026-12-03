@@ -255,6 +255,14 @@ def whats_new():
     check(updates.whats_new({}, mine, root) is None, "…not when app.old was this same release")
     check(updates.whats_new({"seen": "v0.1.0"}, mine, root)["version"] == "v0.2.0", "seen v0.1.0, now v0.2.0: shown")
     check(updates.whats_new({"seen": "v0.2.0"}, mine, root) is None, "seen: not again")
+    multi = "# What's new\n\n## v0.3.0 — 2026-12-03\n\n- three\n\n## v0.2.0 — 2026-12-01\n\n- two\n\n## v0.1.0 — 2026-11-29\n\n- one\n"
+    (root / "CHANGELOG.md").write_text(multi)
+    (root / "RELEASE").write_text("tag=v0.3.0\n")
+    skipped = updates.whats_new({"seen": "v0.1.0"}, updates.installed(root), root)
+    check(skipped is not None and "### v0.3.0" in skipped["notes"] and "- three" in skipped["notes"]
+          and "### v0.2.0" in skipped["notes"] and "- two" in skipped["notes"] and "- one" not in skipped["notes"],
+          f"skipping versions combines intermediate changelog sections ({skipped})")
+    (root / "CHANGELOG.md").write_text(text)
     (root / "RELEASE").write_text("tag=v0.3.0\n")
     check(updates.whats_new({"seen": "v0.2.0"}, updates.installed(root), root) is None, "a version with no section: nothing to show")
 

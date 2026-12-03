@@ -23,6 +23,7 @@ Column {
     kind: "version"
     hint: sec.up.looking ? "Looking…"
       : sec.up.newer ? sec.up.latest + " is out."
+      : sec.up.status && sec.up.status.error ? "GitHub could not be reached" + (when !== "" ? " (" + when + ")" : "") + "."
       : sec.up.status && sec.up.status.latest && when !== "" ? "The newest, looked " + when + "."
       : "Not looked yet."
     readonly property string when: sec.up.status ? Notes.looked(sec.up.status.checked, Date.now()) : ""

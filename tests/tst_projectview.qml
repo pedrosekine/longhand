@@ -175,4 +175,14 @@ TestCase {
     compare(PV.find(r, r[7].key).kind, "read")
     compare(PV.find([r[0]], "").key, "page:project")  // a page when there is nothing else
   }
+
+  function test_future_week_sections_stay_visible() {
+    var r = PV.rows([{ date: "2026-11-30", heading: "# Next week #thesis", line: 0, tasks: [] },
+                     { date: "2026-11-18", heading: "# Today #thesis", line: 0, tasks: [] }],
+                    [], [], { today: "2026-11-18" })
+    var caps = r.filter(function (x) { return x.kind === "cap" }).map(function (x) { return x.text })
+    compare(caps[0], "UPCOMING")
+    var days = r.filter(function (x) { return x.kind === "section" }).map(function (x) { return x.day })
+    compare(days, ["2026-11-30", "2026-11-18"])
+  }
 }

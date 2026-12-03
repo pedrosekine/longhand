@@ -129,7 +129,8 @@ FocusScope {
     if (!m) return false
     box.mentions = box.mentions.filter(function (x) { return x !== m })
     area.remove(m.start, m.start + m.len)
-    area.insert(m.start, box._esc("@" + m.query))
+    if (area.length === 0) box._render("@" + m.query)
+    else area.insert(m.start, box._esc("@" + m.query))
     area.cursorPosition = m.start + 1 + m.query.length
     if (box._lastOf(m.key)) box.mentionGone(m.key)
     return true

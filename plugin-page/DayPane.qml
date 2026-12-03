@@ -1102,6 +1102,7 @@ BorderSurface {
       page: dayPane.page
       width: dayBox.width
       refs: page.paper.room ? page.paper.marks.map(function (id) { return { kind: "mark", head: page.paper.head(id) } }) : []
+      marked: page.chipMarked === "day" && page.dayChipsShown.length === 0 ? refs.length - 1 : -1
       onDrop: function (i) {
         page.paper.marks = page.paper.marks.filter(function (_, k) { return k !== i })
         dayField.forceActiveFocus()
@@ -1181,7 +1182,8 @@ BorderSurface {
     // key is said until it has been used three times, then left to the
     // keys sheet, which is always named (page.footKeys, docs/hints.md G).
     // A chip at the cursor gets its Backspace while it can be used.
-    readonly property bool chipAtHand: page.dayChipsShown.length > 0 && dayField.cursorPosition === 0 && !dayField.readOnly
+    readonly property bool chipAtHand: (page.dayChipsShown.length > 0 || (page.paper.room && page.paper.marks.length > 0))
+      && dayField.cursorPosition === 0 && !dayField.readOnly
     Text {
       id: dayFoot
       width: parent.width
@@ -1193,7 +1195,7 @@ BorderSurface {
       text: page.footKeys(page.dayReplying ? [[page.keyName("chatSend") + " attaches reply", "chatSend"], [page.keyName("marginBack") + " cancels", "marginBack"], [page.keyName("keys") + " keys", "keys"]]
         : page.dayReplies.length > 0 ? [[page.dayReplies.length + (page.dayReplies.length === 1 ? " reply" : " replies"), ""],
             [page.keyName("chatSend") + " sends", "chatSend"], [page.keyName("chatAnswer") + " more", "chatAnswer"], [page.keyName("keys") + " keys", "keys"]]
-        : page.paper.room ? [chip, [page.keyName("chatSend") + " sends", "chatSend"], ["^ mark", "paperMark"], ["@ paper", "mention"], flip,
+        : page.paper.room ? [chip, [page.keyName("chatSend") + " sends", "chatSend"], page.dayCardTask ? [page.keyName("dayToCard") + " its card", "dayToCard"] : null, ["^ mark", "paperMark"], ["@ attach", "mention"], flip,
             [page.keyName("marginBack") + " marks", "marginBack"], [page.keyName("keys") + " keys", "keys"]]
         : [chip, [page.keyName("chatSend") + " sends", "chatSend"], page.dayCardTask ? [page.keyName("dayToCard") + " its card", "dayToCard"] : null,
             ["@ attach", "mention"], [page.keyName("chatAnswer") + " reply", "chatAnswer"], flip,

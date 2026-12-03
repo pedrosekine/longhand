@@ -722,7 +722,7 @@ FocusScope {
   function pathKey(event) {
     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { setup.takePath(); return true }
     if (event.key === Qt.Key_Escape) { setup.back(); return true }
-    if (!setup.later && page.setupKey(event)) return true
+    if (setup.later ? page.anywhereKey(event) : page.setupKey(event)) return true
     if (Sc.hit(event, "setupComplete")) { setup.completePath(); return true }
     if (setup.canPick && Sc.hit(event, "setupPick")) { setup.pickFolder(); return true }
     return false
@@ -906,6 +906,7 @@ FocusScope {
 
   Process {
     id: pickProc
+    onExited: if (setup.step === "path") Qt.callLater(setup.focusKeys)
     stdout: StdioCollector {
       onStreamFinished: {
         var r = null
@@ -961,7 +962,7 @@ FocusScope {
   // Flickable, the bar sat flush against the words (2026-11-29, the sheet
   // looked at). The fields' boxes start where the bar does.
   readonly property int inset: page.sp(10)
-  readonly property real colWidth: Math.max(0, Math.min(setup.width - setup.inset * 2, setup.later ? setup.width : Math.round(page.measure * 1.2)))
+  readonly property real colWidth: Math.max(0, Math.min(setup.width - setup.inset * 2 - flickBar.lane, setup.later ? setup.width - flickBar.lane : Math.round(page.measure * 1.2)))
 
   TextMetrics {
     id: labelWidth
@@ -974,7 +975,8 @@ FocusScope {
   Flickable {
     id: flick
     acceptedButtons: Qt.NoButton
-    QC.ScrollBar.vertical: ScrollMark { page: setup.page }
+    QC.ScrollBar.vertical: ScrollMark { id: flickBar; page: setup.page }
+    TouchScroll { flickable: flick }
     anchors.top: parent.top
     anchors.left: parent.left
     anchors.right: parent.right
@@ -1075,6 +1077,7 @@ FocusScope {
       }
 
       TextField {
+        FieldMenu { page: setup.page; field: parent }
         id: pathField
         visible: setup.step === "path"
         x: -setup.inset
@@ -1085,6 +1088,7 @@ FocusScope {
         font.pixelSize: page.fs(Style.font.body)
         foreground: page.foreground
         onTextEdited: { setup.matches = []; setup.hold = "" }
+        Keys.priority: Keys.BeforeItem
         Keys.onPressed: function (event) { if (setup.pathKey(event)) event.accepted = true }
       }
       // Tab with more than one folder to go on to: their names, said as such.

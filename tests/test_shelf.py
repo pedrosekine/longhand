@@ -60,7 +60,10 @@ if "LINKS" in said:
                       {"to": "Private/diary.md"}, {"to": "../../outside.pdf"}]
 if "OUTSIDE" in said:
     reply["links"] = [{"to": "../../outside.pdf"}, {"to": "[[../Daily/x.md]]"}]
-if "FILELINK" in said:
+if "FILELINK_REL" in said:
+    reply["file"] = [{"document": "Uzzi 2013", "project": "studio"}]
+    reply["links"] = [{"to": "projects/studio/docs/Uzzi 2013.pdf"}]
+elif "FILELINK" in said:
     reply["file"] = [{"document": "Wuchty 2007", "project": "studio"}]
     reply["links"] = [{"to": "Wuchty 2007"}]
 if "SERIESLINK" in said:
@@ -76,7 +79,9 @@ def units(tmp: pathlib.Path) -> None:
     stems = {"Reflective Research Diary 3": "reflective research diary", "Assignment #2": "assignment",
              "Week 3: reading": "week reading", "Diary 3.": "diary",
              "read ch. 4-5 and take notes": "", "Print the A0 poster": "", "Essay 2 draft 1": "",
-             "send it by 2026-12-04": "", "v1.2 release": "", "AI literacy module": "", "do 5": ""}
+             "send it by 2026-12-04": "", "v1.2 release": "", "AI literacy module": "", "do 5": "",
+             "Write 500 words for thesis": "", "Read 2 papers": "", "Submit 2026 form": "",
+             "Annotated bibliography, 10 entries": ""}
     got = {t: shelf.series_stem(t) for t in stems}
     check(got == stems, f"a series is the words without their one number, and nothing else is ({ {k: v for k, v in got.items() if v != stems[k]} })")
     check(shelf.series_key("studio", "Reflective Research Diary 3") == shelf.series_key("studio", "reflective research diary 12")
@@ -117,11 +122,15 @@ def units(tmp: pathlib.Path) -> None:
     (f / ".history" / "Plan" / "log.jsonl").unlink()
     check([v["n"] for v in shelf.versions(f, "Plan")] == [1, 2, 3, 4, 5] and shelf.read(f, "Plan", 2) == "one\n2\nthree\n",
           "without its log a document still has every version")
-    # Off the shelf: the file goes, the versions stay, and it carries on.
+    # Off the shelf: the file goes, the versions stay, restore(0) brings it
+    # back (Ctrl+Z), and a new one carries on.
     check(shelf.remove(f, "Plan") and not (f / "Plan.md").exists() and shelf.docs(f, tmp, "task") == []
           and shelf.read(f, "Plan", 5) == "rewritten\n", "a document taken off the shelf keeps its history")
+    back0 = shelf.restore(f, "Plan", 0, "2026-12-01T10:05:30")
+    check(not back0["same"] and (f / "Plan.md").read_text() == "rewritten\n" and shelf.remove(f, "Plan"),
+          f"restore(0) brings a removed document back with its latest words ({back0})")
     e = shelf.write(f, "Plan", "back\n", "agent", "", "2026-12-01T10:06:00")
-    check(e["n"] == 6 and not e["new"], f"…and one made again under its name carries on from it ({e})")
+    check(e["n"] == 7 and not e["new"], f"…and one made again under its name carries on from it ({e})")
     for bad, why in ((("", "x"), "no name"), (("Plan", "  \n"), "no words"), (("Plan", "x" * (shelf.TEXT_MAX + 1)), "too long")):
         try:
             shelf.write(f, *bad)
@@ -131,7 +140,7 @@ def units(tmp: pathlib.Path) -> None:
     # Names alike but for their case are one document (a Mac's disk holds
     # them as one file); a name Windows keeps for itself is not used.
     g = shelf.write(f, "plan", "lower\n", "agent", "", "2026-12-01T10:07:00")
-    check(g["title"] == "Plan" and g["n"] == 7 and sorted(p.name for p in f.glob("*.md")) == ["Plan.md"],
+    check(g["title"] == "Plan" and g["n"] == 8 and sorted(p.name for p in f.glob("*.md")) == ["Plan.md"],
           f"a name alike but for its case is the same document ({g}, {sorted(p.name for p in f.glob('*.md'))})")
     check(shelf.clean_title("NUL") == "NUL (document)" and shelf.clean_title("con.md") == "con (document)" and shelf.clean_title("Console") == "Console",
           "a name Windows keeps for itself is not a document's")
@@ -142,9 +151,9 @@ def units(tmp: pathlib.Path) -> None:
     (f / "Plan.sync-conflict-20261201-101010-ABCDEFG.md").write_text("other machine\n")
     check([d["title"] for d in shelf.docs(f, tmp, "task")] == ["Plan"], "a file the sync set aside is not listed as a document")
     # A damaged log is versions without their facts, never an error.
-    (f / ".history" / "Plan" / "log.jsonl").write_text('{"n": 1, "added": "x"}\n[1]\nnot json\n{"n": "7", "why": "kept"}\n')
+    (f / ".history" / "Plan" / "log.jsonl").write_text('{"n": 1, "added": "x"}\n[1]\nnot json\n{"n": "8", "why": "kept"}\n')
     vs = shelf.versions(f, "Plan")
-    check([v["n"] for v in vs] == [1, 2, 3, 4, 5, 6, 7] and vs[0]["added"] == 0 and vs[-1]["why"] == "kept",
+    check([v["n"] for v in vs] == [1, 2, 3, 4, 5, 6, 7, 8] and vs[0]["added"] == 0 and vs[-1]["why"] == "kept",
           f"a damaged log gives the versions it can, and no error ({[(v['n'], v['added']) for v in vs][:2]})")
     # A file put on the shelf by hand is read by its own name, whatever it is.
     (f / "Week #3 plan.md").write_text("by hand\n")
@@ -362,6 +371,14 @@ def runner(tmp: pathlib.Path) -> None:
           and not (downloads / "Wuchty 2007.pdf").exists(),
           f"a paper filed by an answer is linked by it, where it was filed ({filed}, {t['turns'][-1].get('unoffered')})")
 
+    # Filed and linked by its full vault path in one answer too.
+    (downloads / "Uzzi 2013.pdf").write_bytes(b"%PDF-1.4 atypical combinations")
+    agent("chat", "--hash", h, "--message", "FILELINK_REL file uzzi 2013 and annex it here", "--date", day, "--card", "k3f9q2")
+    t = thread("^tk3f9q2")
+    filed_rel = [x["to"] for x in t["shelf"]["links"] if "Uzzi" in x["to"]]
+    check(len(filed_rel) == 1 and filed_rel[0].startswith("projects/studio/docs/") and (vault / filed_rel[0]).is_file(),
+          f"a paper filed by an answer is also linked when named by its full path ({filed_rel}, {t['turns'][-1].get('unoffered')})")
+
     # For the series: on every one of its tasks' shelves.
     agent("chat", "--hash", h, "--message", "SERIESLINK", "--date", day, "--card", "k3f9q2")
     t = thread("^tk3f9q2")
@@ -382,6 +399,26 @@ def runner(tmp: pathlib.Path) -> None:
     check(not (tasks / "t-plot01" / "links.json").exists()
           and any("only added in a task's card" in x for x in tp["turns"][-1].get("unoffered", [])),
           "a link asked for outside a card is not added, and the turn says so")
+
+    # Hand-edited document: `shelf read` returns hand=True and n=0 so version N
+    # stays distinct and restorable; `thread` keeps student refs and agent payload.
+    (series / "Diary template.md").write_text("# Diary\n\nhand edit\n")
+    hand_now = json.loads(agent("shelf", "read", "--rel", rel).stdout)
+    hand_v3 = json.loads(agent("shelf", "read", "--rel", rel, "--version", "3").stdout)
+    check(hand_now["hand"] and hand_now["n"] == 0 and "hand edit" in hand_now["text"]
+          and hand_v3["hand"] and hand_v3["n"] == 3 and "hand edit" not in hand_v3["text"],
+          f"a hand-edited document distinguishes now (n=0) from saved version N ({hand_now['n']}, {hand_v3['n']})")
+    reverted = json.loads(agent("shelf", "restore", "--rel", rel, "--version", "3").stdout)
+    check(not reverted["same"] and "hand edit" not in (series / "Diary template.md").read_text(),
+          f"…and restoring version 3 reverts the hand edit while keeping it in history ({reverted})")
+    agent("chat", "--hash", h, "--message", "check this note", "--date", day, "--card", "k3f9q2",
+          "--refs", json.dumps([{"file": "projects/studio/Teams note.md"}]))
+    t_refs = thread("^tk3f9q2")
+    st_turn = next(x for x in reversed(t_refs["turns"]) if x["role"] == "student")
+    ag_turn = t_refs["turns"][-1]
+    check(any(r.get("file") == "projects/studio/Teams note.md" for r in st_turn.get("refs") or [])
+          and bool(ag_turn.get("payload")),
+          f"card thread keeps student @ refs and agent payload link ({st_turn.get('refs')}, {bool(ag_turn.get('payload'))})")
 
 
 def main() -> int:

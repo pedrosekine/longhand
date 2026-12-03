@@ -202,11 +202,16 @@ function rows(sections, papers, docs, opts) {
       : (x.saved || 0) !== (y.saved || 0) ? (y.saved || 0) - (x.saved || 0) : x.seq - y.seq
   })
 
-  // This week, under its page; the days before it, folded.
+  // Upcoming days (future daily notes), then this week under its page, then earlier folded.
   var week = weekOf(opts.today)
+  var upcoming = days.filter(function (x) { return x.day > week.to })
   var thisWeek = days.filter(function (x) { return x.day >= week.from && x.day <= week.to })
   var earlier = days.filter(function (x) { return x.day < week.from })
   var asked = open.filter(function (x) { return x.kind === "question" }).length
+  if (upcoming.length > 0) {
+    out.push({ kind: "cap", key: "cap:upcoming", text: "UPCOMING" })
+    out = out.concat(upcoming)
+  }
   out.push({ kind: "cap", key: "cap:week", text: "THIS WEEK · " + week.said.toUpperCase() })
   out.push({ kind: "page", pick: true, key: "page:week", page: "week", text: "Week page", act: "listWeek",
              role: "For a supervisor update or the diary: done, written, read, still open, questions to bring",

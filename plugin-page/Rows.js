@@ -453,7 +453,7 @@ function relist(rows, moved, kept) {
   var out = []
   for (var i = lo; i <= hi; i++) {
     var r = rows[i]
-    if (!listy(r)) continue
+    if (!listy(r)) { if (!inList(r)) last = []; continue }
     var L = r.level
     last.length = L + 1
     var prev = last[L]

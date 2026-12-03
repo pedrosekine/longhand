@@ -13,7 +13,7 @@ Item {
   id: line
   required property Item page
   readonly property var up: page.updates
-  readonly property string mode: up.failed ? "failed" : up.updating ? "updating" : up.notice ? "notice" : ""
+  readonly property string mode: up.failed ? "failed" : up.startError !== "" ? "startError" : up.updating ? "updating" : up.notice ? "notice" : ""
   visible: mode !== "" && !page.whatsNewOpen && !page.noteService.needsSetup
   height: visible ? row.implicitHeight : 0
 
@@ -28,9 +28,10 @@ Item {
       width: Math.min(implicitWidth, row.width)
       elide: Text.ElideRight
       text: line.mode === "failed" ? "The update did not finish: " + (line.up.lastUpdate.why || "it stopped") + "."
+        : line.mode === "startError" ? line.up.startError
         : line.mode === "updating" ? "Updating to " + line.up.latest + "… " + (page.inShell ? "the page reloads by itself" : "Longhand quits and opens again")
         : "Longhand " + line.up.latest + " is out"
-      color: line.mode === "failed" ? page.urgent : line.mode === "updating" ? page.accent : page.dim
+      color: line.mode === "failed" || line.mode === "startError" ? page.urgent : line.mode === "updating" ? page.accent : page.dim
       font.family: page.fontFamily
       font.styleName: page.fontStyle
       font.pixelSize: page.fs(Style.font.bodySmall)

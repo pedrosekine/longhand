@@ -183,7 +183,7 @@ BorderSurface {
               onLitChanged: page.selected(keyRow, "center", lit)
               Component.onCompleted: if (lit) page.selected(keyRow, "center", true)
               readonly property bool listening: hot && !!page.keysListen && page.keysListen.id === modelData.id
-              readonly property bool showReset: movable && modelData.changed && !listening && (hot || keyHover.hovered)
+              readonly property bool showReset: movable && modelData.changed && !listening && (hot || (keyHover.hovered && page.handOn))
               readonly property var pills: listening
                 ? [page.keysTake !== "" ? Sc.show(page.keysTake) + " again to move it"
                    : page.keysListen.add ? "press a key to add · Esc keeps it"
@@ -277,7 +277,7 @@ BorderSurface {
                         page.resetKey(keyRow.modelData)
                         keysField.forceActiveFocus()
                       }
-                      Tip { host: page; shown: parent.containsMouse; text: "Give back its own key   Del" }
+                      Tip { host: page; shown: parent.containsMouse; text: "Give back its own key   " + (Sc.onMac ? "⌫" : "Del") }
                     }
                   }
 
@@ -328,7 +328,7 @@ BorderSurface {
                   host: page
                   shown: rowArea.containsMouse && keyRow.movable && !keyRow.listening
                   text: keyRow.hot
-                    ? "Click or Enter to change · Shift+click to add · Del to reset"
+                    ? "Click or Enter to change · Shift+click to add · " + (Sc.onMac ? "⌫" : "Del") + " to reset"
                     : "Click to select · double-click to change · Shift+click to add"
                 }
               }

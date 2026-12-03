@@ -187,11 +187,19 @@ TestCase {
   }
 
   function test_tasks_by_anchor_and_key() {
-    var tasks = [task("a", { anchor: 3, key: "ka" }), task("b", { key: "kb" })]
+    var tasks = [task("a", { anchor: 3, key: "ka" }), task("b", { key: "^tk1", keys: ["^tk1", "respro\told words"] })]
     compare(Next.taskOfAnchor(tasks, 3).title, "a")
     compare(Next.taskOfAnchor(tasks, 4), null)
-    compare(Next.taskOfKey(tasks, "kb").title, "b")
+    compare(Next.taskOfKey(tasks, "^tk1").title, "b")
+    compare(Next.taskOfKey(tasks, "respro\told words").title, "b")
     compare(Next.taskOfKey(tasks, ""), null)
+    // A proposal filed under a task's words-key before its card stamped ^tX stays attached to it.
+    var rows = Next.rows(state({
+      tasks: [task("essay outline", { key: "^tk1", keys: ["^tk1", "respro\tessay outline"], project: "respro", when: "2026-10-14" })],
+      proposals: [{ id: "p9", key: "respro\tessay outline", kind: "priority", priority: 2 }],
+    }))
+    compare(said(rows), ["head:DOING", "month:" + Qt.formatDate(new Date(2026, 9, 14), "MMMM"), "essay outline", "proposal:p9"])
+    compare(rows[3].task.key, "^tk1")
   }
 
   // The course strip (2026-11-03): a lens on the courses picked, words

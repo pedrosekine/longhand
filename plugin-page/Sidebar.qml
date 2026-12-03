@@ -139,6 +139,7 @@ BorderSurface {
       else if (Sc.hit(event, "listScreenDown")) page.moveSectionFocus(sidebar.screenRows())
       else if (Sc.hit(event, "listClass")) { var c = page.projectHere(); if (c) page.startClass(c) }
       else if (Sc.hit(event, "listTag")) { var t = page.projectHere(); if (t) page.insertTag(t) }
+      else if (Sc.hit(event, "listDone") && row && row.kind === "box") page.tickProjectBox(row)
       else if (Sc.hit(event, "listOpen")) page.openInProject()
       else if (Sc.hit(event, "listInto") && fold) { if (!fold.open) page.openInProject() }
       else if (event.key === Qt.Key_Left && fold && fold.open) page.openInProject()
@@ -162,12 +163,14 @@ BorderSurface {
     if (Sc.hit(event, "dashUndo")) { page.untickLast(); return true }
     if (page.dueFocus >= 0) {
       if (page.dueKey(event)) return true
+      if (Sc.lone[event.key]) return false
       // Any other key leaves the list, one with Ctrl or Alt for the
       // calendar below.
       if (!(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) { page.dueFocus = -1; return false }
     }
     if (page.readToday.at >= 0) {
       if (page.readToday.keyPressed(event)) return true
+      if (Sc.lone[event.key]) return false
       if (!(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) { page.readToday.at = -1; return false }
     }
     // As from the deadlines: a key with Ctrl or Alt the list does not use
@@ -1063,7 +1066,7 @@ BorderSurface {
           id: footButton
           required property var modelData
           readonly property bool open: modelData.act === "keys" ? page.keysOpen : modelData.act === "settings" ? page.centerView === "settings"
-            : modelData.act === "dashGo" ? page.dashOpen
+            : modelData.act === "dashGo" ? page.centerView === "dash"
             : page.noteService.isToday && !page.dashOpen && !page.keysOpen && !page.settingsOpen && !page.pdfShown && !page.exportOpen
           width: height
           // As tall as a side of the switch beside it, so the one that is
@@ -1223,8 +1226,10 @@ BorderSurface {
           // Its own column, dim, so the words after it line up and a second
           // line hangs under the words, not under the sign.
           readonly property string glyph: kind === "read" || kind === "paper" ? "❝" : kind === "section" ? "✎" : ""
+          readonly property bool boxShut: kind === "box" && !!sec && !!modelData.box
+            ? page.rowShut(page.boxRow({ text: "- [ ] " + modelData.box.text, line: modelData.box.line }, sec.date)) : false
           readonly property string whatLine: kind === "section" ? sectionTitle
-            : kind === "box" ? "○  " + modelData.text
+            : kind === "box" ? (boxShut ? "●  " : "○  ") + modelData.text
             : kind === "question" ? "?  " + modelData.text
             : kind === "read" ? modelData.label
             : kind === "fold" ? (modelData.open ? "▾  " : "▸  ") + modelData.text
@@ -1338,7 +1343,8 @@ BorderSurface {
               text: rowCell.kind === "question"
                 ? '<font color="' + page.accent + '">?</font>' + Say.quietTag(rowCell.whatLine.slice(1), page.projectTag, page.faint)
                 : Say.quietTag(rowCell.whatLine, page.projectTag, page.faint)
-              color: rowCell.kind === "fold" || rowCell.kind === "doc" ? page.dim : page.foreground
+              font.strikeout: rowCell.boxShut
+              color: rowCell.boxShut ? page.faint : rowCell.kind === "fold" || rowCell.kind === "doc" ? page.dim : page.foreground
               font.family: page.fontFamily
               font.styleName: page.fontStyle
               font.pixelSize: page.fs(rowCell.kind === "fold" || rowCell.kind === "paper" || rowCell.kind === "doc" ? Style.font.caption : Style.font.bodySmall)
@@ -1380,7 +1386,12 @@ BorderSurface {
             enabled: !!modelData.pick
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: { page.focusPane("left"); page.pickProjectRow(modelData.key); page.openInProject() }
+            onClicked: function (mouse) {
+              page.focusPane("left")
+              page.pickProjectRow(modelData.key)
+              if (rowCell.kind === "box" && mouse.x < page.sp(22)) { page.tickProjectBox(modelData); return }
+              page.openInProject()
+            }
             // What a click does, and its key, as on every other row.
             Tip {
               host: page

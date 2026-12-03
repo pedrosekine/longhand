@@ -420,19 +420,33 @@ Column {
     }
   }
   // A link it added in the task's card (2026-12-03): kept in the card,
-  // listed there under Links.
+  // listed there under Links; a click opens it, as ◇ made does.
   Repeater {
     model: turn.t.role === "agent" && !turn.away ? (turn.t.linked || []).filter(function (x) { return x.new }) : []
     Text {
       required property var modelData
+      readonly property bool canOpen: !!modelData.to && page.cardOpen
       width: turn.width
       textFormat: Text.PlainText
       elide: Text.ElideRight
       text: "◇ linked “" + modelData.say + "”" + (modelData.scope === "series" ? " for the series" : "")
-      color: page.dim
+      color: linkedArea.containsMouse && page.handOn && canOpen ? page.accent : page.dim
       font.family: page.fontFamily
       font.styleName: page.fontStyle
       font.pixelSize: page.fs(Style.font.caption)
+      font.underline: linkedArea.containsMouse && page.handOn && canOpen
+      MouseArea {
+        id: linkedArea
+        anchors.fill: parent
+        hoverEnabled: true
+        enabled: parent.canOpen
+        cursorShape: Qt.PointingHandCursor
+        onClicked: {
+          var to = String(modelData.to || "")
+          var web = /^[a-z][a-z0-9+.-]*:\/\//i.test(to)
+          page.cardOpenItem({ kind: "link", link: { kind: web ? "md" : "wiki", target: web ? "" : to, heading: "", url: web ? to : "" }, date: "" })
+        }
+      }
     }
   }
   // What it proposed that local code did not offer: said, so a reply

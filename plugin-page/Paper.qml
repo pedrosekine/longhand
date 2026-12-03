@@ -211,8 +211,9 @@ Item {
     var before = f.text.substring(0, f.cursorPosition)
     var at = before.match(/(^|\s)@([^\s@]*)$/)
     if (at) {
-      // Read again as a mention begins: a paper added since is offered too.
-      if (!page.dayMention) page.loadRefFiles()
+      // Read again as a mention begins: a paper added since is offered too,
+      // and tasks even if the dashboard has not been opened yet.
+      if (!page.dayMention) { page.loadRefFiles(); if (!page.tasksRead) page.refreshTasks() }
       var aq = at[2].toLowerCase()
       var files = page.refFiles.filter(function (x) { return x.rel !== page.pdfRel && page.refMatches(x, aq) })
         .sort(function (a, b) { return a.kind === b.kind ? 0 : a.kind === "paper" ? -1 : 1 })
@@ -229,7 +230,7 @@ Item {
     var ms = (page.pdfItem.read && page.pdfItem.read.marks) ? page.pdfItem.read.marks : []
     var items = ms.filter(function (x) { return q === "" || x.text.toLowerCase().indexOf(q) >= 0 || x.id === q })
       .slice(0, 8).map(function (x) { return { mark: x.id, head: pp.head(x.id) } })
-    page.dayMention = { start: f.cursorPosition - m[2].length - 1, query: m[2], items: items }
+    page.dayMention = { start: f.cursorPosition - m[2].length - 1, query: m[2], sigil: "^", items: items }
     if (page.dayMentionFocus > items.length - 1) page.dayMentionFocus = Math.max(0, items.length - 1)
   }
 }

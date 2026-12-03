@@ -22,7 +22,7 @@ Column {
     leftPadding: page.sp(4)
     textFormat: Text.PlainText
     elide: Text.ElideRight
-    text: page.dayMention ? "nothing called “@" + page.dayMention.query + "” · " + page.keyName("mentionClose") + " closes" : ""
+    text: page.dayMention ? "nothing called “" + (page.dayMention.sigil || "@") + page.dayMention.query + "” · " + page.keyName("mentionClose") + " closes" : ""
     color: page.faint
     font.family: page.fontFamily
     font.styleName: page.fontStyle
