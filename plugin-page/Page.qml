@@ -8379,12 +8379,47 @@ Item {
     root.tickSound()
     var d = {}
     for (var k in root.doneNow) d[k] = root.doneNow[k]
-    d[key] = true
+    d[key] = Date.now()
     // Which row, before it turns done: its delegate decides on the change
     // whether to play the tick.
     root.justTicked = key
     root.doneNow = d
     root.holdTasksUntil = Date.now() + root.tickMs
+  }
+  // A read of the list or the store lets go of what was drawn done only
+  // once it says so too (2026-12-03): a read started before the tick was
+  // written (a cold `longhand-agent` on Windows) cleared it, and the box
+  // stood open again, in its row and in its card, until the next read.
+  // Kept at most doneHoldMs, so a write that never lands does not hold.
+  readonly property int doneHoldMs: 15000
+  function settleDoneNow() {
+    var keep = {}, now = Date.now()
+    for (var k in root.doneNow) {
+      var at = root.doneNow[k]
+      if (typeof at === "number" && now - at < root.doneHoldMs && !root.sourceShut(k)) keep[k] = at
+    }
+    root.doneNow = keep
+    root.justTicked = ""
+  }
+  // Whether the files say `key` is done or dropped (no overlay): gone counts.
+  function sourceShut(key) {
+    if (key.charAt(0) === "d") {
+      var d = dl.byId[Number(key.slice(1))]
+      return !d || d.status !== "open"
+    }
+    if (key.charAt(0) !== "t") return true
+    for (var i = 0; i < root.tasks.length; i++) {
+      var t = root.tasks[i]
+      if ("t" + root.taskKey(t.date, Task.wordsOf(t.text)) === key) return !!t.done || !!t.cancelled
+    }
+    return true
+  }
+  // Opened again (undone, undropped, reopened): not drawn done a moment more.
+  function unmarkTicked(keys) {
+    var d = Object.assign({}, root.doneNow), changed = false
+    for (var i = 0; i < keys.length; i++) if (d[keys[i]] !== undefined) { delete d[keys[i]]; changed = true }
+    if (changed) root.doneNow = d
+    if (keys.indexOf(root.justTicked) >= 0) root.justTicked = ""
   }
 
   Timer {
@@ -10773,6 +10808,8 @@ Item {
   // rewritten on disk, one line at a time, found by its words because the
   // note may have moved on since the list was read.
   function editTask(t, how, arg) {
+    if (how === "undone" || how === "undrop")
+      root.unmarkTicked([root.rowKey({ kind: "task", task: t })].concat(t.anchor > 0 ? ["d" + t.anchor] : []))
     if (t.date === svc.noteDate) {
       // By its tag when it has one: it survives any change of words or
       // state (a cancelled `[-]` line still holds it).
@@ -11240,6 +11277,7 @@ Item {
       if (!kept) root.rememberUndo({ deadline: d.id, say: "ticking “" + d.title + "”" })
       root.tickBoundLine(d.id, true)
     } else {
+      root.unmarkTicked(["d" + d.id])
       dl.reopen(d.id)
       root.tickBoundLine(d.id, false)
     }
@@ -11345,10 +11383,10 @@ Item {
     root.showHint(said)
     if (t.deadline) {
       if (root.tickPending[t.deadline]) { root.cancelPendingTick(t.deadline); return }
-      dl.reopen(t.deadline); root.tickBoundLine(t.deadline, false); return
+      root.unmarkTicked(["d" + t.deadline]); dl.reopen(t.deadline); root.tickBoundLine(t.deadline, false); return
     }
     if (t.drop) { root.editTask(t.drop, "undrop", ""); return }
-    if (t.uncancel) { dl.reopen(t.uncancel); return }
+    if (t.uncancel) { root.unmarkTicked(["d" + t.uncancel]); dl.reopen(t.uncancel); return }
     if (t.unfile) { root.unfile(t.unfile); return }
     if (t.box) { root.touchBox(t.box, t.how); return }
     if (t.field) { root.editTask(t.task, t.field, t.arg); return }
@@ -12674,7 +12712,7 @@ Item {
 
   Deadlines {
     id: dl
-    onItemsChanged: { root.reconcile(); root.checkAccept(); if (!tickSettle.running) { root.doneNow = ({}); root.justTicked = "" } }
+    onItemsChanged: { root.reconcile(); root.checkAccept(); if (!tickSettle.running) root.settleDoneNow() }
     onChanged: root.scheduleCheck()
     onIdle: {
       var waiting = root.afterWrites
@@ -12811,9 +12849,8 @@ Item {
           console.warn("longhand.page next: " + root.tasksError)
         }
         root.pendingPrio = ({})
-        // The list now says what was drawn ahead of it.
-        root.doneNow = ({})
-        root.justTicked = ""
+        // The list now says what was drawn ahead of it, or will soon.
+        root.settleDoneNow()
         root.taskFocus = Math.min(root.taskFocus, Math.max(0, root.taskRows.length - 1))
         // Read after a box ticked, moved or put aside from the dashboard:
         // the project's list beside it counts them too, and its card the
