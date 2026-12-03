@@ -925,10 +925,10 @@ BorderSurface {
             readonly property string rowKey: page.rowKey(modelData)
             // Who made it (docs/agent.md): drawn in the box, as in the note.
             readonly property string author: page.rowAuthor(modelData)
-            readonly property bool done: (deadline ? deadline.status !== "open" : (!!task && (task.done || !!task.cancelled))) || !!page.doneNow[rowKey]
+            readonly property bool done: page.rowShut(modelData)
             // Closed but not done (2026-11-15): drawn as the note draws
             // `[-]`, grey with a dash, never the green tick.
-            readonly property bool cancelled: deadline ? deadline.status === "cancelled" : (!!task && !!task.cancelled)
+            readonly property bool cancelled: page.rowDropped(modelData)
             // The tick, felt: the box pops and fills, the check comes in,
             // the words are struck through left to right, the row glows
             // and settles. Only for the row just ticked; a row already
@@ -949,8 +949,7 @@ BorderSurface {
             }
             // By the dashboard's minute (page.dashNow), so a row turns late
             // as its hour passes, not when something else is drawn.
-            readonly property bool late: (!!deadline && deadline.status === "open" && deadline.due * 1000 < page.dashNow)
-                                         || (!!task && page.taskLate(task))
+            readonly property bool late: page.rowLate(modelData)
             // Lit only while the dashboard has the keys: one place is lit
             // at a time, in the pane the focus frame is around
             // (docs/navigation.md). The pointer follows it (page.selected).
@@ -1432,7 +1431,7 @@ BorderSurface {
                 host: page
                 act: "dashRename"
                 words: "rename"
-                place: dashRow.hot && (dashRow.kind === "task" || (dashRow.kind === "deadline" && dashRow.deadline.status !== "cancelled"))
+                place: dashRow.hot && (dashRow.kind === "task" || (dashRow.kind === "deadline" && !dashRow.cancelled))
                 x: Math.min(texts.x + titleText.contentWidth + page.sp(10), pills.x - width - page.sp(10))
                 y: texts.y + Math.round((titleText.font.pixelSize * 1.3 - height) / 2)
               }

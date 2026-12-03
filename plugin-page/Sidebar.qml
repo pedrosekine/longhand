@@ -529,9 +529,9 @@ BorderSurface {
             // Deadlines on this day: a corner mark — accent while one is
             // open, urgent when one is late, hollow when all are done.
             Rectangle {
-              readonly property var due: dayCell.k !== "" ? (page.dueByDay[dayCell.k] || []).filter(function (d) { return d.status === "open" || d.status === "done" }) : []
-              readonly property bool open: due.some(function (d) { return d.status === "open" })
-              readonly property bool late: due.some(function (d) { return d.status === "open" && d.due * 1000 < page.sideNow })
+              readonly property var due: dayCell.k !== "" ? (page.dueByDay[dayCell.k] || []).filter(function (d) { var s = page.deadlineState(d); return s === "open" || s === "done" }) : []
+              readonly property bool open: due.some(function (d) { return page.deadlineState(d) === "open" })
+              readonly property bool late: due.some(function (d) { return page.deadlineState(d) === "open" && d.due * 1000 < page.sideNow })
               visible: due.length > 0
               anchors.top: parent.top
               anchors.right: parent.right
@@ -580,7 +580,9 @@ BorderSurface {
           id: dueCell
           required property var modelData
           required property int index
-          readonly property bool late: modelData.status === "open" && modelData.due * 1000 < page.sideNow
+          // As every other place draws it this frame (page.deadlineState).
+          readonly property string dueState: page.deadlineState(modelData)
+          readonly property bool late: dueState === "open" && modelData.due * 1000 < page.sideNow
           readonly property bool lit: page.dueFocus === index && sidebarKeys.activeFocus
           onLitChanged: { page.selected(dueCell, "left", lit); if (lit) sidebar.reveal(dueCell, timeFlick, calendar) }
           Component.onCompleted: if (lit) page.selected(dueCell, "left", true)
@@ -602,14 +604,14 @@ BorderSurface {
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             wrapMode: Text.WordWrap
-            text: (modelData.status === "open" ? "○ " : modelData.status === "done" ? "✓ " : modelData.status === "cancelled" ? "✕ " : "– ")
+            text: (dueCell.dueState === "open" ? "○ " : dueCell.dueState === "done" ? "✓ " : dueCell.dueState === "cancelled" ? "✕ " : "– ")
               + modelData.title
               + (dueCell.at.getHours() === 23 && dueCell.at.getMinutes() === 59 ? "" : " · " + Qt.formatTime(dueCell.at, "HH:mm"))
               + (modelData.project ? " · " + modelData.project : "")
-              + (modelData.status === "cancelled" ? " · dropped" : modelData.status === "hidden" ? " · hidden" : "")
+              + (dueCell.dueState === "cancelled" ? " · dropped" : dueCell.dueState === "hidden" ? " · hidden" : "")
               + (Bound.parseLink(modelData.link) ? "" : " · no line")
-            font.strikeout: modelData.status === "cancelled"
-            color: late ? page.urgent : (modelData.status === "open" ? page.foreground : page.dim)
+            font.strikeout: dueCell.dueState === "cancelled"
+            color: dueCell.late ? page.urgent : (dueCell.dueState === "open" ? page.foreground : page.dim)
             font.family: page.fontFamily
             font.styleName: page.fontStyle
             font.pixelSize: page.fs(Style.font.bodySmall)
@@ -620,7 +622,7 @@ BorderSurface {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: { page.focusPane("left"); page.dueFocus = dueCell.index; page.goToDeadline(modelData) }
-            Tip { host: page; shown: parent.containsMouse; text: page.tips([["Go to its line", "listOpen"], [dueCell.modelData.status === "open" || dueCell.modelData.status === "done" ? "Done (again: not done)" : "Open it again", "listDone"]]) }
+            Tip { host: page; shown: parent.containsMouse; text: page.tips([["Go to its line", "listOpen"], [dueCell.dueState === "open" || dueCell.dueState === "done" ? "Done (again: not done)" : "Open it again", "listDone"]]) }
           }
           // The ○ (or ✓) ticks it, as Ctrl+L on the row, as a box does in
           // the note and on the dashboard (2026-11-25, the mouse pass: it

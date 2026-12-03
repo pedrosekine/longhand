@@ -150,13 +150,9 @@ Item {
   }
   function done(row) {
     if (row.kind === "proposal" || row.kind === "question" || row.kind === "told") return false
-    var k = page.rowKey(row)
-    return (row.kind === "deadline" ? row.deadline.status !== "open" : (!!row.task.done || !!row.task.cancelled)) || !!page.doneNow[k]
+    return page.rowShut(row)
   }
-  function cancelled(row) {
-    if (row.kind === "deadline") return row.deadline.status === "cancelled"
-    return row.kind === "task" && !!row.task.cancelled
-  }
+  function cancelled(row) { return page.rowDropped(row) }
   function line(row) {
     if (row.kind === "task") return row.task
     if (row.kind === "deadline") return page.taskOfAnchor(row.deadline.id)
@@ -166,11 +162,7 @@ Item {
     var l = line(row)
     return l && l.project ? l.project : row.kind === "deadline" ? (row.deadline.project || "") : ""
   }
-  function late(row) {
-    if (row.kind === "deadline") return row.deadline.status === "open" && row.deadline.due * 1000 < page.dashNow
-    if (row.kind === "task") return page.taskLate(row.task)
-    return false
-  }
+  function late(row) { return page.rowLate(row) }
 
   component Card: Rectangle {
     id: card

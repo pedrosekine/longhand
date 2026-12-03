@@ -40,8 +40,12 @@ Item {
   property alias titleRef: title
   readonly property var t: page.cardTask
   readonly property var now: new Date(page.dashNow)
-  readonly property bool shut: !!t && (!!t.done || !!t.cancelled || !!page.doneNow[page.rowKey({ kind: "task", task: t })])
-  readonly property bool late: !!t && page.taskLate(t)
+  // As its row says it, this frame (page.rowShut): a box bound to a
+  // deadline is ticked on the deadline's row (2026-12-02).
+  readonly property var row: t ? { kind: "task", task: t } : null
+  readonly property bool shut: page.rowShut(row)
+  readonly property bool dropped: shut && page.rowDropped(row)
+  readonly property bool late: page.rowLate(row)
   readonly property var details: page.talkData && page.talkData.details ? page.talkData.details : []
   readonly property int prio: {
     if (!t) return 0
@@ -101,7 +105,7 @@ Item {
     var shared = []
     var others = card.series ? card.series.others || [] : []
     for (var i = 0; i < others.length; i++) shared = shared.concat(card.linksIn(others[i].links || [], others[i].date, others[i].title, seen))
-    var earlier = others.slice(0, 5).map(function (o) { return { kind: "task", title: o.title, date: o.date, line: o.line, done: o.done || o.cancelled, say: o.title } })
+    var earlier = others.slice(0, 5).map(function (o) { return { kind: "task", title: o.title, date: o.date, line: o.line, shut: page.rowShut(page.boxRow(o, o.date)), say: o.title } })
     var out = []
     if (docs.length > 0) out.push({ head: "Documents", items: docs })
     if (own.length > 0) out.push({ head: "Links", items: own })
@@ -279,7 +283,7 @@ Item {
         height: size
         y: Math.max(2, Math.round((page.fs(Style.font.title) * 1.3 - size) / 2))
         radius: Math.max(2, Math.round(Style.cornerRadius / 2))
-        color: card.shut ? (card.t && card.t.cancelled ? page.dim : page.palette.green) : "transparent"
+        color: card.shut ? (card.dropped ? page.dim : page.palette.green) : "transparent"
         border.width: card.shut ? 0 : Math.max(1, Math.round(page.textSize * 0.08))
         border.color: boxArea.containsMouse && page.handOn ? page.accent : card.late ? page.urgent : page.dim
         Text {
@@ -287,7 +291,7 @@ Item {
           anchors.centerIn: parent
           renderType: Text.QtRendering
           textFormat: Text.PlainText
-          text: card.t && card.t.cancelled ? "–" : "✓"
+          text: card.dropped ? "–" : "✓"
           color: page.background
           font.family: page.fontFamily
           font.styleName: "Bold"
@@ -458,7 +462,10 @@ Item {
               id: detailRow
               required property string modelData
               readonly property var sub: Task.parse(modelData)
-              readonly property bool closed: !!sub && (!!sub.done || !!sub.cancelled)
+              // As the step's own row has it, this frame (page.boxRow).
+              readonly property var live: sub ? page.boxRow(sub, card.t ? card.t.date : "") : null
+              readonly property bool closed: page.rowShut(live)
+              readonly property bool dropped: closed && page.rowDropped(live)
               readonly property string words: {
                 if (!sub) return Say.plainLine(modelData)
                 var w = sub.text.replace(Task.ANCHOR_RE, "").replace(Task.TID_RE, "")
@@ -478,7 +485,7 @@ Item {
                   width: page.sp(9)
                   height: width
                   radius: Math.max(1, Math.round(Style.cornerRadius / 2))
-                  color: detailRow.closed ? (detailRow.sub.cancelled ? page.dim : page.palette.green) : "transparent"
+                  color: detailRow.closed ? (detailRow.dropped ? page.dim : page.palette.green) : "transparent"
                   border.width: detailRow.closed ? 0 : 1
                   border.color: page.faint
                 }
@@ -705,7 +712,7 @@ Item {
                 x: page.sp(10)
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
-                text: !shelfRow.it || shelfRow.it.kind === "doc" ? "" : shelfRow.it.kind === "link" ? "↗" : shelfRow.it.done ? "✓" : "□"
+                text: !shelfRow.it || shelfRow.it.kind === "doc" ? "" : shelfRow.it.kind === "link" ? "↗" : shelfRow.it.shut ? "✓" : "□"
                 width: Math.max(implicitWidth, docMark.width)
                 color: page.dim
                 font.family: page.fontFamily
@@ -740,8 +747,8 @@ Item {
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: shelfRow.it ? shelfRow.it.say : ""
-                font.strikeout: !!shelfRow.it && shelfRow.it.kind === "task" && !!shelfRow.it.done
-                color: shelfRow.it && shelfRow.it.kind === "task" && shelfRow.it.done ? page.faint : page.foreground
+                font.strikeout: !!shelfRow.it && shelfRow.it.kind === "task" && !!shelfRow.it.shut
+                color: shelfRow.it && shelfRow.it.kind === "task" && shelfRow.it.shut ? page.faint : page.foreground
                 font.family: page.fontFamily
                 font.styleName: page.fontStyle
                 font.pixelSize: page.fs(Style.font.bodySmall)
