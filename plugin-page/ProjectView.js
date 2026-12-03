@@ -140,8 +140,16 @@ function rows(sections, papers, docs, opts) {
     else if (p.days && Object.keys(p.days).length > 0) reading.push(p)
     else shelf.push(p)
   }
-  for (var d = 0; d < docs.length; d++)
+  // A filed document that is also in the project's folder is one file,
+  // listed once (2026-12-03: two papers filed into projects/respro/docs
+  // showed as four). The folder's rows name it by its path in the vault,
+  // the filed ones by the whole path on the disk.
+  var inFolder = files.map(function (f) { return "/" + String(f.pdf).replace(/\\/g, "/").replace(/^\/+/, "") })
+  for (var d = 0; d < docs.length; d++) {
+    var whole = String(docs[d].path || "").replace(/\\/g, "/")
+    if (inFolder.some(function (end) { return whole.length >= end.length && whole.substring(whole.length - end.length) === end })) continue
     files.push({ kind: "doc", pick: true, key: "f:" + docs[d].path, doc: docs[d], name: docs[d].name })
+  }
   // Nothing under the tag yet: its two pages still (a new project's page
   // has its sessions and deadlines), and the view says how to start one
   // under them (2026-11-28; it hid both pages until then).

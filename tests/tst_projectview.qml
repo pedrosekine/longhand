@@ -90,6 +90,23 @@ TestCase {
             ["Earlier · 3 days · Bernd Meeting", "Shelf · 2 not begun", "Files · 2"])
   }
 
+  function test_a_filed_document_in_the_folder_is_listed_once() {
+    // 2026-12-03: the folder's PDFs and the filed documents both named the
+    // papers filed into the project's docs/, and Files said 4 for 2.
+    var two = [{ pdf: "projects/respro/docs/Jones 2021.pdf", kind: "document", title: "Jones 2021" },
+               { pdf: "projects/respro/docs/Wuchty.pdf", kind: "document", title: "Wuchty" }]
+    var filed = [{ name: "Jones 2021", path: "/v/projects/respro/docs/Jones 2021.pdf" },
+                 { name: "Wuchty", path: "/v/projects/respro/docs/Wuchty.pdf" },
+                 { name: "Syllabus", path: "/v/Courses/respro/Syllabus.pdf" },
+                 { name: "Not Jones", path: "/v/projects/respro/docs/Not Jones 2021.pdf" }]
+    var r = PV.rows([], two, filed, at2({ files: true }))
+    compare(r.filter(function (x) { return x.kind === "doc" }).map(function (x) { return x.name }),
+            ["Jones 2021", "Wuchty", "Syllabus", "Not Jones"])
+    compare(r.filter(function (x) { return x.fold === "files" })[0].text, "Files · 4")
+    r = PV.rows([], two, filed.slice(0, 2), at2({ files: true }))
+    compare(r.filter(function (x) { return x.fold === "files" })[0].text, "Files · 2")
+  }
+
   function test_a_long_open_band_folds() {
     var many = []
     for (var i = 0; i < 9; i++) many.push({ id: "h" + i, page: 1, text: "q" + i, note: "" })
