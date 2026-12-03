@@ -5827,11 +5827,11 @@ def checks() -> int:
         check(p.wait(lambda: p.settled(lambda: p.call("pdfGeom", "0"))), f"(the paper holds still: {p.call('pdfGeom', '0')})")
         check(p.call("pdfDrag", "0", "73", "69", "200", "69") == "true" and p.wait(lambda: mk()["selected"] != ""),
               f"a mouse dragged across words selects them ({mk()})")
-        check(p.wait(lambda: pd()["here"] == "center"), f"…bring the keys to it, so m reaches them ({pd()['here']})")
+        check(p.wait(lambda: pd()["here"] == "center"), f"…bring the keys to it, so f reaches them ({pd()['here']})")
         picked = mk()["selected"]
-        p.call("pdfKey", 0x4D, 0)                           # m
+        p.call("pdfKey", 0x46, 0)                           # f (2026-12-03: the left hand's, beside q; m still does it)
         check(p.wait(lambda: len(mk()["read"]["marks"]) == 1 and mk()["drawn"] >= 1 and mk()["selected"] == ""),
-              f"m keeps them as a highlight, drawn on the page, the selection let go ({mk()})")
+              f"f keeps them as a highlight, drawn on the page, the selection let go ({mk()})")
         m1 = mk()["read"]["marks"][0]
         reading = p.vault / mk()["read"]["note"]
         check(m1["kind"] == "h" and m1["placed"] and reading.is_file() and f"> {m1['text']}" in reading.read_text()
