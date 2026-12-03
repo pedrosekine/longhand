@@ -2857,8 +2857,11 @@ def checks() -> int:
             at = next((n for n, r in enumerate(rows) if r.get("text") == "loose thought"), -1)
             return next((r["text"] for r in rows[at + 1:] if r["kind"] == "task" and not r["done"] and not r["cancelled"]), "") if at >= 0 else ""
         p.wait(lambda: after_loose() != "")
-        nxt = after_loose()
+        # The row after it read once the list stops moving (row() waits for
+        # that): Ctrl+Z's re-read can still land after the order is set
+        # (a slow `longhand-agent tasks` on the Mac and Windows runners).
         row("loose thought", lambda r: not r["done"])
+        nxt = after_loose()
         check(p.call("dashKey", 0x20, 0) == "true" and p.wait(lambda: "- [x] loose thought" in p.call("text"))
               and p.wait(lambda: row_now("loose thought").get("done") is True and p.call("focusedDashRow") == f"task/{nxt}"),
               f"on the board, a box with no day ticked: the cursor goes on to the next one ({nxt!r}), not with it into Today ({p.call('focusedDashRow')})")
@@ -6998,7 +7001,8 @@ def checks() -> int:
         else:
             props.write_text(props_was)
         check(p.wait(lambda: wcols()["order"] == "board" and wcols()["days"] == 7), f"B: the board, seven days ({wcols()})")
-        check(p.call("bandText", "later") == "After " + (dt.date.today() + dt.timedelta(days=6)).strftime("%a %-d"),
+        last = dt.date.today() + dt.timedelta(days=6)   # %-d is not Windows' strftime
+        check(p.call("bandText", "later") == f"After {last:%a} {last.day}",
               f"what is past the week is named by the last day shown ({p.call('bandText', 'later')!r})")
         p.call("dashFocus", w_at("wk one"))
         today_col = col_of(w_at("wk one"))

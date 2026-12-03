@@ -884,8 +884,11 @@ BorderSurface {
           // while the pointer is on it, or once chosen (2026-11-19): "helpful
           // not helpful" under every answer was noise between the turns. Its
           // room is kept, so nothing moves when it shows.
-          Row {
+          // A Flow: in a narrow pane "not helpful" goes to the next line,
+          // not under the scroll bar (2026-12-03, the Mac's wider font).
+          Flow {
             id: rateRow
+            width: parent.width
             readonly property bool last: turn.index === dayPane.lastAnswer
             readonly property bool rated: page.dayRatingOf(turn.index) !== ""
             visible: modelData.role === "agent" && !modelData.error && !!modelData.text

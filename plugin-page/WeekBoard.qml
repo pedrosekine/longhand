@@ -382,12 +382,14 @@ Item {
           color: page.magenta
         }
         Text {
-          width: Math.max(page.sp(40), parent.width - cardBox.width - cardHead.spacing
+          // No floor: in a narrow column (79px beside the chat on a 701px
+          // window) a floor ran the title under the scroll bar (2026-12-03).
+          width: Math.max(0, parent.width - cardBox.width - cardHead.spacing
                           - (cardPrio.visible ? cardPrio.implicitWidth + cardHead.spacing : 0)
                           - (cardLock.visible ? cardLock.width + cardHead.spacing : 0))
           text: board.title(card.row)
           textFormat: Text.PlainText
-          wrapMode: Text.WordWrap
+          wrapMode: Text.Wrap   // a word longer than a narrow column breaks, not under the bar
           maximumLineCount: 3
           elide: Text.ElideRight
           font.strikeout: card.shut
@@ -650,10 +652,12 @@ Item {
             width: parent.width
             spacing: page.sp(5)
             Row {
+              id: railHead
               spacing: page.sp(6)
               topPadding: page.sp(2)
               // Its door: the pane icon, filled while open; a click folds it.
               PaneIcon {
+                id: railDoor
                 page: board.page
                 side: "left"
                 open: true
@@ -665,6 +669,10 @@ Item {
               }
               Text {
                 id: railWords
+                // Shortened in a narrow rail, its count kept (2026-12-03: on
+                // the Mac's wider font both ran under the rail's scroll bar).
+                width: Math.min(implicitWidth, Math.max(0, railHead.parent.width - railDoor.width - railCount.implicitWidth - 2 * railHead.spacing))
+                elide: Text.ElideRight
                 text: modelData.band.text.toUpperCase()
                 textFormat: Text.PlainText
                 color: page.dim
@@ -674,6 +682,7 @@ Item {
                 font.letterSpacing: 0.8
               }
               Text {
+                id: railCount
                 text: String(board.boxes(modelData.items).length)
                 textFormat: Text.PlainText
                 color: page.faint
