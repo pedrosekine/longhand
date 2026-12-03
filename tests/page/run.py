@@ -4365,8 +4365,28 @@ def checks() -> int:
         p.call("cardType", "a third line")
         check(p.wait(lambda: "doc: Checklist" in held()["rows"] and "# Documents" in held()["rows"], 8),
               f"a document made for the task is on its card ({held()['rows']})")
-        at = held()["fields"] + [r for r in held()["rows"] if not r.startswith("# ")].index("doc: Checklist")
-        for _ in range(at - card()["field"]):
+        # A link the agent added in the card (2026-12-03): on its shelf, not
+        # in the note; listed under Links with the student's own, and Del
+        # takes it off. A link of the student's own is not taken that way.
+        shelflib.link(folder, "https://agent.example.net/guide", "find me a guide", "2026-12-03T10:00:00")
+        p.call("cardKey", 0x4e, 0)
+        p.call("cardType", "a line before the agent's link")
+        check(p.wait(lambda: "link: agent.example.net" in held()["rows"], 8) and "agent.example.net" not in "\n".join(p.lines()),
+              f"a link the agent added is on the card, under Links, and not in the note ({held()['rows']})")
+        plain_rows = lambda: [r for r in held()["rows"] if not r.startswith("# ")]  # noqa: E731
+        own = held()["fields"] + plain_rows().index("link: example.org")
+        for _ in range((own - card()["field"]) % (held()["fields"] + len(plain_rows()))):
+            p.call("cardKey", CARD_DOWN, 0)
+        check(card()["field"] == own and p.call("cardKey", 0x01000007, 0) == "true" and "link: example.org" in held()["rows"],
+              "Del on the student's own link leaves it: it is the note's")
+        mine = held()["fields"] + plain_rows().index("link: agent.example.net")
+        for _ in range((mine - card()["field"]) % (held()["fields"] + len(plain_rows()))):
+            p.call("cardKey", CARD_DOWN, 0)
+        check(card()["field"] == mine and p.call("cardKey", 0x01000007, 0) == "true"
+              and p.wait(lambda: "link: agent.example.net" not in held()["rows"], 8) and shelflib.links(folder, "task") == [],
+              f"Del on the agent's link takes it off the card and its shelf ({held()['rows']})")
+        at = held()["fields"] + plain_rows().index("doc: Checklist")
+        for _ in range((at - card()["field"]) % (held()["fields"] + len(plain_rows()))):
             p.call("cardKey", CARD_DOWN, 0)
         check(card()["field"] == at and p.call("cardKey", KEY_RETURN, 0) == "true"
               and p.wait(lambda: held()["doc"] and held()["doc"]["n"] == 2 and "- two" in held()["doc"]["text"], 8),

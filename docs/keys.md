@@ -171,6 +171,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Take its due date off | `Shift+D` | in a task's card |
 | Write a line under the task, in its note | `n` | in a task's card |
 | Link a note or a paper under the task, picked by its name | `l` | in a task's card |
+| Take a link the agent added (◇) off the card | `Del` · `Backspace` | in a task's card |
 | The version before | `←` · `h` | in a document of a task's card |
 | The version after | `→` · `l` | in a document of a task's card |
 | Back to the version shown, as a new version (nothing after it is lost) | `r` | in a document of a task's card |

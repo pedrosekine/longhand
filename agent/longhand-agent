@@ -1769,7 +1769,7 @@ def record_cost(ledger: Path, at: str, stamp: str, trigger: str, block: str, res
 def parse_reply(text: str) -> dict:
     """The contract is one fenced JSON block; anything else becomes the reply."""
     empty = {"reply": "", "proposals": [], "suggestions": [], "knowledge": [], "read": [], "search": [], "recall": [],
-             "file": [], "open": [], "documents": []}
+             "file": [], "open": [], "documents": [], "links": []}
     m = None
     for m in re.finditer(r"```(?:json)?\s*\n(.*?)\n```", text, re.S):
         pass
@@ -1783,7 +1783,7 @@ def parse_reply(text: str) -> dict:
         if isinstance(obj, dict):
             out = dict(empty)
             out["reply"] = str(obj.get("reply") or "")
-            for k in ("proposals", "suggestions", "knowledge", "read", "search", "recall", "file", "open", "documents"):
+            for k in ("proposals", "suggestions", "knowledge", "read", "search", "recall", "file", "open", "documents", "links"):
                 v = obj.get(k)
                 out[k] = [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
             return out
@@ -2190,9 +2190,83 @@ def shelf_of(cfg: dict, tid: str, project: str, title: str) -> dict:
     documents, its series' (docs/explorations/task-card), and the series'
     name ("" when the task is one of none)."""
     vault, agent = Path(cfg["vault"]), agent_folder(cfg)
-    return {"task": shelflib.docs(shelflib.task_folder(agent, tid), vault, "task"),
-            "series": shelflib.docs(shelflib.series_folder(agent, project, title), vault, "series"),
-            "name": shelflib.series_name(title)}
+    tf, sf = shelflib.task_folder(agent, tid), shelflib.series_folder(agent, project, title)
+    return {"task": shelflib.docs(tf, vault, "task"),
+            "series": shelflib.docs(sf, vault, "series"),
+            "name": shelflib.series_name(title),
+            "links": [dict(x, shelf=f.relative_to(vault).as_posix(), say=link_say(x["to"]))
+                      for f, scope in ((tf, "task"), (sf, "series")) if f is not None
+                      for x in shelflib.links(f, scope)]}
+
+
+LINKS_A_REPLY = 5     # links one answer may add
+WEB_RE = re.compile(r"^https?://[^\s<>\]\[]+$", re.I)
+
+
+def link_say(to: str) -> str:
+    """A link as the card names it: a web address by its site, a file by
+    its name without the extension."""
+    web = re.match(r"^[a-z][a-z0-9+.-]*://(?:www\.)?([^/\s?#]+)", to, re.I)
+    return web.group(1) if web else re.sub(r"\.(md|pdf)$", "", to.rsplit("/", 1)[-1], flags=re.I)
+
+
+def shelf_link(cfg: dict, asked: list, tid: str, project: str, title: str, filed: list[dict], why: str,
+               at: str) -> tuple[list[dict], list[str]]:
+    """The links an answer in a card added (the student, 2026-12-03: inside
+    the card the agent acts without asking), onto the task's shelf or its
+    series'. A file must be one the agent may see — named by its path, by
+    its file's name when only one has it, or as a document this same
+    answer filed — and a web address must be one. Returns (what was
+    linked, what was not and why)."""
+    vault, agent = Path(cfg["vault"]), agent_folder(cfg)
+    seen = None
+    linked, refused = [], []
+    for d in [x for x in asked if isinstance(x, dict)][:LINKS_A_REPLY]:
+        words = str(d.get("to") or d.get("file") or "").strip().strip("<>")
+        words = re.sub(r"^!?\[\[(.*?)(\|.*)?\]\]$", r"\1", words).strip()
+        if not words:
+            refused.append("link: to nothing")
+            continue
+        to = words if WEB_RE.match(words) else ""
+        if not to:
+            if seen is None:
+                seen = [x["rel"] for x in file_refs_list(cfg, Paths(cfg, dt.date.today()))]
+            low = words.lower().lstrip("/")
+            plain = re.sub(r"\.(md|pdf)$", "", low)
+            # Filed by this answer: by the name it was asked by or filed under.
+            for f in filed:
+                fp = Path(str(f.get("path") or ""))
+                try:
+                    rel = (fp if fp.is_absolute() else vault / fp).resolve().relative_to(vault.resolve()).as_posix()
+                except ValueError:
+                    continue
+                if plain in (re.sub(r"\.pdf$", "", str(f.get("name") or "").lower()), re.sub(r"\.pdf$", "", str(f.get("asked") or "").lower())):
+                    to = rel
+            if not to:
+                hits = [r for r in seen if r.lower() == low] or \
+                    [r for r in seen if re.sub(r"\.(md|pdf)$", "", r.rsplit("/", 1)[-1].lower()) == plain.rsplit("/", 1)[-1]]
+                if len(hits) == 1:
+                    to = hits[0]
+                else:
+                    refused.append(f"link “{words}”: " + ("more than one file goes by that name: give its path" if hits
+                                                           else "no file by that path or name that you may see"))
+                    continue
+        scope = "series" if str(d.get("scope") or "").strip().lower() == "series" else "task"
+        folder = shelflib.series_folder(agent, project, title) if scope == "series" else None
+        if folder is None:
+            scope, folder = "task", shelflib.task_folder(agent, tid)
+        if folder is None:
+            refused.append(f"link “{words}”: this task has no id yet")
+            continue
+        try:
+            new = shelflib.link(folder, to, why, at)
+        except (shelflib.Refused, OSError) as e:
+            refused.append(f"link: {e}")
+            continue
+        linked.append({"to": to, "say": link_say(to), "scope": scope, "new": new})
+    refused += [f"link “{x.get('to', '')}”: more than {LINKS_A_REPLY} in one answer"
+                for x in asked[LINKS_A_REPLY:] if isinstance(x, dict)]
+    return linked, refused
 
 
 def shelf_make(cfg: dict, asked: list, tid: str, project: str, title: str, why: str, at: str) -> tuple[list[dict], list[str]]:
@@ -2249,6 +2323,10 @@ def cmd_shelf(cfg: dict, args) -> int:
     version had them), back to a version, or off the shelf. Named by its
     path in the vault, which must be a shelf's."""
     try:
+        if args.act == "unlink":
+            folder = shelflib.locate_shelf(agent_folder(cfg), Path(cfg["vault"]), args.rel)
+            print(json.dumps({"to": args.to, "removed": shelflib.unlink(folder, args.to)}, ensure_ascii=False))
+            return 0
         folder, title = shelflib.locate(agent_folder(cfg), Path(cfg["vault"]), args.rel)
         if args.act == "read":
             vs = shelflib.versions(folder, title)
@@ -2375,8 +2453,9 @@ def cmd_chat(cfg: dict, args) -> int:
     try:
         card_shelf = shelf_of(cfg, box["tid"], card_tag, box.get("title") or "") if card else None
     except (OSError, ValueError):
-        card_shelf = {"task": [], "series": [], "name": shelflib.series_name(box.get("title") or "")}
-    card_parts = shelflib.payload_lines(card_shelf["task"], card_shelf["series"], Path(cfg["vault"]), card_shelf["name"]) \
+        card_shelf = {"task": [], "series": [], "name": shelflib.series_name(box.get("title") or ""), "links": []}
+    card_parts = shelflib.payload_lines(card_shelf["task"], card_shelf["series"], Path(cfg["vault"]), card_shelf["name"],
+                                        card_shelf.get("links") or []) \
         if card else []
     if card:
         pointed += [""] + card_parts
@@ -2482,6 +2561,17 @@ def cmd_chat(cfg: dict, args) -> int:
             unoffered += not_made
         else:
             unoffered += ["document: only made in a task's card"]
+    # Links: the same, inside the card at once and never outside one; after
+    # filing, so a paper filed by this answer can be linked by it.
+    linked = []
+    asked_links = reply.get("links") or []
+    if asked_links and not result["error"]:
+        if card:
+            linked, not_linked = shelf_link(cfg, asked_links, box["tid"], card_tag, box.get("title") or "",
+                                            filed, message, at)
+            unoffered += not_linked
+        else:
+            unoffered += ["link: only added in a task's card"]
     state = apply(cfg, paths, "chat", [], visible, result, reply, payload_file, hash_=args.hash, message=message,
                   ledger_cards=cards, unoffered=unoffered, carried=convolib.carry(carried, mem_ids))
     if not result["error"]:
@@ -2503,6 +2593,8 @@ def cmd_chat(cfg: dict, args) -> int:
                             filed=filed, open=opened)
             if last is not None and made:
                 last["made"] = made
+            if last is not None and linked:
+                last["linked"] = linked
         write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
     convo_merge(cfg)
     if result["error"]:
@@ -4587,7 +4679,7 @@ def margin_turns(rec: dict | None) -> list[dict]:
     out += [dict({"role": t["role"], "text": t["text"], "at": t.get("at", ""), "who": "margin"},
                  **({"cards": cards(t.get("proposals") or []), "unoffered": t.get("unoffered") or [],
                      "error": t.get("error", ""),
-                     **{k: t.get(k) or [] for k in ("searched", "files", "documents", "filed", "made")}}
+                     **{k: t.get(k) or [] for k in ("searched", "files", "documents", "filed", "made", "linked")}}
                     if t["role"] == "agent" else {}))
             for t in chat]
     return out
@@ -4679,7 +4771,7 @@ def cmd_thread(cfg: dict, args) -> int:
         except OSError:
             details = []
     # Its card (2026-12-01): what was made for it, and the series it is one of.
-    shelf, series = {"task": [], "series": [], "name": ""}, None
+    shelf, series = {"task": [], "series": [], "name": "", "links": []}, None
     if task and found:
         try:
             shelf = shelf_of(cfg, task.get("tid") or "", task.get("project") or "", task.get("title") or "")
@@ -4690,7 +4782,7 @@ def cmd_thread(cfg: dict, args) -> int:
     print(json.dumps({"thread": key, "title": title, "chat": chat, "details": details, "shelf": shelf, "series": series,
                       "turns": [dict({k: t.get(k, "") for k in ("role", "text", "at", "who", "about", "revised", "settled", "error")},
                                      cards=t.get("cards") or [],
-                                     **{k: t.get(k) or [] for k in ("searched", "files", "documents", "filed", "unoffered", "made")})
+                                     **{k: t.get(k) or [] for k in ("searched", "files", "documents", "filed", "unoffered", "made", "linked")})
                                for t in turns]}, ensure_ascii=False))
     return 0
 
@@ -5725,7 +5817,8 @@ def day_file(cfg: dict, asks: list[dict], message: str, at: str) -> tuple[list[d
         planlib.resolve(ledger, item["id"], "accepted", at)
         for x in same[1:]:
             x["status"], x["resolved"] = "superseded", at
-        filed.append({"name": Path(item["filed"]).name, "project": tag, "path": item["filed"], "id": item["id"]})
+        filed.append({"name": Path(item["filed"]).name, "project": tag, "path": item["filed"], "id": item["id"],
+                      "asked": doc_words})
     planlib.save_ledger(PROPOSALS, ledger)
     lock.close()
     return filed, refused
@@ -7535,9 +7628,11 @@ def main(argv: list[str]) -> int:
     p.add_argument("--date", default="")
     p.add_argument("--card", nargs="?", const="", default=None, metavar="ID",
                    help="said in a task's card (its lasting id): documents may be made there (shelf.py)")
-    p = sub.add_parser("shelf", help="a document on a task's shelf: its words, back to a version, off the shelf")
-    p.add_argument("act", choices=("read", "restore", "remove"))
-    p.add_argument("--rel", required=True, help="its path in the vault (a task's shelf only)")
+    p = sub.add_parser("shelf", help="a document on a task's shelf: its words, back to a version, off the shelf; "
+                                     "or a link the agent added, off it (unlink)")
+    p.add_argument("act", choices=("read", "restore", "remove", "unlink"))
+    p.add_argument("--rel", required=True, help="its path in the vault (a task's shelf only); for unlink, the shelf's folder")
+    p.add_argument("--to", default="", help="unlink: the link, as the card was given it")
     p.add_argument("--version", type=int, default=0)
     p = sub.add_parser("ack")
     p.add_argument("--hash", required=True)

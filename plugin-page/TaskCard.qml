@@ -77,7 +77,7 @@ Item {
   // the links on the task's line and under it (the student's own), the
   // documents made for it and for its series (the agent's, agent/shelf.py),
   // what the series' other tasks were given, and those tasks themselves.
-  readonly property var shelf: page.talkData && page.talkData.shelf ? page.talkData.shelf : ({ task: [], series: [], name: "" })
+  readonly property var shelf: page.talkData && page.talkData.shelf ? page.talkData.shelf : ({ task: [], series: [], name: "", links: [] })
   readonly property var series: page.talkData && page.talkData.series ? page.talkData.series : null
   function linksIn(lines, date, from, seen) {
     var out = []
@@ -95,10 +95,28 @@ Item {
     }
     return out
   }
+  // A link the agent added in this card (2026-12-03: it acts here without
+  // asking), kept on its shelf, never in the note: drawn as the note's are,
+  // marked as the agent's, and taken off with Del.
+  function agentLinks(have, seen) {
+    var out = []
+    for (var i = 0; i < have.length; i++) {
+      var x = have[i]
+      var web = /^[a-z][a-z0-9+.-]*:\/\//i.test(x.to)
+      var l = Links.inLine(web ? "[" + x.say + "](" + x.to + ")" : "[[" + x.to + "]]")[0]
+      if (!l) continue
+      var key = (l.url || l.target).toLowerCase()
+      if (seen[key]) continue
+      seen[key] = true
+      out.push({ kind: "link", link: l, say: x.say, date: "", from: "", agent: true, scope: x.scope, to: x.to, shelf: x.shelf })
+    }
+    return out
+  }
   readonly property var groups: {
     if (!t) return []
     var seen = {}
     var own = card.linksIn([t.text || ""].concat(card.details), t.date, "", seen)
+    own = own.concat(card.agentLinks(card.shelf.links || [], seen))
     // The documents together, the series' after the task's own (2026-12-02:
     // the series' one stood among its tasks, and read as one of them).
     var docs = (card.shelf.task || []).concat(card.shelf.series || []).map(function (d) { return { kind: "doc", doc: d, say: d.title } })
@@ -734,7 +752,8 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: !shelfRow.it ? "" : shelfRow.on ? page.keyName("cardAct")
-                  : shelfRow.it.kind === "doc" ? (shelfRow.it.doc.scope === "series" ? "every one" : "") : ""
+                  : shelfRow.it.kind === "doc" ? (shelfRow.it.doc.scope === "series" ? "every one" : "")
+                  : shelfRow.it.agent ? (shelfRow.it.scope === "series" ? "◇ every one" : "◇") : ""
                 color: page.faint
                 font.family: page.fontFamily
                 font.styleName: page.fontStyle
@@ -765,6 +784,8 @@ Item {
                   text: !shelfRow.it ? "" : shelfRow.it.kind === "doc"
                     ? "A document the agent made in this card" + (shelfRow.it.doc.scope === "series" ? ", for every “" + card.seriesName + "”" : "")
                       + (shelfRow.it.doc.n > 1 ? " · version " + shelfRow.it.doc.n : "")
+                    : shelfRow.it.agent ? "Linked by the agent in this card" + (shelfRow.it.scope === "series" ? ", for every “" + card.seriesName + "”" : "")
+                      + " · " + page.keyName("cardUnlink") + " takes it off"
                     : shelfRow.it.from ? "Linked under “" + shelfRow.it.from + "”" : "Linked in your note"
                 }
               }

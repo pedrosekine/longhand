@@ -9728,6 +9728,11 @@ Item {
       return true
     }
     if (Sc.hit(e, "cardLink")) { root.startCardLink(t); return true }
+    if (Sc.hit(e, "cardUnlink") && root.cardField >= root.cardFields.length) {
+      var it = taskCard.items[root.cardField - root.cardFields.length]
+      if (it && it.agent) { root.unlinkCardItem(it); return true }
+      if (it && it.kind === "link") { root.showHint("your own link, in the note: " + root.keyName("dashLine") + " goes to its line"); return true }
+    }
     if (Sc.hit(e, "dashDone")) { root.tickSpaceTask(t); return true }
     if (Sc.hit(e, "dashWhen")) { root.cardField = 1; root.startDashWhen(t); return true }
     if (Sc.hit(e, "dashNoDate")) { root.noDateFocused(t); return true }
@@ -9958,6 +9963,15 @@ Item {
     shelfActProc.command = [svc.runner, "shelf", act, "--rel", c.rel].concat(extra || [])
     shelfActProc.running = true
   }
+  // A link the agent added, off the card's shelf (`shelf unlink`).
+  function unlinkCardItem(it) {
+    if (!it || !it.agent || shelfActProc.running) return
+    shelfActProc.act = "unlink"
+    shelfActProc.rel = it.shelf
+    shelfActProc.command = [svc.runner, "shelf", "unlink", "--rel", it.shelf, "--to", it.to]
+    shelfActProc.running = true
+    root.used("card", "unlink")
+  }
   function restoreCardDoc() {
     var c = root.cardDoc
     if (!c) return
@@ -10027,7 +10041,9 @@ Item {
       if (!root.cardOpen) return
       root.fetchTalk()
       if (code !== 0) return
-      if (shelfActProc.act === "remove") {
+      if (shelfActProc.act === "unlink") {
+        root.showHint("off the card · only the link: what it led to is where it was")
+      } else if (shelfActProc.act === "remove") {
         root.closeCardDoc()
         root.showHint("off the shelf · its versions are kept, and it comes back when one of its name is made again")
       } else {

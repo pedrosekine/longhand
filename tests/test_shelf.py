@@ -54,6 +54,17 @@ if "MANY" in said:
     reply["documents"] = [{"title": f"Doc {i}", "text": f"words {i}"} for i in range(4)]
 if "READDOC" in said and "# What you asked for" not in stdin:
     reply = {"reply": "", "read": [{"file": "agents/longhand/tasks/s-studio-reflective-research-diary/Diary template.md"}], "knowledge": []}
+if "LINKS" in said:
+    reply["links"] = [{"to": "projects/studio/docs/Jones 2021 Teams.pdf"}, {"to": "Teams note"},
+                      {"to": "https://www.example.org/teams?x=1"}, {"to": "projects/studio/docs/missing.pdf"},
+                      {"to": "Private/diary.md"}, {"to": "../../outside.pdf"}]
+if "OUTSIDE" in said:
+    reply["links"] = [{"to": "../../outside.pdf"}, {"to": "[[../Daily/x.md]]"}]
+if "FILELINK" in said:
+    reply["file"] = [{"document": "Wuchty 2007", "project": "studio"}]
+    reply["links"] = [{"to": "Wuchty 2007"}]
+if "SERIESLINK" in said:
+    reply["links"] = [{"to": "https://example.org/diary-guide", "scope": "series"}]
 if "ESCAPE" in said:
     reply["documents"] = [{"title": "../../../Daily/owned", "text": "outside"}]
 print(json.dumps({"type": "text", "sessionID": "ses_shelf", "part": {"type": "text", "text": "```json\\n" + json.dumps(reply) + "\\n```"}}))
@@ -171,8 +182,10 @@ def runner(tmp: pathlib.Path) -> None:
     cfgdir = tmp / "config"
     (cfgdir / "longhand").mkdir(parents=True)
     cfg = cfgdir / "longhand" / "config.json"
+    downloads = tmp / "Downloads"
+    downloads.mkdir()
     cfg.write_text(json.dumps({"vault": str(vault), "daily": {"dir": "Daily", "format": "YYYY-MM-DD"},
-                               "agentDir": "agents/longhand", "model": "stub/m"}))
+                               "agentDir": "agents/longhand", "model": "stub/m", "inbox": str(downloads)}))
     bindir = tmp / "bin"
     bindir.mkdir()
     (bindir / "opencode").write_text(STUB)
@@ -189,7 +202,8 @@ def runner(tmp: pathlib.Path) -> None:
         return r
 
     def calls():
-        return [json.loads(f.read_text()) for f in sorted(stub.glob("call-*.json"))]
+        # By number: "call-10" sorts before "call-2" as words.
+        return [json.loads(f.read_text()) for f in sorted(stub.glob("call-*.json"), key=lambda f: int(f.stem.split("-")[1]))]
 
     def thread(key):
         return json.loads(agent("thread", "--key", key).stdout)
@@ -293,6 +307,81 @@ def runner(tmp: pathlib.Path) -> None:
     check(not (vault / "Daily" / "owned.md").exists() and (tasks / "t-plot01" / "Daily-owned.md").exists()
           and sorted(p.name for p in (vault / "Daily").iterdir()) == [f"{yday}.md", f"{day}.md"],
           "a name that is a path is a name: nothing is written outside the shelf")
+
+    # Links (2026-12-03, the student: "the agent can act inside the card
+    # without my permission"): kept on the shelf, never in the note, only
+    # to files the agent may see, at once.
+    docs = vault / "projects" / "studio" / "docs"
+    docs.mkdir(parents=True)
+    (docs / "Jones 2021 Teams.pdf").write_bytes(b"%PDF-1.4 teams")
+    (vault / "projects" / "studio" / "Teams note.md").write_text("# Teams note\n\nwords\n")
+    (vault / "Private").mkdir()
+    (vault / "Private" / "diary.md").write_text("# mine\n")
+    note_before = (vault / "Daily" / f"{day}.md").read_text()
+    agent("chat", "--hash", h, "--message", "LINKS please", "--date", day, "--card", "k3f9q2")
+    told = calls()[-1]
+    told = told["stdin"] + told["argv"][-1]
+    check("# This task's card: its links" in told and "No link yet." in told,
+          "in a card the agent is told it may link, and that nothing is linked yet")
+    t = thread("^tk3f9q2")
+    on = [x["to"] for x in t["shelf"]["links"]]
+    check(on == ["projects/studio/docs/Jones 2021 Teams.pdf", "projects/studio/Teams note.md", "https://www.example.org/teams?x=1"]
+          and all(x["scope"] == "task" and x["shelf"] == "agents/longhand/tasks/t-k3f9q2" for x in t["shelf"]["links"]),
+          f"a paper by its path, a note by its name and a web address are on the task's shelf ({t['shelf']['links']})")
+    check([x["say"] for x in t["shelf"]["links"]] == ["Jones 2021 Teams", "Teams note", "example.org"],
+          f"…each named as the card shows it ({[x['say'] for x in t['shelf']['links']]})")
+    left = t["turns"][-1].get("unoffered") or []
+    check(sum("no file by that path or name that you may see" in x for x in left) == 2 and any("more than 5" in x for x in left),
+          f"a file that is not there and one in a folder it may not see are not linked, nor a sixth, and each is said ({left})")
+    check([x["say"] for x in t["turns"][-1].get("linked") or []] == ["Jones 2021 Teams", "Teams note", "example.org"],
+          "the answer says what it linked")
+    check((vault / "Daily" / f"{day}.md").read_text() == note_before, "nothing is written into the note")
+    agent("chat", "--hash", h, "--message", "LINKS again", "--date", day, "--card", "k3f9q2")
+    told = calls()[-1]
+    told = told["stdin"] + told["argv"][-1]
+    t = thread("^tk3f9q2")
+    check(len(t["shelf"]["links"]) == 3 and [x["new"] for x in t["turns"][-1]["linked"]] == [False, False, False]
+          and "- projects/studio/docs/Jones 2021 Teams.pdf" in told,
+          "linked again, a link is not doubled, and the agent is told what is linked")
+
+    (tmp / "outside.pdf").write_bytes(b"%PDF-1.4 not the vault's")
+    agent("chat", "--hash", h, "--message", "OUTSIDE", "--date", day, "--card", "k3f9q2")
+    t = thread("^tk3f9q2")
+    check(len(t["shelf"]["links"]) == 3 and len(t["turns"][-1].get("unoffered") or []) == 2,
+          f"a path out of the vault is no link ({t['turns'][-1].get('unoffered')})")
+
+    # Filed and linked by one answer: what the student asked today.
+    (downloads / "Wuchty 2007.pdf").write_bytes(b"%PDF-1.4 the increasing dominance of teams")
+    knowledge = vault / "agents" / "longhand" / "knowledge" / "projects"
+    knowledge.mkdir(parents=True, exist_ok=True)
+    (knowledge / "studio.md").write_text("# Studio\n\nTag: `#studio`\n")
+    agent("chat", "--hash", h, "--message", "FILELINK file wuchty 2007 and annex it here", "--date", day, "--card", "k3f9q2")
+    t = thread("^tk3f9q2")
+    filed = [x["to"] for x in t["shelf"]["links"] if "Wuchty" in x["to"]]
+    check(len(filed) == 1 and filed[0].startswith("projects/studio/docs/") and (vault / filed[0]).is_file()
+          and not (downloads / "Wuchty 2007.pdf").exists(),
+          f"a paper filed by an answer is linked by it, where it was filed ({filed}, {t['turns'][-1].get('unoffered')})")
+
+    # For the series: on every one of its tasks' shelves.
+    agent("chat", "--hash", h, "--message", "SERIESLINK", "--date", day, "--card", "k3f9q2")
+    t = thread("^tk3f9q2")
+    check([x["shelf"] for x in t["shelf"]["links"] if x["scope"] == "series"] == ["agents/longhand/tasks/s-studio-reflective-research-diary"],
+          f"a link for the series is on the series' shelf ({t['shelf']['links']})")
+
+    # Off the card's shelf with the card's own command; nothing else is reached.
+    gone = json.loads(agent("shelf", "unlink", "--rel", "agents/longhand/tasks/t-k3f9q2", "--to", "https://www.example.org/teams?x=1").stdout)
+    t = thread("^tk3f9q2")
+    check(gone["removed"] and "https://www.example.org/teams?x=1" not in [x["to"] for x in t["shelf"]["links"]],
+          "a link comes off its shelf")
+    r = agent("shelf", "unlink", "--rel", "Daily", "--to", "x", ok=False)
+    check(r.returncode != 0 and "not a task's shelf" in r.stderr, f"a folder that is no shelf is refused ({r.stderr.strip()!r})")
+
+    # Outside a card, nothing is linked.
+    agent("chat", "--hash", hp, "--message", "LINKS", "--date", day)
+    tp = thread("^tplot01")
+    check(not (tasks / "t-plot01" / "links.json").exists()
+          and any("only added in a task's card" in x for x in tp["turns"][-1].get("unoffered", [])),
+          "a link asked for outside a card is not added, and the turn says so")
 
 
 def main() -> int:

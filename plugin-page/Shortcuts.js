@@ -343,6 +343,7 @@ var actions = [
   { id: "cardNoDue", group: "dash", places: ["card"], does: "Take its due date off", keys: ["Shift+D"] },
   { id: "cardLine", group: "dash", places: ["card"], does: "Write a line under the task, in its note", keys: ["N"] },
   { id: "cardLink", group: "dash", places: ["card"], does: "Link a note or a paper under the task, picked by its name", keys: ["L"] },
+  { id: "cardUnlink", group: "dash", places: ["card"], does: "Take a link the agent added (◇) off the card", keys: ["Del", "Backspace"] },
   { id: "cardDocOlder", group: "dash", places: ["doc"], does: "The version before", keys: ["Left", "H"] },
   { id: "cardDocNewer", group: "dash", places: ["doc"], does: "The version after", keys: ["Right", "L"] },
   { id: "cardDocRestore", group: "dash", places: ["doc"], does: "Back to the version shown, as a new version (nothing after it is lost)", keys: ["R"] },

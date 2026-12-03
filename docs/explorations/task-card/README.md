@@ -276,6 +276,30 @@ task's box and words over it, the task's fields beside it.
 - An earlier version says so in a line over its words, with the key that
   brings it back. With one version only, the foot does not offer `←` `→`.
 
+## The agent's links (2026-12-03)
+
+In the Critical Review's card he asked the agent to file the two papers
+from Downloads and "annex the chosen paper here to this task". Filing
+worked; linking could not, because the agent had no way to link anything,
+and it said it would "once Longhand confirms" anyway. `L` failed as well:
+Enter on a picked name threw (the picker's rows have `rel`, it read
+`file`), so only a web address could be linked by hand. Both fixed. His
+rule, asked: "the agent can act inside the card without my permission.
+it's fine."
+
+- **The agent links at once, in the card only.** `"links": [{"to", "scope"}]`
+  in its answer: a file it may see (by its path, or its file's name when
+  only one has it), a paper this same answer files, or a web address.
+  Anything else is said back as left out, and the next message tells it
+  so. Five an answer. Outside a card: "only added in a task's card". Like
+  the documents, the contract travels in the card's payload only.
+- **Kept on the shelf, not in the note** (`links.json` in the task's or
+  the series' folder): his note holds his words, and the card shows both.
+  Under Links his own come first, then the agent's, marked ◇ ("◇ every
+  one" for the series'). The chat's turn says "◇ linked …".
+- **Del takes the agent's off** (`shelf unlink`): only the link goes, never
+  the file. On his own link Del says it is the note's and where its line is.
+
 ## Files
 
 - `anatomy.html`: the card at full size, every part named, with the first

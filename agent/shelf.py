@@ -374,16 +374,95 @@ def locate(agent_dir: Path, vault: Path, rel: str) -> tuple[Path, str]:
     return p.parent, p.name[:-3]
 
 
+# ------------------------------------------------------------------- links
+#
+# What the agent linked to a task in its card (2026-12-03, the student: "the
+# agent can act inside the card without my permission"): a paper, a note, a
+# web address, kept on the shelf beside its documents (`links.json`), never
+# written into a note. The student's own links stay the lines under the
+# task; these are the agent's, shown with them in the card and taken off
+# there. A link is a pointer: going is forgetting it, nothing else.
+
+LINKS = "links.json"
+LINKS_MAX = 40              # on one shelf: the oldest go first past it
+
+
+def links(folder: Path | None, scope: str) -> list[dict]:
+    """The links on a shelf, oldest first: to (a path in the vault, or a
+    web address), at, why, scope, and the shelf's folder."""
+    if folder is None:
+        return []
+    try:
+        got = json.loads(_read(folder / LINKS) or "[]")
+    except json.JSONDecodeError:
+        return []
+    return [{"to": str(x["to"]), "at": str(x.get("at") or ""), "why": str(x.get("why") or ""), "scope": scope}
+            for x in (got if isinstance(got, list) else []) if isinstance(x, dict) and str(x.get("to") or "").strip()]
+
+
+def link(folder: Path, to: str, why: str = "", at: str = "") -> bool:
+    """`to` onto the shelf; False when it was there already."""
+    to = str(to or "").strip()
+    if not to:
+        raise Refused("a link to nothing")
+    have = [{k: x[k] for k in ("to", "at", "why")} for x in links(folder, "")]
+    if any(x["to"].lower() == to.lower() for x in have):
+        return False
+    have.append({"to": to, "at": at or dt.datetime.now().isoformat(timespec="seconds"), "why": str(why or "")[:WHY_MAX]})
+    _write(folder / LINKS, json.dumps(have[-LINKS_MAX:], indent=1, ensure_ascii=False) + "\n")
+    return True
+
+
+def unlink(folder: Path, to: str) -> bool:
+    """`to` off the shelf; False when it was not on it."""
+    have = [{k: x[k] for k in ("to", "at", "why")} for x in links(folder, "")]
+    left = [x for x in have if x["to"].lower() != str(to or "").strip().lower()]
+    if len(left) == len(have):
+        return False
+    _write(folder / LINKS, json.dumps(left, indent=1, ensure_ascii=False) + "\n")
+    return True
+
+
+def locate_shelf(agent_dir: Path, vault: Path, rel: str) -> Path:
+    """A shelf's folder named by its path in the vault (the card's word for
+    where a link is kept): nothing else in the vault is reached this way."""
+    p = (Path(vault) / str(rel or "")).resolve()
+    if p.parent != root(agent_dir).resolve() or not re.fullmatch(r"[ts]-[\w-]+", p.name):
+        raise Refused(f"{rel} is not a task's shelf")
+    return p
+
+
 # ------------------------------------------------------------- the payload
 
 SHOWN_EACH = 6000           # characters of one document shown to the agent whole
 SHOWN_ALL = 14000           # …and of all of them together
 
 
-def payload_lines(task_docs: list[dict], series_docs: list[dict], vault: Path, series_name: str) -> list[str]:
+def link_lines(have: list[dict]) -> list[str]:
+    """What the agent is told of a card's links: how to add one, and those
+    it added already."""
+    out = ["# This task's card: its links", "",
+           "Here you may also link a paper, a note or a web address to the task, without asking: when the student "
+           "asks you to attach, annex or link one, or plainly wants it kept with the task. A link is kept in the card "
+           "(never written into a note), and the student can take it off there. Add to your JSON: `\"links\": "
+           "[{\"to\": \"…\", \"scope\": \"task\" | \"series\"}]`, where `to` is the file's path in the vault as "
+           "`search` and `read` give it, or its file's name when only one file has it, or the name of a document you "
+           "file in this same answer (`file`), or a web address. Link it in the answer that is asked, never \"later\": "
+           "local code checks it there and then, and the next message says whether it was linked.", ""]
+    if not have:
+        return out + ["No link yet.", ""]
+    return out + [f"- {x['to']}" + (" (every task of the series)" if x["scope"] == "series" else "") for x in have] + [""]
+
+
+def payload_lines(task_docs: list[dict], series_docs: list[dict], vault: Path, series_name: str,
+                  have_links: list[dict] | None = None) -> list[str]:
     """What the agent is told of a card's shelf: each document's name, its
     version, and its words (the short ones whole, so it can change them),
-    and how to make or change one."""
+    and how to make or change one; then its links."""
+    return _doc_lines(task_docs, series_docs, vault, series_name) + link_lines(have_links or [])
+
+
+def _doc_lines(task_docs: list[dict], series_docs: list[dict], vault: Path, series_name: str) -> list[str]:
     out = ["# This task's card: its documents", "",
            "This chat is the task's card, your place to work for the student on this task. Here, and only here, you may "
            "make documents: a template, a checklist, a draft, a summary of what the notes and papers say. They are kept "

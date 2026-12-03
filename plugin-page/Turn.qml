@@ -419,6 +419,22 @@ Column {
       }
     }
   }
+  // A link it added in the task's card (2026-12-03): kept in the card,
+  // listed there under Links.
+  Repeater {
+    model: turn.t.role === "agent" && !turn.away ? (turn.t.linked || []).filter(function (x) { return x.new }) : []
+    Text {
+      required property var modelData
+      width: turn.width
+      textFormat: Text.PlainText
+      elide: Text.ElideRight
+      text: "◇ linked “" + modelData.say + "”" + (modelData.scope === "series" ? " for the series" : "")
+      color: page.dim
+      font.family: page.fontFamily
+      font.styleName: page.fontStyle
+      font.pixelSize: page.fs(Style.font.caption)
+    }
+  }
   // What it proposed that local code did not offer: said, so a reply
   // pointing at a card that is not there is not the last word.
   Text {
