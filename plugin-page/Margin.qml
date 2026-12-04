@@ -88,7 +88,7 @@ BorderSurface {
   // over the darkened page. What the card says itself (the task, its
   // facts, the lines under it) is not said again here.
   readonly property bool inCard: page.cardOpen
-  readonly property rect cardRect: page.taskCardItem.chatRect
+  readonly property rect cardRect: page.taskCardItem ? page.taskCardItem.chatRect : Qt.rect(0, 0, 0, 0)
   visible: talk || (page.marginWidth > 0 && page.problem === "" && page.marginOpen && !page.wideOpen)
   z: inCard ? 97 : 0
   // A document read in the card takes the conversation's place for a while.

@@ -47,9 +47,12 @@ ShellRoot {
     function state(): string { return JSON.stringify({ overlay: page.overlayOpen, window: page.windowOpen, active: page.windowActive, ready: page.editorItem.enabled }) }
     // The first run (SetupSheet.qml): where it is, and a key to it.
     function setupState(): string {
-      var s = page.setupItem
+      var s = page.setupItem, svc = page.noteService
+      var svcObj = { configured: svc.configured, needsSetup: svc.needsSetup, ready: svc.ready, note: svc.notePath, err: svc.configError + svc.error }
+      if (!s) return JSON.stringify({ visible: false, step: "", pick: 0, found: false, error: "", svc: svcObj,
+                                      titles: [], details: [], explain: "", hold: "", binding: false, mark: "", question: "", copied: "", missing: [] })
       return JSON.stringify({ visible: s.visible, step: s.step, pick: s.pick, found: s.found !== null, error: s.error,
-                              svc: { configured: s.svc.configured, needsSetup: s.svc.needsSetup, ready: s.svc.ready, note: s.svc.notePath, err: s.svc.configError + s.svc.error },
+                              svc: svcObj,
                               titles: s.options.map(function (o) { return o.title }),
                               details: s.options.map(function (o) { return o.detail }),
                               explain: s.explain, hold: s.hold, binding: s.binding, mark: s.stepMark, question: s.question, copied: s.copied,
@@ -95,7 +98,10 @@ ShellRoot {
     function setupPathKey(k: int): string { return String(page.setupItem.pathKey({ key: k, text: "", modifiers: 0 })) }
     // The model question again, from Settings (ModelSheet.qml).
     function modelState(): string {
-      var s = page.modelItem.setupRef
+      var s = page.modelItem ? page.modelItem.setupRef : null
+      if (!s) return JSON.stringify({ visible: false, step: "", pick: 0, found: false, error: "", signing: false,
+                                      view: page.settingsOpen ? page.settingsView : "", said: page.sayModel(),
+                                      titles: [], details: [], current: false, explain: "", filter: "", looking: false })
       return JSON.stringify({ visible: s.visible, step: s.step, pick: s.pick, found: s.found !== null, error: s.error, signing: s.signing,
                               view: page.settingsOpen ? page.settingsView : "", said: page.sayModel(),
                               titles: s.options.map(function (o) { return o.title }),
@@ -103,10 +109,13 @@ ShellRoot {
                               current: s.options.map(function (o) { return !!o.current }),
                               explain: s.explain, filter: s.filterText, looking: s.step === "models" && s.ocModels === null })
     }
-    function modelKey(k: int): string { return String(page.modelItem.setupRef.key({ key: k })) }
+    function modelKey(k: int): string { return page.modelItem ? String(page.modelItem.setupRef.key({ key: k })) : "false" }
     // The notes' folder again, from Settings (ModelSheet.qml, view "notes").
     function notesState(): string {
-      var s = page.notesItem.setupRef
+      var s = page.notesItem ? page.notesItem.setupRef : null
+      if (!s) return JSON.stringify({ visible: false, step: "", pick: 0, found: false, error: "",
+                                      view: page.settingsOpen ? page.settingsView : "", said: page.sayNotes(),
+                                      titles: [], current: false, explain: "" })
       return JSON.stringify({ visible: s.visible, step: s.step, pick: s.pick, found: s.found !== null, error: s.error,
                               view: page.settingsOpen ? page.settingsView : "", said: page.sayNotes(),
                               titles: s.options.map(function (o) { return o.title }),
@@ -245,7 +254,7 @@ ShellRoot {
       }
       return JSON.stringify(words)
     }
-    function chatHasKeys(): bool { return page.marginItem.chatFieldRef.activeFocus }
+    function chatHasKeys(): bool { return !!(page.marginItem && page.marginItem.chatFieldRef.activeFocus) }
     function agentOn(): bool { return page.agentOn }
     // `@` calling a project
     function mention(): string { return JSON.stringify(page.mention ? page.mention.items.map(function (p) { return (p.make ? "+" : "") + p.tag }) : null) }
@@ -333,7 +342,7 @@ ShellRoot {
     // window: its middle, so the two can be compared.
     function sealAt(): string {
       var at = function (it) { var c = it.mapToItem(page.contentItem, it.width / 2, it.height / 2); return { x: Math.round(c.x * 2) / 2, y: Math.round(c.y * 2) / 2, w: it.width } }
-      return JSON.stringify({ note: at(page.sealItem), dash: at(page.dashItem.sealRef) })
+      return JSON.stringify({ note: at(page.sealItem), dash: page.dashItem ? at(page.dashItem.sealRef) : null })
     }
     // The agent's door at the top line's right end (PaneIcon), as a click does.
     function agentDoor(): void { page.used("agent-door"); page.toggleRight() }
@@ -366,7 +375,11 @@ ShellRoot {
     function privateLook(): string { return JSON.stringify({ sunk: page.sheetSunk, blocks: page.privatePaint.length }) }
     // A PDF in the middle (step 5).
     function pdf(): string {
-      var p = page.pdfItem, v = p.view, f = v ? v.flick : null
+      var p = page.pdfItem
+      if (!p) return JSON.stringify({ shown: page.pdfShown, label: page.noteLabel, ready: false, pages: 0, finding: false,
+        found: 0, here: page.here, at: null, settled: false, resumed: false, zoom: 0, scale: 0, x: 0, centredX: 0,
+        cw: 0, pageW: 0, whole: false, width: 0, span: null, dark: false, darkDrawn: false })
+      var v = p.view, f = v ? v.flick : null
       return JSON.stringify({ shown: page.pdfShown, label: page.noteLabel, ready: p.ready, pages: p.pages, finding: p.finding,
         found: p.findTotal, here: page.here,
         at: p.here(), settled: p.settled, resumed: p.resumed, zoom: p.zoom,
@@ -376,14 +389,17 @@ ShellRoot {
         span: p.read && p.read.span ? p.read.span : null, dark: p.dark,
         darkDrawn: v ? v.drawn().some(function (sh) { return sh.image.layer.enabled }) : false })
     }
-    function pdfKey(key: int, mods: int): bool { return page.pdfItem.key({ key: key, text: "", modifiers: mods }) }
+    function pdfKey(key: int, mods: int): bool {
+      var ev = { key: key, text: "", modifiers: mods }
+      return page.pdfItem ? page.pdfItem.key(ev) : page.chatSelectionKey(ev, false)
+    }
     // The agent's pane sized by hand (2026-11-22): its split, width, the
     // middle's least, one at a time; and the three ways, as the keys and the
     // edge do them.
     function paneSize(): string {
       return JSON.stringify({ split: page.paneSplit, width: page.marginWidth, kind: page.paneKind, alone: page.paneAlone,
         tucked: page.paneTucked, floor: page.paneOpts.floor, room: page.paneOpts.room, ceiling: page.paneOpts.ceiling,
-        sizable: page.paneSizable, right: page.rightView, pdfWidth: page.pdfItem.width, screen: page.paneScreen })
+        sizable: page.paneSizable, right: page.rightView, pdfWidth: page.pdfItem ? page.pdfItem.width : 0, screen: page.paneScreen })
     }
     function paneFlip(): void { page.flipPane() }
     // The split's word pointed at (2026-12-02): the preview of the other
@@ -404,7 +420,9 @@ ShellRoot {
     // the first page (those with a size: a mark once came out with none),
     // what is selected.
     function pdfMarks(): string {
-      var p = page.pdfItem, drawn = 0, sh = p.view ? p.view.sheet(0) : null
+      var p = page.pdfItem
+      if (!p) return JSON.stringify({ read: ({}), picked: "", lastMade: "", error: "", noting: false, dressed: 0, drawn: 0, selected: "", markable: false, dragPans: null })
+      var drawn = 0, sh = p.view ? p.view.sheet(0) : null
       // The pieces painted on the first page (PdfMarks.paint), each with a
       // size and a colour.
       var boxes = sh && sh.marks ? sh.marks.children : []
@@ -494,7 +512,7 @@ ShellRoot {
     }
     // Whether the keys are with the PDF (its own key handler), as a hand's
     // next key would find them.
-    function pdfHasKeys(): bool { return page.pdfItem.keysRef.activeFocus }
+    function pdfHasKeys(): bool { return !!(page.pdfItem && page.pdfItem.keysRef.activeFocus) }
     function pdfClickLink(pageIndex: int, i: int): bool {
       var v = page.pdfItem.view, sh = v.sheet(pageIndex), l = JSON.parse(pdfLinksOn(pageIndex))[i], s = v.renderScale
       if (!sh || !l) return false
@@ -515,12 +533,13 @@ ShellRoot {
     }
     // A paper's room (plan.md item 15, step 2): what the agent's pane shows.
     function paper(): string {
+      var p = page.pdfItem, d = page.dayPaneItem
       return JSON.stringify({ room: page.paper.room, shown: page.dayShown, list: page.paper.listing, filter: page.paper.filter,
         focus: page.paper.at, rows: page.paper.rows.map(function (m) { return m.id }), marks: page.paper.marks,
         waiting: page.paper.waiting.map(function (m) { return m.id }), answered: Object.keys(page.paper.answered),
-        kept: page.paper.kept, here: page.here, picked: page.pdfItem.picked, askable: page.paper.askable,
-        flash: page.pdfItem.flashBoxes.length, missed: page.pdfItem.flashMissed, hint: page.hint,
-        pin: page.dayPaneItem.pinTurn, lit: page.dayPaneItem.litTurn })
+        kept: page.paper.kept, here: page.here, picked: p ? p.picked : "", askable: page.paper.askable,
+        flash: p ? p.flashBoxes.length : 0, missed: p ? p.flashMissed : false, hint: page.hint,
+        pin: d ? d.pinTurn : -1, lit: d ? d.litTurn : -1 })
     }
     function paperKey(key: int, mods: int): bool { return page.paper.keyPressed({ key: key, text: "", modifiers: mods }) }
     function paperLinks(text: string): string { return page.linkCitations(text) }
@@ -905,11 +924,11 @@ ShellRoot {
     function checkState(): string { return JSON.stringify({ wanted: page.checkWanted, checking: page.checking, hint: page.hint }) }
     // Talking with the planner about a proposal, beside the dashboard.
     function talk(): string {
-      var m = page.marginItem
+      var m = page.marginItem, d = page.dashItem
       return JSON.stringify({ open: page.talkOpen, id: page.talkId, thread: page.talkThread, settled: page.talkSettled,
-        item: !page.talkItem ? "" : page.talkItem.kind === "question" ? page.talkItem.question : Say.sayAsk(page.talkItem, false), talking: page.talking, visible: m.visible,
+        item: !page.talkItem ? "" : page.talkItem.kind === "question" ? page.talkItem.question : Say.sayAsk(page.talkItem, false), talking: page.talking, visible: !!(m && m.visible),
         turns: page.talkTurns.map(function (t) { return t.role + ": " + t.text }),
-        marginX: m.x, marginWidth: m.width, dashX: page.dashItem.x, dashWidth: page.dashItem.width, chatFocus: m.chatFieldRef.activeFocus })
+        marginX: m ? m.x : 0, marginWidth: m ? m.width : 0, dashX: d ? d.x : 0, dashWidth: d ? d.width : 0, chatFocus: !!(m && m.chatFieldRef.activeFocus) })
     }
     function sayDate(d: string): string { return Say.sayDate(d) }
     function noteTurns(): string { return JSON.stringify(page.noteTurns.map(function (t) { return (t.who === "planner" ? "planner " : "") + t.role + ": " + t.text })) }
@@ -918,12 +937,13 @@ ShellRoot {
     // its chat are, what its fields say, where the keys are.
     function card(): string {
       var c = page.taskCardItem, m = page.marginItem, t = page.cardTask
-      return JSON.stringify({ open: page.cardOpen, field: page.cardField, keys: c.keysRef.activeFocus, fieldFocus: c.fieldRef.activeFocus,
+      return JSON.stringify({ open: page.cardOpen, field: page.cardField, keys: !!(c && c.keysRef.activeFocus), fieldFocus: !!(c && c.fieldRef.activeFocus),
         editing: !!page.dashWhenFor, kind: page.dashWhenFor ? page.dashFieldKind : "", error: page.dashWhenError,
         title: t ? Say.taskTitle(t) : "", anchor: t ? t.anchor : 0, date: t ? t.date : "",
-        rows: c.rows.map(function (r) { return { id: r.id, value: r.value } }),
-        chat: { x: m.x, y: m.y, w: m.width, h: m.height, z: m.z }, rect: { x: c.chatRect.x, y: c.chatRect.y, w: c.chatRect.width, h: c.chatRect.height },
-        width: c.width, height: c.height, chatFocus: m.chatFieldRef.activeFocus, dayShown: page.dayShown })
+        rows: c ? c.rows.map(function (r) { return { id: r.id, value: r.value } }) : [],
+        chat: m ? { x: m.x, y: m.y, w: m.width, h: m.height, z: m.z } : { x: 0, y: 0, w: 0, h: 0, z: 0 },
+        rect: c ? { x: c.chatRect.x, y: c.chatRect.y, w: c.chatRect.width, h: c.chatRect.height } : { x: 0, y: 0, w: 0, h: 0 },
+        width: c ? c.width : 0, height: c ? c.height : 0, chatFocus: !!(m && m.chatFieldRef.activeFocus), dayShown: page.dayShown })
     }
     function cardKey(key: int, mods: int): bool { return page.cardKey({ key: key, text: "", modifiers: mods }) }
     function cardKeys(): void { page.taskCardItem.keysRef.forceActiveFocus() }
@@ -1079,7 +1099,7 @@ ShellRoot {
       return JSON.stringify({ bars: bars.filter(function (x) { return x.size < 1 }).map(function (x) { return named(x.parent) }), over: found })
     }
     function dashOpen(): bool { return page.dashOpen }
-    function dashFocused(): bool { return page.dashItem.dashKeysRef.activeFocus }
+    function dashFocused(): bool { return !!(page.dashItem && page.dashItem.dashKeysRef.activeFocus) }
     function dashFocus(i: int): void { page.taskFocus = i }
     function focusedDashRow(): string { var r = page.taskRows[page.taskFocus]; return r ? r.kind + "/" + (r.item ? r.item.kind : (r.task ? Say.taskTitle(r.task) : "")) : "" }
     function acceptRow(rowKind: string, ask: string): bool {
@@ -1265,10 +1285,10 @@ ShellRoot {
       return JSON.stringify({ status: u.status, version: u.version, newer: u.newer, notice: u.notice, looked: u.looked,
                               looking: u.looking, updating: u.updating, failed: u.failed, startError: u.startError,
                               line: page.updateLineItem.visible, lineMode: page.updateLineItem.mode,
-                              card: page.whatsNewOpen, mode: page.whatsNewMode, cardShown: page.whatsNewItem.visible,
-                              headline: page.whatsNewItem.headline, standing: page.whatsNewItem.standing,
-                              notes: page.whatsNewItem.notes.map(function (n) { return n.text }),
-                              acts: page.whatsNewItem.acts.map(function (a) { return a.act || a.key }) })
+                              card: page.whatsNewOpen, mode: page.whatsNewMode, cardShown: !!(page.whatsNewItem && page.whatsNewItem.visible),
+                              headline: page.whatsNewItem ? page.whatsNewItem.headline : "", standing: page.whatsNewItem ? page.whatsNewItem.standing : "",
+                              notes: page.whatsNewItem ? page.whatsNewItem.notes.map(function (n) { return n.text }) : [],
+                              acts: page.whatsNewItem ? page.whatsNewItem.acts.map(function (a) { return a.act || a.key }) : [] })
     }
     function updatesRefresh(): void { page.updates.refresh() }
     function updatesDue(): void { page.updates.due() }

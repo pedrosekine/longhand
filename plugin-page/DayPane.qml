@@ -167,6 +167,7 @@ BorderSurface {
   MouseArea { anchors.fill: parent; onClicked: page.dayKeysItem().forceActiveFocus() }
   // Opened again: at its foot, wherever it was left.
   onVisibleChanged: if (visible) Qt.callLater(dayPane.atRest)
+  Component.onCompleted: if (visible) Qt.callLater(dayPane.atRest)
 
   // Its edge, dragged (PaneEdge.qml).
   PaneEdge { page: dayPane.page }
@@ -352,7 +353,7 @@ BorderSurface {
       Connections {
         target: page.pdfItem
         function onPickedChanged() {
-          var id = page.pdfItem.picked, rows = page.paper.rows
+          var id = page.pdfItem ? page.pdfItem.picked : "", rows = page.paper.rows
           for (var i = 0; id !== "" && i < rows.length; i++)
             if (rows[i].id === id) { paperListView.positionViewAtIndex(i, ListView.Contain); return }
         }
@@ -364,7 +365,7 @@ BorderSurface {
         readonly property bool hot: index === page.paper.at && paperKeys.activeFocus
         // Picked in the PDF, the keys there: lit still, so the row and the
         // mark being changed are seen as one.
-        readonly property bool shown: page.pdfItem.picked === modelData.id
+        readonly property bool shown: !!(page.pdfItem && page.pdfItem.picked === modelData.id)
         readonly property bool kept: page.paper.kept.indexOf(modelData.id) >= 0
         readonly property string state_: page.paper.markState(modelData)
         // Its "chat": on the lit row, and on the one under the hand.

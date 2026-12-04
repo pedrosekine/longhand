@@ -153,13 +153,42 @@ Item {
 
   // Handles for a test harness driving the page over IPC.
   readonly property alias editorItem: editor
-  readonly property alias setupItem: setupSheet   // the first run (tests/page)
-  readonly property alias modelItem: modelSheet   // the model, from Settings (tests/page)
-  readonly property alias notesItem: notesSheet   // the notes' folder, from Settings (tests/page)
+  readonly property var setupItem: setupSheet   // the first run (tests/page)
+  readonly property var modelItem: modelSheet   // the model, from Settings (tests/page)
+  readonly property var notesItem: notesSheet   // the notes' folder, from Settings (tests/page)
   readonly property alias updateLineItem: updateLine   // the line under the date (tests/page)
-  readonly property alias whatsNewItem: whatsNewCard   // what's new (tests/page)
+  readonly property var whatsNewItem: whatsNewCard   // what's new (tests/page)
   readonly property alias noteBarItem: noteBar        // the note's scroll bar (tests/page)
   readonly property alias contentItemRef: content
+  // Lazy sheet/pane handles (built on first open by their Loaders below).
+  readonly property var dash: dashLoader.item
+  readonly property var settingsSheet: settingsSheetLoader.item
+  readonly property var notebookSheet: notebookSheetLoader.item
+  readonly property var autonomySheet: autonomySheetLoader.item
+  readonly property var modelSheet: modelSheetLoader.item
+  readonly property var notesSheet: notesSheetLoader.item
+  readonly property var fallbackSheet: fallbackSheetLoader.item
+  readonly property var checkinSheet: checkinSheetLoader.item
+  readonly property var searchSheet: searchSheetLoader.item
+  readonly property var themeSheet: themeSheetLoader.item
+  readonly property var keysSheet: keysSheetLoader.item
+  readonly property var switcherBox: switcherLoader.item
+  readonly property var whatsNewCard: whatsNewLoader.item
+  readonly property var taskCard: taskCardLoader.item
+  readonly property var setupSheet: setupSheetLoader.item
+  readonly property var exportSheet: exportSheetLoader.item
+  readonly property var pdfPane: pdfPaneLoader.item
+  readonly property var sidebar: sidebarLoader.item
+  readonly property var margin: marginLoader.item
+  readonly property var dayPane: dayPaneLoader.item
+  property bool setupHeld: false
+  property bool sidebarLoaded: false
+  property bool marginLoaded: false
+  property bool dayPaneLoaded: false
+  property bool pdfPaneLoaded: false
+  property bool modelSheetSeen: false
+  property bool notesSheetSeen: false
+  property bool fallbackSheetSeen: false
   readonly property bool modelChosen: svc.agentModel  // a model chosen: not "none" (Settings' model row)
 
   // The vault's notes and pictures, as paths (Links.js): read when a note
@@ -257,7 +286,7 @@ Item {
     if (place.pdf) { root.openPdf(place.pdf); root.travelling = false; return }
     // Off a paper onto the note under it opens nothing, yet the middle moved.
     if (root.pdfRel !== "" || place.stem !== svc.noteDate || place.file !== svc.filePath) root.middleMoves()
-    pdfPane.keep()
+    if (pdfPane) pdfPane.keep()
     root.pdfRel = ""
     root.pendingLink = { at: place.at, line: place.line, words: place.words, col: place.col, y: place.y, focus: place.focus || "" }
     if (place.stem !== "") { if (place.stem === svc.noteDate) root.landOnLink(); else root.openNote(place.stem) }
@@ -425,8 +454,8 @@ Item {
     }
     return Links.fileUrl(svc.config.vault + "/" + rel)
   }
-  readonly property alias sidebarItem: sidebar
-  readonly property alias pdfItem: pdfPane
+  readonly property var sidebarItem: sidebar
+  readonly property var pdfItem: pdfPane
   readonly property alias contentItem: content    // what is drawn, for tests to photograph
   readonly property alias noteService: svc
   readonly property alias whenInput: whenField
@@ -437,12 +466,12 @@ Item {
   readonly property alias sheetItem: sheet
   readonly property alias agentState: agent
   readonly property alias sectionsProcess: sectionsProc
-  readonly property alias notebookSheetItem: notebookSheet
-  readonly property alias settingsSheetItem: settingsSheet
-  readonly property alias themeSheetItem: themeSheet   // its sample note (tests/page)
-  readonly property alias dashItem: dash
-  readonly property alias marginItem: margin
-  readonly property alias dayPaneItem: dayPane
+  readonly property var notebookSheetItem: notebookSheet
+  readonly property var settingsSheetItem: settingsSheet
+  readonly property var themeSheetItem: themeSheet   // its sample note (tests/page)
+  readonly property var dashItem: dash
+  readonly property var marginItem: margin
+  readonly property var dayPaneItem: dayPane
   readonly property alias paper: paperPart
   readonly property alias readToday: readTodayPart
   property bool overlayOpen: false
@@ -675,7 +704,7 @@ Item {
   // A paper's floor: the column where its body text is still about 11 px
   // (Layout.paperFloor, from the words' usual height), the sheet's padding
   // with it. A note's: the least it narrows to beside both panes.
-  readonly property int paperFloor: Layout.paperFloor(pdfPane.read ? pdfPane.read.span : null, 612, root.fs(11), 2 * root.sheetPadding)
+  readonly property int paperFloor: Layout.paperFloor(pdfPane && pdfPane.read ? pdfPane.read.span : null, 612, root.fs(11), 2 * root.sheetPadding)
   readonly property var paneOpts: ({
     room: content.width - 2 * root.edge - (root.canBothPanes ? root.sideSpace : 0) - root.marginGap,
     min: root.sp(300),
@@ -838,7 +867,7 @@ Item {
     root.closeTalk(false)
     root.dashOpen = false
     root.marginFocus = -1
-    pdfPane.keep()
+    if (pdfPane) pdfPane.keep()
     root.pdfFromTag = root.pdfFromTagNext
     root.pdfFromTagNext = ""
     if (root.refFiles.length === 0) root.loadRefFiles()   // the names its chat's quotes are said by
@@ -867,7 +896,7 @@ Item {
     var dash = root.pdfToDash
     root.pdfToDash = false
     root.middleMoves()
-    pdfPane.keep()
+    if (pdfPane) pdfPane.keep()
     root.pdfRel = ""
     // A deadline's PDF, written from the dashboard: back to the deadline.
     if (dash) root.showDash()
@@ -888,7 +917,7 @@ Item {
   // What the middle is decides it only once it is known (the paper read,
   // the note loaded): until then the pane is left as it was.
   readonly property string paneFits: root.pdfShown
-    ? (!root.paper.shown ? "day" : pdfPane.read.pdf !== root.pdfRel ? "" : root.paper.askable ? "room" : "day")
+    ? (!root.paper.shown ? "day" : !pdfPane || pdfPane.read.pdf !== root.pdfRel ? "" : root.paper.askable ? "room" : "day")
     : root.dayNote ? "day" : !svc.ready || root.noteRel === "" ? "" : "day"      // a note has no chat of its own (2026-12-01)
   property bool paneFollows: false      // the middle moved with the pane open: it follows once paneFits is known
   // A paper's or note's chat with words in its box, the middle moved
@@ -902,7 +931,7 @@ Item {
   // chips `@` added and a paper's marks (2026-11-28: three replies to a
   // paper's answer went when the note was glanced at, the box empty).
   function paneWords() {
-    var f = dayPane.dayFieldRef
+    var f = dayPane ? dayPane.dayFieldRef : null
     return (!!f && String(f.text).trim() !== "") || root.dayReplies.length > 0 || !!root.dayReplying
       || (root.noteRoom && root.dayRefs.length > 0) || (root.paper.room && root.paper.marks.length > 0)
   }
@@ -1267,7 +1296,7 @@ Item {
   // The header's name for what is in the sheet: the day, a paper's name
   // ("Moser et al. 2023", agent/names.py), or a note's file name (where it
   // is, the Files tree shows).
-  readonly property string noteLabel: root.pdfShown ? (pdfPane.read.name || root.fileName(root.pdfRel))
+  readonly property string noteLabel: root.pdfShown ? ((pdfPane && pdfPane.read.name) || root.fileName(root.pdfRel))
     : root.exportOpen && root.exportData && root.exportData.from && svc.configured
       ? Days.longLabel(root.exportData.from.date, svc.dailyFormat())      // the day a deadline's section is from
     : root.dayNote ? root.dateLabel
@@ -1749,7 +1778,7 @@ Item {
     if (projectPapersProc.running) { projectPapersAgain.restart(); return }
     projectPapersProc.tag = root.projectTag
     // With the project's folder, its PDFs too, marked or not (2026-11-16).
-    projectPapersProc.command = [pdfPane.readPath, "papers", "--tag", root.projectTag]
+    projectPapersProc.command = [svc.readBin, "papers", "--tag", root.projectTag]
       .concat(root.projectFolder !== "" ? ["--dir", root.projectFolder] : [])
     projectPapersProc.running = true
   }
@@ -3441,18 +3470,18 @@ Item {
     // The `@` lists too, outside the list and the box typed in, and the
     // sidebar's "new project" (the second pass, 2026-11-25).
     var dm = root.dayMention
-    var dmBox = dm ? (dm.margin ? margin.chatFieldRef : dayPane.dayFieldRef) : null
-    var dmList = dm ? (dm.margin ? margin.mentionListRef : dayPane.mentionListRef) : null
-    var dashBox = root.cardOpen ? taskCard.fieldRef : dash.dashWhenRowRef
-    var dashOut = out(dashBox) && (!root.cardPicking || out(taskCard.linkListRef)) && out(editMenu)
+    var dmBox = dm ? (dm.margin ? (margin ? margin.chatFieldRef : null) : (dayPane ? dayPane.dayFieldRef : null)) : null
+    var dmList = dm ? (dm.margin ? (margin ? margin.mentionListRef : null) : (dayPane ? dayPane.mentionListRef : null)) : null
+    var dashBox = root.cardOpen ? (taskCard ? taskCard.fieldRef : null) : (dash ? dash.dashWhenRowRef : null)
+    var dashOut = out(dashBox) && (!root.cardPicking || out(taskCard ? taskCard.linkListRef : null)) && out(editMenu)
     var was = { when: root.whenFor && out(whenBox) ? root.whenFor : null,
                 name: root.newProject && out(nameBox) ? root.newProject : null,
                 dash: root.dashWhenFor && dashOut ? root.dashWhenFor : null,
                 dashKind: root.dashFieldKind,
                 mention: root.mention && out(mentionBox) && out(editor) ? root.mention : null,
                 dayMention: dm && out(dmBox) && out(dmList) ? dm : null,
-                project: root.addingProject && out(sidebar.projectAskRef),
-                strip: root.stripOpen && out(dash.unfoldedRef) }
+                project: root.addingProject && sidebar && out(sidebar.projectAskRef),
+                strip: root.stripOpen && dash && out(dash.unfoldedRef) }
     Qt.callLater(function () {
       if (was.when && root.whenFor === was.when) root.whenFor = null
       if (was.name && root.newProject === was.name) root.newProject = null
@@ -3710,7 +3739,7 @@ Item {
     : root.taskOfKey(root.talkData ? root.talkData.thread : "") || root.taskOfKey(root.talkTask)
   property bool cardToChat: false     // opened with C: the keys start in its chat, not on its fields
   property int cardField: 0           // the field the keys are on (TaskCard.fields)
-  readonly property alias taskCardItem: taskCard
+  readonly property var taskCardItem: taskCard
   readonly property var talkTurns: {
     var t = root.talkData ? root.talkData.turns.slice() : []
     if (root.pendingTalk && root.pendingTalk.thread === root.talkThread) t.push({ role: "student", text: root.pendingTalk.text, refs: root.pendingTalk.refs })
@@ -4137,7 +4166,7 @@ Item {
     if (root.dashOrder !== "board" || !root.dashOpen) return
     var cols = root.weekColumns()
     for (var c = 0; c < cols.length; c++) if (cols[c].indexOf(root.taskFocus) >= 0) return
-    var hasRail = dash.boardRail && root.taskRows.some(function (r) { return r.kind === "band" && String(r.id) === "none" })
+    var hasRail = dash && dash.boardRail && root.taskRows.some(function (r) { return r.kind === "band" && String(r.id) === "none" })
     var days = hasRail ? cols.slice(1) : cols
     var at = days.concat(cols).filter(function (x) { return x.length > 0 })[0]
     if (at && root.taskFocus !== at[0]) root.taskFocus = at[0]
@@ -4273,7 +4302,7 @@ Item {
     var none = groups.filter(function (g) { return g.id === "none" })
     var after = groups.filter(function (g) { return g.id === "later" })
     if (root.dashOrder !== "board") return days.concat(none, after).map(function (g) { return g.items })
-    return (dash.boardRail ? none : []).concat(days, after).map(function (g) { return g.items })
+    return (dash && dash.boardRail ? none : []).concat(days, after).map(function (g) { return g.items })
   }
   // ← → to the day before or after (its first row in the week; on the
   // board, the row as far down); ↑ ↓ on the board stay in the day.
@@ -4482,7 +4511,7 @@ Item {
       root.overlayOpen = true
     }
     if (fresh) {
-      pdfPane.keep()
+      if (pdfPane) pdfPane.keep()
       root.pdfRel = ""
       root.sidebarOpen = false
       root.sidebarSpace = "time"
@@ -4605,7 +4634,7 @@ Item {
     // (open, `fresh`). 2026-11-29: a PDF put away with the page kept
     // Longhand at its PDF-open size.
     if (!root.showing && root.pdfRel !== "") {
-      pdfPane.keep()
+      if (pdfPane) pdfPane.keep()
       root.pdfRel = ""
     }
   }
@@ -4763,8 +4792,8 @@ Item {
   // Moving between panes never closes one, and opens one only: Alt+→ in
   // the note with nothing to its right, the block's conversation.
   readonly property string centerView: root.keysOpen ? "keys" : root.settingsOpen ? "settings" : root.dashOpen ? "dash" : "note"
-  readonly property string rightView: margin.visible ? (root.talkOpen ? "talk" : "margin") : dayPane.visible ? "day" : ""
-  readonly property bool leftShown: sidebar.visible
+  readonly property string rightView: margin && margin.visible ? (root.talkOpen ? "talk" : "margin") : dayPane && dayPane.visible ? "day" : ""
+  readonly property bool leftShown: !!(sidebar && sidebar.visible)
   readonly property var panes: (root.leftShown ? ["left"] : []).concat(["center"], root.rightView !== "" ? ["right"] : [])
   // The keys' last pane, for the blip: from the middle into the agent's.
   property string hereWas: "center"
@@ -4797,10 +4826,11 @@ Item {
     root.blipWhat = what
     blipAnim.restart()
   }
-  readonly property bool cardInChat: root.cardOpen && !root.cardDoc && (margin.chatFieldRef.activeFocus || margin.marginKeysRef.activeFocus)
-  readonly property string here: sidebar.sidebarKeysRef.activeFocus || sidebar.projectFieldRef.activeFocus || sidebar.filesFilterRef.activeFocus ? "left"
-    : margin.marginKeysRef.activeFocus || margin.chatFieldRef.activeFocus || dayPane.dayFieldRef.activeFocus || dayPane.paperKeysRef.activeFocus
-      || taskCard.keysRef.activeFocus || taskCard.fieldRef.activeFocus || taskCard.docKeys ? "right"
+  readonly property bool cardInChat: root.cardOpen && !root.cardDoc && !!margin && (margin.chatFieldRef.activeFocus || margin.marginKeysRef.activeFocus)
+  readonly property string here: sidebar && (sidebar.sidebarKeysRef.activeFocus || sidebar.projectFieldRef.activeFocus || sidebar.filesFilterRef.activeFocus) ? "left"
+    : (margin && (margin.marginKeysRef.activeFocus || margin.chatFieldRef.activeFocus))
+      || (dayPane && (dayPane.dayFieldRef.activeFocus || dayPane.paperKeysRef.activeFocus))
+      || (taskCard && (taskCard.keysRef.activeFocus || taskCard.fieldRef.activeFocus || taskCard.docKeys)) ? "right"
     : "center"
   // Where the keys were when a pane ("left", "right") or a view of the
   // middle ("dash", "keys", "settings") opened.
@@ -5207,8 +5237,15 @@ Item {
   }
 
   function boxes() {
-    return [searchField, whenField, nameField, sidebar.projectFieldRef, margin.chatFieldRef, dayPane.dayFieldRef,
-            keysSheet.keysFieldRef, settingsSheet.settingsFieldRef, notebookSheet.notebookFieldRef, dash.dashWhenFieldRef]
+    var list = [searchField, whenField, nameField]
+    if (sidebar) list.push(sidebar.projectFieldRef)
+    if (margin) list.push(margin.chatFieldRef)
+    if (dayPane) list.push(dayPane.dayFieldRef)
+    if (keysSheet) list.push(keysSheet.keysFieldRef)
+    if (settingsSheet) list.push(settingsSheet.settingsFieldRef)
+    if (notebookSheet) list.push(notebookSheet.notebookFieldRef)
+    if (dash) list.push(dash.dashWhenFieldRef)
+    return list
   }
 
   // Which pane an item is drawn in.
@@ -5383,7 +5420,7 @@ Item {
   }
   // Settings closed, or another of its views opened, with a theme only
   // tried: the one kept again.
-  onSettingsOpenChanged: if (!root.settingsOpen) root.themeTrying = ""
+  onSettingsOpenChanged: if (!root.settingsOpen) { root.themeTrying = ""; root.modelSheetSeen = false; root.notesSheetSeen = false; root.fallbackSheetSeen = false }
 
   // The agent's pane, all of it: the room it was in and the day's.
   function closeRight() {
@@ -5438,7 +5475,7 @@ Item {
     root.whatsNewOpen = false
     root.leftLine(root.lastLine)
     root.flush()
-    pdfPane.keep()
+    if (pdfPane) pdfPane.keep()
     root.overlayOpen = false
     if (root.windowOpen && !root.pinning) Qt.callLater(editor.focusNote)
   }
@@ -5462,20 +5499,20 @@ Item {
     root.stopListening()
     root.leftLine(root.lastLine)
     root.flush()
-    pdfPane.keep()
+    if (pdfPane) pdfPane.keep()
     if (win.visibility === Window.FullScreen) {
       win.visibility = Window.Windowed
       awayAfterFullScreen.restart()
       return
     }
-    win.keep()
+    if (typeof win.keep === "function") win.keep()
     root.windowOpen = false
   }
   // macOS takes most of a second to leave full screen (its animation).
   Timer {
     id: awayAfterFullScreen
     interval: 800
-    onTriggered: if (root.windowOpen && !root.overlayOpen) { win.keep(); root.windowOpen = false }
+    onTriggered: if (root.windowOpen && !root.overlayOpen) { if (typeof win.keep === "function") win.keep(); root.windowOpen = false }
   }
   // Cmd+M on a Mac: the window to the Dock, as every Mac app's Window menu
   // has it (Longhand has no such menu: the page answers it here).
@@ -6258,7 +6295,7 @@ Item {
     root.settingsAgentRead = false
     root.settingsQuiet = !!quiet
     root.settingsWant = -1
-    if (settingsSheet.findFieldRef.text !== "") settingsSheet.findFieldRef.text = ""
+    if (settingsSheet && settingsSheet.findFieldRef.text !== "") settingsSheet.findFieldRef.text = ""
     if (root.settingsOpen) {
       root.used("settings")
       settingsSheet.settingsFieldRef.text = ""
@@ -7867,7 +7904,7 @@ Item {
                   sidebar: sidebar, margin: margin }
     for (var n in items) {
       var it = items[n]
-      if (it.visible) out[n] = { x: Math.round(it.x), w: Math.round(it.width) }
+      if (it && it.visible) out[n] = { x: Math.round(it.x), w: Math.round(it.width) }
     }
     return out
   }
@@ -8069,7 +8106,7 @@ Item {
     var listening = !!root.keysListen && root.keysListen.hypr
     // The first run's keys' question asked for it (SetupSheet.qml): told
     // once the state is the page's, so the first page reads the new keys.
-    var forSetup = kind === "adopt" && setupSheet.binding
+    var forSetup = kind === "adopt" && !!(setupSheet && setupSheet.binding)
     if (!st) {
       if (listening) root.stopListening()
       root.keysNote = "could not reach " + Sc.systemName + "'s keys"
@@ -8858,8 +8895,8 @@ Item {
   // core views/actions, and `? <words>` full-text search across all notes
   // (including private notes, local-only). Esc gives the keys back.
   property bool switcherOpen: false
-  readonly property var switcherField: switcherBox.fieldRef
-  readonly property string switcherStatus: switcherBox.statusText   // what it says under the field (the tests read it)
+  readonly property var switcherField: switcherBox ? switcherBox.fieldRef : null
+  readonly property string switcherStatus: switcherBox ? switcherBox.statusText : ""   // what it says under the field (the tests read it)
   property string switcherText: ""
   property int switcherPick: 0
   property string switcherPickKey: ""     // the row picked, by what it is: kept when rows arrive above it
@@ -9327,8 +9364,8 @@ Item {
     if (r.paper) {
       root.used("project-paper")
       root.remember()
-      if (r.kind === "question") pdfPane.showAfter = r.id
       root.openPdf(r.paper.pdf)
+      if (r.kind === "question" && pdfPane) pdfPane.showAfter = r.id
     }
   }
 
@@ -11403,7 +11440,7 @@ Item {
             if (rows[b].kind === "band") { band = String(rows[b].id); break }
             if (rows[b].kind === "head") { band = "head"; break }
           }
-          if (band === "none" && !dash.boardRail) root.toggleRail(true)
+          if (band === "none" && dash && !dash.boardRail) root.toggleRail(true)
           else if (band === "head" || band === "") {
             root.dashOrder = "week"
             root.savePageState()
@@ -12661,7 +12698,7 @@ Item {
   // belonged to the old day (staging, the prompt, the margin) goes with it.
   function openNote(stamp) {
     if (stamp !== "" && (stamp !== svc.noteDate || root.pdfRel !== "")) { root.remember(); root.middleMoves() }
-    if (stamp !== "") { pdfPane.keep(); root.pdfRel = "" }
+    if (stamp !== "") { if (pdfPane) pdfPane.keep(); root.pdfRel = "" }
     if (stamp === "" || stamp === svc.noteDate) return
     if (root.searchOpen) root.closeSearch("back")
     root.leftLine(root.lastLine)
@@ -12685,7 +12722,7 @@ Item {
   function openFile(rel, readOnly) {
     if (/\.pdf$/i.test(rel)) { root.openPdf(rel); return }
     if (rel !== "" && (rel !== svc.filePath || root.pdfRel !== "")) { root.remember(); root.middleMoves() }
-    pdfPane.keep()
+    if (pdfPane) pdfPane.keep()
     root.pdfRel = ""
     if (rel === "" || (rel === svc.filePath && svc.ready)) { root.showNote(); return }
     if (root.searchOpen) root.closeSearch("back")
@@ -12917,7 +12954,7 @@ Item {
   // false while a read is under way, so it is asked again a moment later.
   function readDaysRun() {
     if (readDaysProc.running) return false
-    readDaysProc.command = [pdfPane.readPath, "days"]
+    readDaysProc.command = [svc.readBin, "days"]
     readDaysProc.running = true
     return true
   }
@@ -14105,7 +14142,7 @@ Item {
         root.stopListening()
         root.leftLine(root.lastLine)
         root.flush()
-        pdfPane.keep()
+        if (pdfPane) pdfPane.keep()
         root.windowOpen = false
       }
     }
@@ -14231,41 +14268,41 @@ Item {
     // The dashboard. It takes the sheet's place rather than sitting beside
     // it: a list is not prose and does not want the note's measure, so
     // it gets the width the window has. (Dashboard.qml)
-    Dashboard { id: dash; page: root }
+    Loader { id: dashLoader; active: root.dashOpen; sourceComponent: Component { Dashboard { parent: content; page: root } } }
 
     // Settings (Ctrl+, or "settings" at the sidebar's foot): drawn like the keys
     // sheet, in the same column: calendars, the agent, sound. (SettingsSheet.qml)
-    SettingsSheet { id: settingsSheet; page: root }
+    Loader { id: settingsSheetLoader; active: root.settingsOpen; sourceComponent: Component { SettingsSheet { parent: content; page: root } } }
 
     // What the agent knows: Settings' second view, in its place. (NotebookSheet.qml)
-    NotebookSheet { id: notebookSheet; page: root }
+    Loader { id: notebookSheetLoader; active: root.settingsOpen && root.settingsView === "notebook"; sourceComponent: Component { NotebookSheet { parent: content; page: root } } }
 
     // What the agent may do: Settings' third view. (AutonomySheet.qml)
-    AutonomySheet { id: autonomySheet; page: root }
+    Loader { id: autonomySheetLoader; active: root.settingsOpen && root.settingsView === "autonomy"; sourceComponent: Component { AutonomySheet { parent: content; page: root } } }
     // Which model answers: Settings' view of the first run's model question. (ModelSheet.qml)
-    ModelSheet { id: modelSheet; page: root; svc: svc }
+    Loader { id: modelSheetLoader; active: root.settingsOpen && (root.settingsView === "model" || root.modelSheetSeen); onLoaded: root.modelSheetSeen = true; sourceComponent: Component { ModelSheet { parent: content; page: root; svc: root.noteService } } }
     // Where the notes are: the first run's folder question, from Settings.
-    ModelSheet { id: notesSheet; page: root; svc: svc; view: "notes" }
+    Loader { id: notesSheetLoader; active: root.settingsOpen && (root.settingsView === "notes" || root.notesSheetSeen); onLoaded: root.notesSheetSeen = true; sourceComponent: Component { ModelSheet { parent: content; page: root; svc: root.noteService; view: "notes" } } }
     // Who answers when the model cannot (2026-11-30, the settings page).
-    ModelSheet { id: fallbackSheet; page: root; svc: svc; view: "fallback" }
+    Loader { id: fallbackSheetLoader; active: root.settingsOpen && (root.settingsView === "fallback" || root.fallbackSheetSeen); onLoaded: root.fallbackSheetSeen = true; sourceComponent: Component { ModelSheet { parent: content; page: root; svc: root.noteService; view: "fallback" } } }
     // How it feels, once a week: Settings' fourth view. (CheckinSheet.qml)
-    CheckinSheet { id: checkinSheet; page: root }
+    Loader { id: checkinSheetLoader; active: root.settingsOpen && root.settingsView === "checkin"; sourceComponent: Component { CheckinSheet { parent: content; page: root } } }
 
     // What the agent may search: Settings' fourth view. (SearchSheet.qml)
-    SearchSheet { id: searchSheet; page: root }
+    Loader { id: searchSheetLoader; active: root.settingsOpen && root.settingsView === "search"; sourceComponent: Component { SearchSheet { parent: content; page: root } } }
 
     // The themes, off Omarchy: Settings' list of them, each shown as it
     // is reached. (ThemeSheet.qml)
-    ThemeSheet { id: themeSheet; page: root }
+    Loader { id: themeSheetLoader; active: root.settingsOpen && root.settingsView === "theme"; sourceComponent: Component { ThemeSheet { parent: content; page: root } } }
 
     // The keys sheet (Ctrl+/, or "keys" at the sidebar's foot): every key the page
     // answers to, under where it works, each one movable. A list, so it
     // takes the dashboard's shape rather than the note's measure. (KeysSheet.qml)
-    KeysSheet { id: keysSheet; page: root }
+    Loader { id: keysSheetLoader; active: root.keysOpen; sourceComponent: Component { KeysSheet { parent: content; page: root } } }
 
     // The switcher (Ctrl+O): a project by its letters, over whatever the
     // middle shows. (Switcher.qml)
-    Switcher { id: switcherBox; page: root }
+    Loader { id: switcherLoader; active: root.switcherOpen; sourceComponent: Component { Switcher { parent: content; page: root } } }
     // A press outside it lets the switcher go, as outside a menu: on empty
     // chrome too, where nothing takes the keys from its field. The press
     // goes on to what is under it.
@@ -14278,10 +14315,10 @@ Item {
 
     // What's new, and the update: a card over the middle, as the switcher
     // is; a press outside it closes it. (WhatsNewSheet.qml)
-    WhatsNewSheet { id: whatsNewCard; page: root }
+    Loader { id: whatsNewLoader; active: root.whatsNewOpen; sourceComponent: Component { WhatsNewSheet { parent: content; page: root } } }
 
     // A task's card: one window over the darkened page (TaskCard.qml).
-    TaskCard { id: taskCard; page: root }
+    Loader { id: taskCardLoader; active: root.cardOpen; sourceComponent: Component { TaskCard { parent: content; page: root } } }
     MouseArea {
       anchors.fill: parent
       z: 89
@@ -14338,7 +14375,7 @@ Item {
           // (docs/brand/README.md).
           LogoMark {
             id: seal
-            visible: !svc.needsSetup && !setupSheet.visible     // the sheet has its own, over its name
+            visible: !svc.needsSetup && !(setupSheet && setupSheet.visible)     // the sheet has its own, over its name
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: dateText.verticalCenter
             width: Math.round(dateText.implicitHeight * 1.05)
@@ -14724,7 +14761,7 @@ Item {
             // PDF's own mark, not a switch here.
             Item {
               id: pdfPrivate
-              visible: root.pdfShown && !root.exportOpen && !!pdfPane.read && !!pdfPane.read.private
+              visible: root.pdfShown && !root.exportOpen && !!(pdfPane && pdfPane.read && pdfPane.read.private)
               anchors.verticalCenter: parent.verticalCenter
               implicitWidth: pdfPrivateRow.implicitWidth
               implicitHeight: pdfPrivateRow.implicitHeight
@@ -14987,10 +15024,10 @@ Item {
 
         // The first run: no config yet, so where the notes are and which
         // model answers, asked in the note's place (SetupSheet.qml).
-        SetupSheet {
-          id: setupSheet
-          page: root
-          svc: svc
+        Loader {
+          id: setupSheetLoader
+          active: svc.needsSetup || root.setupPending || root.setupHeld
+          z: item ? item.z : 0
           anchors.top: searchBar.bottom
           anchors.topMargin: root.sp(24)
           // Wider than the note's column by its selection bar's reach, so
@@ -15000,30 +15037,57 @@ Item {
           anchors.right: parent.right
           anchors.rightMargin: -root.sp(10)
           anchors.bottom: parent.bottom
-          onDone: root.setupPending = true
+          sourceComponent: Component {
+            SetupSheet {
+              anchors.fill: parent
+              page: root
+              svc: root.noteService
+              onShownChanged: {
+                if (shown) root.setupHeld = true
+                else Qt.callLater(function () { if (!setupSheet || !setupSheet.shown) root.setupHeld = false })
+              }
+              Component.onCompleted: if (shown) root.setupHeld = true
+              onDone: root.setupPending = true
+            }
+          }
         }
 
         // Export as a PDF, in the note's place too (ExportSheet.qml).
-        ExportSheet {
-          id: exportSheet
-          page: root
+        Loader {
+          id: exportSheetLoader
+          active: root.exportOpen
+          z: item ? item.z : 0
           anchors.top: searchBar.bottom
           anchors.topMargin: root.sp(24)
           anchors.left: parent.left
           anchors.right: parent.right
           anchors.bottom: parent.bottom
+          sourceComponent: Component {
+            ExportSheet {
+              anchors.fill: parent
+              page: root
+            }
+          }
         }
 
         // A PDF, in the note's place (PdfPane.qml).
-        PdfPane {
-          id: pdfPane
-          page: root
-          rel: root.pdfRel
+        Loader {
+          id: pdfPaneLoader
+          active: root.pdfShown || root.pdfPaneLoaded
+          onLoaded: root.pdfPaneLoaded = true
+          z: item ? item.z : 0
           anchors.top: searchBar.bottom
           anchors.topMargin: root.sp(24)
           anchors.left: parent.left
           anchors.right: parent.right
           anchors.bottom: parent.bottom
+          sourceComponent: Component {
+            PdfPane {
+              anchors.fill: parent
+              page: root
+              rel: root.pdfRel
+            }
+          }
         }
 
         // One project's part of the day (Focus.js): which, and the way back
@@ -15885,15 +15949,15 @@ Item {
 
     // The sidebar, only while asked for: the calendar, the day's deadlines,
     // the projects, keys and settings at its foot. (Sidebar.qml)
-    Sidebar { id: sidebar; page: root }
+    Loader { id: sidebarLoader; active: root.sidebarOpen || root.sidebarLoaded; onLoaded: root.sidebarLoaded = true; sourceComponent: Component { Sidebar { parent: content; page: root } } }
 
     // The margin: the agent's side of the page, a narrower sheet beside the
     // note. Shows whatever it has to say about the block under the cursor,
     // and the field to talk back. (Margin.qml)
-    Margin { id: margin; page: root }
+    Loader { id: marginLoader; active: root.marginOpen || root.talkOpen || root.marginLoaded; onLoaded: root.marginLoaded = true; sourceComponent: Component { Margin { parent: content; page: root } } }
 
     // The day conversation: the right pane's home. (DayPane.qml)
-    DayPane { id: dayPane; page: root }
+    Loader { id: dayPaneLoader; active: root.dayOpen || root.dayPaneLoaded; onLoaded: root.dayPaneLoaded = true; sourceComponent: Component { DayPane { parent: content; page: root } } }
 
     // One at a time (the window too narrow for the middle's least and the
     // pane's side by side): the side not shown waits in a strip at its own
@@ -16111,10 +16175,10 @@ Item {
           // Over a PDF's pages, the PDF's size; over a box above them (the
           // switcher, the PDF's own find or note), the page's, as everywhere
           // off the pages (the third pass: it sized the PDF under the box).
-          if (root.pdfShown && pdfPane.visible) {
+          if (root.pdfShown && pdfPane && pdfPane.visible) {
             var q = pdfPane.mapFromItem(parent, ev.x, ev.y)
-            var sw = switcherBox.mapFromItem(parent, ev.x, ev.y)
-            var overSwitcher = switcherBox.visible && sw.x >= 0 && sw.y >= 0 && sw.x < switcherBox.width && sw.y < switcherBox.height
+            var sw = switcherBox ? switcherBox.mapFromItem(parent, ev.x, ev.y) : null
+            var overSwitcher = !!(switcherBox && switcherBox.visible && sw.x >= 0 && sw.y >= 0 && sw.x < switcherBox.width && sw.y < switcherBox.height)
             if (!overSwitcher && q.x >= 0 && q.y >= 0 && q.x < pdfPane.width && q.y < pdfPane.height && !pdfPane.overBox(q.x, q.y)) {
               pdfPane.wheel(ev); return
             }
@@ -16134,7 +16198,7 @@ Item {
         acceptedButtons: Qt.BackButton | Qt.ForwardButton
         gesturePolicy: TapHandler.WithinBounds
         onTapped: function (point, button) {
-          if (button === Qt.BackButton && root.pdfShown && pdfPane.jumpBack) { pdfPane.jumpReturn(); return }
+          if (button === Qt.BackButton && root.pdfShown && pdfPane && pdfPane.jumpBack) { pdfPane.jumpReturn(); return }
           root.goBack(button === Qt.BackButton ? -1 : 1)
         }
       }

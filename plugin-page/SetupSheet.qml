@@ -134,7 +134,7 @@ FocusScope {
         setup.detect()
     }
   }
-  Component.onCompleted: if (visible) { setup.detect(); Qt.callLater(keys.forceActiveFocus) }
+  Component.onCompleted: if (visible) { setup.reset(); setup.detect(); Qt.callLater(keys.forceActiveFocus) }
 
   function reset() {
     setup.step = setup.modelOnly ? "agent" : "notes"; setup.pick = 0; setup.notes = null; setup.vault = null
