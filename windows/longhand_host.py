@@ -752,6 +752,11 @@ def main() -> int:
     roots = engine.rootObjects()               # held: let go of, PySide deletes the page with them
     ending = save_at_session_end(app, roots[0]) if resident else None  # noqa: F841  (held: the window Windows asks)
     stopping = quit_on_term(app) if resident and (MACOS or LINUX) else None  # noqa: F841  (held: the socket that lets Python hear it)
+    if MACOS:
+        # The page's graphics given back once it has been hidden a while
+        # (idle_graphics.py: ~64 MB of IOSurface on the Air).
+        import idle_graphics
+        idle_watch = idle_graphics.install(app)  # noqa: F841  (held)
 
     def come_forward() -> None:
         """The page's window to the front, out of the taskbar as it was put

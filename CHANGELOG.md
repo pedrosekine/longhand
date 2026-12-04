@@ -6,6 +6,11 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## Unreleased
 
+- On a Mac, Longhand gives back the memory its page's window drew with
+  (about 40–65 MB) once the page has been put away for two minutes, and
+  makes it again when the page comes back, as quickly as before. A page
+  called back within the two minutes is kept as it was.
+
 - On Omarchy the page opens at once the first time after you log in, too:
   it is made ready in the background a little after the desktop starts,
   instead of on your first open (which took about two seconds). It holds
