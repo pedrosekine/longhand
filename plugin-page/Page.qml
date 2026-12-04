@@ -9672,6 +9672,7 @@ Item {
   function fetchTalk() {
     if (root.talkThread === "") return
     if (threadProc.running) { root.talkFetchAgain = true; return }
+    threadProc.serial = root.talkSerial
     threadProc.command = [svc.runner, "thread"].concat(root.talkId >= 0 ? ["--id", String(root.talkId)] : ["--key", root.talkTask])
     threadProc.running = true
   }
@@ -13894,11 +13895,12 @@ Item {
 
   Process {
     id: threadProc
+    property int serial: 0
     stdout: StdioCollector {
       onStreamFinished: {
         try {
           var d = JSON.parse(text)
-          if (root.talkThread !== "") {
+          if (root.talkThread !== "" && threadProc.serial === root.talkSerial) {
             root.talkData = d
             root.talkThread = d.thread
             if (root.talkId < 0 && d.thread) root.talkTask = d.thread
