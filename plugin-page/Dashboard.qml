@@ -892,6 +892,7 @@ BorderSurface {
         return null
       }
       function revealFocused() {
+        if (!dash || typeof rowItem !== "function") return
         if (dash.mouseLed) { dash.mouseLed = false; return }
         var k = rowItem(page.taskFocus)
         if (!k) return

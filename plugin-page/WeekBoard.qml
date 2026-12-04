@@ -223,14 +223,14 @@ Item {
       page.selected(card, "center", sel)
       if (sel && !dash.mouseLed && hostFlick) {
         var b = board, f = hostFlick, c = card
-        Qt.callLater(function () { if (b && f && c) b.revealIn(f, c) })
+        Qt.callLater(function () { if (b && f && c && typeof b.revealIn === "function") b.revealIn(f, c) })
       }
     }
     // The copy the card shows, and the box it moves, scrolled into view.
     function reveal() {
       if (!hostFlick) return
       var b = board, f = hostFlick, c = card
-      Qt.callLater(function () { if (b && f && c) b.revealIn(f, c) })
+      Qt.callLater(function () { if (b && f && c && typeof b.revealIn === "function") b.revealIn(f, c) })
     }
     onGhostChanged: if (ghost === "lit") reveal()
     onAskSelChanged: if (askSel && !dash.mouseLed) reveal()

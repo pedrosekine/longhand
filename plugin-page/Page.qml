@@ -8327,7 +8327,7 @@ Item {
       if (root.keysOpen) root.toggleKeys()
       if (root.settingsOpen) root.toggleSettings()
       dash.dashKeysRef.forceActiveFocus()
-      Qt.callLater(dash.revealFocused)
+      Qt.callLater(function () { if (dash) dash.revealFocused() })
     } else {
       // What was unfolded for a look is folded again; the words typed and
       // the courses picked stay, for the way back from a line looked at.
