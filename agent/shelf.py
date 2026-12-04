@@ -72,17 +72,29 @@ def slug(words: str) -> str:
 
 
 NUMBER_RE = re.compile(r"(?<![\w.,/:\-–])#?\d+(?![\w/\-–])(?![.:,]\d)")
+QUANTITY_RE = re.compile(
+    r"^\s+(?:words?|pages?|pp\.?|papers?|articles?|sources?|slides?|entries|entry|paragraphs?|lines?|sentences?|"
+    r"items?|tasks?|points?|examples?|refs?|references?|citations?|figures?|tables?|plots?|charts?|"
+    r"minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?|times?|percent|eur|euros?|usd|cm|mm|km|kg|mg|ml|gb|mb)\b",
+    re.I,
+)
 
 
 def series_name(title: str) -> str:
     """What a task's words are without their number, as written, or ""
     when they have none: "Reflective Research Diary 3" → "Reflective
-    Research Diary". Only a number standing alone counts (a date,
-    "ch. 4-5" or "A0" is part of the words), and only one: two numbers
-    name no series. What the card and the agent call the series."""
+    Research Diary". Only a number standing alone counts (a date, a year,
+    a quantity like "500 words", "ch. 4-5" or "A0" is part of the words),
+    and only one: two numbers name no series."""
     words = re.sub(r"\s+", " ", str(title or "")).strip()
-    found = NUMBER_RE.findall(words)
-    if len(found) != 1 or re.search(r"\d\s*[-–/:.]\s*\d", words):
+    matches = list(NUMBER_RE.finditer(words))
+    if len(matches) != 1 or re.search(r"\d\s*[-–/:.]\s*\d", words):
+        return ""
+    m = matches[0]
+    digits = m.group(0).lstrip("#")
+    if len(digits) == 4 and digits.startswith(("19", "20")):
+        return ""
+    if not m.group(0).startswith("#") and QUANTITY_RE.match(words[m.end():]):
         return ""
     stem = re.sub(r"\s[:,.\-–](?=\s|$)", "", NUMBER_RE.sub(" ", words))
     stem = re.sub(r"\s+", " ", stem).strip(" -–:,.#")
@@ -312,7 +324,12 @@ def read(folder: Path, title: str, n: int = 0) -> str:
 
 
 def restore(folder: Path, title: str, n: int, at: str = "") -> dict:
-    """Back to version `n`, as a new version: nothing after it is lost."""
+    """Back to version `n` (or the newest kept, when `n` is 0), as a new version: nothing after it is lost."""
+    if not n:
+        nums = _numbers(folder, title)
+        if not nums:
+            raise Refused(f"“{title}” has no kept version")
+        n = nums[-1]
     text = read(folder, title, n)
     at = at or dt.datetime.now().isoformat(timespec="seconds")
     _adopt(folder, title, at)
@@ -374,16 +391,95 @@ def locate(agent_dir: Path, vault: Path, rel: str) -> tuple[Path, str]:
     return p.parent, p.name[:-3]
 
 
+# ------------------------------------------------------------------- links
+#
+# What the agent linked to a task in its card (2026-12-03, the student: "the
+# agent can act inside the card without my permission"): a paper, a note, a
+# web address, kept on the shelf beside its documents (`links.json`), never
+# written into a note. The student's own links stay the lines under the
+# task; these are the agent's, shown with them in the card and taken off
+# there. A link is a pointer: going is forgetting it, nothing else.
+
+LINKS = "links.json"
+LINKS_MAX = 40              # on one shelf: the oldest go first past it
+
+
+def links(folder: Path | None, scope: str) -> list[dict]:
+    """The links on a shelf, oldest first: to (a path in the vault, or a
+    web address), at, why, scope, and the shelf's folder."""
+    if folder is None:
+        return []
+    try:
+        got = json.loads(_read(folder / LINKS) or "[]")
+    except json.JSONDecodeError:
+        return []
+    return [{"to": str(x["to"]), "at": str(x.get("at") or ""), "why": str(x.get("why") or ""), "scope": scope}
+            for x in (got if isinstance(got, list) else []) if isinstance(x, dict) and str(x.get("to") or "").strip()]
+
+
+def link(folder: Path, to: str, why: str = "", at: str = "") -> bool:
+    """`to` onto the shelf; False when it was there already."""
+    to = str(to or "").strip()
+    if not to:
+        raise Refused("a link to nothing")
+    have = [{k: x[k] for k in ("to", "at", "why")} for x in links(folder, "")]
+    if any(x["to"].lower() == to.lower() for x in have):
+        return False
+    have.append({"to": to, "at": at or dt.datetime.now().isoformat(timespec="seconds"), "why": str(why or "")[:WHY_MAX]})
+    _write(folder / LINKS, json.dumps(have[-LINKS_MAX:], indent=1, ensure_ascii=False) + "\n")
+    return True
+
+
+def unlink(folder: Path, to: str) -> bool:
+    """`to` off the shelf; False when it was not on it."""
+    have = [{k: x[k] for k in ("to", "at", "why")} for x in links(folder, "")]
+    left = [x for x in have if x["to"].lower() != str(to or "").strip().lower()]
+    if len(left) == len(have):
+        return False
+    _write(folder / LINKS, json.dumps(left, indent=1, ensure_ascii=False) + "\n")
+    return True
+
+
+def locate_shelf(agent_dir: Path, vault: Path, rel: str) -> Path:
+    """A shelf's folder named by its path in the vault (the card's word for
+    where a link is kept): nothing else in the vault is reached this way."""
+    p = (Path(vault) / str(rel or "")).resolve()
+    if p.parent != root(agent_dir).resolve() or not re.fullmatch(r"[ts]-[\w-]+", p.name):
+        raise Refused(f"{rel} is not a task's shelf")
+    return p
+
+
 # ------------------------------------------------------------- the payload
 
 SHOWN_EACH = 6000           # characters of one document shown to the agent whole
 SHOWN_ALL = 14000           # …and of all of them together
 
 
-def payload_lines(task_docs: list[dict], series_docs: list[dict], vault: Path, series_name: str) -> list[str]:
+def link_lines(have: list[dict]) -> list[str]:
+    """What the agent is told of a card's links: how to add one, and those
+    it added already."""
+    out = ["# This task's card: its links", "",
+           "Here you may also link a paper, a note or a web address to the task, without asking: when the student "
+           "asks you to attach, annex or link one, or plainly wants it kept with the task. A link is kept in the card "
+           "(never written into a note), and the student can take it off there. Add to your JSON: `\"links\": "
+           "[{\"to\": \"…\", \"scope\": \"task\" | \"series\"}]`, where `to` is the file's path in the vault as "
+           "`search` and `read` give it, or its file's name when only one file has it, or the name of a document you "
+           "file in this same answer (`file`), or a web address. Link it in the answer that is asked, never \"later\": "
+           "local code checks it there and then, and the next message says whether it was linked.", ""]
+    if not have:
+        return out + ["No link yet.", ""]
+    return out + [f"- {x['to']}" + (" (every task of the series)" if x["scope"] == "series" else "") for x in have] + [""]
+
+
+def payload_lines(task_docs: list[dict], series_docs: list[dict], vault: Path, series_name: str,
+                  have_links: list[dict] | None = None) -> list[str]:
     """What the agent is told of a card's shelf: each document's name, its
     version, and its words (the short ones whole, so it can change them),
-    and how to make or change one."""
+    and how to make or change one; then its links."""
+    return _doc_lines(task_docs, series_docs, vault, series_name) + link_lines(have_links or [])
+
+
+def _doc_lines(task_docs: list[dict], series_docs: list[dict], vault: Path, series_name: str) -> list[str]:
     out = ["# This task's card: its documents", "",
            "This chat is the task's card, your place to work for the student on this task. Here, and only here, you may "
            "make documents: a template, a checklist, a draft, a summary of what the notes and papers say. They are kept "

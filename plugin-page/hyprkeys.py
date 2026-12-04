@@ -59,8 +59,8 @@ import time
 # 2026-11-25, which Windows 11 keeps for its clock, for U ("due"), beside
 # the timer's O and P.
 ACTIONS = [
-    ("page", "Page (today's note)", "omarchy-shell shell toggle longhand.page '{}'", "SUPER + ALT + equal"),
-    ("alongside", "Page alongside", "omarchy-shell shell summon longhand.page '{\"shape\":\"alongside\"}'", "SUPER + ALT + backslash"),
+    ("page", "Page (today's note)", "longhand-window toggle '{}'", "SUPER + ALT + equal"),
+    ("alongside", "Page alongside", "longhand-window summon '{\"shape\":\"alongside\"}'", "SUPER + ALT + backslash"),
     ("deadlines", "Deadlines popup", "omarchy-shell longhand.deadline toggle", "SUPER + ALT + U"),
     ("pomoPopup", "Pomo popup", "omarchy-shell longhand.pomo toggle", "SUPER + ALT + O"),
     ("pomoToggle", "Pomo toggle", "pomo toggle", "SUPER + ALT + P"),
@@ -74,8 +74,8 @@ BY_DOES = {a[1]: a for a in ACTIONS}
 # The ids were student.* before the rename to Longhand, so a line from then
 # is still the student's own line for the action.
 PATTERNS = {
-    "page": r"toggle\s+(?:longhand|student)\.page",
-    "alongside": r"summon\s+(?:longhand|student)\.page.*alongside",
+    "page": r"(?:toggle\s+(?:longhand|student)\.page|longhand-window\s+toggle)",
+    "alongside": r"(?:summon\s+(?:longhand|student)\.page.*alongside|longhand-window\s+summon.*alongside)",
     "deadlines": r"(?:longhand|student)\.deadline\s+toggle",
     "pomoPopup": r"(?:longhand|student)\.pomo\s+toggle",
     "pomoToggle": r"[\"']pomo\s+toggle[\"']",

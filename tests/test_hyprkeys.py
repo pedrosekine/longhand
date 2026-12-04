@@ -201,7 +201,7 @@ h.close()
 
 h = Hypr(OLD_BINDINGS)
 (h.dir / "student.lua").write_text(OLD_OURS)
-(h.dir / "break").write_text("longhand.page")
+(h.dir / "break").write_text("longhand-window")
 st = h.run("state")
 check("refused" in st.get("error", "") and h.file("student.lua") == OLD_OURS and h.file("longhand.lua") is None
       and h.file("bindings.lua") == OLD_BINDINGS, "a move Hyprland refuses is put back, both files as they were")

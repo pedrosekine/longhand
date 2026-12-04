@@ -171,6 +171,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Take its due date off | `Shift+D` | in a task's card |
 | Write a line under the task, in its note | `n` | in a task's card |
 | Link a note or a paper under the task, picked by its name | `l` | in a task's card |
+| Take a link the agent added (◇) off the card | `Del` · `Backspace` | in a task's card |
 | The version before | `←` · `h` | in a document of a task's card |
 | The version after | `→` · `l` | in a document of a task's card |
 | Back to the version shown, as a new version (nothing after it is lost) | `r` | in a document of a task's card |
@@ -270,7 +271,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Open it in its own application | `o` | in a PDF |
 | Dark pages: the paper in the theme's colours (again: as printed); kept for this paper | `i` | in a PDF |
 | A scan: read its words (OCR), into a copy that takes its place; the scan is not written | `r` | in a PDF |
-| Highlight the words selected; on a mark clicked, make it a highlight | `m` | in a PDF |
+| Highlight the words selected; on a mark clicked, make it a highlight | `f` · `m` | in a PDF |
 | Mark the words selected as a question; on a mark clicked, make it one | `q` | in a PDF |
 | A note under the mark clicked, else the last one made | `n` | in a PDF |
 | Remove the mark clicked, and its note | `x` · `Del` · `Backspace` | in a PDF |

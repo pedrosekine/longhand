@@ -88,7 +88,7 @@ BorderSurface {
   // over the darkened page. What the card says itself (the task, its
   // facts, the lines under it) is not said again here.
   readonly property bool inCard: page.cardOpen
-  readonly property rect cardRect: page.taskCardItem.chatRect
+  readonly property rect cardRect: page.taskCardItem ? page.taskCardItem.chatRect : Qt.rect(0, 0, 0, 0)
   visible: talk || (page.marginWidth > 0 && page.problem === "" && page.marginOpen && !page.wideOpen)
   z: inCard ? 97 : 0
   // A document read in the card takes the conversation's place for a while.
@@ -679,7 +679,7 @@ BorderSurface {
         textFormat: Text.PlainText
         wrapMode: Text.WordWrap
         text: !page.talkItem ? "Think it through with the agent below — it knows your notes, this course's documents and "
-          + "what the planner said about it. The chat stays with the task."
+          + "what the planner said about it. Here it can also draft versioned documents and link papers onto the card; the chat stays with the task."
           : (page.talkItem.kind === "question"
           ? "Answer in your words below, or ask back. " : "Ask the planner about it below — why this, or what you would rather. ")
           + "If you two agree, that settles it."
@@ -1032,7 +1032,7 @@ BorderSurface {
     // margin said none).
     Text {
       id: foot
-      visible: chatField.visible && !chatField.readOnly && !page.marginReplying
+      visible: !margin.inCard && chatField.visible && !chatField.readOnly && !page.marginReplying
       anchors.left: parent.left
       anchors.right: parent.right
       anchors.bottom: parent.bottom
@@ -1047,7 +1047,7 @@ BorderSurface {
         ? [[page.marginReplies.length + (page.marginReplies.length === 1 ? " reply" : " replies"), ""],
            [page.keyName("chatSend") + " sends", "chatSend"], [page.keyName("chatAnswer") + " more", "chatAnswer"], [page.keyName("keys") + " keys", "keys"]]
         : [chip, [page.keyName("chatSend") + " sends", "chatSend"], page.marginCanPoint ? ["@ attach", "mention"] : null,
-           [page.keyName("chatAnswer") + " reply", "chatAnswer"], [page.keyName("marginBack") + (margin.talk ? " the list" : " back"), "marginBack"],
+           [page.keyName("chatAnswer") + " reply", "chatAnswer"], [page.keyName("marginBack") + (margin.inCard ? " leave" : margin.talk ? " the list" : " back"), "marginBack"],
            margin.inCard ? [page.keyName("cardFields") + " its fields", "cardFields"] : null,
            [page.keyName("keys") + " keys", "keys"]])
       color: page.faint

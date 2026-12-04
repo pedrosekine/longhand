@@ -326,20 +326,55 @@ def previous_release(root: pathlib.Path = ROOT) -> str:
     return release_tag(root.with_name(root.name + ".old"))
 
 
+def sections_since(text: str, prev: str, current: str) -> str:
+    """Every changelog section past `prev` up to `current`, newest first.
+    One version returns its notes as-is; several carry `### vX.Y.Z` headings."""
+    cur_t = parse(current)
+    prev_t = parse(prev) if prev else None
+    if not cur_t or not prev_t or prev_t >= cur_t:
+        return section(text, current)
+    blocks: list[tuple[str, str]] = []
+    cur_tag = ""
+    buf: list[str] = []
+    for line in text.splitlines():
+        m = re.match(r"^##\s+([^\s—–-]+)", line)
+        if m:
+            if cur_tag:
+                blocks.append((cur_tag, "\n".join(buf).strip()))
+            cur_tag = m.group(1).strip()
+            buf = []
+        elif cur_tag:
+            buf.append(line)
+    if cur_tag:
+        blocks.append((cur_tag, "\n".join(buf).strip()))
+    picked = []
+    for tag, body in blocks:
+        pt = parse(tag)
+        if pt and prev_t < pt <= cur_t and body:
+            picked.append((f"v{tag.lstrip('vV')}", body))
+    if not picked:
+        return section(text, current)
+    if len(picked) == 1:
+        return picked[0][1]
+    return "\n\n".join(f"### {tag}\n\n{body}" for tag, body in picked)
+
+
 def whats_new(st: dict, mine: dict, root: pathlib.Path = ROOT) -> dict | None:
-    """What's new in this version, when it has not been shown yet: the
-    module's docstring has the rule."""
+    """What's new in this version (and any versions skipped since the one
+    seen before), when it has not been shown yet: the module's docstring has
+    the rule."""
     version = mine.get("base") or ""
     if not version:
         return None
     seen = str(st.get("seen") or "")
     if seen == version:
         return None
-    if not seen:
+    before = seen
+    if not before:
         before = previous_release(root)
         if not before or base(before) == version:
             return None
-    notes = section(changelog(root), version)
+    notes = sections_since(changelog(root), before, version)
     return {"version": version, "notes": notes} if notes else None
 
 

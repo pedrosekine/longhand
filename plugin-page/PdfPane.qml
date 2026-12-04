@@ -425,7 +425,15 @@ Item {
   property int selectionRev: 0
 
   visible: rel !== ""
-  onRelChanged: {
+  property bool readyForRel: false
+  Component.onCompleted: {
+    try { var o = JSON.parse(placesFile.text()); if (o && typeof o === "object") pane.places = o } catch (e) {}
+    try { var d = JSON.parse(darkFile.text()); if (d && typeof d === "object") pane.darkPapers = d } catch (e) {}
+    pane.readyForRel = true
+    if (pane.rel !== "") pane.relLoaded()
+  }
+  onRelChanged: if (pane.readyForRel) pane.relLoaded()
+  function relLoaded() {
     pane.zoom = 1; pane.finding = false; findField.text = ""; pane.clearFind()
     pane.settled = false; pane.resumed = null; pane.fitBase = 0
     pane.read = ({ marks: [], unplaced: 0, text: true, note: "", tags: [] })
@@ -649,6 +657,7 @@ Item {
   FileView {
     id: placesFile
     path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/longhand/pdfs.json"
+    blockLoading: true
     atomicWrites: true
     printErrors: false
     // Read again when written elsewhere: `longhand-read` moves a paper's
@@ -1003,6 +1012,7 @@ Item {
   FileView {
     id: darkFile
     path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/longhand/pdf-dark.json"
+    blockLoading: true
     atomicWrites: true
     printErrors: false
     onLoaded: { try { var o = JSON.parse(text()); if (o && typeof o === "object") pane.darkPapers = o } catch (e) {} }

@@ -2366,5 +2366,12 @@ after")
       compare(ed.rows[2].kind, "code")
       verify(ed.rowItem(2).field.textFormat === TextEdit.PlainText, "drawn as code now")
     }
+
+    // Retyping a numbered item to a heading resets numbering after the heading.
+    function test_retype_numbered_to_heading_breaks_list() {
+      start("1. first\n2. second\n3. third", "1. first\n".length + 3)
+      type("## ")
+      compare(ed.text, "1. first\n## second\n3. third", "numbering does not continue across a heading")
+    }
   }
 }

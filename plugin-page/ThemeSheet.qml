@@ -138,22 +138,32 @@ BorderSurface {
 
               // The row: the name, what it is (in use, yours, one mode only),
               // and the theme's heading, link and tick colours as three marks.
-              Text {
-                id: themeName
+              Item {
                 anchors.left: parent.left
                 anchors.right: themeDots.left
                 anchors.rightMargin: page.sp(8)
                 anchors.verticalCenter: parent.verticalCenter
-                textFormat: Text.PlainText
-                elide: Text.ElideRight
-                text: themeRow.modelData.name
-                color: page.foreground
-                font.family: page.fontFamily
-                font.styleName: page.fontStyle
-                font.pixelSize: page.fs(Style.font.body)
+                height: themeName.implicitHeight
+                clip: true
                 Text {
-                  x: Math.min(parent.implicitWidth, parent.width) + page.sp(6)
-                  anchors.baseline: parent.baseline
+                  id: themeName
+                  anchors.left: parent.left
+                  width: Math.min(implicitWidth, Math.max(page.sp(40), parent.width - (themeBadge.text !== "" ? Math.min(themeBadge.implicitWidth, Math.round(parent.width * 0.45)) + page.sp(6) : 0)))
+                  textFormat: Text.PlainText
+                  elide: Text.ElideRight
+                  text: themeRow.modelData.name
+                  color: page.foreground
+                  font.family: page.fontFamily
+                  font.styleName: page.fontStyle
+                  font.pixelSize: page.fs(Style.font.body)
+                }
+                Text {
+                  id: themeBadge
+                  anchors.left: themeName.right
+                  anchors.leftMargin: page.sp(6)
+                  anchors.right: parent.right
+                  anchors.baseline: themeName.baseline
+                  elide: Text.ElideRight
                   textFormat: Text.PlainText
                   text: [themeRow.kept ? "in use" : "", themeRow.modelData.own ? "yours" : "",
                          themeRow.modelData.light && themeRow.modelData.dark ? "" : themeRow.modelData.dark ? "dark only" : "light only"]
@@ -272,7 +282,7 @@ BorderSurface {
           spacing: page.sp(6)
 
           Text {
-            width: parent.width
+            width: Math.max(page.sp(80), parent.width - Math.max(0, modeChips.width - page.sp(12)))
             textFormat: Text.PlainText
             elide: Text.ElideRight
             text: "Morning pages"

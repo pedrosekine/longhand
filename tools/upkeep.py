@@ -107,7 +107,7 @@ def hosted() -> bool:
     return WINDOWS or MACOS or linux_host()
 
 # What tools/install links into ~/.local/bin on Omarchy, by name.
-COMMANDS = ("pomo", "longhand-agent", "longhand-check", "longhand-read", "longhand-doctor", "longhand")
+COMMANDS = ("pomo", "longhand-agent", "longhand-check", "longhand-read", "longhand-doctor", "longhand", "longhand-window")
 PLUGINS = ("longhand.page", "longhand.pomo", "longhand.deadline")
 # What `longhand-agent install` writes into opencode's agent folder (cmd_install).
 AGENT_DEFINITIONS = ("longhand.md", "longhand-plan.md", "longhand-judge.md", "longhand-day.md")
@@ -130,6 +130,19 @@ def data_home() -> pathlib.Path:
 
 
 # ------------------------------------------------------------ update
+
+
+def reload_window() -> None:
+    """The page's window runs in a process of its own on Omarchy
+    (linux/omarchy-window), which, unlike the shell, does not pick up the
+    page's files changing: started again on them, its window opened again
+    if it was open."""
+    window = pathlib.Path.home() / ".local" / "bin" / "longhand-window"
+    if window.exists():
+        try:
+            subprocess.run([str(window), "restart"], capture_output=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
 
 
 def git(*args: str) -> subprocess.CompletedProcess:
@@ -358,6 +371,7 @@ def update_release(say, out, ended=None) -> int:
         say(f"Longhand updated: {old} → {new} (the copy before it: "
             f"{'~' + before[len(home):] if not WINDOWS and before.startswith(home + os.sep) else before})")
         if not hosted() and code == 0:
+            reload_window()
             say("the page reloads by itself: Omarchy's shell picks up the plugins changed in its folder (nothing restarted)")
     elif code == 0:
         say(f"Longhand is already the newest ({new})")
@@ -405,6 +419,7 @@ def update(out=None, ended=None) -> int:
         count = git("rev-list", "--count", f"{old}..{new}").stdout.strip() or "?"
         say(f"Longhand updated: {old} → {new} ({count} commit{'' if count == '1' else 's'})")
         if not hosted() and code == 0:
+            reload_window()
             say("the page reloads by itself: Omarchy's shell picks up the plugins changed in its folder (nothing restarted)")
     if ended:
         ended(code, old, new)
@@ -804,7 +819,13 @@ def uninstall(yes: bool = False, out=None) -> int:
     elif done:
         say(done)
 
-    # 2. The plugins: out of shell.json, then their folders.
+    # 2. The page's window, in its own process (linux/omarchy-window): saved
+    # and stopped before the page it runs is taken away.
+    window = pathlib.Path.home() / ".local" / "bin" / "longhand-window"
+    if window.exists():
+        subprocess.run([str(window), "quit"], capture_output=True, timeout=30)
+
+    # The plugins: out of shell.json, then their folders.
     unregister_plugins(xdg_cfg, say)
     for pid in PLUGINS:
         folder = xdg_cfg / "omarchy" / "plugins" / pid

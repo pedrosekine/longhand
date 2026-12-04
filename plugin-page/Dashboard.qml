@@ -58,6 +58,7 @@ BorderSurface {
   // kept (U, or its pane icon; 2026-12-02).
   readonly property bool paneBeside: (page.talkOpen && !page.cardOpen) || page.dayBesideDash
   readonly property bool boardRail: paneBeside ? page.railBeside : !page.railFolded
+  onBoardRailChanged: if (page.dashOrder === "board") Qt.callLater(page.settleBoardFocus)
   // The head, the strip and the rows share one left edge: the list's, or
   // the board's when it is shown.
   readonly property int headX: page.dashOrder === "board" ? weekBoard.x : dashFlick.x + dashColumn.x
@@ -115,6 +116,17 @@ BorderSurface {
   }
   // PgUp / PgDn: a view's worth of rows at a time, onto a row that acts.
   function pageStep(d) {
+    if (page.dashOrder === "board") {
+      var cols = page.weekColumns()
+      for (var c = 0; c < cols.length; c++) {
+        var at = cols[c].indexOf(page.taskFocus)
+        if (at >= 0) {
+          page.taskFocus = cols[c][Math.max(0, Math.min(cols[c].length - 1, at + d * 5))]
+          return
+        }
+      }
+      return
+    }
     var from = dashFlick.rowItem(page.taskFocus)
     if (!from) { page.moveTaskFocus(d); return }
     var goal = from.y + d * Math.max(page.sp(40), dashFlick.height - page.sp(40))
@@ -392,8 +404,18 @@ BorderSurface {
         act: "sidebar"
         x: page.dashOrder === "board" ? 0 : page.sp(10)
         anchors.verticalCenter: parent.verticalCenter
-        tip: page.tips([[page.sidebarOpen ? "Close the sidebar" : "The sidebar: calendar, projects, keys and settings", "sidebar"]])
-        onClicked: { dashKeys.forceActiveFocus(); page.dateClicked() }
+        tip: page.tips([[page.sidebarOpen ? "Close the sidebar" : "The sidebar: calendar, projects, keys and settings", "sidebar"],
+                        ["Go there; in it, Time ↔ Files", "pane1"]])
+        onClicked: { dashKeys.forceActiveFocus(); page.sideDoorClicked() }
+      }
+      KeyBadge {
+        host: page
+        act: "sidebar"
+        words: "sidebar"
+        place: !page.noteService.needsSetup
+        anchors.top: sideDoor.bottom
+        anchors.topMargin: page.sp(6)
+        anchors.left: sideDoor.left
       }
       PaneIcon {
         id: agentDoor
@@ -406,6 +428,15 @@ BorderSurface {
         tip: page.tips([[page.rightView !== "" ? "Close the agent's pane" : "The agent's pane: the day's chat", "day"],
                         ["Go there; in it, the day's chat ↔ this one", "pane3"]])
         onClicked: { page.used("agent-door"); page.toggleRight() }
+      }
+      KeyBadge {
+        host: page
+        act: "day"
+        words: "agent"
+        place: !page.noteService.needsSetup
+        anchors.top: agentDoor.bottom
+        anchors.topMargin: page.sp(6)
+        anchors.right: agentDoor.right
       }
       Text {
         id: dashName
@@ -451,8 +482,17 @@ BorderSurface {
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
           onClicked: page.sealClicked()
-          Tip { host: page; act: "pane2"; shown: parent.containsMouse; text: page.tip("Back to the note", "pane2") }
+          Tip { host: page; act: "pane2"; shown: parent.containsMouse; text: page.tip(page.pdfShown ? "Back to the paper" : page.exportOpen ? "Back to the export" : "Back to the note", "pane2") }
         }
+      }
+      KeyBadge {
+        host: page
+        act: "pane2"
+        words: page.pdfShown ? "paper" : "note"
+        place: !page.noteService.needsSetup
+        anchors.top: dashSeal.bottom
+        anchors.topMargin: page.sp(6)
+        anchors.horizontalCenter: dashSeal.horizontalCenter
       }
       Connections {
         target: page
@@ -726,6 +766,7 @@ BorderSurface {
         clip: true
         Flickable {
           id: unfoldFlick
+          acceptedButtons: Qt.NoButton
           anchors.fill: parent
           anchors.topMargin: page.sp(6)
           anchors.bottomMargin: page.sp(6)
@@ -734,6 +775,7 @@ BorderSurface {
           boundsBehavior: Flickable.StopAtBounds
           interactive: contentHeight > height
           QC.ScrollBar.vertical: ScrollMark { id: unfoldBar; page: dash.page }
+          TouchScroll { flickable: unfoldFlick }
         Column {
           id: unfoldCol
           width: parent.width - unfoldBar.lane   // clear of the scroll bar (2026-12-02)
@@ -850,6 +892,7 @@ BorderSurface {
         return null
       }
       function revealFocused() {
+        if (!dash || typeof rowItem !== "function") return
         if (dash.mouseLed) { dash.mouseLed = false; return }
         var k = rowItem(page.taskFocus)
         if (!k) return

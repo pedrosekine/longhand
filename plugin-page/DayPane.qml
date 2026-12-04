@@ -167,6 +167,7 @@ BorderSurface {
   MouseArea { anchors.fill: parent; onClicked: page.dayKeysItem().forceActiveFocus() }
   // Opened again: at its foot, wherever it was left.
   onVisibleChanged: if (visible) Qt.callLater(dayPane.atRest)
+  Component.onCompleted: if (visible) Qt.callLater(dayPane.atRest)
 
   // Its edge, dragged (PaneEdge.qml).
   PaneEdge { page: dayPane.page }
@@ -352,7 +353,7 @@ BorderSurface {
       Connections {
         target: page.pdfItem
         function onPickedChanged() {
-          var id = page.pdfItem.picked, rows = page.paper.rows
+          var id = page.pdfItem ? page.pdfItem.picked : "", rows = page.paper.rows
           for (var i = 0; id !== "" && i < rows.length; i++)
             if (rows[i].id === id) { paperListView.positionViewAtIndex(i, ListView.Contain); return }
         }
@@ -364,7 +365,7 @@ BorderSurface {
         readonly property bool hot: index === page.paper.at && paperKeys.activeFocus
         // Picked in the PDF, the keys there: lit still, so the row and the
         // mark being changed are seen as one.
-        readonly property bool shown: page.pdfItem.picked === modelData.id
+        readonly property bool shown: !!(page.pdfItem && page.pdfItem.picked === modelData.id)
         readonly property bool kept: page.paper.kept.indexOf(modelData.id) >= 0
         readonly property string state_: page.paper.markState(modelData)
         // Its "chat": on the lit row, and on the one under the hand.
@@ -1102,6 +1103,7 @@ BorderSurface {
       page: dayPane.page
       width: dayBox.width
       refs: page.paper.room ? page.paper.marks.map(function (id) { return { kind: "mark", head: page.paper.head(id) } }) : []
+      marked: page.chipMarked === "day" && page.dayChipsShown.length === 0 ? refs.length - 1 : -1
       onDrop: function (i) {
         page.paper.marks = page.paper.marks.filter(function (_, k) { return k !== i })
         dayField.forceActiveFocus()
@@ -1181,7 +1183,8 @@ BorderSurface {
     // key is said until it has been used three times, then left to the
     // keys sheet, which is always named (page.footKeys, docs/hints.md G).
     // A chip at the cursor gets its Backspace while it can be used.
-    readonly property bool chipAtHand: page.dayChipsShown.length > 0 && dayField.cursorPosition === 0 && !dayField.readOnly
+    readonly property bool chipAtHand: (page.dayChipsShown.length > 0 || (page.paper.room && page.paper.marks.length > 0))
+      && dayField.cursorPosition === 0 && !dayField.readOnly
     Text {
       id: dayFoot
       width: parent.width
@@ -1193,7 +1196,7 @@ BorderSurface {
       text: page.footKeys(page.dayReplying ? [[page.keyName("chatSend") + " attaches reply", "chatSend"], [page.keyName("marginBack") + " cancels", "marginBack"], [page.keyName("keys") + " keys", "keys"]]
         : page.dayReplies.length > 0 ? [[page.dayReplies.length + (page.dayReplies.length === 1 ? " reply" : " replies"), ""],
             [page.keyName("chatSend") + " sends", "chatSend"], [page.keyName("chatAnswer") + " more", "chatAnswer"], [page.keyName("keys") + " keys", "keys"]]
-        : page.paper.room ? [chip, [page.keyName("chatSend") + " sends", "chatSend"], ["^ mark", "paperMark"], ["@ paper", "mention"], flip,
+        : page.paper.room ? [chip, [page.keyName("chatSend") + " sends", "chatSend"], page.dayCardTask ? [page.keyName("dayToCard") + " its card", "dayToCard"] : null, ["^ mark", "paperMark"], ["@ attach", "mention"], flip,
             [page.keyName("marginBack") + " marks", "marginBack"], [page.keyName("keys") + " keys", "keys"]]
         : [chip, [page.keyName("chatSend") + " sends", "chatSend"], page.dayCardTask ? [page.keyName("dayToCard") + " its card", "dayToCard"] : null,
             ["@ attach", "mention"], [page.keyName("chatAnswer") + " reply", "chatAnswer"], flip,

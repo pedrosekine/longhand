@@ -223,14 +223,14 @@ Item {
       page.selected(card, "center", sel)
       if (sel && !dash.mouseLed && hostFlick) {
         var b = board, f = hostFlick, c = card
-        Qt.callLater(function () { if (b && f && c) b.revealIn(f, c) })
+        Qt.callLater(function () { if (b && f && c && typeof b.revealIn === "function") b.revealIn(f, c) })
       }
     }
     // The copy the card shows, and the box it moves, scrolled into view.
     function reveal() {
       if (!hostFlick) return
       var b = board, f = hostFlick, c = card
-      Qt.callLater(function () { if (b && f && c) b.revealIn(f, c) })
+      Qt.callLater(function () { if (b && f && c && typeof b.revealIn === "function") b.revealIn(f, c) })
     }
     onGhostChanged: if (ghost === "lit") reveal()
     onAskSelChanged: if (askSel && !dash.mouseLed) reveal()
@@ -483,8 +483,13 @@ Item {
             id: askArea
             anchors.fill: parent
             hoverEnabled: true
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
             cursorShape: Qt.PointingHandCursor
-            onClicked: { dash.dashKeysRef.forceActiveFocus(); dash.pointAt(ask.modelData.i) }
+            onClicked: function (mouse) {
+              dash.dashKeysRef.forceActiveFocus()
+              dash.pointAt(ask.modelData.i)
+              if (mouse.button === Qt.RightButton) page.dashMenu(ask.modelData.i, ask, mouse.x, mouse.y)
+            }
           }
           Column {
             id: askCol
@@ -494,7 +499,8 @@ Item {
             spacing: page.sp(2)
             Text {
               width: parent.width
-              text: "◇ " + board.title(ask.modelData.row) + (ask.askKind === "proposal" ? "?" : "")
+              readonly property string askTitle: board.title(ask.modelData.row)
+              text: "◇ " + askTitle + (ask.askKind === "proposal" && !/\?$/.test(askTitle) ? "?" : "")
               textFormat: Text.PlainText
               wrapMode: Text.WordWrap
               maximumLineCount: ask.open ? 4 : 1

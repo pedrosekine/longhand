@@ -4336,6 +4336,23 @@ def checks() -> int:
         check(p.wait(lambda: not held()["picking"] and held()["marginShown"] and card()["keys"]), "…and the conversation is back, the keys on the card")
         check(p.wait(lambda: "link: example.org" in held()["rows"] and held()["rows"][0] == "# Links", 8),
               f"…and the card lists it under Links ({held()['rows']})")
+        # A paper picked by a few letters of its name (2026-12-03: Enter on
+        # a picked name threw, the row's path read as `file`, not `rel`).
+        sys.path.insert(0, str(ROOT / "tests"))
+        from test_documents import pdf as make_pdf
+        jones = p.vault / "projects" / "respro" / "docs" / "Jones 2021 The Rise of Research Teams.pdf"
+        jones.parent.mkdir(parents=True, exist_ok=True)
+        make_pdf(jones, "Teams in economics.")
+        check(p.call("cardKey", 0x4c, 0) == "true" and p.wait(lambda: held()["picking"]), "L again, for a paper")
+        p.call("cardFieldText", "jones teams")
+        check(p.wait(lambda: held()["matches"][:1] == ["Jones 2021 The Rise of Research Teams"], 8),
+              f"…a few letters of its name find the paper ({held()['matches']})")
+        p.call("cardType", "jones teams")
+        check(p.wait(lambda: under_it()[-1:] == ["  - [[Jones 2021 The Rise of Research Teams.pdf]]"]),
+              f"…Enter writes it under the task as a link to the PDF ({under_it()[-1:]})")
+        check(p.wait(lambda: not held()["picking"] and any(r.startswith("link: ") and "Jones 2021" in r for r in held()["rows"]), 8),
+              f"…and the card lists it under Links ({held()['rows']})")
+        jones.unlink()                                 # the papers the checks after this count are their own
         # The documents the agent made for it (agent/shelf.py): listed, read
         # in the card, each version, and back to one.
         sys.path.insert(0, str(ROOT / "agent"))
@@ -4348,8 +4365,28 @@ def checks() -> int:
         p.call("cardType", "a third line")
         check(p.wait(lambda: "doc: Checklist" in held()["rows"] and "# Documents" in held()["rows"], 8),
               f"a document made for the task is on its card ({held()['rows']})")
-        at = held()["fields"] + [r for r in held()["rows"] if not r.startswith("# ")].index("doc: Checklist")
-        for _ in range(at - card()["field"]):
+        # A link the agent added in the card (2026-12-03): on its shelf, not
+        # in the note; listed under Links with the student's own, and Del
+        # takes it off. A link of the student's own is not taken that way.
+        shelflib.link(folder, "https://agent.example.net/guide", "find me a guide", "2026-12-03T10:00:00")
+        p.call("cardKey", 0x4e, 0)
+        p.call("cardType", "a line before the agent's link")
+        check(p.wait(lambda: "link: agent.example.net" in held()["rows"], 8) and "agent.example.net" not in "\n".join(p.lines()),
+              f"a link the agent added is on the card, under Links, and not in the note ({held()['rows']})")
+        plain_rows = lambda: [r for r in held()["rows"] if not r.startswith("# ")]  # noqa: E731
+        own = held()["fields"] + plain_rows().index("link: example.org")
+        for _ in range((own - card()["field"]) % (held()["fields"] + len(plain_rows()))):
+            p.call("cardKey", CARD_DOWN, 0)
+        check(card()["field"] == own and p.call("cardKey", 0x01000007, 0) == "true" and "link: example.org" in held()["rows"],
+              "Del on the student's own link leaves it: it is the note's")
+        mine = held()["fields"] + plain_rows().index("link: agent.example.net")
+        for _ in range((mine - card()["field"]) % (held()["fields"] + len(plain_rows()))):
+            p.call("cardKey", CARD_DOWN, 0)
+        check(card()["field"] == mine and p.call("cardKey", 0x01000007, 0) == "true"
+              and p.wait(lambda: "link: agent.example.net" not in held()["rows"], 8) and shelflib.links(folder, "task") == [],
+              f"Del on the agent's link takes it off the card and its shelf ({held()['rows']})")
+        at = held()["fields"] + plain_rows().index("doc: Checklist")
+        for _ in range((at - card()["field"]) % (held()["fields"] + len(plain_rows()))):
             p.call("cardKey", CARD_DOWN, 0)
         check(card()["field"] == at and p.call("cardKey", KEY_RETURN, 0) == "true"
               and p.wait(lambda: held()["doc"] and held()["doc"]["n"] == 2 and "- two" in held()["doc"]["text"], 8),
@@ -5790,11 +5827,11 @@ def checks() -> int:
         check(p.wait(lambda: p.settled(lambda: p.call("pdfGeom", "0"))), f"(the paper holds still: {p.call('pdfGeom', '0')})")
         check(p.call("pdfDrag", "0", "73", "69", "200", "69") == "true" and p.wait(lambda: mk()["selected"] != ""),
               f"a mouse dragged across words selects them ({mk()})")
-        check(p.wait(lambda: pd()["here"] == "center"), f"…bring the keys to it, so m reaches them ({pd()['here']})")
+        check(p.wait(lambda: pd()["here"] == "center"), f"…bring the keys to it, so f reaches them ({pd()['here']})")
         picked = mk()["selected"]
-        p.call("pdfKey", 0x4D, 0)                           # m
+        p.call("pdfKey", 0x46, 0)                           # f (2026-12-03: the left hand's, beside q; m still does it)
         check(p.wait(lambda: len(mk()["read"]["marks"]) == 1 and mk()["drawn"] >= 1 and mk()["selected"] == ""),
-              f"m keeps them as a highlight, drawn on the page, the selection let go ({mk()})")
+              f"f keeps them as a highlight, drawn on the page, the selection let go ({mk()})")
         m1 = mk()["read"]["marks"][0]
         reading = p.vault / mk()["read"]["note"]
         check(m1["kind"] == "h" and m1["placed"] and reading.is_file() and f"> {m1['text']}" in reading.read_text()
@@ -6022,6 +6059,27 @@ def checks() -> int:
         check(asked_other.get("refs") == [{"file": "Studies/Course A/Other 2026.pdf", "kind": "paper", "head": "Other 2026"}]
               and json.loads(p.call("dayRefs")) == [],
               f"…the turn keeps the paper it pointed at, and the box lets go of it ({asked_other.get('refs')})")
+        # A task too (2026-12-03, the student: "in the paper chat … I cannot
+        # mention (@) a task"): offered beside the papers, a chip, sent by
+        # its line, kept on the turn by its day and block.
+        open_tasks = [n for n in json.loads(p.call("openTaskNames")) if n]
+        named = open_tasks[0] if open_tasks else "(no open task)"
+        p.call("dayType", "@" + named.split()[-1])
+        check(p.wait(lambda: "task · " + named in json.loads(p.call("dayMention")), 10),
+              f"@ in a paper's chat offers a task ({named!r}: {p.call('dayMention')}, open: {open_tasks})")
+        p.call("dayFocusMention", json.loads(p.call("dayMention")).index("task · " + named)
+               if "task · " + named in json.loads(p.call("dayMention")) else 0)
+        check(p.call("dayKey", KEY_ENTER, 0) == "true"
+              and p.wait(lambda: [(r["kind"], r["head"]) for r in json.loads(p.call("dayRefs"))] == [("task", named)]),
+              f"…Enter makes it a chip ({p.call('dayRefs')})")
+        p.call("daySend", "is this what the rubric wants?")
+        check(p.wait(lambda: json.loads(paper_talk.read_text())["turns"][-1]["role"] == "agent"
+                     and json.loads(paper_talk.read_text())["turns"][-2].get("text") == "is this what the rubric wants?", 20),
+              "…the message is answered in the paper's chat")
+        asked_task = json.loads(paper_talk.read_text())["turns"][-2].get("refs") or []
+        check(len(asked_task) == 1 and asked_task[0].get("kind") == "task" and asked_task[0].get("date")
+              and asked_task[0].get("hash") and json.loads(p.call("dayRefs")) == [],
+              f"…the turn keeps the task by its day and block, and the box lets go of it ({asked_task})")
         links = p.call("paperLinks", "It says “Stress hotspots on the commute” (`Studies/Course A/Other 2026.pdf`, p. 1).")
         check("[“Stress hotspots on the commute” (Other 2026, p. 1)](pquote:1:" in links and "cite:" not in links,
               f"a quote of the other paper is one link, by its name and page ({links})")

@@ -37,6 +37,7 @@ Item {
   required property Item page
   property alias keysRef: keysCatch
   property alias fieldRef: field
+  property alias linkListRef: linkList
   property alias titleRef: title
   readonly property var t: page.cardTask
   readonly property var now: new Date(page.dashNow)
@@ -61,7 +62,7 @@ Item {
     for (var i = 0; i < page.projects.length; i++) if (page.projects[i].tag === t.project) name = String(page.projects[i].name || "")
     return name !== "" && name.toLowerCase() !== String(t.project).toLowerCase() ? name + "  ·  #" + t.project : "#" + t.project
   }
-  readonly property var prioWords: ({ "3": "🔺 highest", "2": "⏫ high", "1": "🔼 medium", "0": "", "-1": "🔽 low", "-2": "⏬ lowest" })
+  readonly property var prioWords: ({ "3": "▲▲ highest", "2": "▲ high", "1": "△ medium", "0": "", "-1": "▽ low", "-2": "▽▽ lowest" })
   // The fields, in Page.cardFields' order. `act`: the key that changes it.
   readonly property var rows: !t ? [] : [
     { id: "due", label: "Due", value: t.due ? Say.sayDate(t.due, card.now) : "", none: "no due date",
@@ -77,7 +78,7 @@ Item {
   // the links on the task's line and under it (the student's own), the
   // documents made for it and for its series (the agent's, agent/shelf.py),
   // what the series' other tasks were given, and those tasks themselves.
-  readonly property var shelf: page.talkData && page.talkData.shelf ? page.talkData.shelf : ({ task: [], series: [], name: "" })
+  readonly property var shelf: page.talkData && page.talkData.shelf ? page.talkData.shelf : ({ task: [], series: [], name: "", links: [] })
   readonly property var series: page.talkData && page.talkData.series ? page.talkData.series : null
   function linksIn(lines, date, from, seen) {
     var out = []
@@ -95,10 +96,28 @@ Item {
     }
     return out
   }
+  // A link the agent added in this card (2026-12-03: it acts here without
+  // asking), kept on its shelf, never in the note: drawn as the note's are,
+  // marked as the agent's, and taken off with Del.
+  function agentLinks(have, seen) {
+    var out = []
+    for (var i = 0; i < have.length; i++) {
+      var x = have[i]
+      var to = String(x.to || "")
+      if (to === "") continue
+      var web = /^[a-z][a-z0-9+.-]*:\/\//i.test(to)
+      var l = { kind: web ? "md" : "wiki", target: web ? "" : to, heading: "", url: web ? to : "" }
+      var key = (l.url || l.target).toLowerCase()
+      if (seen[key]) continue
+      seen[key] = true
+      out.push({ kind: "link", link: l, say: x.say || to, date: "", from: "", agent: true, scope: x.scope, to: to, shelf: x.shelf })
+    }
+    return out
+  }
   readonly property var groups: {
-    if (!t) return []
     var seen = {}
-    var own = card.linksIn([t.text || ""].concat(card.details), t.date, "", seen)
+    var own = t ? card.linksIn([t.text || ""].concat(card.details), t.date, "", seen) : []
+    own = own.concat(card.agentLinks(card.shelf.links || [], seen))
     // The documents together, the series' after the task's own (2026-12-02:
     // the series' one stood among its tasks, and read as one of them).
     var docs = (card.shelf.task || []).concat(card.shelf.series || []).map(function (d) { return { kind: "doc", doc: d, say: d.title } })
@@ -134,7 +153,7 @@ Item {
     var out = []
     for (var i = 0; i < page.refFiles.length && out.length < 7 && q.length > 0; i++) {
       var f = page.refFiles[i]
-      var hay = (String(f.name || "") + " " + String(f.file || "")).toLowerCase()
+      var hay = (String(f.name || "") + " " + String(f.rel || "")).toLowerCase()
       if (q.every(function (w) { return hay.indexOf(w) >= 0 })) out.push(f)
     }
     return out
@@ -148,8 +167,13 @@ Item {
     return null
   }
   readonly property int docNewest: card.doc && card.doc.versions.length > 0 ? card.doc.versions[card.doc.versions.length - 1].n : 0
-  readonly property bool docNow: !!card.doc && card.doc.n === card.docNewest
-  readonly property var docVersions: card.doc ? card.doc.versions.slice().reverse() : []
+  readonly property bool docNow: !!card.doc && (card.doc.hand ? card.doc.n === 0 : card.doc.n === card.docNewest)
+  readonly property var docVersions: {
+    if (!card.doc) return []
+    var vs = card.doc.versions.slice().reverse()
+    if (card.doc.hand) vs = [{ n: 0, at: "", who: "you", why: "changed by hand", added: 0, removed: 0 }].concat(vs)
+    return vs
+  }
   // The shelf's own word on it: the task's or the series', changed by hand since.
   readonly property var docEntry: {
     if (!card.doc) return null
@@ -244,7 +268,7 @@ Item {
     radius: page.overlayRadius
     color: page.background
     border.width: 1
-    border.color: keysCatch.activeFocus || field.activeFocus || card.docKeys ? page.accent : page.faint
+    border.color: keysCatch.activeFocus || field.activeFocus || card.docKeys || page.cardInChat ? page.accent : page.faint
 
     Item {
       id: keysCatch
@@ -487,7 +511,16 @@ Item {
                   radius: Math.max(1, Math.round(Style.cornerRadius / 2))
                   color: detailRow.closed ? (detailRow.dropped ? page.dim : page.palette.green) : "transparent"
                   border.width: detailRow.closed ? 0 : 1
-                  border.color: page.faint
+                  border.color: subTickArea.containsMouse && page.handOn ? page.accent : page.faint
+                }
+                MouseArea {
+                  id: subTickArea
+                  visible: !!detailRow.sub && !!detailRow.live && !!detailRow.live.task
+                  anchors.fill: parent
+                  anchors.margins: -page.sp(4)
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: { keysCatch.forceActiveFocus(); page.tickSpaceTask(detailRow.live.task) }
                 }
                 Rectangle {
                   visible: !detailRow.sub
@@ -551,11 +584,15 @@ Item {
         }
       }
       // The conversation's place (Margin.qml draws into it).
-      Item {
+      Rectangle {
         id: chatHost
         y: addRow.y + addRow.height + page.sp(8)
         width: left.width
         height: left.height - y
+        color: "transparent"
+        radius: Style.cornerRadius
+        border.width: page.cardInChat ? 1 : 0
+        border.color: Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.45)
       }
     }
 
@@ -734,7 +771,8 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: !shelfRow.it ? "" : shelfRow.on ? page.keyName("cardAct")
-                  : shelfRow.it.kind === "doc" ? (shelfRow.it.doc.scope === "series" ? "every one" : "") : ""
+                  : shelfRow.it.kind === "doc" ? (shelfRow.it.doc.scope === "series" ? "every one" : "")
+                  : shelfRow.it.agent ? (shelfRow.it.scope === "series" ? "◇ every one" : "◇") : ""
                 color: page.faint
                 font.family: page.fontFamily
                 font.styleName: page.fontStyle
@@ -765,6 +803,8 @@ Item {
                   text: !shelfRow.it ? "" : shelfRow.it.kind === "doc"
                     ? "A document the agent made in this card" + (shelfRow.it.doc.scope === "series" ? ", for every “" + card.seriesName + "”" : "")
                       + (shelfRow.it.doc.n > 1 ? " · version " + shelfRow.it.doc.n : "")
+                    : shelfRow.it.agent ? "Linked by the agent in this card" + (shelfRow.it.scope === "series" ? ", for every “" + card.seriesName + "”" : "")
+                      + " · " + page.keyName("cardUnlink") + " takes it off"
                     : shelfRow.it.from ? "Linked under “" + shelfRow.it.from + "”" : "Linked in your note"
                 }
               }
@@ -776,6 +816,7 @@ Item {
 
     // The names a link being picked matches, in the conversation's place.
     Rectangle {
+      id: linkList
       visible: card.editKind === "link"
       x: left.x
       y: left.y + chatHost.y
@@ -801,7 +842,7 @@ Item {
               width: parent.width - x - kindSays.implicitWidth - page.sp(20)
               elide: Text.ElideRight
               textFormat: Text.PlainText
-              text: modelData.name || modelData.file
+              text: modelData.name || modelData.rel
               color: page.foreground
               font.family: page.fontFamily
               font.styleName: page.fontStyle
@@ -958,6 +999,7 @@ Item {
             // nothing in words: off the shelf is asked from beside them.
             keyFilter: function (e) {
               if (page.anywhereKey(e)) return true
+              if (e.key === Qt.Key_Backtab || (e.key === Qt.Key_Tab && (e.modifiers & Qt.ShiftModifier))) { keysCatch.forceActiveFocus(); return true }
               var mods = e.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier)
               var nav = [Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Home, Qt.Key_End, Qt.Key_PageUp, Qt.Key_PageDown].indexOf(e.key) >= 0
               if (page.docCopyKey(e) && !docEd.hasSelection()) { page.copyCardDoc(true); return true }
@@ -1028,7 +1070,7 @@ Item {
                 y: page.sp(6)
                 width: visible ? page.sp(20) : 0
                 textFormat: Text.PlainText
-                text: vRow.modelData.n
+                text: vRow.modelData.n === 0 ? "·" : vRow.modelData.n
                 color: vRow.on ? page.accent : page.faint
                 font.family: page.fontFamily
                 font.styleName: page.fontStyle
@@ -1041,7 +1083,8 @@ Item {
                 width: parent.width - x - vDiff.implicitWidth - page.sp(14)
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
-                text: card.sayWhen(vRow.modelData.at) + "  ·  " + (vRow.modelData.who === "you" ? "you, by hand" : "the agent")
+                text: vRow.modelData.n === 0 ? "now  ·  you, by hand"
+                  : card.sayWhen(vRow.modelData.at) + "  ·  " + (vRow.modelData.who === "you" ? "you, by hand" : "the agent")
                 color: vRow.on || !vRow.many ? page.foreground : page.dim
                 font.family: page.fontFamily
                 font.styleName: page.fontStyle
@@ -1082,7 +1125,7 @@ Item {
                 enabled: vRow.many
                 hoverEnabled: true
                 cursorShape: vRow.many ? Qt.PointingHandCursor : Qt.ArrowCursor
-                onClicked: { keysCatch.forceActiveFocus(); if (!vRow.on) page.openCardDoc(card.doc.rel, vRow.modelData.n === card.docNewest ? 0 : vRow.modelData.n) }
+                onClicked: { keysCatch.forceActiveFocus(); if (!vRow.on) page.openCardDoc(card.doc.rel, vRow.modelData.n === 0 ? 0 : (!card.doc.hand && vRow.modelData.n === card.docNewest ? 0 : vRow.modelData.n)) }
               }
             }
           }
@@ -1223,6 +1266,7 @@ Item {
                                     card.docNow ? null : [page.keyName("cardDocRestore") + " back to this version", "cardDocRestore"],
                                     [page.keyName("cardDocDown") + " " + page.keyName("cardDocUp") + " scroll", "cardDocDown"],
                                     [page.keyName("marginBack") + " the task", ""], [page.keyName("keys") + " keys", "keys"]])
+        : page.cardInChat ? page.marginItem.footRef.text
         : page.footKeys([[page.keyName("cardNext") + " " + page.keyName("cardPrev") + " fields", "cardNext"],
                          [page.keyName("cardAct") + " change", "cardAct"],
                          [page.keyName("dashDone") + " done", "dashDone"],

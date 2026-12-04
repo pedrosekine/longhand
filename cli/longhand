@@ -37,11 +37,12 @@ def main() -> int:
                     help="with update: in a process of its own, as the page starts it (update-app.log in the state folder)")
     args = ap.parse_args()
     if args.command is None:
-        argv = ["omarchy-shell", "shell", "summon", "longhand.page", '{"shape":"alongside"}']
+        exe = str(ROOT / "linux" / "omarchy-window" / "longhand-window")
+        argv = [exe, "summon", '{"shape":"alongside"}']
         try:
-            os.execvp(argv[0], argv)
+            os.execv(argv[0], argv)
         except OSError:
-            print("longhand: omarchy-shell is not here; the page runs in Omarchy's shell", file=sys.stderr)
+            print("longhand: longhand-window could not start", file=sys.stderr)
             return 1
     if args.command == "doctor":
         os.execv(sys.executable, [sys.executable, str(ROOT / "tools" / "doctor")])

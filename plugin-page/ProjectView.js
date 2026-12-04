@@ -140,8 +140,16 @@ function rows(sections, papers, docs, opts) {
     else if (p.days && Object.keys(p.days).length > 0) reading.push(p)
     else shelf.push(p)
   }
-  for (var d = 0; d < docs.length; d++)
+  // A filed document that is also in the project's folder is one file,
+  // listed once (2026-12-03: two papers filed into projects/respro/docs
+  // showed as four). The folder's rows name it by its path in the vault,
+  // the filed ones by the whole path on the disk.
+  var inFolder = files.map(function (f) { return "/" + String(f.pdf).replace(/\\/g, "/").replace(/^\/+/, "") })
+  for (var d = 0; d < docs.length; d++) {
+    var whole = String(docs[d].path || "").replace(/\\/g, "/")
+    if (inFolder.some(function (end) { return whole.length >= end.length && whole.substring(whole.length - end.length) === end })) continue
     files.push({ kind: "doc", pick: true, key: "f:" + docs[d].path, doc: docs[d], name: docs[d].name })
+  }
   // Nothing under the tag yet: its two pages still (a new project's page
   // has its sessions and deadlines), and the view says how to start one
   // under them (2026-11-28; it hid both pages until then).
@@ -194,11 +202,16 @@ function rows(sections, papers, docs, opts) {
       : (x.saved || 0) !== (y.saved || 0) ? (y.saved || 0) - (x.saved || 0) : x.seq - y.seq
   })
 
-  // This week, under its page; the days before it, folded.
+  // Upcoming days (future daily notes), then this week under its page, then earlier folded.
   var week = weekOf(opts.today)
+  var upcoming = days.filter(function (x) { return x.day > week.to })
   var thisWeek = days.filter(function (x) { return x.day >= week.from && x.day <= week.to })
   var earlier = days.filter(function (x) { return x.day < week.from })
   var asked = open.filter(function (x) { return x.kind === "question" }).length
+  if (upcoming.length > 0) {
+    out.push({ kind: "cap", key: "cap:upcoming", text: "UPCOMING" })
+    out = out.concat(upcoming)
+  }
   out.push({ kind: "cap", key: "cap:week", text: "THIS WEEK · " + week.said.toUpperCase() })
   out.push({ kind: "page", pick: true, key: "page:week", page: "week", text: "Week page", act: "listWeek",
              role: "For a supervisor update or the diary: done, written, read, still open, questions to bring",

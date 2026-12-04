@@ -225,7 +225,7 @@ def linux_upkeep() -> None:
     r = run(sys.executable, co / "tools" / "install", "--no-open")
     check(r.returncode == 0, f"a fresh install passes its doctor (exit {r.returncode}; {r.stdout[-400:]!r} {r.stderr[-300:]!r})")
     said = r.stdout.splitlines()
-    check("commands → ~/.local/bin (pomo, longhand-agent, longhand-check, longhand-read, longhand-doctor, longhand)" in said
+    check("commands → ~/.local/bin (pomo, longhand-agent, longhand-check, longhand-read, longhand-doctor, longhand, longhand-window)" in said
           and not any(line.startswith("linked ") for line in said),
           f"…the commands said in one line, from ~, not a `linked` line each ({said[:3]})")
     check("plugins → ~/.config/omarchy/plugins (page, timer, deadlines)" in said
@@ -251,7 +251,7 @@ def linux_upkeep() -> None:
     check(r.returncode == 0 and not any(line.startswith(("commands →", "plugins →", "launcher →", "shell.json →"))
                                         for line in said) and calls.count("hook install theme-set") == 1,
           f"run again: nothing said of steps that changed nothing, the hook not installed again ({said[:4]}, {calls.count('hook install')})")
-    links = [bindir / n for n in ("pomo", "longhand-agent", "longhand-check", "longhand-read", "longhand-doctor", "longhand")]
+    links = [bindir / n for n in ("pomo", "longhand-agent", "longhand-check", "longhand-read", "longhand-doctor", "longhand", "longhand-window")]
     check(all(p.is_symlink() and os.path.realpath(p).startswith(str(co)) for p in links),
           "every command linked into the checkout, `longhand` too")
     plugins = cfg / "omarchy" / "plugins"

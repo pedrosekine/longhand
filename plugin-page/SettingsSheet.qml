@@ -46,7 +46,10 @@ BorderSurface {
     if (k === "languages") return languagesField
     return settingsKeys
   }
-  function focusActive() { settingsSheet.activeInput().forceActiveFocus() }
+  function focusActive() {
+    if (!settingsSheet.visible || page.settingsView !== "main" || page.whatsNewOpen || page.keysOpen) return
+    settingsSheet.activeInput().forceActiveFocus()
+  }
   function syncFocus() {
     if (!settingsSheet.visible || page.settingsView !== "main") return
     var mine = [settingsKeys, settingsField, findField, authorField, languagesField, fontPick.field, codePick.field]
@@ -1066,6 +1069,7 @@ BorderSurface {
           keys: page.settingsFieldKind === "rename" ? "Enter renames “" + page.renamingName + "” · Esc keeps the old name"
             : page.settingsAsking >= 0 ? "Enter removes it · Esc keeps it"
             : page.settingsFinding ? "↑↓ what it found · Enter changes or opens it · Tab to the list · Esc empties the box"
+            : page.settingsFilter.trim() !== "" && page.settingsFirst("") < 0 ? "Esc clears the find" + around
             : page.fontPicking !== "" ? "↑↓ a face · Enter takes it · Esc keeps the one in use"
             : kind === "field" ? "Enter adds the calendar pasted · ↑↓ the settings" + around
             : kind === "exportAuthor" || kind === "languages" ? "Enter keeps it · ↑↓ the settings" + around

@@ -110,6 +110,7 @@ def apply(rows: list[dict], path: Path, today: dt.date | None = None) -> list[di
         # A box done (today: it is still listed) has no silence to count.
         life = 0 if r.get("done") else LIFE.get(r.get("kind", ""), 0)
         r["key"] = key_of(r)
+        r["keys"] = keys_of(r)
         r["life"] = life
         if not life:
             continue

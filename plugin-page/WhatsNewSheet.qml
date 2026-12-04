@@ -46,6 +46,12 @@ Rectangle {
 
   readonly property string title: card.release ? "WHAT'S NEW · " + up.latest.toUpperCase()
     : up.base !== "" ? "WHAT'S NEW IN " + up.base.toUpperCase() : "LONGHAND"
+  function scrollNotes(d, byPage) {
+    var maxY = Math.max(0, notesFlick.contentHeight - notesFlick.height)
+    if (maxY <= 0) return
+    var step = byPage ? Math.max(page.sp(60), notesFlick.height - page.sp(24)) : page.sp(42)
+    notesFlick.contentY = Math.max(0, Math.min(maxY, notesFlick.contentY + d * step))
+  }
   readonly property string headline: card.release ? "Longhand " + up.latest + " is out"
     : "Longhand " + (up.version !== "" ? up.version : "(its version unknown)")
   // Where this one stands, in a line.
@@ -58,7 +64,7 @@ Rectangle {
     }
     if (up.looking) return "Looking for a newer one (one request to GitHub)…"
     if (up.newer) return up.latest + " is out."
-    if (up.looked && up.status && up.status.error) return "GitHub could not be reached; nothing changed. " + page.keyName("whatsNewLook") + " tries again."
+    if (up.status && up.status.error) return "GitHub could not be reached; nothing changed. " + page.keyName("whatsNewLook") + " tries again."
     var when = up.status ? Notes.looked(up.status.checked, Date.now()) : ""
     if (up.status && up.status.latest && when !== "") return "The newest (looked " + when + ")."
     return page.settingsData.updateCheck !== false ? "Not looked for a newer one yet." : "The daily look is off (Settings → Updates)."

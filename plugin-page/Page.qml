@@ -153,13 +153,42 @@ Item {
 
   // Handles for a test harness driving the page over IPC.
   readonly property alias editorItem: editor
-  readonly property alias setupItem: setupSheet   // the first run (tests/page)
-  readonly property alias modelItem: modelSheet   // the model, from Settings (tests/page)
-  readonly property alias notesItem: notesSheet   // the notes' folder, from Settings (tests/page)
+  readonly property var setupItem: setupSheet   // the first run (tests/page)
+  readonly property var modelItem: modelSheet   // the model, from Settings (tests/page)
+  readonly property var notesItem: notesSheet   // the notes' folder, from Settings (tests/page)
   readonly property alias updateLineItem: updateLine   // the line under the date (tests/page)
-  readonly property alias whatsNewItem: whatsNewCard   // what's new (tests/page)
+  readonly property var whatsNewItem: whatsNewCard   // what's new (tests/page)
   readonly property alias noteBarItem: noteBar        // the note's scroll bar (tests/page)
   readonly property alias contentItemRef: content
+  // Lazy sheet/pane handles (built on first open by their Loaders below).
+  readonly property var dash: dashLoader.item
+  readonly property var settingsSheet: settingsSheetLoader.item
+  readonly property var notebookSheet: notebookSheetLoader.item
+  readonly property var autonomySheet: autonomySheetLoader.item
+  readonly property var modelSheet: modelSheetLoader.item
+  readonly property var notesSheet: notesSheetLoader.item
+  readonly property var fallbackSheet: fallbackSheetLoader.item
+  readonly property var checkinSheet: checkinSheetLoader.item
+  readonly property var searchSheet: searchSheetLoader.item
+  readonly property var themeSheet: themeSheetLoader.item
+  readonly property var keysSheet: keysSheetLoader.item
+  readonly property var switcherBox: switcherLoader.item
+  readonly property var whatsNewCard: whatsNewLoader.item
+  readonly property var taskCard: taskCardLoader.item
+  readonly property var setupSheet: setupSheetLoader.item
+  readonly property var exportSheet: exportSheetLoader.item
+  readonly property var pdfPane: pdfPaneLoader.item
+  readonly property var sidebar: sidebarLoader.item
+  readonly property var margin: marginLoader.item
+  readonly property var dayPane: dayPaneLoader.item
+  property bool setupHeld: false
+  property bool sidebarLoaded: false
+  property bool marginLoaded: false
+  property bool dayPaneLoaded: false
+  property bool pdfPaneLoaded: false
+  property bool modelSheetSeen: false
+  property bool notesSheetSeen: false
+  property bool fallbackSheetSeen: false
   readonly property bool modelChosen: svc.agentModel  // a model chosen: not "none" (Settings' model row)
 
   // The vault's notes and pictures, as paths (Links.js): read when a note
@@ -257,7 +286,7 @@ Item {
     if (place.pdf) { root.openPdf(place.pdf); root.travelling = false; return }
     // Off a paper onto the note under it opens nothing, yet the middle moved.
     if (root.pdfRel !== "" || place.stem !== svc.noteDate || place.file !== svc.filePath) root.middleMoves()
-    pdfPane.keep()
+    if (pdfPane) pdfPane.keep()
     root.pdfRel = ""
     root.pendingLink = { at: place.at, line: place.line, words: place.words, col: place.col, y: place.y, focus: place.focus || "" }
     if (place.stem !== "") { if (place.stem === svc.noteDate) root.landOnLink(); else root.openNote(place.stem) }
@@ -425,8 +454,8 @@ Item {
     }
     return Links.fileUrl(svc.config.vault + "/" + rel)
   }
-  readonly property alias sidebarItem: sidebar
-  readonly property alias pdfItem: pdfPane
+  readonly property var sidebarItem: sidebar
+  readonly property var pdfItem: pdfPane
   readonly property alias contentItem: content    // what is drawn, for tests to photograph
   readonly property alias noteService: svc
   readonly property alias whenInput: whenField
@@ -437,12 +466,12 @@ Item {
   readonly property alias sheetItem: sheet
   readonly property alias agentState: agent
   readonly property alias sectionsProcess: sectionsProc
-  readonly property alias notebookSheetItem: notebookSheet
-  readonly property alias settingsSheetItem: settingsSheet
-  readonly property alias themeSheetItem: themeSheet   // its sample note (tests/page)
-  readonly property alias dashItem: dash
-  readonly property alias marginItem: margin
-  readonly property alias dayPaneItem: dayPane
+  readonly property var notebookSheetItem: notebookSheet
+  readonly property var settingsSheetItem: settingsSheet
+  readonly property var themeSheetItem: themeSheet   // its sample note (tests/page)
+  readonly property var dashItem: dash
+  readonly property var marginItem: margin
+  readonly property var dayPaneItem: dayPane
   readonly property alias paper: paperPart
   readonly property alias readToday: readTodayPart
   property bool overlayOpen: false
@@ -675,7 +704,7 @@ Item {
   // A paper's floor: the column where its body text is still about 11 px
   // (Layout.paperFloor, from the words' usual height), the sheet's padding
   // with it. A note's: the least it narrows to beside both panes.
-  readonly property int paperFloor: Layout.paperFloor(pdfPane.read ? pdfPane.read.span : null, 612, root.fs(11), 2 * root.sheetPadding)
+  readonly property int paperFloor: Layout.paperFloor(pdfPane && pdfPane.read ? pdfPane.read.span : null, 612, root.fs(11), 2 * root.sheetPadding)
   readonly property var paneOpts: ({
     room: content.width - 2 * root.edge - (root.canBothPanes ? root.sideSpace : 0) - root.marginGap,
     min: root.sp(300),
@@ -838,7 +867,7 @@ Item {
     root.closeTalk(false)
     root.dashOpen = false
     root.marginFocus = -1
-    pdfPane.keep()
+    if (pdfPane) pdfPane.keep()
     root.pdfFromTag = root.pdfFromTagNext
     root.pdfFromTagNext = ""
     if (root.refFiles.length === 0) root.loadRefFiles()   // the names its chat's quotes are said by
@@ -867,7 +896,7 @@ Item {
     var dash = root.pdfToDash
     root.pdfToDash = false
     root.middleMoves()
-    pdfPane.keep()
+    if (pdfPane) pdfPane.keep()
     root.pdfRel = ""
     // A deadline's PDF, written from the dashboard: back to the deadline.
     if (dash) root.showDash()
@@ -888,7 +917,7 @@ Item {
   // What the middle is decides it only once it is known (the paper read,
   // the note loaded): until then the pane is left as it was.
   readonly property string paneFits: root.pdfShown
-    ? (!root.paper.shown ? "day" : pdfPane.read.pdf !== root.pdfRel ? "" : root.paper.askable ? "room" : "day")
+    ? (!root.paper.shown ? "day" : !pdfPane || pdfPane.read.pdf !== root.pdfRel ? "" : root.paper.askable ? "room" : "day")
     : root.dayNote ? "day" : !svc.ready || root.noteRel === "" ? "" : "day"      // a note has no chat of its own (2026-12-01)
   property bool paneFollows: false      // the middle moved with the pane open: it follows once paneFits is known
   // A paper's or note's chat with words in its box, the middle moved
@@ -902,7 +931,7 @@ Item {
   // chips `@` added and a paper's marks (2026-11-28: three replies to a
   // paper's answer went when the note was glanced at, the box empty).
   function paneWords() {
-    var f = dayPane.dayFieldRef
+    var f = dayPane ? dayPane.dayFieldRef : null
     return (!!f && String(f.text).trim() !== "") || root.dayReplies.length > 0 || !!root.dayReplying
       || (root.noteRoom && root.dayRefs.length > 0) || (root.paper.room && root.paper.marks.length > 0)
   }
@@ -1267,7 +1296,7 @@ Item {
   // The header's name for what is in the sheet: the day, a paper's name
   // ("Moser et al. 2023", agent/names.py), or a note's file name (where it
   // is, the Files tree shows).
-  readonly property string noteLabel: root.pdfShown ? (pdfPane.read.name || root.fileName(root.pdfRel))
+  readonly property string noteLabel: root.pdfShown ? ((pdfPane && pdfPane.read.name) || root.fileName(root.pdfRel))
     : root.exportOpen && root.exportData && root.exportData.from && svc.configured
       ? Days.longLabel(root.exportData.from.date, svc.dailyFormat())      // the day a deadline's section is from
     : root.dayNote ? root.dateLabel
@@ -1749,7 +1778,7 @@ Item {
     if (projectPapersProc.running) { projectPapersAgain.restart(); return }
     projectPapersProc.tag = root.projectTag
     // With the project's folder, its PDFs too, marked or not (2026-11-16).
-    projectPapersProc.command = [pdfPane.readPath, "papers", "--tag", root.projectTag]
+    projectPapersProc.command = [svc.readBin, "papers", "--tag", root.projectTag]
       .concat(root.projectFolder !== "" ? ["--dir", root.projectFolder] : [])
     projectPapersProc.running = true
   }
@@ -1769,7 +1798,10 @@ Item {
   }
   property var pendingSection: null  // a heading to land on once its note is open
   property var tasks: []
-  onTasksChanged: if (root.cardOpen) cardRefetch.restart()
+  onTasksChanged: {
+    if (root.cardOpen) cardRefetch.restart()
+    if (root.dayMention) root.updateDayMention(!!root.dayMention.margin)
+  }
   property var raised: []
   // What the dashboard changed, newest last, for Ctrl+Z: a tick, a drop, a
   // priority, a day, words, a grade, a box set aside, a document filed —
@@ -1844,10 +1876,11 @@ Item {
     var k = root.refKey(r)
     if (root.dayRefs.some(function (x) { return root.refKey(x) === k })) return
     // A note's own chat points at one block of it (`note --block`), and at
-    // other notes and papers besides (`note --refs`, 2026-11-19).
+    // other notes and papers (`note --refs`, 2026-11-19) and tasks of any
+    // day (2026-12-03) besides. Its own blocks carry no date.
     root.dayRefs = !root.noteRoom ? root.dayRefs.concat([r]).slice(-6)
-      : r.file ? root.dayRefs.concat([r]).slice(-6)
-      : root.dayRefs.filter(function (x) { return !!x.file }).concat([r])
+      : r.file || r.date ? root.dayRefs.concat([r]).slice(-6)
+      : root.dayRefs.filter(function (x) { return !!x.file || !!x.date }).concat([r])
   }
   // The chips the day's box shows: a note's own chat shows only what was
   // pointed at, never the automatic one (DayPane's Chips).
@@ -2182,8 +2215,17 @@ Item {
   // its own); `send`: and sends what was written there.
   function aboutToDay(block, send) {
     if (root.marginReplying) root.cancelReply("margin")
+    if (send && root.dayThinking) {
+      root.showHint("the agent is still answering · " + root.keyName("marginBack") + " stops it")
+      return
+    }
     var text = String(margin.chatFieldRef.text || "")
+    var mentions = margin.chatFieldRef.liveMentions.slice()
     var refs = root.marginRefs.slice(), replies = root.marginReplies.slice()
+    var hadText = String(dayPane.dayFieldRef.text || "")
+    var hadMentions = dayPane.dayFieldRef.liveMentions.slice()
+    var hadRefs = root.dayRefs.slice()
+    var hadReplies = root.dayReplies.slice()
     margin.chatFieldRef.text = ""
     root.marginRefs = []
     root.setReplies("margin", [])
@@ -2193,14 +2235,42 @@ Item {
       root.dayAutoHeld = null
       root.dayAutoOff = true
       var f = dayPane.dayFieldRef
+      if (send) {
+        // Send only what was written in the margin, keeping any unsent draft in today's box untouched.
+        var blockChips = root.dayRefs.filter(function (r) { return block && r.hash === block })
+        root.dayRefs = blockChips
+        if (refs.length > 0) root.giveBackSent("day", { raw: "", savedRefs: refs })
+        root.setReplies("day", replies)
+        f.mentions = mentions
+        if (root.sendDay(text)) {
+          f.text = hadText
+          f.mentions = hadMentions
+          f.cursorPosition = hadText.length
+          root.dayRefs = hadRefs
+          root.setReplies("day", hadReplies)
+          dayPane.toFoot()
+          return
+        }
+        f.text = hadText
+        f.mentions = hadMentions
+        root.dayRefs = hadRefs
+        root.setReplies("day", hadReplies)
+      }
       if (text.trim() !== "") {
         var had = String(f.text)
-        f.text = had.trim() === "" ? text : had + (/\s$/.test(had) ? "" : " ") + text
+        var sep = had.trim() === "" ? "" : (/\s$/.test(had) ? "" : " ")
+        var shift = had.trim() === "" ? 0 : had.length + sep.length
+        var curMentions = f.liveMentions.slice()
+        f.text = had.trim() === "" ? text : had + sep + text
+        if (mentions.length > 0) {
+          f.mentions = curMentions.concat(mentions.map(function (m) {
+            return { start: m.start + shift, len: m.len, query: m.query, key: m.key }
+          }))
+        }
         f.cursorPosition = f.text.length
       }
       if (refs.length > 0) root.giveBackSent("day", { raw: "", savedRefs: refs })
       if (replies.length > 0) root.setReplies("day", root.dayReplies.concat(replies))
-      if (send && root.sendDay(f.text)) { f.text = ""; dayPane.toFoot() }
     })
   }
 
@@ -2593,6 +2663,7 @@ Item {
   readonly property int sittingGapMs: 60 * 60 * 1000
   property double sittingClock: Date.now()
   function seeSittingClock() { root.sittingClock = Date.now() }
+  Timer { interval: 60000; repeat: true; running: root.dayShown && root.showing; onTriggered: root.seeSittingClock() }
   Connections {
     target: root
     function onDayShownChanged() { if (root.dayShown) root.seeSittingClock() }
@@ -2837,6 +2908,12 @@ Item {
   Timer { id: thinkHoldTimer; interval: 700; onTriggered: root.thinkHeld = "" }
   function holdThinking(where) { root.thinkHeld = where; thinkHoldTimer.restart() }
 
+  // A chip as `--refs` carries it: a note or a paper, a block, a task.
+  function refSent(r) {
+    var o = r.file ? { file: r.file } : r.hash ? { date: r.date, hash: r.hash } : { date: r.date, line: r.line }
+    if (r.auto) o.auto = true                      // the chip that followed the cursor: the agent is told
+    return o
+  }
   function sendDay(text) {
     // One message at a time (2026-11-28): a second, sent while the first
     // was answered, took its place on screen and Esc stopped both.
@@ -2846,6 +2923,7 @@ Item {
     }
     var msg = root.composed("day", text)
     if (msg === "" || !root.dayCanSend) return false
+    root.seeSittingClock()
     var mentions = dayPane.dayFieldRef.liveMentions.slice()
     var savedReplies = root.dayReplies.slice()
     var savedRefs = root.dayRefs.slice()
@@ -2854,15 +2932,11 @@ Item {
     var chips = root.noteRoom ? savedRefs : root.dayChips.slice()
     if (root.noteRoom) {
       if (root.dayBlock !== "") cmd = cmd.concat(["--block", root.dayBlock])
-      var others = chips.filter(function (r) { return !!r.file })
-      if (others.length > 0) cmd = cmd.concat(["--refs", JSON.stringify(others.map(function (r) { return { file: r.file } }))])
+      var others = chips.filter(function (r) { return !!r.file || !!r.date })
+      if (others.length > 0) cmd = cmd.concat(["--refs", JSON.stringify(others.map(root.refSent))])
     }
     else if (chips.length > 0)
-      cmd = cmd.concat(["--refs", JSON.stringify(chips.map(function (r) {
-        var o = r.file ? { file: r.file } : r.hash ? { date: r.date, hash: r.hash } : { date: r.date, line: r.line }
-        if (r.auto) o.auto = true                  // the chip that followed the cursor: the agent is told
-        return o
-      }))])
+      cmd = cmd.concat(["--refs", JSON.stringify(chips.map(root.refSent))])
     var marks = root.paper.room ? root.paper.marks.slice() : []
     if (marks.length > 0) cmd = cmd.concat(["--marks", marks.join(",")])
     root.paper.marks = []
@@ -2870,7 +2944,7 @@ Item {
     root.dayPending = { text: msg, raw: String(text || ""), replies: savedReplies, savedRefs: savedRefs, mentions: mentions,
                         block: root.dayBlock, marks: marks, room: root.roomHash,
                         base: turnsNow && turnsNow.turns ? turnsNow.turns.length : 0,
-                        refs: chips.map(function (r) { return { date: r.date || "", hash: r.hash || "", file: r.file || "", kind: r.kind, head: r.head } }) }
+                        refs: chips.map(function (r) { return { date: r.date || "", hash: r.hash || "", line: r.line || 0, file: r.file || "", kind: r.kind, head: r.head } }) }
     if (chips.length > 0) root.used("chip", "sent-" + chips.length + (chips[0].auto ? "-auto" : ""))
     root.dayRefs = []
     root.dayAutoHeld = null
@@ -2940,8 +3014,23 @@ Item {
     if (Sc.hit(event, "mentionClose")) { root.dayMention = null; return true }
     if (!Sc.hit(event, "chatSend")) return false
     root.dayMention = null
-    root.showHint("nothing here is called “@" + m.query + "” · " + root.keyName("chatSend") + " again sends it as written")
+    root.showHint("nothing here is called “" + (m.sigil || "@") + m.query + "” · " + root.keyName("chatSend") + " again sends it as written")
     return true
+  }
+  // The open tasks `@` offers, as items: those whose words hold `q`, at
+  // most `cap`; `notToday`: not today's note's (offered as its blocks).
+  function mentionTasks(q, cap, notToday) {
+    var seen = {}
+    return root.tasks.filter(function (t) {
+      var name = root.taskName(t)
+      if (!t.key || t.private || !t.date || t.done || t.cancelled || root.rowShut({ kind: "task", task: t }) || (notToday && t.date === svc.noteDate) || seen[t.key] || name === "") return false
+      if (q !== "" && name.toLowerCase().indexOf(q) < 0 && (!t.project || String(t.project).toLowerCase().indexOf(q) < 0)) return false
+      seen[t.key] = true
+      return true
+    }).slice(0, Math.max(0, cap)).map(function (t) {
+      var name = root.taskName(t).slice(0, 80)
+      return { task: t, name: name, head: "task · " + name }
+    })
   }
   function updateMarginMention() { root.updateDayMention(true) }
   function updateDayMention(inMargin) {
@@ -2950,6 +3039,7 @@ Item {
     if (!inMargin && root.paper.room) { root.paper.updateMention(); return }
     var m = f.text.substring(0, f.cursorPosition).match(/(^|\s)@([^\s@]*)$/)
     if (!m || (inMargin ? !root.marginCanPoint : !root.dayCanSend)) { root.dayMention = null; return }
+    if (!root.dayMention && !root.tasksRead) root.refreshTasks()
     var q = m[2].toLowerCase()
     // Beside the dashboard the note in the sheet is not what is talked
     // about: its blocks are offered only from the note.
@@ -2964,22 +3054,11 @@ Item {
     }).reverse().slice(0, blockCap).map(function (b) {
       return { hash: b.hash, head: root.blockHead(b.hash), kind: /^\s*[-*+] \[.\] /.test(b.text.split("\n")[0]) ? "task" : "block" }
     })
-    // …and, in the day's chat, the open tasks of other days (slice 2 of
-    // "One conversation"): a task is talked about from anywhere.
-    if (inMargin || !root.noteRoom) {
-      var seen = {}
-      var taskCap = q === "" ? Math.max(0, 6 - items.length) : Math.max(0, 8 - items.length)
-      items = items.concat(root.tasks.filter(function (t) {
-        var name = root.taskName(t)
-        if (!t.key || t.private || !t.date || t.date === svc.noteDate || seen[t.key] || name === "") return false
-        if (q !== "" && name.toLowerCase().indexOf(q) < 0) return false
-        seen[t.key] = true
-        return true
-      }).slice(0, taskCap).map(function (t) {
-        var name = root.taskName(t).slice(0, 80)
-        return { task: t, name: name, head: "task · " + name }
-      }))
-    }
+    // …and the open tasks (slice 2 of "One conversation"): a task is
+    // talked about from anywhere. Beside today's note, today's are its
+    // blocks already; in a note's chat every day's (2026-12-03).
+    var taskCap = q === "" ? Math.max(0, 6 - items.length) : Math.max(0, 8 - items.length)
+    items = items.concat(root.mentionTasks(q, taskCap, inMargin || !root.noteRoom))
     // …and the notes and papers it may see (shown on bare `@` too so papers
     // and notes are discoverable without already knowing their filenames).
     if (items.length < 8)
@@ -3107,7 +3186,7 @@ Item {
     root.used("day", "cards-" + how)
     root.showHint(how === "accept"
       ? done.length + " accepted" + (kept > 0 ? " · " + kept + " could not be: their boxes are not on the list any more" : "")
-        + " · " + root.keyName("undo") + " takes them all back"
+        + (done.length > 0 ? " · " + root.keyName("undo") + (done.length === 1 ? " takes it back" : " takes them all back") : "")
       : done.length + " declined")
     Qt.callLater(function () {
       var n = root.dayOpenCards.length
@@ -3147,7 +3226,7 @@ Item {
     if (!root.dashOpen || root.dashOrder !== "board" || !root.dayShown) return null
     // The mouse's card first, while it is open; else the keys'.
     var id = "", all = false
-    if (root.dayCardHoverId !== "" && root.dayCardLive({ id: root.dayCardHoverId })) {
+    if (root.handOn && root.dayCardHoverId !== "" && root.dayCardLive({ id: root.dayCardHoverId })) {
       id = root.dayCardHoverId; all = root.dayCardHoverAll
     } else if (root.dayCardFocus >= 0 && dayPane.dayFieldRef.activeFocus && root.dayOpenCards[root.dayCardFocus])
       id = root.dayOpenCards[root.dayCardFocus].id
@@ -3391,19 +3470,22 @@ Item {
     // The `@` lists too, outside the list and the box typed in, and the
     // sidebar's "new project" (the second pass, 2026-11-25).
     var dm = root.dayMention
-    var dmBox = dm ? (dm.margin ? margin.chatFieldRef : dayPane.dayFieldRef) : null
-    var dmList = dm ? (dm.margin ? margin.mentionListRef : dayPane.mentionListRef) : null
+    var dmBox = dm ? (dm.margin ? (margin ? margin.chatFieldRef : null) : (dayPane ? dayPane.dayFieldRef : null)) : null
+    var dmList = dm ? (dm.margin ? (margin ? margin.mentionListRef : null) : (dayPane ? dayPane.mentionListRef : null)) : null
+    var dashBox = root.cardOpen ? (taskCard ? taskCard.fieldRef : null) : (dash ? dash.dashWhenRowRef : null)
+    var dashOut = out(dashBox) && (!root.cardPicking || out(taskCard ? taskCard.linkListRef : null)) && out(editMenu)
     var was = { when: root.whenFor && out(whenBox) ? root.whenFor : null,
                 name: root.newProject && out(nameBox) ? root.newProject : null,
-                dash: root.dashWhenFor && out(dash.dashWhenRowRef) ? root.dashWhenFor : null,
+                dash: root.dashWhenFor && dashOut ? root.dashWhenFor : null,
+                dashKind: root.dashFieldKind,
                 mention: root.mention && out(mentionBox) && out(editor) ? root.mention : null,
                 dayMention: dm && out(dmBox) && out(dmList) ? dm : null,
-                project: root.addingProject && out(sidebar.projectAskRef),
-                strip: root.stripOpen && out(dash.unfoldedRef) }
+                project: root.addingProject && sidebar && out(sidebar.projectAskRef),
+                strip: root.stripOpen && dash && out(dash.unfoldedRef) }
     Qt.callLater(function () {
       if (was.when && root.whenFor === was.when) root.whenFor = null
       if (was.name && root.newProject === was.name) root.newProject = null
-      if (was.dash && root.dashWhenFor === was.dash) { root.dashWhenFor = null; root.dashWhenText = "" }
+      if (was.dash && root.dashWhenFor === was.dash && root.dashFieldKind === was.dashKind) { root.dashWhenFor = null; root.dashWhenText = "" }
       if (was.mention && root.mention === was.mention) root.mention = null
       if (was.dayMention && root.dayMention === was.dayMention) root.dayMention = null
       if (was.project && root.addingProject) root.addingProject = false
@@ -3561,6 +3643,7 @@ Item {
     // places): ↑↓ between them, Enter or Space unfolds a day or opens what
     // a line is about, Esc or ↓ past the last goes back to the box.
     if (root.dayFoldKey !== "") {
+      if (Sc.lone[event.key]) return false
       var rows = root.convoRows, at = -1
       for (var r = 0; r < rows.length; r++) if (rows[r].key === root.dayFoldKey) at = r
       if (at < 0) root.dayFoldKey = ""
@@ -3577,6 +3660,7 @@ Item {
       }
     }
     if (root.dayCardFocus >= 0) {
+      if (Sc.lone[event.key]) return false
       var n = root.dayOpenCards.length
       if (n === 0) root.dayCardFocus = -1
       else {
@@ -3616,13 +3700,12 @@ Item {
     if (root.paper.room && Sc.hit(event, "marginBack")) { root.paper.showList(); return true }
     if (Sc.hit(event, "marginBack")) { root.closeDay(); return true }
     if (Sc.hit(event, "chatSend")) { if (root.sendDay(dayPane.dayFieldRef.text)) { dayPane.dayFieldRef.text = ""; dayPane.toFoot() } return true }
-    // Backspace in an empty box lets go of the last mark attached.
-    if (event.key === Qt.Key_Backspace && dayPane.dayFieldRef.text === "" && root.paper.marks.length > 0) {
-      root.paper.marks = root.paper.marks.slice(0, -1); return true
-    }
-    // Backspace at the box's start lets go of the last chip shown (chipKey).
+    // Backspace at the box's start lets go of the last chip shown (chipKey),
+    // then in a paper's room the last mark attached above it.
     if (root.chipKey("day", event, dayPane.dayFieldRef, root.dayChipsShown.length,
                      function () { root.dropDayChipAt(root.dayChipsShown.length - 1) })) return true
+    if (root.paper.room && root.chipKey("day", event, dayPane.dayFieldRef, root.paper.marks.length,
+                     function () { root.paper.marks = root.paper.marks.slice(0, -1) })) return true
     return false
   }
 
@@ -3656,7 +3739,7 @@ Item {
     : root.taskOfKey(root.talkData ? root.talkData.thread : "") || root.taskOfKey(root.talkTask)
   property bool cardToChat: false     // opened with C: the keys start in its chat, not on its fields
   property int cardField: 0           // the field the keys are on (TaskCard.fields)
-  readonly property alias taskCardItem: taskCard
+  readonly property var taskCardItem: taskCard
   readonly property var talkTurns: {
     var t = root.talkData ? root.talkData.turns.slice() : []
     if (root.pendingTalk && root.pendingTalk.thread === root.talkThread) t.push({ role: "student", text: root.pendingTalk.text, refs: root.pendingTalk.refs })
@@ -3842,6 +3925,12 @@ Item {
     if (Sc.hit(event, "whatsNewRelease")) { root.whatsNewDo("whatsNewRelease"); return true }
     if (Sc.hit(event, "whatsNewHide")) { if (root.whatsNewMode === "release" && updater.notice) root.whatsNewDo("whatsNewHide"); return true }
     if (Sc.hit(event, "whatsNewLook")) { root.whatsNewDo("whatsNewLook"); return true }
+    if (seq === "Down" || seq === "J") { whatsNewCard.scrollNotes(1, false); return true }
+    if (seq === "Up" || seq === "K") { whatsNewCard.scrollNotes(-1, false); return true }
+    if (seq === "PgDn") { whatsNewCard.scrollNotes(1, true); return true }
+    if (seq === "PgUp") { whatsNewCard.scrollNotes(-1, true); return true }
+    if (seq === "Home") { whatsNewCard.scrollNotes(-9999, true); return true }
+    if (seq === "End") { whatsNewCard.scrollNotes(9999, true); return true }
     return seq !== ""                     // the card keeps the keys: none goes to the note under it
   }
   // The line under the date's words (UpdateLine.qml).
@@ -4077,7 +4166,8 @@ Item {
     if (root.dashOrder !== "board" || !root.dashOpen) return
     var cols = root.weekColumns()
     for (var c = 0; c < cols.length; c++) if (cols[c].indexOf(root.taskFocus) >= 0) return
-    var days = dash.boardRail ? cols.slice(1) : cols
+    var hasRail = dash && dash.boardRail && root.taskRows.some(function (r) { return r.kind === "band" && String(r.id) === "none" })
+    var days = hasRail ? cols.slice(1) : cols
     var at = days.concat(cols).filter(function (x) { return x.length > 0 })[0]
     if (at && root.taskFocus !== at[0]) root.taskFocus = at[0]
   }
@@ -4212,7 +4302,7 @@ Item {
     var none = groups.filter(function (g) { return g.id === "none" })
     var after = groups.filter(function (g) { return g.id === "later" })
     if (root.dashOrder !== "board") return days.concat(none, after).map(function (g) { return g.items })
-    return (dash.boardRail ? none : []).concat(days, after).map(function (g) { return g.items })
+    return (dash && dash.boardRail ? none : []).concat(days, after).map(function (g) { return g.items })
   }
   // ← → to the day before or after (its first row in the week; on the
   // board, the row as far down); ↑ ↓ on the board stay in the day.
@@ -4421,7 +4511,7 @@ Item {
       root.overlayOpen = true
     }
     if (fresh) {
-      pdfPane.keep()
+      if (pdfPane) pdfPane.keep()
       root.pdfRel = ""
       root.sidebarOpen = false
       root.sidebarSpace = "time"
@@ -4544,7 +4634,7 @@ Item {
     // (open, `fresh`). 2026-11-29: a PDF put away with the page kept
     // Longhand at its PDF-open size.
     if (!root.showing && root.pdfRel !== "") {
-      pdfPane.keep()
+      if (pdfPane) pdfPane.keep()
       root.pdfRel = ""
     }
   }
@@ -4604,7 +4694,9 @@ Item {
         root.closeTalk(true)
         // The middle is where leaving a card puts the keys: the keys that
         // ask for it are answered (again, Ctrl+2 would flip to the note).
-        if (away[a] === "pane2" || away[a] === "dashGo") return true
+        // Alt+Left with no sidebar open stops at the dashboard instead of
+        // flashing "nothing to the left".
+        if (away[a] === "pane2" || away[a] === "dashGo" || (away[a] === "paneLeft" && !root.leftShown)) return true
         break
       }
     }
@@ -4644,9 +4736,14 @@ Item {
       var r = fp.shown[fp.pick]
       return r && !r.none && vault !== "" ? vault + "/" + r.rel.replace(/\/$/, "") : ""
     }
+    if (root.cardOpen) {
+      if (root.cardDoc && root.cardDoc.rel) return vault !== "" ? vault + "/" + root.cardDoc.rel : root.cardDoc.rel
+      if (root.cardTask && root.cardTask.file) return root.cardTask.file + ":" + (root.cardTask.line + 1)
+    }
     if (root.centerView === "dash") {
       var row = root.taskRows[root.taskFocus]
-      return row && row.kind === "task" && row.task.file ? row.task.file + ":" + (row.task.line + 1) : ""
+      var dt = !row ? null : row.kind === "task" ? row.task : row.kind === "deadline" ? root.taskOfAnchor(row.deadline.id) : null
+      return dt && dt.file ? dt.file + ":" + (dt.line + 1) : ""
     }
     if (root.centerView !== "note") return ""
     // The export: the note it reads, at the picked block's line (a
@@ -4695,8 +4792,8 @@ Item {
   // Moving between panes never closes one, and opens one only: Alt+→ in
   // the note with nothing to its right, the block's conversation.
   readonly property string centerView: root.keysOpen ? "keys" : root.settingsOpen ? "settings" : root.dashOpen ? "dash" : "note"
-  readonly property string rightView: margin.visible ? (root.talkOpen ? "talk" : "margin") : dayPane.visible ? "day" : ""
-  readonly property bool leftShown: sidebar.visible
+  readonly property string rightView: margin && margin.visible ? (root.talkOpen ? "talk" : "margin") : dayPane && dayPane.visible ? "day" : ""
+  readonly property bool leftShown: !!(sidebar && sidebar.visible)
   readonly property var panes: (root.leftShown ? ["left"] : []).concat(["center"], root.rightView !== "" ? ["right"] : [])
   // The keys' last pane, for the blip: from the middle into the agent's.
   property string hereWas: "center"
@@ -4729,9 +4826,11 @@ Item {
     root.blipWhat = what
     blipAnim.restart()
   }
-  readonly property string here: sidebar.sidebarKeysRef.activeFocus || sidebar.projectFieldRef.activeFocus || sidebar.filesFilterRef.activeFocus ? "left"
-    : margin.marginKeysRef.activeFocus || margin.chatFieldRef.activeFocus || dayPane.dayFieldRef.activeFocus || dayPane.paperKeysRef.activeFocus
-      || taskCard.keysRef.activeFocus || taskCard.fieldRef.activeFocus || taskCard.docKeys ? "right"
+  readonly property bool cardInChat: root.cardOpen && !root.cardDoc && !!margin && (margin.chatFieldRef.activeFocus || margin.marginKeysRef.activeFocus)
+  readonly property string here: sidebar && (sidebar.sidebarKeysRef.activeFocus || sidebar.projectFieldRef.activeFocus || sidebar.filesFilterRef.activeFocus) ? "left"
+    : (margin && (margin.marginKeysRef.activeFocus || margin.chatFieldRef.activeFocus))
+      || (dayPane && (dayPane.dayFieldRef.activeFocus || dayPane.paperKeysRef.activeFocus))
+      || (taskCard && (taskCard.keysRef.activeFocus || taskCard.fieldRef.activeFocus || taskCard.docKeys)) ? "right"
     : "center"
   // Where the keys were when a pane ("left", "right") or a view of the
   // middle ("dash", "keys", "settings") opened.
@@ -5138,8 +5237,15 @@ Item {
   }
 
   function boxes() {
-    return [searchField, whenField, nameField, sidebar.projectFieldRef, margin.chatFieldRef, dayPane.dayFieldRef,
-            keysSheet.keysFieldRef, settingsSheet.settingsFieldRef, notebookSheet.notebookFieldRef, dash.dashWhenFieldRef]
+    var list = [searchField, whenField, nameField]
+    if (sidebar) list.push(sidebar.projectFieldRef)
+    if (margin) list.push(margin.chatFieldRef)
+    if (dayPane) list.push(dayPane.dayFieldRef)
+    if (keysSheet) list.push(keysSheet.keysFieldRef)
+    if (settingsSheet) list.push(settingsSheet.settingsFieldRef)
+    if (notebookSheet) list.push(notebookSheet.notebookFieldRef)
+    if (dash) list.push(dash.dashWhenFieldRef)
+    return list
   }
 
   // Which pane an item is drawn in.
@@ -5288,13 +5394,13 @@ Item {
   function keepTheme(i) {
     if (i !== undefined) root.tryTheme(i)
     var id = root.themeShown
-    root.themeTrying = ""
     if (id !== root.themeKept || root.readSettings().theme !== id) {
       var cur = root.readSettings()
       cur.theme = id
       root.saveSettings(cur)
       root.used("theme", id)
     }
+    root.themeTrying = ""
     root.closeTheme()
   }
   function closeTheme() {
@@ -5314,7 +5420,7 @@ Item {
   }
   // Settings closed, or another of its views opened, with a theme only
   // tried: the one kept again.
-  onSettingsOpenChanged: if (!root.settingsOpen) root.themeTrying = ""
+  onSettingsOpenChanged: if (!root.settingsOpen) { root.themeTrying = ""; root.modelSheetSeen = false; root.notesSheetSeen = false; root.fallbackSheetSeen = false }
 
   // The agent's pane, all of it: the room it was in and the day's.
   function closeRight() {
@@ -5369,7 +5475,7 @@ Item {
     root.whatsNewOpen = false
     root.leftLine(root.lastLine)
     root.flush()
-    pdfPane.keep()
+    if (pdfPane) pdfPane.keep()
     root.overlayOpen = false
     if (root.windowOpen && !root.pinning) Qt.callLater(editor.focusNote)
   }
@@ -5393,20 +5499,20 @@ Item {
     root.stopListening()
     root.leftLine(root.lastLine)
     root.flush()
-    pdfPane.keep()
+    if (pdfPane) pdfPane.keep()
     if (win.visibility === Window.FullScreen) {
       win.visibility = Window.Windowed
       awayAfterFullScreen.restart()
       return
     }
-    win.keep()
+    if (typeof win.keep === "function") win.keep()
     root.windowOpen = false
   }
   // macOS takes most of a second to leave full screen (its animation).
   Timer {
     id: awayAfterFullScreen
     interval: 800
-    onTriggered: if (root.windowOpen && !root.overlayOpen) { win.keep(); root.windowOpen = false }
+    onTriggered: if (root.windowOpen && !root.overlayOpen) { if (typeof win.keep === "function") win.keep(); root.windowOpen = false }
   }
   // Cmd+M on a Mac: the window to the Dock, as every Mac app's Window menu
   // has it (Longhand has no such menu: the page answers it here).
@@ -6189,7 +6295,7 @@ Item {
     root.settingsAgentRead = false
     root.settingsQuiet = !!quiet
     root.settingsWant = -1
-    if (settingsSheet.findFieldRef.text !== "") settingsSheet.findFieldRef.text = ""
+    if (settingsSheet && settingsSheet.findFieldRef.text !== "") settingsSheet.findFieldRef.text = ""
     if (root.settingsOpen) {
       root.used("settings")
       settingsSheet.settingsFieldRef.text = ""
@@ -6786,6 +6892,7 @@ Item {
     var to = typing ? (seq === "Up" || seq === "Down" ? root.settingsMove(seq) : -2) : root.settingsMove(seq)
     if (to !== -2) { root.settingsFocus = to; return true }
     if (!typing && Sc.hit(event, "keysHere")) { root.toggleKeys(); return true }
+    if (!root.settingsLive(root.settingsFocus)) return false
     if (typing) {
       if (seq !== "Enter") return false
       if (kind === "field") root.addCalendar(settingsSheet.settingsFieldRef.text)
@@ -6850,7 +6957,10 @@ Item {
       else { root.settingsFinding = false; Qt.callLater(settingsSheet.focusActive) }
       return true
     }
-    if (seq === "Tab" || seq === "Shift+Tab") { root.settingsFinding = false; Qt.callLater(settingsSheet.focusActive); return true }
+    if (seq === "Tab" || seq === "Shift+Tab") {
+      if (root.settingsFirst("") < 0) return true
+      root.settingsFinding = false; Qt.callLater(settingsSheet.focusActive); return true
+    }
     if (seq === "Up" || seq === "Down" || seq === "PgUp" || seq === "PgDn") {
       var to = root.settingsMove(seq)
       if (to !== -2) root.settingsFocus = to
@@ -6861,7 +6971,7 @@ Item {
       root.settingsFinding = false
       var kind = root.settingsPicked()
       if (root.settingsTextKinds.indexOf(kind) < 0) root.changeSetting(kind)
-      Qt.callLater(settingsSheet.focusActive)
+      if (root.settingsView === "main" && !root.whatsNewOpen && !root.keysOpen) Qt.callLater(settingsSheet.focusActive)
       return true
     }
     return false
@@ -7304,7 +7414,10 @@ Item {
     }
     if (r.date && r.line !== undefined && r.line >= 0) {
       root.pendingLine = r.line + 1
-      if (r.date === svc.noteDate && svc.ready) { root.showNote(); root.landOnLine() }
+      if (r.date === svc.noteDate && svc.ready) {
+        if (root.pdfShown) { root.remember(); pdfPane.keep(); root.pdfRel = ""; root.middleMoves() }
+        root.showNote(); root.landOnLine()
+      }
       else root.openNote(r.date)
       return
     }
@@ -7315,6 +7428,7 @@ Item {
       var blks = Blocks.split(editor.text)
       for (var i = 0; i < blks.length; i++) {
         if (blks[i].hash === r.hash) {
+          if (root.pdfShown) { root.remember(); pdfPane.keep(); root.pdfRel = ""; root.middleMoves() }
           root.showNote()
           var row = editor.rows[blks[i].start]
           if (row) editor.setCursor(row.start, true)
@@ -7790,7 +7904,7 @@ Item {
                   sidebar: sidebar, margin: margin }
     for (var n in items) {
       var it = items[n]
-      if (it.visible) out[n] = { x: Math.round(it.x), w: Math.round(it.width) }
+      if (it && it.visible) out[n] = { x: Math.round(it.x), w: Math.round(it.width) }
     }
     return out
   }
@@ -7992,7 +8106,7 @@ Item {
     var listening = !!root.keysListen && root.keysListen.hypr
     // The first run's keys' question asked for it (SetupSheet.qml): told
     // once the state is the page's, so the first page reads the new keys.
-    var forSetup = kind === "adopt" && setupSheet.binding
+    var forSetup = kind === "adopt" && !!(setupSheet && setupSheet.binding)
     if (!st) {
       if (listening) root.stopListening()
       root.keysNote = "could not reach " + Sc.systemName + "'s keys"
@@ -8213,7 +8327,7 @@ Item {
       if (root.keysOpen) root.toggleKeys()
       if (root.settingsOpen) root.toggleSettings()
       dash.dashKeysRef.forceActiveFocus()
-      Qt.callLater(dash.revealFocused)
+      Qt.callLater(function () { if (dash) dash.revealFocused() })
     } else {
       // What was unfolded for a look is folded again; the words typed and
       // the courses picked stay, for the way back from a line looked at.
@@ -8502,6 +8616,18 @@ Item {
   // A deadline of the day, ticked from the sidebar: done; done, open
   // again; dropped or hidden, open again, said (it was silent, and looked
   // like a done one untick).
+  function tickProjectBox(row) {
+    if (!row || row.kind !== "box" || !row.section || !row.box) return
+    var raw = "- [ ] " + row.box.text
+    var live = root.boxRow({ text: raw, line: row.box.line }, row.section.date)
+    if (live && live.task) { root.tickSpaceTask(live.task); root.notesChanged(); return }
+    var parsed = Task.parse(raw)
+    var t = { date: row.section.date, file: row.section.file, line: row.box.line, text: raw,
+              anchor: parsed ? parsed.anchor : 0, tid: parsed ? parsed.tid : "", key: "" }
+    root.tickSpaceTask(t)
+    root.notesChanged()
+  }
+
   function sideTick(d) {
     if (!d) return
     if (d.status === "open") root.tickSound()
@@ -8524,6 +8650,7 @@ Item {
     else if (Sc.hit(event, "listClass")) { if (pr) root.startClass(pr) }
     else if (Sc.hit(event, "listOpen")) { if (pr) { root.used("reach", "walk"); root.openProject(pr) } else root.openSidebarProject() }
     else if (Sc.hit(event, "listInto")) { if (pr) { root.used("reach", "walk"); root.openProject(pr) } }
+    else if (Sc.lone[event.key]) return false
     else if (!(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) { root.projFocus = -1; return false }
     else return false
     return true
@@ -8757,6 +8884,7 @@ Item {
       return true
     }
     if (!mods && ch === "#") return true
+    if (Sc.lone[event.key]) return false
     // Anything else ends the typing and is the key it always was.
     root.sideTyping = false
     return false
@@ -8767,8 +8895,8 @@ Item {
   // core views/actions, and `? <words>` full-text search across all notes
   // (including private notes, local-only). Esc gives the keys back.
   property bool switcherOpen: false
-  readonly property var switcherField: switcherBox.fieldRef
-  readonly property string switcherStatus: switcherBox.statusText   // what it says under the field (the tests read it)
+  readonly property var switcherField: switcherBox ? switcherBox.fieldRef : null
+  readonly property string switcherStatus: switcherBox ? switcherBox.statusText : ""   // what it says under the field (the tests read it)
   property string switcherText: ""
   property int switcherPick: 0
   property string switcherPickKey: ""     // the row picked, by what it is: kept when rows arrive above it
@@ -9236,8 +9364,8 @@ Item {
     if (r.paper) {
       root.used("project-paper")
       root.remember()
-      if (r.kind === "question") pdfPane.showAfter = r.id
       root.openPdf(r.paper.pdf)
+      if (r.kind === "question" && pdfPane) pdfPane.showAfter = r.id
     }
   }
 
@@ -9458,10 +9586,12 @@ Item {
     // Its conversation is its own from now on, whatever its words become
     // (docs/tasks.md, a task's lasting id): written on its line, once.
     var key = t.key
+    root.cardPendingTid = ""
     if (!t.tid) {
       var id = Task.newTaskId()
       root.editTask(t, "tid", id)
       if (t.date === svc.noteDate) key = "^t" + id
+      else root.cardPendingTid = id
     }
     root.talkId = -1
     root.talkTask = key
@@ -9478,12 +9608,18 @@ Item {
   function tickSpaceTask(t) {
     if (!t) return
     if (t.anchor > 0) {
-      for (var i = 0; i < root.taskRows.length; i++) {
-        if (root.taskRows[i].kind === "deadline" && root.taskRows[i].deadline.id === t.anchor) {
-          root.taskFocus = i
-          root.tickFocused()
-          return
+      var d = dl.byId[t.anchor]
+      if (d) {
+        if (root.tickPending[d.id]) { root.cancelPendingTick(d.id); root.dropUndo(function (u) { return u.deadline === d.id }); return }
+        if (d.status === "open" && !root.doneNow["d" + d.id]) {
+          root.tickSound()
+          root.tickDeadline(d)
+        } else {
+          root.unmarkTicked(["d" + d.id])
+          dl.reopen(d.id)
+          root.tickBoundLine(d.id, false)
         }
+        return
       }
     }
     root.tickTask(t)
@@ -9501,7 +9637,7 @@ Item {
     root.used("talk", how)
     root.fetchTalk()
     if (root.refFiles.length === 0) root.loadRefFiles()   // what `@` offers here too: notes and papers
-    root.marginFocus = 1
+    root.marginFocus = (root.cardOpen && !root.cardToChat) ? -1 : 1
     Qt.callLater(function () {
       if (root.cardOpen && !root.cardToChat) taskCard.keysRef.forceActiveFocus()
       else margin.chatFieldRef.forceActiveFocus()
@@ -9536,6 +9672,7 @@ Item {
   function fetchTalk() {
     if (root.talkThread === "") return
     if (threadProc.running) { root.talkFetchAgain = true; return }
+    threadProc.serial = root.talkSerial
     threadProc.command = [svc.runner, "thread"].concat(root.talkId >= 0 ? ["--id", String(root.talkId)] : ["--key", root.talkTask])
     threadProc.running = true
   }
@@ -9551,6 +9688,7 @@ Item {
     root.talkSerial++
     root.talkId = -1
     root.talkTask = ""
+    root.cardPendingTid = ""
     root.talkThread = ""
     root.talkData = null
     root.talkSettled = ""
@@ -9582,14 +9720,17 @@ Item {
     var mentions = root.talkToPlanner ? [] : margin.chatFieldRef.liveMentions.slice()
     root.clearReplies("margin")
     root.pendingTalk = { thread: root.talkThread, text: msg, raw: raw, replies: savedReplies, savedRefs: savedRefs, mentions: mentions,
-                         refs: savedRefs.map(function (r) { return { date: r.date || "", hash: r.hash || "", file: r.file || "", kind: r.kind, head: r.head } }) }
+                         refs: savedRefs.map(function (r) { return { date: r.date || "", hash: r.hash || "", line: r.line || 0, file: r.file || "", kind: r.kind, head: r.head } }) }
     margin.chatFieldRef.text = ""
     var c = root.talkData ? root.talkData.chat : null
     var refs = root.talkToPlanner ? [] : root.takeMarginRefs()
+    var cardTid = (root.cardTask && root.cardTask.tid) ? root.cardTask.tid
+      : root.cardPendingTid !== "" ? root.cardPendingTid
+      : (/^\^t/.test(String(root.talkTask)) ? String(root.talkTask).slice(2) : "")
     talkProc.command = root.talkToPlanner ? [svc.runner, "talk", "--id", String(root.talkId), "--message", msg]
       : [svc.runner, "chat", "--hash", c.hash, "--message", msg, "--date", c.date]
         .concat(refs.length > 0 ? ["--refs", JSON.stringify(refs)] : [])
-        .concat(root.cardOpen ? ["--card", root.cardTask && root.cardTask.tid ? root.cardTask.tid : String(root.talkTask).replace(/^\^t/, "")] : [])   // in its card the agent may make documents (agent/shelf.py)
+        .concat(root.cardOpen ? (cardTid !== "" ? ["--card", cardTid] : ["--card"]) : [])   // in its card the agent may make documents (agent/shelf.py)
     talkProc.running = true
     root.holdThinking("talk")
     root.used("talk", root.talkToPlanner ? "send" : "chat")
@@ -9664,7 +9805,7 @@ Item {
     root.marginFocus = 1
     margin.chatFieldRef.forceActiveFocus()
   }
-  function cardKeys() { if (root.cardOpen) taskCard.keysRef.forceActiveFocus() }
+  function cardKeys() { if (root.cardOpen) { root.talkCardFocus = -1; root.marginFocus = -1; taskCard.keysRef.forceActiveFocus() } }
   // A date on a line bound as a deadline is the store's too, and moving it
   // has rules of its own (docs/tasks.md): not from here yet.
   function startCardDue(t) {
@@ -9728,6 +9869,11 @@ Item {
       return true
     }
     if (Sc.hit(e, "cardLink")) { root.startCardLink(t); return true }
+    if (Sc.hit(e, "cardUnlink") && root.cardField >= root.cardFields.length) {
+      var it = taskCard.items[root.cardField - root.cardFields.length]
+      if (it && it.agent) { root.unlinkCardItem(it); return true }
+      if (it && it.kind === "link") { root.showHint("your own link, in the note: " + root.keyName("dashLine") + " goes to its line"); return true }
+    }
     if (Sc.hit(e, "dashDone")) { root.tickSpaceTask(t); return true }
     if (Sc.hit(e, "dashWhen")) { root.cardField = 1; root.startDashWhen(t); return true }
     if (Sc.hit(e, "dashNoDate")) { root.noDateFocused(t); return true }
@@ -9763,29 +9909,33 @@ Item {
     return null
   }
   readonly property var dayCardTask: {
-    if (root.noteRoom || root.paper.room) return null
-    var cs = root.dayChips.filter(function (r) { return r.kind === "task" })
+    var cs = (root.noteRoom || root.paper.room ? root.dayRefs : root.dayChips).filter(function (r) { return r.kind === "task" })
     return cs.length === 1 ? root.taskOfRef(cs[0]) : null
   }
-  property var cardCarry: null        // { words, serial }: from today's box, sent in the card opened for them, once it is read
+  property var cardCarry: null        // { words, refs, serial }: from the box, sent in the card opened for them, once it is read
+  property string cardPendingTid: ""  // a tid just queued for an older-day task, before editFile writes it
   property int talkSerial: 0          // one more with every talk opened or closed
   function dayToCard() {
     var t = root.dayCardTask
     if (!t) {
-      var n = root.noteRoom || root.paper.room ? 0 : root.dayChips.filter(function (r) { return r.kind === "task" }).length
+      var n = (root.noteRoom || root.paper.room ? root.dayRefs : root.dayChips).filter(function (r) { return r.kind === "task" }).length
       root.showHint(n > 1 ? "more than one task attached: a card is one task's" : "no task attached: @ attaches one, then " + root.keyName("dayToCard") + " opens its card")
       return
     }
     if (t.private) { root.showHint("private: the agent sees nothing of this box"); return }
     var f = dayPane.dayFieldRef
     var words = String(f.text || "").trim()
+    var carryRefs = words !== "" ? root.dayRefs.filter(function (r) { return r.kind !== "task" }) : []
     f.text = ""
-    root.dayRefs = root.dayRefs.filter(function (r) { return r.kind !== "task" })
+    root.dayRefs = words !== "" ? [] : root.dayRefs.filter(function (r) { return r.kind !== "task" })
     root.dayAutoHeld = null
     if (!root.dashOpen) root.toggleDash()
     root.openTaskTalk(t, true)
-    root.cardCarry = words !== "" && root.cardOpen ? { words: words, serial: root.talkSerial } : null
-    if (words !== "" && !root.cardCarry) dayPane.dayFieldRef.text = words      // no card came of it: the words stay
+    root.cardCarry = words !== "" && root.cardOpen ? { words: words, refs: carryRefs, serial: root.talkSerial } : null
+    if (words !== "" && !root.cardCarry) {
+      dayPane.dayFieldRef.text = words      // no card came of it: the words stay
+      if (carryRefs.length > 0) root.giveBackSent("day", { raw: "", savedRefs: carryRefs })
+    }
     root.used("card", "from-day")
   }
   // Only into the card they were meant for, once it has read its
@@ -9793,7 +9943,9 @@ Item {
   function sendCardCarry() {
     var c = root.cardCarry
     if (!c || !root.cardOpen || !root.talkData || c.serial !== root.talkSerial) return
+    if (root.cardPendingTid !== "" && editFile.busy) return   // wait for editFile to write the new tid to disk first
     root.cardCarry = null
+    if (c.refs && c.refs.length > 0) root.giveBackSent("margin", { raw: "", savedRefs: c.refs })
     margin.chatFieldRef.text = c.words
     if (root.talkCanSend && !root.talking) root.sendTalk()
   }
@@ -9801,6 +9953,7 @@ Item {
     var c = root.cardCarry
     root.cardCarry = null
     if (c && c.words !== "" && String(dayPane.dayFieldRef.text || "").trim() === "") dayPane.dayFieldRef.text = c.words
+    if (c && c.refs && c.refs.length > 0) root.giveBackSent("day", { raw: "", savedRefs: c.refs })
   }
 
   // A line under the task, written from its card into its note (the
@@ -9887,7 +10040,7 @@ Item {
   // task's line and under it, the documents the agent made for it or for
   // its series (agent/shelf.py), and what the earlier tasks of the series
   // were given. Enter on one opens it.
-  function cardOpenItem(it) {
+  function cardOpenItem(it, retried) {
     var t = root.cardTask
     if (!it || !t) return
     if (it.kind === "doc") { root.openCardDoc(it.doc.rel, 0); return }
@@ -9901,13 +10054,20 @@ Item {
       // there (a link to nothing left the card for a passing word).
       if (it.link.url) { root.followLink(it.link, from); return }
       if (it.link.target === "") { root.showHint("a place in its own note: " + root.keyName("dashLine") + " goes to its line"); return }
-      if (root.vaultIndex === null) { root.needIndex(); root.showHint("reading the vault's names… " + root.keyName("cardAct") + " again opens it"); return }
-      if (Links.resolve(root.vaultIndex, it.link.target, from || root.noteRel, it.link.kind !== "md") === "") {
-        root.showHint("no note “" + it.link.target + "” in the vault")
+      var resolved = root.vaultIndex === null ? "" : Links.resolve(root.vaultIndex, it.link.target, from || root.noteRel, it.link.kind !== "md")
+      if (resolved === "" && !retried) {
+        root.followAgain = { fromCard: true, item: it }
+        root.vaultIndex = null
+        root.needIndex()
+        return
+      }
+      if (resolved === "") {
+        var noun = /\.pdf$/i.test(it.link.target) ? "paper" : "note"
+        root.showHint("no " + noun + " “" + it.link.target + "” in the vault")
         return
       }
       root.closeTalk(false)
-      root.followLink(it.link, from)
+      root.followLink(it.link, from, true)
       return
     }
     if (it.kind === "task") {
@@ -9931,6 +10091,7 @@ Item {
   property var cardDocWant: null      // { rel, n }: asked for while another was being read
   function openCardDoc(rel, n) {
     if (!rel || !root.cardOpen) return
+    if (root.dashWhenFor) { root.dashWhenFor = null; root.dashWhenText = "" }
     if (shelfProc.running) { root.cardDocWant = { rel: rel, n: n || 0 }; return }
     shelfProc.command = [svc.runner, "shelf", "read", "--rel", rel].concat(n ? ["--version", String(n)] : [])
     shelfProc.running = true
@@ -9945,6 +10106,7 @@ Item {
     var c = root.cardDoc
     if (!c) return
     var ns = c.versions.map(function (v) { return v.n })
+    if (c.hand) ns.push(0)
     var to = ns.indexOf(c.n) + d
     if (to < 0) { root.showHint("its first version"); return }
     if (to >= ns.length) { root.showHint("the document as it is now"); return }
@@ -9955,13 +10117,31 @@ Item {
     if (!c || shelfActProc.running) return
     shelfActProc.act = act
     shelfActProc.rel = c.rel
+    shelfActProc.docTitle = c.title || ""
     shelfActProc.command = [svc.runner, "shelf", act, "--rel", c.rel].concat(extra || [])
     shelfActProc.running = true
+  }
+  function restoreRemovedDoc(rel) {
+    if (!rel || shelfActProc.running) return
+    shelfActProc.act = "unremove"
+    shelfActProc.rel = rel
+    shelfActProc.docTitle = ""
+    shelfActProc.command = [svc.runner, "shelf", "restore", "--rel", rel, "--version", "0"]
+    shelfActProc.running = true
+  }
+  // A link the agent added, off the card's shelf (`shelf unlink`).
+  function unlinkCardItem(it) {
+    if (!it || !it.agent || shelfActProc.running) return
+    shelfActProc.act = "unlink"
+    shelfActProc.rel = it.shelf
+    shelfActProc.command = [svc.runner, "shelf", "unlink", "--rel", it.shelf, "--to", it.to]
+    shelfActProc.running = true
+    root.used("card", "unlink")
   }
   function restoreCardDoc() {
     var c = root.cardDoc
     if (!c) return
-    if (c.n === root.cardDocNewest()) { root.showHint("this is the document as it is now: " + root.keyName("cardDocOlder") + " shows the version before"); return }
+    if (c.hand ? c.n === 0 : c.n === root.cardDocNewest()) { root.showHint("this is the document as it is now: " + root.keyName("cardDocOlder") + " shows the version before"); return }
     root.shelfAct("restore", ["--version", String(c.n)])
     root.used("card", "doc-restore")
   }
@@ -10022,14 +10202,25 @@ Item {
     id: shelfActProc
     property string act: ""
     property string rel: ""
+    property string docTitle: ""
     stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") root.showHint(text.trim().replace(/^longhand-agent: /, "")) }
     onExited: function (code) {
+      if (shelfActProc.act === "unremove") {
+        if (root.cardOpen) root.fetchTalk()
+        if (code === 0) root.showHint("back on the shelf")
+        return
+      }
       if (!root.cardOpen) return
       root.fetchTalk()
       if (code !== 0) return
-      if (shelfActProc.act === "remove") {
+      if (shelfActProc.act === "unlink") {
+        root.showHint("off the card · only the link: what it led to is where it was")
+      } else if (shelfActProc.act === "remove") {
+        var removedRel = shelfActProc.rel
+        var removedTitle = shelfActProc.docTitle
+        root.rememberUndo({ shelfRestore: removedRel, say: removedTitle !== "" ? "taking “" + removedTitle + "” off the shelf" : "taking it off the shelf" })
         root.closeCardDoc()
-        root.showHint("off the shelf · its versions are kept, and it comes back when one of its name is made again")
+        root.showHint("off the shelf · " + root.keyName("dashUndo") + " brings it back (its versions are kept)")
       } else {
         root.openCardDoc(shelfActProc.rel, 0)
         root.showHint("back to that version, as a new one: nothing after it is lost")
@@ -10056,9 +10247,11 @@ Item {
     var web = /^[a-z][a-z0-9+.-]*:\/\/([^\/\s?#]+)\S*$/i.exec(words)
     if (web) line = "[" + web[1].replace(/^www\./, "") + "](" + words + ")"
     else if (pick) {
-      var base = Links.baseOf(pick.file).toLowerCase()
-      var twins = root.refFiles.filter(function (f) { return Links.baseOf(f.file).toLowerCase() === base }).length
-      line = "[[" + (twins > 1 ? pick.file : Links.baseOf(pick.file)).replace(/\.md$/i, "") + "]]"
+      // A row of `conversation --files`: its path is `rel` (it was read as
+      // `file`, undefined, and Enter on a picked name threw: 2026-12-03).
+      var base = Links.baseOf(pick.rel).toLowerCase()
+      var twins = root.refFiles.filter(function (f) { return Links.baseOf(f.rel).toLowerCase() === base }).length
+      line = "[[" + (twins > 1 ? pick.rel : Links.baseOf(pick.rel)).replace(/\.md$/i, "") + "]]"
     }
     if (line === "") { root.dashWhenError = "no note or paper named like “" + words + "”"; return }
     var why = root.addUnderTask(t, line)
@@ -10070,8 +10263,12 @@ Item {
   }
 
   function talkKey(e) {
+    if (root.cardOpen && Sc.hit(e, "cardFields")) { root.cardKeys(); return true }
     if (Sc.hit(e, "marginBack") && root.stopAgent("talk")) return true
-    if (Sc.hit(e, "marginBack")) { root.leaveTalk(); return true }
+    if (Sc.hit(e, "marginBack")) {
+      if (root.talkCardFocus >= 0) { root.talkCardFocus = -1; root.marginFocus = 1; margin.chatFieldRef.forceActiveFocus(); return true }
+      root.leaveTalk(); return true
+    }
     if (!root.talkItem && Sc.hit(e, "dashLine")) {
       var st = root.taskOfKey(root.talkData ? root.talkData.thread : "") || root.taskOfKey(root.talkTask)
       if (st) { root.goToSpaceTask(st); return true }
@@ -10212,8 +10409,16 @@ Item {
       root.agentDates = d
     } else if (p.kind === "priority") root.editTask(t, "prio", p.priority)
     else if (p.kind === "drop") root.editTask(t, "drop", "")
-    else if (p.kind === "done") { if (!t.done) root.tickTask(t) }
-    else if (p.kind === "undone") { if (t.done) root.editTask(t, "undone", "") }
+    else if (p.kind === "done") {
+      if (t.anchor > 0 && dl.byId[t.anchor]) {
+        var dd = dl.byId[t.anchor]
+        if (dd.status === "open" && !root.doneNow["d" + dd.id]) root.tickDeadline(dd)
+      } else if (!t.done) root.tickTask(t)
+    } else if (p.kind === "undone") {
+      if (t.anchor > 0 && dl.byId[t.anchor]) {
+        root.unmarkTicked(["d" + t.anchor]); dl.reopen(t.anchor); root.tickBoundLine(t.anchor, false)
+      } else if (t.done) root.editTask(t, "undone", "")
+    }
     else if (p.kind === "steps") {
       root.editTask(t, "steps", p.steps)
       var lead = root.leadOf(t.text)
@@ -10231,8 +10436,13 @@ Item {
     if (p.kind === "move") dl.set(p.deadline, [p.was || ""])
     // Undoing a tick or a reopening: the box as the list has it may be a
     // read behind the note, so its state is not asked; the edit is.
-    else if (p.kind === "done" && t) root.editTask(t, "undone", "")
-    else if (p.kind === "undone" && t) root.editTask(t, "done", "")
+    else if (p.kind === "done" && t) {
+      if (t.anchor > 0 && dl.byId[t.anchor]) { root.unmarkTicked(["d" + t.anchor]); dl.reopen(t.anchor); root.tickBoundLine(t.anchor, false) }
+      else root.editTask(t, "undone", "")
+    } else if (p.kind === "undone" && t) {
+      if (t.anchor > 0 && dl.byId[t.anchor]) root.tickDeadline(dl.byId[t.anchor], true)
+      else root.editTask(t, "done", "")
+    }
     else if (p.kind === "task") {
       var tl = "- [ ] " + p.title + (/^[\w\/-]+$/.test(p.project || "") ? " #" + p.project : "")
       var nt = root.tasks.filter(function (x) { return Task.sameWords(x.text, tl) })[0]
@@ -10911,8 +11121,20 @@ Item {
     if (Sc.hit(e, "dashUnfold")) { root.foldRight(); return true }
     if (Sc.hit(e, "dashFoldAll")) { root.foldAll(false); return true }
     if (Sc.hit(e, "dashUnfoldAll")) { root.foldAll(true); return true }
-    if (Sc.hit(e, "dashFirst")) { root.taskFocus = 0; root.moveTaskFocus(0); return true }
-    if (Sc.hit(e, "dashLast")) { root.taskFocus = root.taskRows.length; root.moveTaskFocus(-1); return true }
+    if (Sc.hit(e, "dashFirst")) {
+      if (root.dashOrder === "board") {
+        var fc = root.weekColumns().filter(function (x) { return x.length > 0 })[0]
+        if (fc) root.taskFocus = fc[0]
+      } else { root.taskFocus = 0; root.moveTaskFocus(0) }
+      return true
+    }
+    if (Sc.hit(e, "dashLast")) {
+      if (root.dashOrder === "board") {
+        var nonEmpty = root.weekColumns().filter(function (x) { return x.length > 0 })
+        if (nonEmpty.length > 0) { var lc = nonEmpty[nonEmpty.length - 1]; root.taskFocus = lc[lc.length - 1] }
+      } else { root.taskFocus = root.taskRows.length; root.moveTaskFocus(-1) }
+      return true
+    }
     if (Sc.hit(e, "dashPageUp")) { dash.pageStep(-1); return true }
     if (Sc.hit(e, "dashPageDown")) { dash.pageStep(1); return true }
     // Enter goes to it, everywhere in the page; Ctrl+Enter is the act that
@@ -11097,7 +11319,6 @@ Item {
   // The strip's keys, folded and unfolded. Everything else waits: the
   // list's own keys (Space, T, Del…) are not for a row nobody is on.
   function stripKey(e) {
-    if (Sc.hit(e, "keysHere")) { root.toggleKeys(); return true }
     if (root.stripOpen) return root.unfoldedKey(e)
     var at = root.stripAt
     if (at === 0) {
@@ -11107,6 +11328,7 @@ Item {
       if (root.typeInto(e)) return true
       return true
     }
+    if (Sc.hit(e, "keysHere")) { root.toggleKeys(); return true }
     if (Sc.hit(e, "stripPrev")) { root.stripAt = Math.max(0, at - 1); root.stripMoved(); return true }
     if (Sc.hit(e, "stripNext")) { root.stripAt = Math.min(root.stripEnd, at + 1); root.stripMoved(); return true }
     if (Sc.hit(e, "stripDown")) { root.leaveStrip(); return true }
@@ -11149,8 +11371,10 @@ Item {
     var n = root.stripChips.length, last = n + root.dashOrders.length
     var p = root.stripPick
     if (Sc.hit(e, "stripClear")) { root.stripOpen = false; return true }
-    // O, as its rows say beside them: the next order, the cursor with it.
-    if (Sc.hit(e, "dashOrder")) { root.cycleOrder(); root.stripPick = n + 1 + root.dashOrders.indexOf(root.dashOrder); return true }
+    // W, B, O, as their rows say beside them: pick the view, the cursor with it.
+    if (p > 0 && Sc.hit(e, "dashWeek")) { root.setOrder("week"); root.stripPick = n + 1 + root.dashOrders.indexOf(root.dashOrder); return true }
+    if (p > 0 && Sc.hit(e, "dashBoard")) { root.setOrder("board"); root.stripPick = n + 1 + root.dashOrders.indexOf(root.dashOrder); return true }
+    if (p > 0 && Sc.hit(e, "dashOrder")) { root.cycleOrder(); root.stripPick = n + 1 + root.dashOrders.indexOf(root.dashOrder); return true }
     if (Sc.hit(e, "stripUp")) { root.stripPick = Math.max(0, p - 1); return true }
     if (Sc.hit(e, "stripDown")) { root.stripPick = Math.min(last, p + 1); return true }
     if (p > 0 && Sc.hit(e, "dashCourse")) { root.lensDigit(e); return true }
@@ -11207,7 +11431,26 @@ Item {
     for (var n = 1; n <= rows.length; n++) {
       var i = ((root.taskFocus + dir * n) % rows.length + rows.length) % rows.length
       var k = rows[i].kind
-      if (k === "proposal" || k === "question" || k === "told") { root.taskFocus = i; return }
+      if (k !== "proposal" && k !== "question" && k !== "told") continue
+      if (root.dashOrder === "board") {
+        var cols = root.weekColumns()
+        var shown = cols.some(function (c) { return c.indexOf(i) >= 0 })
+        if (!shown) {
+          var band = ""
+          for (var b = i - 1; b >= 0; b--) {
+            if (rows[b].kind === "band") { band = String(rows[b].id); break }
+            if (rows[b].kind === "head") { band = "head"; break }
+          }
+          if (band === "none" && dash && !dash.boardRail) root.toggleRail(true)
+          else if (band === "head" || band === "") {
+            root.dashOrder = "week"
+            root.savePageState()
+            root.showHint("week view: this item is under From the agent")
+          }
+        }
+      }
+      root.taskFocus = i
+      return
     }
     root.showHint(root.planning ? "nothing from the agent yet — it is planning" : "nothing from the agent to settle")
   }
@@ -11226,6 +11469,12 @@ Item {
       // all (2026-11-27: the second press ticked it a second time, from
       // the list as it was before the first).
       if (root.tickPending[d.id]) { root.cancelPendingTick(d.id); root.dropUndo(function (u) { return u.deadline === d.id }); return }
+      if (root.doneNow["d" + d.id]) {
+        root.unmarkTicked(["d" + d.id])
+        dl.reopen(d.id)
+        root.tickBoundLine(d.id, false)
+        return
+      }
       if (d.status === "open") {
         // The store written once the tick has been seen: its change would
         // rebuild the list mid-tick. Kept for Ctrl+Z at once, so a Ctrl+Z
@@ -11272,7 +11521,8 @@ Item {
   // the line that stands for it ticked to match (`kept`: Ctrl+Z has it
   // already).
   function tickDeadline(d, kept) {
-    if (d.status === "open") {
+    if (d.status === "open" && (kept || !root.doneNow["d" + d.id])) {
+      if (!kept) root.markTicked("d" + d.id)
       dl.markDone(d.id)
       if (!kept) root.rememberUndo({ deadline: d.id, say: "ticking “" + d.title + "”" })
       root.tickBoundLine(d.id, true)
@@ -11392,6 +11642,7 @@ Item {
     if (t.field) { root.editTask(t.task, t.field, t.arg); return }
     if (t.retitle) { dl.set(t.retitle, ["--title", t.arg]); return }
     if (t.regrade) { dl.grade(t.regrade, t.arg); return }
+    if (t.shelfRestore) { root.restoreRemovedDoc(t.shelfRestore); return }
     root.editTask(t.tick || t, "undone", "")
   }
   // A document filed — from its row, or asked for in a chat — moved back
@@ -12260,6 +12511,12 @@ Item {
 
   // The date, at the left, is the door to the left sidebar (2026-10-21):
   // a click lands on the side where the thing appears.
+  function sideDoorClicked() {
+    if (svc.needsSetup) return
+    root.used("side-door")
+    root.toggleSidebar()
+  }
+
   function dateClicked() {
     if (svc.needsSetup) return
     root.used("date")
@@ -12442,7 +12699,7 @@ Item {
   // belonged to the old day (staging, the prompt, the margin) goes with it.
   function openNote(stamp) {
     if (stamp !== "" && (stamp !== svc.noteDate || root.pdfRel !== "")) { root.remember(); root.middleMoves() }
-    if (stamp !== "") { pdfPane.keep(); root.pdfRel = "" }
+    if (stamp !== "") { if (pdfPane) pdfPane.keep(); root.pdfRel = "" }
     if (stamp === "" || stamp === svc.noteDate) return
     if (root.searchOpen) root.closeSearch("back")
     root.leftLine(root.lastLine)
@@ -12466,7 +12723,7 @@ Item {
   function openFile(rel, readOnly) {
     if (/\.pdf$/i.test(rel)) { root.openPdf(rel); return }
     if (rel !== "" && (rel !== svc.filePath || root.pdfRel !== "")) { root.remember(); root.middleMoves() }
-    pdfPane.keep()
+    if (pdfPane) pdfPane.keep()
     root.pdfRel = ""
     if (rel === "" || (rel === svc.filePath && svc.ready)) { root.showNote(); return }
     if (root.searchOpen) root.closeSearch("back")
@@ -12568,9 +12825,6 @@ Item {
   }
 
   function sendChat() {
-    // A block's reply in the margin: what is written goes to the one chat,
-    // the block attached (2026-12-01).
-    if (root.marginOpen && !root.talkOpen && root.currentHash !== "") { root.aboutToDay(root.currentHash, true); return }
     var raw = String(margin.chatFieldRef.text || "")
     if (root.answering && raw.trim() !== "") {
       root.showHint("the agent is still answering · " + root.keyName("marginBack") + " stops it")
@@ -12578,6 +12832,9 @@ Item {
     }
     var msg = root.composed("margin", raw)
     if (msg === "" || root.currentHash === "") return
+    // A block's reply in the margin: what is written goes to the one chat,
+    // the block attached (2026-12-01).
+    if (root.marginOpen && !root.talkOpen) { root.aboutToDay(root.currentHash, true); return }
     // Not sent, and not cleared: a private note's chat would wait forever.
     if (!root.agentOn) { root.showHint(root.agentOffWhy("note")); return }
     var savedReplies = root.marginReplies.slice()
@@ -12698,7 +12955,7 @@ Item {
   // false while a read is under way, so it is asked again a moment later.
   function readDaysRun() {
     if (readDaysProc.running) return false
-    readDaysProc.command = [pdfPane.readPath, "days"]
+    readDaysProc.command = [svc.readBin, "days"]
     readDaysProc.running = true
     return true
   }
@@ -13340,7 +13597,10 @@ Item {
         // with the vault read again (a file added since the page opened).
         var again = root.followAgain
         root.followAgain = null
-        if (again) root.followLink(again.link, again.from, true)
+        if (again) {
+          if (again.fromCard) { if (root.cardOpen) root.cardOpenItem(again.item, true) }
+          else root.followLink(again.link, again.from, true)
+        }
         var step = root.goAgain
         root.goAgain = 0
         if (step !== 0) root.goBack(step, true)
@@ -13635,11 +13895,12 @@ Item {
 
   Process {
     id: threadProc
+    property int serial: 0
     stdout: StdioCollector {
       onStreamFinished: {
         try {
           var d = JSON.parse(text)
-          if (root.talkThread !== "") {
+          if (root.talkThread !== "" && threadProc.serial === root.talkSerial) {
             root.talkData = d
             root.talkThread = d.thread
             if (root.talkId < 0 && d.thread) root.talkTask = d.thread
@@ -13649,7 +13910,12 @@ Item {
               if (root.talkCards.length > 0) root.talkCardFocus = root.talkCards.length - 1
               else { root.talkCardFocus = -1; margin.chatFieldRef.forceActiveFocus() }
             }
+            var hadPending = !root.talking && !!root.pendingTalk && root.pendingTalk.thread === d.thread
             if (!root.talking) root.pendingTalk = null
+            if (hadPending && d.turns && d.turns.length > 0) {
+              var lastAgent = d.turns[d.turns.length - 1]
+              if (lastAgent && lastAgent.role === "agent" && lastAgent.open && lastAgent.open.length > 0) root.openFromTurn(lastAgent)
+            }
             if (root.cardCarry) Qt.callLater(root.sendCardCarry)
           }
         } catch (e) {}
@@ -13878,7 +14144,7 @@ Item {
         root.stopListening()
         root.leftLine(root.lastLine)
         root.flush()
-        pdfPane.keep()
+        if (pdfPane) pdfPane.keep()
         root.windowOpen = false
       }
     }
@@ -14004,41 +14270,41 @@ Item {
     // The dashboard. It takes the sheet's place rather than sitting beside
     // it: a list is not prose and does not want the note's measure, so
     // it gets the width the window has. (Dashboard.qml)
-    Dashboard { id: dash; page: root }
+    Loader { id: dashLoader; active: root.dashOpen; sourceComponent: Component { Dashboard { parent: content; page: root } } }
 
     // Settings (Ctrl+, or "settings" at the sidebar's foot): drawn like the keys
     // sheet, in the same column: calendars, the agent, sound. (SettingsSheet.qml)
-    SettingsSheet { id: settingsSheet; page: root }
+    Loader { id: settingsSheetLoader; active: root.settingsOpen; sourceComponent: Component { SettingsSheet { parent: content; page: root } } }
 
     // What the agent knows: Settings' second view, in its place. (NotebookSheet.qml)
-    NotebookSheet { id: notebookSheet; page: root }
+    Loader { id: notebookSheetLoader; active: root.settingsOpen && root.settingsView === "notebook"; sourceComponent: Component { NotebookSheet { parent: content; page: root } } }
 
     // What the agent may do: Settings' third view. (AutonomySheet.qml)
-    AutonomySheet { id: autonomySheet; page: root }
+    Loader { id: autonomySheetLoader; active: root.settingsOpen && root.settingsView === "autonomy"; sourceComponent: Component { AutonomySheet { parent: content; page: root } } }
     // Which model answers: Settings' view of the first run's model question. (ModelSheet.qml)
-    ModelSheet { id: modelSheet; page: root; svc: svc }
+    Loader { id: modelSheetLoader; active: root.settingsOpen && (root.settingsView === "model" || root.modelSheetSeen); onLoaded: root.modelSheetSeen = true; sourceComponent: Component { ModelSheet { parent: content; page: root; svc: root.noteService } } }
     // Where the notes are: the first run's folder question, from Settings.
-    ModelSheet { id: notesSheet; page: root; svc: svc; view: "notes" }
+    Loader { id: notesSheetLoader; active: root.settingsOpen && (root.settingsView === "notes" || root.notesSheetSeen); onLoaded: root.notesSheetSeen = true; sourceComponent: Component { ModelSheet { parent: content; page: root; svc: root.noteService; view: "notes" } } }
     // Who answers when the model cannot (2026-11-30, the settings page).
-    ModelSheet { id: fallbackSheet; page: root; svc: svc; view: "fallback" }
+    Loader { id: fallbackSheetLoader; active: root.settingsOpen && (root.settingsView === "fallback" || root.fallbackSheetSeen); onLoaded: root.fallbackSheetSeen = true; sourceComponent: Component { ModelSheet { parent: content; page: root; svc: root.noteService; view: "fallback" } } }
     // How it feels, once a week: Settings' fourth view. (CheckinSheet.qml)
-    CheckinSheet { id: checkinSheet; page: root }
+    Loader { id: checkinSheetLoader; active: root.settingsOpen && root.settingsView === "checkin"; sourceComponent: Component { CheckinSheet { parent: content; page: root } } }
 
     // What the agent may search: Settings' fourth view. (SearchSheet.qml)
-    SearchSheet { id: searchSheet; page: root }
+    Loader { id: searchSheetLoader; active: root.settingsOpen && root.settingsView === "search"; sourceComponent: Component { SearchSheet { parent: content; page: root } } }
 
     // The themes, off Omarchy: Settings' list of them, each shown as it
     // is reached. (ThemeSheet.qml)
-    ThemeSheet { id: themeSheet; page: root }
+    Loader { id: themeSheetLoader; active: root.settingsOpen && root.settingsView === "theme"; sourceComponent: Component { ThemeSheet { parent: content; page: root } } }
 
     // The keys sheet (Ctrl+/, or "keys" at the sidebar's foot): every key the page
     // answers to, under where it works, each one movable. A list, so it
     // takes the dashboard's shape rather than the note's measure. (KeysSheet.qml)
-    KeysSheet { id: keysSheet; page: root }
+    Loader { id: keysSheetLoader; active: root.keysOpen; sourceComponent: Component { KeysSheet { parent: content; page: root } } }
 
     // The switcher (Ctrl+O): a project by its letters, over whatever the
     // middle shows. (Switcher.qml)
-    Switcher { id: switcherBox; page: root }
+    Loader { id: switcherLoader; active: root.switcherOpen; sourceComponent: Component { Switcher { parent: content; page: root } } }
     // A press outside it lets the switcher go, as outside a menu: on empty
     // chrome too, where nothing takes the keys from its field. The press
     // goes on to what is under it.
@@ -14051,10 +14317,10 @@ Item {
 
     // What's new, and the update: a card over the middle, as the switcher
     // is; a press outside it closes it. (WhatsNewSheet.qml)
-    WhatsNewSheet { id: whatsNewCard; page: root }
+    Loader { id: whatsNewLoader; active: root.whatsNewOpen; sourceComponent: Component { WhatsNewSheet { parent: content; page: root } } }
 
     // A task's card: one window over the darkened page (TaskCard.qml).
-    TaskCard { id: taskCard; page: root }
+    Loader { id: taskCardLoader; active: root.cardOpen; sourceComponent: Component { TaskCard { parent: content; page: root } } }
     MouseArea {
       anchors.fill: parent
       z: 89
@@ -14111,7 +14377,7 @@ Item {
           // (docs/brand/README.md).
           LogoMark {
             id: seal
-            visible: !svc.needsSetup && !setupSheet.visible     // the sheet has its own, over its name
+            visible: !svc.needsSetup && !(setupSheet && setupSheet.visible)     // the sheet has its own, over its name
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: dateText.verticalCenter
             width: Math.round(dateText.implicitHeight * 1.05)
@@ -14163,8 +14429,9 @@ Item {
             act: "sidebar"
             anchors.left: parent.left
             anchors.verticalCenter: dateText.verticalCenter
-            tip: root.tips([[root.sidebarOpen ? "Close the sidebar" : "The sidebar: calendar, projects, keys and settings", "sidebar"]])
-            onClicked: root.dateClicked()
+            tip: root.tips([[root.sidebarOpen ? "Close the sidebar" : "The sidebar: calendar, projects, keys and settings", "sidebar"],
+                            ["Go there; in it, Time ↔ Files", "pane1"]])
+            onClicked: root.sideDoorClicked()
           }
           PaneIcon {
             id: agentDoor
@@ -14496,7 +14763,7 @@ Item {
             // PDF's own mark, not a switch here.
             Item {
               id: pdfPrivate
-              visible: root.pdfShown && !root.exportOpen && !!pdfPane.read && !!pdfPane.read.private
+              visible: root.pdfShown && !root.exportOpen && !!(pdfPane && pdfPane.read && pdfPane.read.private)
               anchors.verticalCenter: parent.verticalCenter
               implicitWidth: pdfPrivateRow.implicitWidth
               implicitHeight: pdfPrivateRow.implicitHeight
@@ -14530,10 +14797,11 @@ Item {
               visible: headerRight.askFits
               anchors.verticalCenter: parent.verticalCenter
               textFormat: Text.PlainText
+              readonly property bool attached: root.dayShown && !root.noteRoom && root.dayChips.some(function (r) { return r && r.file && r.file === root.noteRel })
               readonly property string full: "chat about this note"
               TextMetrics { id: noteAskFull; font: noteAsk.font; text: noteAsk.full }
               text: full
-              color: noteAskArea.containsMouse && root.handOn ? root.accent : root.dayShown && !root.noteRoom ? root.foreground : root.faint
+              color: noteAskArea.containsMouse && root.handOn ? root.accent : attached ? root.foreground : root.faint
               font.family: root.fontFamily
               font.styleName: root.fontStyle
               font.pixelSize: root.fs(Style.font.bodySmall)
@@ -14557,7 +14825,7 @@ Item {
                 anchors.leftMargin: -root.sp(3); anchors.rightMargin: -root.sp(3)
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: root.dayShown && !root.noteRoom ? root.closeDay() : root.chatAboutNote()
+                onClicked: noteAsk.attached ? root.closeDay() : root.chatAboutNote()
                 Tip {
                   host: root
                   act: root.dayNote ? "" : "dayChat"
@@ -14758,10 +15026,10 @@ Item {
 
         // The first run: no config yet, so where the notes are and which
         // model answers, asked in the note's place (SetupSheet.qml).
-        SetupSheet {
-          id: setupSheet
-          page: root
-          svc: svc
+        Loader {
+          id: setupSheetLoader
+          active: svc.needsSetup || root.setupPending || root.setupHeld
+          z: item ? item.z : 0
           anchors.top: searchBar.bottom
           anchors.topMargin: root.sp(24)
           // Wider than the note's column by its selection bar's reach, so
@@ -14771,30 +15039,57 @@ Item {
           anchors.right: parent.right
           anchors.rightMargin: -root.sp(10)
           anchors.bottom: parent.bottom
-          onDone: root.setupPending = true
+          sourceComponent: Component {
+            SetupSheet {
+              anchors.fill: parent
+              page: root
+              svc: root.noteService
+              onShownChanged: {
+                if (shown) root.setupHeld = true
+                else Qt.callLater(function () { if (!setupSheet || !setupSheet.shown) root.setupHeld = false })
+              }
+              Component.onCompleted: if (shown) root.setupHeld = true
+              onDone: root.setupPending = true
+            }
+          }
         }
 
         // Export as a PDF, in the note's place too (ExportSheet.qml).
-        ExportSheet {
-          id: exportSheet
-          page: root
+        Loader {
+          id: exportSheetLoader
+          active: root.exportOpen
+          z: item ? item.z : 0
           anchors.top: searchBar.bottom
           anchors.topMargin: root.sp(24)
           anchors.left: parent.left
           anchors.right: parent.right
           anchors.bottom: parent.bottom
+          sourceComponent: Component {
+            ExportSheet {
+              anchors.fill: parent
+              page: root
+            }
+          }
         }
 
         // A PDF, in the note's place (PdfPane.qml).
-        PdfPane {
-          id: pdfPane
-          page: root
-          rel: root.pdfRel
+        Loader {
+          id: pdfPaneLoader
+          active: root.pdfShown || root.pdfPaneLoaded
+          onLoaded: root.pdfPaneLoaded = true
+          z: item ? item.z : 0
           anchors.top: searchBar.bottom
           anchors.topMargin: root.sp(24)
           anchors.left: parent.left
           anchors.right: parent.right
           anchors.bottom: parent.bottom
+          sourceComponent: Component {
+            PdfPane {
+              anchors.fill: parent
+              page: root
+              rel: root.pdfRel
+            }
+          }
         }
 
         // One project's part of the day (Focus.js): which, and the way back
@@ -15656,15 +15951,15 @@ Item {
 
     // The sidebar, only while asked for: the calendar, the day's deadlines,
     // the projects, keys and settings at its foot. (Sidebar.qml)
-    Sidebar { id: sidebar; page: root }
+    Loader { id: sidebarLoader; active: root.sidebarOpen || root.sidebarLoaded; onLoaded: root.sidebarLoaded = true; sourceComponent: Component { Sidebar { parent: content; page: root } } }
 
     // The margin: the agent's side of the page, a narrower sheet beside the
     // note. Shows whatever it has to say about the block under the cursor,
     // and the field to talk back. (Margin.qml)
-    Margin { id: margin; page: root }
+    Loader { id: marginLoader; active: root.marginOpen || root.talkOpen || root.marginLoaded; onLoaded: root.marginLoaded = true; sourceComponent: Component { Margin { parent: content; page: root } } }
 
     // The day conversation: the right pane's home. (DayPane.qml)
-    DayPane { id: dayPane; page: root }
+    Loader { id: dayPaneLoader; active: root.dayOpen || root.dayPaneLoaded; onLoaded: root.dayPaneLoaded = true; sourceComponent: Component { DayPane { parent: content; page: root } } }
 
     // One at a time (the window too narrow for the middle's least and the
     // pane's side by side): the side not shown waits in a strip at its own
@@ -15882,10 +16177,10 @@ Item {
           // Over a PDF's pages, the PDF's size; over a box above them (the
           // switcher, the PDF's own find or note), the page's, as everywhere
           // off the pages (the third pass: it sized the PDF under the box).
-          if (root.pdfShown && pdfPane.visible) {
+          if (root.pdfShown && pdfPane && pdfPane.visible) {
             var q = pdfPane.mapFromItem(parent, ev.x, ev.y)
-            var sw = switcherBox.mapFromItem(parent, ev.x, ev.y)
-            var overSwitcher = switcherBox.visible && sw.x >= 0 && sw.y >= 0 && sw.x < switcherBox.width && sw.y < switcherBox.height
+            var sw = switcherBox ? switcherBox.mapFromItem(parent, ev.x, ev.y) : null
+            var overSwitcher = !!(switcherBox && switcherBox.visible && sw.x >= 0 && sw.y >= 0 && sw.x < switcherBox.width && sw.y < switcherBox.height)
             if (!overSwitcher && q.x >= 0 && q.y >= 0 && q.x < pdfPane.width && q.y < pdfPane.height && !pdfPane.overBox(q.x, q.y)) {
               pdfPane.wheel(ev); return
             }
@@ -15905,7 +16200,7 @@ Item {
         acceptedButtons: Qt.BackButton | Qt.ForwardButton
         gesturePolicy: TapHandler.WithinBounds
         onTapped: function (point, button) {
-          if (button === Qt.BackButton && root.pdfShown && pdfPane.jumpBack) { pdfPane.jumpReturn(); return }
+          if (button === Qt.BackButton && root.pdfShown && pdfPane && pdfPane.jumpBack) { pdfPane.jumpReturn(); return }
           root.goBack(button === Qt.BackButton ? -1 : 1)
         }
       }
