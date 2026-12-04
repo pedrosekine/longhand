@@ -6,6 +6,12 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## Unreleased
 
+- On Omarchy the page opens at once the first time after you log in, too:
+  it is made ready in the background a little after the desktop starts,
+  instead of on your first open (which took about two seconds). It holds
+  about 100 MB from then, as it did after your first open anyway.
+  `"prewarm": false` in `config.json` leaves it to the first open.
+
 ## v0.5.0 — 2026-12-03
 
 - A task opens as a card: Enter on a task in the dashboard shows it in a

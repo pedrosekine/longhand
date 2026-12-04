@@ -20,7 +20,11 @@ In a Private Hyprland on a headless output, with a throwaway config and vault
      `longhand-window` and immediately hides itself;
   8. `longhand-window restart` loads updated page files in a fresh process and
      reopens the open window;
-  9. `longhand-window quit` saves and ends the process.
+  9. `longhand-window quit` saves and ends the process;
+ 10. `longhand-window warm` (the bar widget's, a little after login) starts
+     the process with Omarchy's MALLOC_CONF and no file watcher, opens
+     nothing, is idempotent, makes the next open quick, and a `restart`
+     with nothing open keeps it warm.
 
 Nothing shows on your screen; your notes, shell and Hyprland are not touched.
 Run: python3 tests/page/window_app_id.py
@@ -225,6 +229,32 @@ ShellRoot {
             check(code == 0, f"quit answers{'' if code == 0 else ': ' + err.strip()}")
             check(wait(lambda: not processes()), "the process has ended")
             check(wait(lambda: "saved before quit" in note.read_text()), "what was typed reached the file before it ended")
+
+            print("10. warm starts the page without opening it")
+            # As a key starts it: no MALLOC_CONF inherited from omarchy-shell.
+            bare = {k: v for k, v in env.items() if k not in ("MALLOC_CONF", "QS_DISABLE_FILE_WATCHER")}
+            r = subprocess.run([str(LAUNCHER), "warm"], capture_output=True, text=True, env=bare, timeout=40)
+            check(r.returncode == 0 and r.stdout == "", f"warm answers, quietly{'' if r.returncode == 0 else ': ' + r.stderr.strip()}")
+            warm = processes()
+            check(len(warm) == 1, f"one page process (found {len(warm)})")
+            check(not ours() and state().get("window") is False and state().get("overlay") is False, "nothing is open")
+            if warm:
+                penv = dict(x.split("=", 1) for x in pathlib.Path(f"/proc/{warm[0]}/environ").read_text().split("\0") if "=" in x)
+                check("narenas:2" in penv.get("MALLOC_CONF", "") and "thp:never" in penv.get("MALLOC_CONF", ""),
+                      f"it runs with Omarchy's MALLOC_CONF ({penv.get('MALLOC_CONF')!r})")
+                check(penv.get("QS_DISABLE_FILE_WATCHER") == "1" and penv.get("QS_DISABLE_CRASH_HANDLER") == "1",
+                      "with no file watcher and no crash handler")
+            check(win("warm")[0] == 0 and processes() == warm, "warm again finds it up: the same process")
+            t0 = time.time()
+            win("summon", '{"shape":"alongside"}')
+            check(wait(lambda: len(ours()) == 1), "summon after warm maps the window")
+            took = time.time() - t0
+            check(took < 1.0, f"and quickly ({took:.2f} s, against ~1.7 s from cold)")
+            check(win("close")[0] == 0 and wait(lambda: not ours()), "closed again")
+            check(win("restart")[0] == 0, "restart with nothing open answers")
+            check(wait(lambda: len(processes()) == 1 and processes() != warm), "a fresh process is up: still warm")
+            check(not ours() and state().get("window") is False and state().get("overlay") is False, "and nothing opened")
+            check(win("quit")[0] == 0 and wait(lambda: not processes()), "quit ends it")
         finally:
             if stub_proc is not None:
                 stub_proc.terminate()

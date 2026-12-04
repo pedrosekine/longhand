@@ -136,7 +136,7 @@ def reload_window() -> None:
     """The page's window runs in a process of its own on Omarchy
     (linux/omarchy-window), which, unlike the shell, does not pick up the
     page's files changing: started again on them, its window opened again
-    if it was open."""
+    if it was open, and kept running (warm) if nothing was."""
     window = pathlib.Path.home() / ".local" / "bin" / "longhand-window"
     if window.exists():
         try:
