@@ -74,6 +74,23 @@ BarWidget {
   }
   Component.onCompleted: keyProc.running = true
 
+  // The page's process, started a little after the shell (2026-12-04): its
+  // first open waited ~1.7 s while Quickshell compiled the page, which it
+  // does on every start (its qs:@/ files get no QML disk cache). Started
+  // here it opens in about 0.1 s, holding ~85–100 MB from login instead of from
+  // the first open; it stays up after that either way. Idempotent: a shell
+  // restart only finds it up. `"prewarm": false` in config.json leaves it to
+  // the first open.
+  readonly property string windowCmd: Quickshell.env("LONGHAND_WINDOW") || (Quickshell.env("HOME") + "/.local/bin/longhand-window")
+  Timer {
+    interval: 20000
+    running: true
+    onTriggered: {
+      if (svc.config && svc.config.prewarm === false) return
+      Quickshell.execDetached([root.windowCmd, "warm"])
+    }
+  }
+
   WidgetButton {
     id: button
     anchors.fill: parent
@@ -88,7 +105,7 @@ BarWidget {
       + (root.pageKey !== "" ? "   " + root.pageKey : "")
       + "\nleft: today's note · right: the dashboard"
     onPressed: function (b) {
-      var cmd = Quickshell.env("LONGHAND_WINDOW") || (Quickshell.env("HOME") + "/.local/bin/longhand-window")
+      var cmd = root.windowCmd
       if (b === Qt.RightButton) Quickshell.execDetached([cmd, "summon", JSON.stringify({ view: "dashboard" })])
       else Quickshell.execDetached([cmd, "toggle", "{}"])
     }
