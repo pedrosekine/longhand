@@ -6,10 +6,16 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## Unreleased
 
-- On a Mac, Longhand gives back the memory its page's window drew with
-  (about 40–65 MB) once the page has been put away for two minutes, and
-  makes it again when the page comes back, as quickly as before. A page
-  called back within the two minutes is kept as it was.
+- On a Mac and on Windows, Longhand gives back the memory its page's
+  window drew with (about 40–65 MB on a Mac; on Windows about 64 MB of
+  graphics memory and 75 MB more) once the page has been put away for two
+  minutes, and makes it again when the page comes back, a few hundredths
+  of a second later at most. A page called back within the two minutes is
+  kept as it was.
+
+- On Windows, what goes wrong inside the page (a warning, an error on
+  every redraw) is now written to Longhand's `host.log` too, a few times
+  each, where before it went nowhere.
 
 - On Omarchy the page opens at once the first time after you log in, too:
   it is made ready in the background a little after the desktop starts,
