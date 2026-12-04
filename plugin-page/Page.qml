@@ -7111,6 +7111,7 @@ Item {
     if (!d) return root.sayUnread("checkin")
     var last = d.weeks.length > 0 ? d.weeks[d.weeks.length - 1] : null
     return d.due ? "This week: not answered yet" + (last && !last.skipped ? " · last: practical " + root.signed(last.pragmatic) + ", pleasant " + root.signed(last.hedonic) : "")
+      : !last ? "This week: not due yet"   // not due, and no week kept yet: nothing to read (was a TypeError on every redraw)
       : last.skipped ? "This week: skipped" : "This week: practical " + root.signed(last.pragmatic) + " · pleasant " + root.signed(last.hedonic)
   }
 
