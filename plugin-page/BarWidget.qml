@@ -88,9 +88,9 @@ BarWidget {
       + (root.pageKey !== "" ? "   " + root.pageKey : "")
       + "\nleft: today's note · right: the dashboard"
     onPressed: function (b) {
-      if (b === Qt.RightButton) Quickshell.execDetached(["omarchy-shell", "shell", "summon", "longhand.page", JSON.stringify({ view: "dashboard" })])
-      else if (root.bar) root.bar.run("omarchy-shell shell toggle longhand.page '{}'")
-      else Quickshell.execDetached(["omarchy-shell", "shell", "toggle", "longhand.page", "{}"])
+      var cmd = Quickshell.env("LONGHAND_WINDOW") || (Quickshell.env("HOME") + "/.local/bin/longhand-window")
+      if (b === Qt.RightButton) Quickshell.execDetached([cmd, "summon", JSON.stringify({ view: "dashboard" })])
+      else Quickshell.execDetached([cmd, "toggle", "{}"])
     }
   }
 }

@@ -530,6 +530,9 @@ def omarchy(args) -> int:
         ("longhand-read", "cli/longhand-read"),
         ("longhand-doctor", "tools/doctor"),
         ("longhand", "cli/longhand"),        # update, uninstall (tools/upkeep.py)
+        # The page itself, in its own Quickshell process with QS_APP_ID=longhand
+        # (both overlay and window live there; omarchy-shell keeps only the bar widget).
+        ("longhand-window", "linux/omarchy-window/longhand-window"),
     ) if link(ROOT / rel, bindir / dst_name)]
     if made:
         print(f"commands → {tilde(bindir)} ({', '.join(made)})")
@@ -558,7 +561,7 @@ def omarchy(args) -> int:
 
     # 7. The page, and how to open it again
     if want_open(args):
-        open_page(["omarchy-shell", "shell", "summon", "longhand.page", '{"shape":"alongside"}'])
+        open_page([str(bindir / "longhand-window"), "summon", '{"shape":"alongside"}'])
     print("\n" + done_block(how_to_open_again()))
     return code
 

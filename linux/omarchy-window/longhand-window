@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Longhand's page on Omarchy, in its own Quickshell process with QS_APP_ID=longhand.
+#
+#   longhand-window [summon|toggle|close|state|restart|quit] ['{json}']
+#
+# Starts one Quickshell process (shell.qml beside this file) with
+# QS_APP_ID=longhand on the first call, and forwards subsequent calls over IPC.
+# Both shapes — the full-screen overlay (PanelWindow) and the alongside window
+# (FloatingWindow) — live in this one process, so the window gets Longhand's
+# own Wayland app id (dock, floating titlebar, Hyprland class) while
+# omarchy-shell keeps only the bar widget.
+set -euo pipefail
+
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+installed="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/longhand.page"
+if [[ -n ${LONGHAND_PAGE_DIR:-} ]]; then page_dir=$LONGHAND_PAGE_DIR
+elif [[ -f $installed/Page.qml ]]; then page_dir=$installed
+else page_dir=$(cd "$here/../../plugin-page" && pwd); fi
+shell_dir=${OMARCHY_PATH:-/usr/share/omarchy}/shell
+root=${LONGHAND_WINDOW_ROOT:-${XDG_RUNTIME_DIR:-/tmp}/longhand-window}
+
+action=${1:-summon}
+payload=${2:-'{}'}
+case $action in
+  summon|toggle) args=("$payload") ;;
+  close|state|restart|quit) args=() ;;
+  *) echo "longhand-window: summon, toggle, close, state, restart or quit" >&2; exit 2 ;;
+esac
+
+# Restart after an update (tools/upkeep.py): reload the page's new files in a
+# fresh process, reopening whichever shape was open before.
+if [[ $action == restart ]]; then
+  was=$(quickshell ipc -p "$root" call page state 2>/dev/null) || exit 0
+  quickshell ipc -p "$root" call page quit >/dev/null 2>&1 || true
+  for _ in $(seq 1 50); do
+    quickshell ipc -p "$root" call page state >/dev/null 2>&1 || break
+    sleep 0.1
+  done
+  if [[ $was == *'"window":true'* ]]; then exec "$0" summon '{"shape":"alongside"}'; fi
+  if [[ $was == *'"overlay":true'* ]]; then exec "$0" summon '{}'; fi
+  exit 0
+fi
+
+# Quit: save the note and end the process.
+if [[ $action == quit ]]; then
+  quickshell ipc -p "$root" call page quit >/dev/null 2>&1 || true
+  exit 0
+fi
+
+for mod in Commons Ui; do
+  if [[ ! -d $shell_dir/$mod ]]; then
+    echo "longhand-window: $shell_dir/$mod is not here; the page needs Omarchy's shell modules" >&2
+    exit 1
+  fi
+done
+
+# Set up the runtime folder only where it differs so Quickshell's watcher never
+# triggers spurious reloads.
+mkdir -p "$root"
+link() { [[ $(readlink "$root/$2" 2>/dev/null) == "$1" ]] || ln -sfn "$1" "$root/$2"; }
+link "$shell_dir/Commons" Commons
+link "$shell_dir/Ui" Ui
+link "$page_dir" page
+cmp -s "$here/shell.qml" "$root/shell.qml" || cp "$here/shell.qml" "$root/shell.qml"
+
+ask() { quickshell ipc -p "$root" call page "$action" "${args[@]}"; }
+
+if ask 2>/dev/null; then exit 0; fi
+[[ $action == close || $action == state ]] && exit 0
+
+# Serialize cold startup so rapid double-invocations never spawn two processes.
+exec 9>"$root/.start.lock"
+flock 9
+if ask 2>/dev/null; then exit 0; fi
+
+# Prompt jemalloc to return freed startup/sheet pages to the OS quickly.
+malloc_conf=${MALLOC_CONF:-dirty_decay_ms:1000,muzzy_decay_ms:1000}
+QS_APP_ID=longhand MALLOC_CONF="$malloc_conf" quickshell -n -d -p "$root" >/dev/null 2>&1 || true
+for _ in $(seq 1 100); do
+  if ask 2>/dev/null; then exit 0; fi
+  sleep 0.1
+done
+echo "longhand-window: the page did not start (quickshell -p $root)" >&2
+exit 1

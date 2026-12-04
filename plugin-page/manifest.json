@@ -9,9 +9,8 @@
     "overlay",
     "bar-widget"
   ],
-  "keepLoaded": true,
   "entryPoints": {
-    "overlay": "Page.qml",
+    "overlay": "PageStub.qml",
     "barWidget": "BarWidget.qml"
   },
   "barWidget": {

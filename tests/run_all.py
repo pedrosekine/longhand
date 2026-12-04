@@ -227,6 +227,10 @@ def main() -> int:
     alone = [j for j in known if j[0] in SERIAL]
     if a.page:
         alone.append(page_job(a.overlay))
+        # The page's window in its own process, with Longhand's app id
+        # (linux/omarchy-window): Omarchy's alone, in a private Hyprland too.
+        if not (WINDOWS or MACOS):
+            alone.append(("page/window_app_id.py", [sys.executable, str(TESTS / "page" / "window_app_id.py")], None, 600))
 
     start = time.time()
     results = []
