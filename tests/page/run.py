@@ -6030,6 +6030,7 @@ def checks() -> int:
         # c on words selected (2026-12-05, Pedro: a comment "gets no agent
         # response, but is recorded nevertheless"): one press keeps them as
         # a highlight and opens its comment; Enter writes it, nothing asked.
+        turns_before = p.call("dayTurns")
         p.call("pdfDrag", "0", "73", "69", "200", "69")
         p.wait(lambda: mk()["selected"] != "")
         p.call("pdfKey", 0x43, 0)                           # c
@@ -6039,8 +6040,10 @@ def checks() -> int:
         check(p.wait(lambda: mk()["read"]["marks"][0]["note"] == "a comment, for me only" and not mk()["noting"]
                      and "a comment, for me only" in reading.read_text()),
               f"…Enter writes it under the quote ({mk()})")
-        check(json.loads(p.call("dayTurns")) == [], "…and nothing is sent to the agent")
-        p.call("pdfPick", mk()["read"]["marks"][0]["id"])
+        time.sleep(1)
+        check(p.call("dayTurns") == turns_before and p.call("agentBusy", "day") == "false",
+              "…and nothing is sent to the agent")
+        check(mk()["picked"] == mk()["read"]["marks"][0]["id"], f"…the mark stays picked ({mk()['picked']!r})")
         p.call("pdfKey", 0x58, 0)                           # x
         p.wait(lambda: mk()["read"]["marks"] == [])
         # The paper's room (plan.md item 15, step 2): beside the PDF, one
