@@ -6,6 +6,9 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## Unreleased
 
+- Swiping sideways over the sidebar switches between Time and Files, with
+  two fingers on a touchpad or a mouse's side wheel (the thumb wheel on an
+  MX Master). Neither reached the sidebar before.
 - Settings has an Appearance section: the theme, the text size and the
   writing and code fonts, out of General.
 - On Omarchy you can now pick the page's theme: follow Omarchy's, as

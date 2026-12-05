@@ -5702,6 +5702,24 @@ def checks() -> int:
         check(p.wait(lambda: fs()["space"] == "files" and fs()["open"] and fs()["here"] == "left"),
               f"…Ctrl+Alt+1: Files, the keys in it ({fs()})")
         check(p.wait(lambda: "> Studies" in fs()["rows"]), f"…your notes' first level listed ({fs()['rows']})")
+        if p.qt:
+            # Sideways on the sidebar turns its space (2026-12-05): a mouse's
+            # side wheel (an MX Master's thumb wheel) and a touchpad's two
+            # fingers, neither of which the sidebar's wheel handler heard
+            # until then. Real wheel events, the swipe from a touchpad
+            # device (qt_host.py, __wheel), over the files' own list.
+            sd = json.loads(p.call("sides"))
+            wx, wy = int((sd["left"] + sd["leftEnd"]) / 2), 300
+            for _ in range(4):
+                p.call("__wheel", wx, wy, 0, 0, -120, 0, 0)
+            check(p.wait(lambda: fs()["space"] == "time", 2), f"a mouse's side wheel on the sidebar: the other space ({fs()['space']})")
+            time.sleep(0.4)                                 # the gesture's rest: one space a gesture
+            p.call("__wheel", wx, wy, 0, 0, 0, 0, 1)
+            for _ in range(8):
+                p.call("__wheel", wx, wy, -20, 0, -40, 0, 2)
+            p.call("__wheel", wx, wy, 0, 0, 0, 0, 3)
+            check(p.wait(lambda: fs()["space"] == "files", 2), f"…and two fingers sideways: back ({fs()['space']})")
+            time.sleep(0.4)
         rows = fs()["rows"]
         check(not any(r.endswith("Daily") or "_Attachments" in r or r.endswith("agents") for r in rows),
               "the daily folder, _ folders and the agent's root are not among yours")

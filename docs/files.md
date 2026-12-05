@@ -94,7 +94,11 @@ the note or the dashboard. There are two:
   `time`.
 - `Ctrl+Alt+1` calls `switchSpace` (`Ctrl+1` in the sidebar did until 2026-12-05, the shifted brackets until 2026-10-27). A
   sideways swipe past a threshold does the same, once per gesture (a
-  `WheelHandler` on the sidebar; `TouchScroll` passes sideways scrolls on).
+  `WheelHandler` on the sidebar; `TouchScroll` passes sideways scrolls on),
+  and so does a mouse's side wheel. The handler is `Qt.Horizontal` and
+  takes the touchpad's events as well as the mouse's (2026-12-05): a
+  vertical one never heard a wheel turning only sideways, and by default a
+  WheelHandler drops a touchpad's, so neither had ever turned a space.
   Ctrl and the wheel did it too until 2026-11-25; that is the page's zoom
   now, everywhere ([navigation.md](navigation.md), "The mouse").
 - The foot shows **time · files**, then **today**, **keys** and
