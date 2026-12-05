@@ -22,15 +22,24 @@ Item {
   // the other of light and dark, 2026-12-01): `keys` is that theme's, its
   // ground and ink come from it, and no file is watched.
   property bool given: false
-  readonly property string path: root.given ? "" : Quickshell.env("HOME") + "/.local/state/omarchy/current/theme/colors.toml"
+  // A theme kept for Longhand alone, on Omarchy (Settings → Appearance →
+  // Theme, 2026-12-05; page_themes.py): its colors.toml, read and watched
+  // in place of Omarchy's current one, its ground and ink from it too, so
+  // the page is that theme while the shell stays Omarchy's. Empty: follow
+  // Omarchy, as always.
+  property string file: ""
+  // Ground and ink from the theme's file, not the shell's palette.
+  readonly property bool own: root.given || root.file !== ""
+  readonly property string path: root.given ? "" : root.file !== "" ? root.file
+    : Quickshell.env("HOME") + "/.local/state/omarchy/current/theme/colors.toml"
 
   function pick(name, fallback) {
     var v = root.keys[name]
     return v ? v : fallback
   }
 
-  readonly property color foreground: root.given ? pick("foreground", Commons.Color.menu.text) : Commons.Color.menu.text
-  readonly property color background: root.given ? pick("background", Commons.Color.menu.background) : Commons.Color.menu.background
+  readonly property color foreground: root.own ? pick("foreground", Commons.Color.menu.text) : Commons.Color.menu.text
+  readonly property color background: root.own ? pick("background", Commons.Color.menu.background) : Commons.Color.menu.background
   readonly property color accent: pick("accent", Commons.Color.accent)
 
   // Contrast, WCAG's way: what decides whether a colour can carry text.
@@ -243,7 +252,10 @@ Item {
 
   FileView {
     id: hyprFile
-    path: root.given ? "" : Quickshell.env("HOME") + "/.local/state/omarchy/current/theme/hyprland.lua"
+    // A theme kept for Longhand: its own hyprland.lua where its folder has
+    // one (Omarchy's stock folders mostly do not; the accent stands in).
+    path: root.given ? "" : root.file !== "" ? root.file.replace(/[^\/]*$/, "hyprland.lua")
+      : Quickshell.env("HOME") + "/.local/state/omarchy/current/theme/hyprland.lua"
     watchChanges: true
     printErrors: false
     onLoaded: root.activeBorder = Theme.activeBorder(text())
@@ -256,7 +268,7 @@ Item {
   // the palette again.
   Connections {
     target: Commons.Color
-    enabled: !root.given
+    enabled: !root.own
     function onForegroundChanged() { file.reload(); hyprFile.reload() }
     function onBackgroundChanged() { file.reload(); hyprFile.reload() }
     function onAccentChanged() { file.reload(); hyprFile.reload() }

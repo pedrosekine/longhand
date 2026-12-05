@@ -274,7 +274,7 @@ BorderSurface {
         width: marginColumn.width
         height: pinnedCol.implicitHeight + page.sp(20)
         radius: Style.cornerRadius
-        color: hot ? Style.selectedFill : Qt.tint(page.background, Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.025))
+        color: hot ? page.selectedFill : Qt.tint(page.background, Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.025))
         border.width: 1
         border.color: hot ? page.accent : Qt.tint(page.background, Qt.rgba(page.faint.r, page.faint.g, page.faint.b, 0.45))
         Column {

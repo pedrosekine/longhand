@@ -130,7 +130,7 @@ BorderSurface {
               anchors.leftMargin: -page.sp(10)
               anchors.rightMargin: -page.sp(10)
               radius: Style.cornerRadius
-              color: kindRow.picked ? Style.selectedFill : kindHover.hovered && page.handOn ? Style.hoverFill : "transparent"
+              color: kindRow.picked ? page.selectedFill : kindHover.hovered && page.handOn ? page.hoverFill : "transparent"
             }
             HoverHandler { id: kindHover; enabled: !kindRow.picked }
             MouseArea {

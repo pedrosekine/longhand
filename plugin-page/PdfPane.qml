@@ -1776,7 +1776,7 @@ Item {
           radius: Style.cornerRadius
           // The mouse's faint fill only while the hand is on it, never over
           // the keys' (docs/hints.md, D; 2026-11-25, the mouse pass).
-          color: pane.findAt === index ? Style.selectedFill : findRowArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+          color: pane.findAt === index ? page.selectedFill : findRowArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
           Text {
             id: findRowText
             anchors.left: parent.left
@@ -1900,7 +1900,7 @@ Item {
           width: acroRows.width - acroRowsBar.lane   // clear of the scroll bar (2026-12-02)
           height: acroRowText.implicitHeight + page.sp(4)
           radius: Style.cornerRadius
-          color: pane.acroFocus === index ? Style.selectedFill : acroRowArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+          color: pane.acroFocus === index ? page.selectedFill : acroRowArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
           Text {
             id: acroRowText
             anchors.left: parent.left
@@ -2001,7 +2001,7 @@ Item {
           width: tagColumn.width
           height: tagRowText.implicitHeight + page.sp(4)
           radius: Style.cornerRadius
-          color: pane.tagFocus === index ? Style.selectedFill : tagRowArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+          color: pane.tagFocus === index ? page.selectedFill : tagRowArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
           Text {
             id: tagRowText
             anchors.left: parent.left

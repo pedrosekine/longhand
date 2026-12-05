@@ -338,6 +338,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | The next section of Settings | `Tab` | in settings |
 | The section before | `Shift+Tab` | in settings |
 | The sample note in the theme's other mode, light or dark | `Tab` | in Settings → Theme |
+| Make your own theme from the picked one, its file opened to edit (on your own: open it) | `Ctrl+E` | in Settings → Theme |
 | Find a setting, in every section | `Ctrl+F` · `/` | in settings |
 | Rename the picked calendar | `Ctrl+E` · `F2` | in settings |
 | Remove the picked calendar (it asks first); on a font, back to the page's own | `Del` · `Backspace` | in settings |

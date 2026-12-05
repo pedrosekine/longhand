@@ -206,7 +206,7 @@ BorderSurface {
                 anchors.leftMargin: -page.sp(8)
                 anchors.rightMargin: -page.sp(8)
                 radius: Style.cornerRadius
-                color: keyRow.hot ? Style.selectedFill : keyHover.hovered && page.handOn ? Style.hoverFill : "transparent"
+                color: keyRow.hot ? page.selectedFill : keyHover.hovered && page.handOn ? page.hoverFill : "transparent"
               }
               // A key that cannot be moved looks it: no hand, no hover mark; a
               // click on it still says why (2026-11-25, the mouse pass).

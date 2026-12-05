@@ -3868,7 +3868,7 @@ def checks() -> int:
         check(p.wait(lambda: p.call("firstDow") == before), "…← back")
         p.call("settingsPick", "codeFont")
         check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "notes" and p.call("settingsSection") == "notes",
-              "↓ past General's last row is Notes' first, Notes drawn")
+              "↓ past Appearance's last row is Notes' first, Notes drawn")
         check(p.call("settingsKey", KEY_TAB, 0) == "true" and p.call("settingsSection") == "calendars",
               "Tab: the next section")
         check(p.call("settingsKey", KEY_BACKTAB, SHIFT) == "true" and p.call("settingsSection") == "notes"
@@ -3907,14 +3907,17 @@ def checks() -> int:
         check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "updateCheck", "…and its daily look")
         check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "languages" and p.call("settingsSection") == "advanced",
               "…↓ past it is Advanced's first row")
-        # The theme, off Omarchy (2026-11-29, themes/README.md): its list
-        # one key from the row, each theme shown as ↓ reaches it (the shell's
-        # palette told at once), Esc back to the one kept, Enter keeping one
-        # in settings.json. On Omarchy the page is Omarchy's theme: no row.
-        if p.call("themesHere") == "true":
+        # The theme (2026-11-29, themes/README.md): its list one key from
+        # the row, each theme shown as ↓ reaches it (the shell's palette told
+        # at once), Esc back to the one kept, Enter keeping one in
+        # settings.json. On Omarchy too since 2026-12-05 (page_themes.py):
+        # following Omarchy first, the page drawn from the file of the one
+        # the list is on, the shell left as it is.
+        if p.call("themesHere") == "true" or p.wait(lambda: int(p.call("themesListed")) > 1, 3):
             th = lambda: json.loads(p.call("themeState"))  # noqa: E731
             p.call("settingsPick", "theme")
-            check(p.call("settingsPicked") == "theme", "Settings has a theme row off Omarchy")
+            check(p.call("settingsPicked") == "theme" and p.call("settingsSection") == "appearance",
+                  "Settings has a theme row, in Appearance")
             p.call("settingsKey", KEY_RETURN, 0)
             first = th()
             check(first["view"] == "theme" and first["shown"] == first["kept"] == first["drawn"],
@@ -4996,7 +4999,7 @@ def checks() -> int:
         p.call("closePanes")
         # Settings → Theme on a wide window (2026-12-01): beside the list,
         # a note in the theme the list is on, in the page's own colours.
-        if p.call("themesHere") == "true":
+        if p.call("themesHere") == "true" or int(p.call("themesListed")) > 1:
             p.call("settings")
             p.call("settingsPick", "theme")
             p.call("settingsKey", KEY_RETURN, 0)

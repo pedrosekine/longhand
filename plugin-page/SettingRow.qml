@@ -39,7 +39,7 @@ Item {
     anchors.leftMargin: -page.sp(12)
     anchors.rightMargin: -page.sp(12)
     radius: Style.cornerRadius
-    color: row.picked ? Style.selectedFill : rowHover.hovered && page.handOn ? Style.hoverFill : "transparent"
+    color: row.picked ? page.selectedFill : rowHover.hovered && page.handOn ? page.hoverFill : "transparent"
   }
   HoverHandler { id: rowHover; enabled: !row.picked }
   MouseArea {

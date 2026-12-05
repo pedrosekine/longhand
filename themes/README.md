@@ -1,11 +1,14 @@
-# Themes, off Omarchy
+# Themes
 
-On Omarchy the page is drawn in Omarchy's theme, read from
-`~/.local/state/omarchy/current/theme/colors.toml`, and changes when it does.
+On Omarchy the page is drawn in Omarchy's theme by default, read from
+`~/.local/state/omarchy/current/theme/colors.toml`, and changes when it does;
+since 2026-12-05 any other theme can be kept for Longhand alone
+([On Omarchy](#on-omarchy), below).
 On macOS, Windows and other Linux desktops there is no such file: the host
 (`windows/`) stands in for it, and since 2026-11-29 it says the colors.toml of
-the theme picked in **Settings → Theme** (`windows/themes.py`), in its light
-or its dark as the system's appearance is, followed live.
+the theme picked in **Settings → Appearance → Theme** (`windows/themes.py`;
+in General until 2026-12-05), in its light or its dark as the system's
+appearance is, followed live.
 Each theme is shown on the page as the list reaches it, and beside the list
 a note is drawn in it (2026-12-01), in the page's mode or, after Tab, the
 theme's other one, its roles worked out by the same `ThemeColors.qml`.
@@ -69,6 +72,31 @@ are one thing. The accent is a rubric, the warm red-brown scribes set headings
 in; red, for what is late, is a cooler crimson (a rose in the dark), so a late
 deadline never reads as a heading.
 
+## On Omarchy
+
+Settings → Appearance → Theme (`plugin-page/page_themes.py`) lists, in order:
+
+1. **Follow Omarchy**, the default: whatever `omarchy theme set` last set,
+   the page changing with it, as it always has. The row names the theme set
+   now, found by its colours.
+2. **Longhand**, the house theme, light or dark as Omarchy's current theme is
+   (`tools/install-plugins` copies `themes/longhand/` beside the page).
+3. **Every Omarchy theme**: the person's (`~/.config/omarchy/themes`, marked
+   "yours"), then the stock ones (`/usr/share/omarchy/themes`, and
+   `~/.local/share/omarchy/themes` on older installs). A folder with no
+   `colors.toml` (a theme from before Omarchy had one) is left out.
+4. **Your own**, from `~/.config/longhand/themes/` as below.
+
+Each is shown on the page as the list reaches it; Enter keeps it (`theme` in
+settings.json), Esc goes back. One kept is the page's alone: the page reads
+its file in place of Omarchy's current one and draws its paper, ink, fills
+and focus frame from it (`ThemeColors.file`, `Page.qml`'s `background`,
+`selectedFill`, …), while the desktop, the bar's widget and the launcher's
+icon go on following Omarchy. A PDF export in "your theme" is in it too
+(`longhand-agent export --colors`). Longhand's own palettes beyond the house
+theme (Catppuccin, Gruvbox, …) are not listed on Omarchy, which ships its
+own of each.
+
 ## Your own
 
 A folder in `~/.config/longhand/themes/` (`$XDG_CONFIG_HOME/longhand/themes/`)
@@ -76,6 +104,15 @@ is in the list after the shipped ones: a `light.toml` and a `dark.toml`, or an
 Omarchy theme's `colors.toml` as it is (light or dark by its paper). One named
 as a shipped theme (`gruvbox/`) is used in its place. They are read when
 Settings opens the list; nothing holds them to the page's contrast but you.
+
+`Ctrl+E` on a theme in the list (or "make your own from this one" under it)
+makes one (2026-12-05): its colours, in each mode it has, copied into a new
+folder there (`tokyo-night-mine/`, never over one that is there), named
+"Tokyo Night (mine)", each key the page draws with said what it does with
+it, kept, and its file opened to edit. On Omarchy each save shows on the page
+at once, since the page watches the file it is drawn from; off Omarchy, when
+the theme is picked again. `Ctrl+E` on one of your own opens its file. An
+editor of the colours in Settings itself is to come.
 
 ## What follows the theme
 

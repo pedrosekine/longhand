@@ -90,8 +90,8 @@ Popup {
         width: menu.width - menu.padding * 2
         height: menu.size + menu.page.sp(14)
         radius: Style.cornerRadius
-        color: on && index === menu.current ? Style.selectedFill
-          : on && entryArea.containsMouse && menu.page.handOn ? Style.hoverFill : "transparent"
+        color: on && index === menu.current ? page.selectedFill
+          : on && entryArea.containsMouse && menu.page.handOn ? page.hoverFill : "transparent"
         Text {
           id: label
           anchors.left: parent.left

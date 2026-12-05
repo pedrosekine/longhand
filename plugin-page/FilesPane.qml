@@ -398,8 +398,8 @@ Item {
         anchors.fill: parent
         anchors.topMargin: row.modelData.head && row.index > 0 ? page.sp(10) : 0
         radius: Style.cornerRadius
-        color: row.lit ? Style.selectedFill : row.picked ? Qt.rgba(Style.selectedFill.r, Style.selectedFill.g, Style.selectedFill.b, 0.4)
-          : rowArea.containsMouse && page.handOn && !row.modelData.none ? Style.hoverFill : "transparent"
+        color: row.lit ? page.selectedFill : row.picked ? Qt.rgba(page.selectedFill.r, page.selectedFill.g, page.selectedFill.b, 0.4)
+          : rowArea.containsMouse && page.handOn && !row.modelData.none ? page.hoverFill : "transparent"
       }
       MouseArea {
         id: rowArea
