@@ -6,22 +6,48 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## Unreleased
 
+## v0.6.0 — 2026-12-05
+
+- `@` in a paper's or a note's chat offers your tasks too, of any day,
+  beside papers and notes, so you can ask about a paper with the task it
+  is for in the same message. Tasks already done are left out.
+- In a PDF, `F` highlights (`M` still does): with `Q` beside it, marking
+  and asking both sit under the left hand.
+- Asked in a task's card to file a paper and attach it, the agent now
+  links it to the task itself, without asking first. Links it makes show
+  in the card under Links, marked ◇; `Del` takes one off. They are kept
+  with the task, never written into your note.
+- A document taken off a task's card comes back with `Ctrl+Z`.
+- The page starts lighter and opens sooner: its sheets, side panes and
+  the PDF pane are made the first time you open them, not all at start.
+- On Omarchy the page runs in a process of its own, no longer inside
+  Omarchy's shell, so restarting the shell leaves it alone.
 - On a Mac and on Windows, Longhand gives back the memory its page's
   window drew with (about 40–65 MB on a Mac; on Windows about 64 MB of
   graphics memory and 75 MB more) once the page has been put away for two
   minutes, and makes it again when the page comes back, a few hundredths
   of a second later at most. A page called back within the two minutes is
   kept as it was.
-
 - On Windows, what goes wrong inside the page (a warning, an error on
   every redraw) is now written to Longhand's `host.log` too, a few times
   each, where before it went nowhere.
-
 - On Omarchy the page opens at once the first time after you log in, too:
   it is made ready in the background a little after the desktop starts,
   instead of on your first open (which took about two seconds). It holds
   about 100 MB from then, as it did after your first open anyway.
   `"prewarm": false` in `config.json` leaves it to the first open.
+- `L` in a task's card links a note or a PDF picked by its name again;
+  only web addresses worked.
+- A paper filed into a project's own folder shows once in its files, not
+  twice.
+- Shift+Enter, Del and Tab work in the day pane and the sidebar on every
+  keyboard: a lone Shift or Ctrl press no longer gets in their way.
+- A box is never ticked twice by a quick second press, Enter on an empty
+  margin no longer sends the day's draft, numbered lists start again
+  after a heading or a quote, and an update check that fails now says
+  so. After an update skipping versions, "what's new" shows all of them.
+- The check-in line in Settings no longer fails before your first week is
+  kept.
 
 ## v0.5.0 — 2026-12-03
 
