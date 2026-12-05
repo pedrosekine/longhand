@@ -16,6 +16,8 @@
   when app.old was another release), never on a first run, never twice.
 - CHANGELOG.md: its sections read; the repo's has Unreleased first, then
   v0.1.0; `--changelog` prints a release's notes.
+- The card's shape of a version's notes (outline): headline, groups,
+  each item's point; the versions to step through (history).
 - The update from the app: started in a session of its own, said as JSON
   at once, one at a time (a lock, a stale one let go); its end written
   before Longhand starts again, with its log, and why when it failed.
@@ -300,6 +302,46 @@ def changelog():
     check(r.returncode == 1 and "no section" in r.stderr, "…a version it has no section for: refused, saying so")
 
 
+def laid_out():
+    """The card's shape of a version's notes (2026-12-05, the update card):
+    the headline, the groups, each item's bold point and the rest; notes
+    written before it, or GitHub's own, drawn as they are."""
+    o = updates.outline("Themes your way\n\n### Highlights\n- **One Esc closes it.** Wherever you are, `Esc`\n"
+                        "  and `←` back.\n- **Swipe.** Two fingers.\n\n### Fixed\n- **Fonts:** one row a [family](https://x)\n"
+                        "\n**Full Changelog**: https://x\n")
+    check(o["title"] == "Themes your way", f"the line under the heading: the headline ({o['title']!r})")
+    check([g["name"] for g in o["groups"]] == ["Highlights", "Fixed"] and o["count"] == 3, f"…its groups, every item counted ({o})")
+    check(o["groups"][0]["items"][0] == {"lead": "One Esc closes it", "text": "Wherever you are, `Esc` and `←` back."},
+          f"…an item's bold point, then the rest, its keys in backticks ({o['groups'][0]['items'][0]})")
+    check(o["groups"][1]["items"][0] == {"lead": "Fonts", "text": "one row a family"}, f"…a colon after the point, a link's words ({o['groups'][1]['items'][0]})")
+    old = updates.outline("- Swiping sideways over the **sidebar** switches\n  between Time and Files.\n- Two\n")
+    check(old["title"] == "" and len(old["groups"]) == 1 and old["groups"][0]["name"] == ""
+          and old["groups"][0]["items"][0] == {"lead": "", "text": "Swiping sideways over the sidebar switches between Time and Files."},
+          f"notes from before: one group, items as they are ({old})")
+    check(updates.outline("")["count"] == 0 and updates.outline(None)["groups"] == [], "no notes: nothing")
+    text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    seven = updates.outline(updates.section(text, "v0.7.0"))
+    check(seven["title"] != "" and seven["groups"][0]["name"] == "Highlights" and 1 <= len(seven["groups"][0]["items"]) <= 3
+          and all(i["lead"] for g in seven["groups"] for i in g["items"]),
+          "CHANGELOG.md's v0.7.0 in the shape: a headline, up to three highlights first, a point on every item")
+
+    # The versions to step through: past this one, as the look kept them, then CHANGELOG.md's up to it.
+    fresh_state()
+    st = {"releases": [{"tag": "v9.1.0", "url": "u91", "notes": "Later\n\n### New\n- **A.** a", "published": "2026-12-11"},
+                       {"tag": "v9.0.0", "url": "u90", "notes": "- b", "published": "2026-12-10"}]}
+    h = updates.history(st, "v0.7.0")
+    tags = [x["tag"] for x in h]
+    check(tags[:3] == ["v9.1.0", "v9.0.0", "v0.7.0"] and "v0.8.0" not in tags and "Unreleased" not in tags,
+          f"history: the releases past this one, newest first, then this one's and before ({tags[:4]})")
+    check(h[0]["newer"] and h[0]["title"] == "Later" and h[0]["url"] == "u91" and not h[0]["mine"], "…a newer one laid out, with its page")
+    check(h[2]["mine"] and not h[2]["newer"] and h[2]["published"] == "2026-12-05" and h[2]["title"] == seven["title"],
+          f"…the one installed marked, its date and headline from CHANGELOG.md ({h[2]['tag']}, {h[2]['published']})")
+    check(len(h) <= updates.RELEASES_KEPT, "…at most the releases kept")
+    st = updates.status({"latest": "v9.1.0", **st}, ROOT)
+    check([o["tag"] for o in st["outlines"]] == ["v9.1.0", "v9.0.0"] and st["outlines"][0]["groups"][0]["name"] == "New",
+          "status: every version past this one laid out for the card")
+
+
 def from_the_app():
     folder = upkeep.app_folder()
     started = []
@@ -332,7 +374,12 @@ def from_the_app():
     real = upkeep.update
     order = []
 
+    steps = []
+
     def ok_update(out=None, ended=None):
+        for name in ("fetch", "install"):
+            upkeep.step(name)
+            steps.append(updates.progress()["step"])
         print("Longhand updated: v0.1.0 → v0.2.0", file=out)
         ended(0, "v0.1.0", "v0.2.0")
         order.append(json.loads((folder / "update-result.json").read_text())["ok"])
@@ -357,6 +404,14 @@ def from_the_app():
               f"…ok, from and to, and its log ({res})")
         check("v0.1.0 → v0.2.0" in log and "started again" in log, "…what it said, in the log")
         check(not (folder / upkeep.LOCK).exists(), "…the lock gone")
+        check(steps == ["fetch", "install"] and updates.status()["progress"]["step"] == "install",
+              f"…how far it got, as it went, for the card ({steps})")
+        upkeep.step("restart")
+        check(updates.progress()["step"] == "install", "…and nothing written once it is over")
+        upkeep.spawn = lambda argv, **kw: None
+        upkeep.start_app_update(io.StringIO())
+        check(updates.progress() is None, "…a new update starts with no steps of the one before")
+        (folder / upkeep.LOCK).unlink()
         upkeep.update = refused
         check(upkeep.app_update() == 1, "a refused update: 1")
         res = json.loads((folder / "update-result.json").read_text())
@@ -387,6 +442,7 @@ def main() -> int:
     several_behind()
     whats_new()
     changelog()
+    laid_out()
     from_the_app()
     print("PASS" if failures == 0 else f"{failures} FAILED")
     return 1 if failures else 0

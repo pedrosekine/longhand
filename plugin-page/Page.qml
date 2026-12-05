@@ -3922,9 +3922,18 @@ Item {
   // the version installed, its notes under "v0.2.2 is out", and read as
   // what the update brings).
   property bool whatsNewLooking: false
-  function showWhatsNew(mode) {
+  // The update card (2026-12-05): the version shown when it is not a
+  // release's ("" this one; ←→ step through the rest), every change shown
+  // or only the highlights (Tab), and opened by itself after an update.
+  property string whatsNewTag: ""
+  property bool whatsNewAll: false
+  property bool whatsNewUpdated: false
+  function showWhatsNew(mode, tag) {
     if (!root.whatsNewOpen) root.whatsNewFrom = root.here
     if (root.switcherOpen) root.switcherDone()
+    root.whatsNewTag = tag || ""
+    root.whatsNewAll = false
+    root.whatsNewUpdated = false
     root.whatsNewMode = mode === "release" && updater.newer ? "release" : "installed"
     root.whatsNewOpen = true
     root.used("whats-new", root.whatsNewMode)
@@ -3953,12 +3962,31 @@ Item {
     root.flush()                          // what is typed is on the disk before anything quits
     root.used("update", root.inShell ? "shell" : "host")
     updater.startUpdate()
+    // The card says each step as it goes (WhatsNewSheet.qml): opened for
+    // it when the update came from the line under the date or Settings.
+    if (!root.whatsNewOpen) root.showWhatsNew("release")
+  }
+  // ← older, → newer: the versions the card steps through (tools/updates.py, history).
+  function whatsNewStep(d) {
+    var card = whatsNewCard
+    if (!card || card.release || card.working || card.histAt < 0) return
+    var i = card.histAt + d
+    if (i < 0 || i >= card.hist.length) return
+    root.whatsNewTag = card.hist[i].tag
+    root.whatsNewAll = false
+    root.whatsNewUpdated = false
   }
   function whatsNewDo(act) {
     if (act === "whatsNewUpdate") root.startUpdate()
     else if (act === "whatsNewRelease") Qt.openUrlExternally(updater.newer && updater.status.url ? updater.status.url : "https://github.com/pedrosekine/longhand/releases")
     else if (act === "whatsNewHide") { updater.dismiss(); root.closeWhatsNew() }
     else if (act === "whatsNewLook") root.lookForUpdate()
+    else if (act === "whatsNewAll") {
+      root.whatsNewAll = !root.whatsNewAll
+    }
+    else if (act === "whatsNewOlder") root.whatsNewStep(1)
+    else if (act === "whatsNewNewer") root.whatsNewStep(-1)
+    else if (act === "whatsNewLog") { if (updater.lastUpdate && updater.lastUpdate.log) Qt.openUrlExternally(Links.fileUrl(String(updater.lastUpdate.log))) }
     else root.closeWhatsNew()
   }
   function whatsNewKey(event) {
@@ -3971,6 +3999,10 @@ Item {
     if (Sc.hit(event, "whatsNewRelease")) { root.whatsNewDo("whatsNewRelease"); return true }
     if (Sc.hit(event, "whatsNewHide")) { if (root.whatsNewMode === "release" && updater.notice) root.whatsNewDo("whatsNewHide"); return true }
     if (Sc.hit(event, "whatsNewLook")) { root.whatsNewDo("whatsNewLook"); return true }
+    if (Sc.hit(event, "whatsNewAll")) { root.whatsNewDo("whatsNewAll"); return true }
+    if (Sc.hit(event, "whatsNewOlder")) { root.whatsNewDo("whatsNewOlder"); return true }
+    if (Sc.hit(event, "whatsNewNewer")) { root.whatsNewDo("whatsNewNewer"); return true }
+    if (Sc.hit(event, "whatsNewLog")) { if (updater.failed) root.whatsNewDo("whatsNewLog"); return true }
     if (seq === "Down" || seq === "J") { whatsNewCard.scrollNotes(1, false); return true }
     if (seq === "Up" || seq === "K") { whatsNewCard.scrollNotes(-1, false); return true }
     if (seq === "PgDn") { whatsNewCard.scrollNotes(1, true); return true }
@@ -3997,6 +4029,7 @@ Item {
     var s = updater.status
     if (!s || !s.whatsNew || root.whatsNewOpen || !root.showing || svc.needsSetup || !svc.configured) return
     root.showWhatsNew("installed")
+    root.whatsNewUpdated = true           // "You're on v…" rather than the notes alone
   }
   // Settings → Updates: the daily look on or off (`updateCheck` in settings.json).
   function toggleUpdateCheck() {
@@ -6570,6 +6603,7 @@ Item {
     review: { sec: "agent", label: "Weekly review", words: "review week evals improvement" },
     version: { sec: "updates", label: "This Longhand", words: "version update release new what's whats new about" },
     updateCheck: { sec: "updates", label: "Look for a new version daily", words: "update check daily github new version automatic" },
+    history: { sec: "updates", label: "Recent versions", words: "versions history changelog release notes earlier older" },
     keys: { sec: "keys", label: "Every key", words: "keys shortcuts keyboard bindings remap change hotkey cheat sheet hyprland" },
     languages: { sec: "advanced", label: "Languages you write in", words: "languages language english german stats detection" },
     shareProposals: { sec: "advanced", label: "Proposals on every machine", words: "proposals sync share machines vault" },
@@ -6578,7 +6612,7 @@ Item {
   readonly property var settingsKinds: ["sound", "pointer", "weekStart", "theme", "zoom", "font", "codeFont",
     "notes", "inbox", "inboxDir", "exportAuthor", "exportLook", "exportDir", "field",
     "model", "effort", "fallback", "notebook", "autonomy", "search", "checkin", "review", "keys",
-    "version", "updateCheck", "languages", "shareProposals", "files"]
+    "version", "updateCheck", "history", "languages", "shareProposals", "files"]
   // The rows that type: the keys go to their field while one is picked.
   readonly property var settingsTextKinds: ["field", "exportAuthor", "languages"]
   readonly property int calendarCount: root.settingsState && root.settingsState.configured ? root.settingsState.calendars.length : 0
@@ -6771,6 +6805,7 @@ Item {
     else if (kind === "pointer") root.cyclePointer()
     else if (kind === "version") root.showWhatsNew(updater.newer ? "release" : "installed")
     else if (kind === "updateCheck") root.toggleUpdateCheck()
+    else if (kind === "history") root.showWhatsNew("installed")
     else if (kind === "weekStart") root.stepWeekStart(1, true)
     else if (kind === "zoom") root.setZoom(1)
     else if (kind === "font" || kind === "codeFont") root.openFontPick(kind)
@@ -7116,7 +7151,7 @@ Item {
     if ((seq === "Left" || seq === "Right") && root.stepSetting(kind, seq === "Left" ? -1 : 1)) return true
     // Backspace on a face: back to the page's own.
     if ((kind === "font" || kind === "codeFont") && Sc.hit(event, "settingsForget")) { root.setFont(kind, ""); return true }
-    if ((kind === "version" || kind === "updateCheck") && Sc.hit(event, "settingsFetch")) { root.lookForUpdate(); return true }
+    if ((kind === "version" || kind === "updateCheck" || kind === "history") && Sc.hit(event, "settingsFetch")) { root.lookForUpdate(); return true }
     if (Sc.hit(event, "settingsChange")) { root.changeSetting(kind); return true }
     return false
   }

@@ -43,3 +43,37 @@ function looked(checked, now) {
   var days = Math.round((day(at) - day(then)) / 86400000)
   return days <= 0 ? "today" : days === 1 ? "yesterday" : days + " days ago"
 }
+
+// An item's words as the update card draws them (2026-12-05;
+// tools/updates.py, outline): Text.StyledText, the keys in backticks
+// (`Ctrl+E`) in `keyColor` so they stand out of the dim sentence, and
+// nothing else of the text taken for markup.
+function styled(s, keyColor) {
+  var esc = String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  return esc.replace(/`([^`]+)`/g, function (m, k) { return "<font color=\"" + keyColor + "\">" + k + "</font>" })
+}
+
+// The same words with no marks at all: tips, the tests.
+function bare(s) { return String(s || "").replace(/`([^`]+)`/g, "$1") }
+
+// A version's outline (tools/updates.py) split for the card: `highlights`,
+// the items under a group named Highlights, and `rest`, every other group
+// as rows to draw ({kind: "version" | "head" | "item", …}), a version's
+// own heading first when there are several (a few versions behind).
+function arrange(outlines) {
+  var hl = [], rest = [], total = 0
+  var list = outlines || []
+  list.forEach(function (o) {
+    total += o.count || 0
+    if (list.length > 1) rest.push({ kind: "version", text: o.tag + (o.title ? "  ·  " + o.title : ""), lead: "" })
+    ;(o.groups || []).forEach(function (g) {
+      if (/^highlights?$/i.test(String(g.name))) {
+        g.items.forEach(function (it) { hl.push({ kind: "item", lead: it.lead, text: it.text }) })
+        return
+      }
+      if (g.name !== "") rest.push({ kind: "head", text: g.name, lead: "" })
+      g.items.forEach(function (it) { rest.push({ kind: "item", lead: it.lead, text: it.text }) })
+    })
+  })
+  return { highlights: hl, rest: rest, total: total }
+}

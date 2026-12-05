@@ -327,6 +327,12 @@ var actions = [
   { id: "whatsNewRelease", group: "settings", places: ["whatsnew"], does: "The release on GitHub, in the browser", keys: ["O"] },
   { id: "whatsNewHide", group: "settings", places: ["whatsnew"], does: "Not this version: the line under the date goes until the next", keys: ["Del", "Backspace"] },
   { id: "whatsNewLook", group: "settings", places: ["whatsnew"], does: "Look for a newer Longhand now (one request to GitHub)", keys: ["Ctrl+R"] },
+  // The update card (2026-12-05): the rest of the changes under the
+  // highlights, the versions before and after, and a failed update's log.
+  { id: "whatsNewAll", group: "settings", places: ["whatsnew"], does: "Every change, or only the highlights", keys: ["Tab"] },
+  { id: "whatsNewOlder", group: "settings", places: ["whatsnew"], does: "What was new in the version before", keys: ["Left"] },
+  { id: "whatsNewNewer", group: "settings", places: ["whatsnew"], does: "What is new in the version after", keys: ["Right"] },
+  { id: "whatsNewLog", group: "settings", places: ["whatsnew"], does: "An update that did not finish: what it said, in its log", keys: ["L"] },
   { id: "notebookCorrect", group: "settings", places: ["notebook"], does: "Correct the picked note in your words (Enter too)", keys: ["Ctrl+E", "F2"] },
   { id: "notebookForget", group: "settings", places: ["notebook"], does: "Forget the picked note, or take a correction back (it asks first)", keys: ["Del", "Backspace"] },
   // The first run's "Another folder" (2026-11-29): the path typed, as a

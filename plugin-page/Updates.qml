@@ -88,7 +88,7 @@ Item {
   Timer { interval: 3600 * 1000; running: true; repeat: true; onTriggered: up.due() }
   // While an update runs and the page is still here (Omarchy: nothing is
   // quit), how it ended is looked for.
-  Timer { interval: 3000; running: up.updating; repeat: true; onTriggered: up.refresh() }
+  Timer { interval: 1500; running: up.updating; repeat: true; onTriggered: up.refresh() }
   Component.onCompleted: up.refresh()
 
   // The update: `longhand update --from-app`, which starts it in a process

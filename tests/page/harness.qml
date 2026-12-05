@@ -1306,9 +1306,14 @@ ShellRoot {
                               card: page.whatsNewOpen, mode: page.whatsNewMode, cardShown: !!(page.whatsNewItem && page.whatsNewItem.visible),
                               headline: page.whatsNewItem ? page.whatsNewItem.headline : "", standing: page.whatsNewItem ? page.whatsNewItem.standing : "",
                               notes: page.whatsNewItem ? page.whatsNewItem.notes.map(function (n) { return n.text }) : [],
-                              acts: page.whatsNewItem ? page.whatsNewItem.acts.map(function (a) { return a.act || a.key }) : [] })
+                              acts: page.whatsNewItem ? page.whatsNewItem.acts.map(function (a) { return a.act || a.key }) : [],
+                              all: page.whatsNewItem ? page.whatsNewItem.all : false,
+                              highlights: page.whatsNewItem ? page.whatsNewItem.laid.highlights.length : 0,
+                              shown: page.whatsNewItem && page.whatsNewItem.shown ? page.whatsNewItem.shown.tag : "",
+                              step: page.updates.status && page.updates.status.progress ? page.updates.status.progress.step : "" })
     }
     function updatesRefresh(): void { page.updates.refresh() }
+    function updatesWorking(on: bool): void { page.updates.updating = on }
     function updatesDue(): void { page.updates.due() }
     function whatsNew(mode: string): void { page.showWhatsNew(mode) }
     function whatsNewKey(key: int, mods: int): bool { return page.whatsNewKey({ key: key, text: "", modifiers: mods }) }

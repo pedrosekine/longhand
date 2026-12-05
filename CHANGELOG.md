@@ -1,52 +1,100 @@
 # What's new in Longhand
 
-Newest first, a few lines a version, in the words of someone who uses it.
-The page shows the section of the version you have once, the first time
-it opens after an update; a release's notes on GitHub are its section here.
+Newest first, in the words of someone who uses it. The page shows the
+section of the version you have once, after an update; a release's notes
+on GitHub are its section here. The update card lays a section out
+(tools/updates.py, `outline`), so each one is written in this shape:
+
+    ## v0.8.0 — 2026-12-20
+
+    One line that says what this version is about
+
+    ### Highlights
+    - **Two to four words.** What it does for you, in a sentence or two.
+      Keys in backticks (`Ctrl+E`) are drawn as keys.
+
+    ### New
+    ### Keys
+    ### Fixed
+    - **…** …
+
+The line under the heading is the card's headline. Highlights (three at
+most) are what the card shows first; the rest wait under "All changes".
+Each item starts with its point in bold: the card reads like a list of
+those, and the sentence after it is there for whoever wants it. Leave out
+a group with nothing in it.
 
 ## Unreleased
 
+A clearer way to update
+
+### Highlights
+- **An update card.** What's new opens on the version's headline and up
+  to three highlights, the rest under "All changes" (`Tab`). Update now,
+  Later and Skip this version are buttons that show their keys.
+- **Each step as it goes.** Once you update, the card stays and says
+  where it is: what you typed saved, getting the new version, installing,
+  opening again. If it stops, it says why, with its log and Try again.
+- **"You're on v…".** After an update, the card says so, with what is new
+  in that version, once.
+
+### New
+- **Recent versions in Settings.** Settings → Updates shows where your
+  Longhand stands on a card of its own, with Update now when a newer one
+  is out, and the recent versions a line each; each opens what was new in
+  it.
+- **Step through versions.** `←` and `→` in What's new go to the version
+  before and after.
+
 ## v0.7.0 — 2026-12-05
 
-- Swiping sideways over the sidebar switches between Time and Files, with
-  two fingers on a touchpad or a mouse's side wheel (the thumb wheel on an
-  MX Master). Neither reached the sidebar before.
-- Settings has an Appearance section: the theme, the text size and the
-  writing and code fonts, out of General.
-- On Omarchy you can now pick the page's theme: follow Omarchy's, as
-  before (still the default), or keep Longhand's own, any Omarchy theme
-  (yours too) or one of your own for Longhand alone, each shown on the page
-  as you reach it. Your desktop, the bar and the launcher icon go on
-  following Omarchy. A PDF exported in "your theme" is in the theme the
-  page is in.
-- `Ctrl+E` in the theme list makes your own theme from the one picked: a
-  copy of its colours in your themes folder, each colour said what it
-  colours, opened to edit. On Omarchy the page shows each save at once.
-- `Esc` closes the sidebar in one press, wherever you are in it: inside a
+Themes your way, and an Esc that just closes
+
+### Highlights
+- **A theme for the page alone.** On Omarchy, follow Omarchy's theme as
+  before (still the default), or keep Longhand's own, any Omarchy theme or
+  one of your own for Longhand alone, each shown on the page as you reach
+  it. Your desktop, the bar and the launcher icon go on following Omarchy.
+- **One Esc closes the sidebar.** Wherever you are in it: inside a
   project, on a list, or on the calendar. `←` and Backspace go back inside
-  it instead. It used to back out one level at a time, so it could take
-  three or four presses.
-- `Ctrl+1` pressed in the sidebar closes it, and `Ctrl+3` pressed in the
-  agent's pane closes that. `Ctrl+Alt+1` now switches the sidebar between
-  Time and Files, and `Ctrl+Alt+3` switches the agent's pane between the
-  day's chat and the one for what you're on.
-- `Esc` in a block's chat closes the agent's pane instead of going back to
-  the day's chat first.
-- Settings' font lists show one row per family: a Nerd Font's Mono,
-  Propo and NF faces, a family's weights and widths, and Noto's scripts
-  sit under one name, with a faint +N. A face's own word ("propo") still
-  finds it alone.
-- "System" sits at the top of both font lists and follows your desktop's
-  font as it changes: Omarchy's font (the one `omarchy font set`
-  chooses), San Francisco on a Mac, Segoe UI on Windows, your desktop's
-  on GNOME or KDE. An unchosen code font now says it is the system's.
-- With gitleaks 8.22 to 8.26 installed, a
-  secret on the first line of what the agent searched could be sent to it,
-  and a harmless passage held back in its place. Longhand now matches each
-  secret gitleaks finds to the passage that holds it, on any version, and
-  no longer leaves a file named `-` behind with gitleaks older than 8.22.
+  it instead. It could take three or four presses before.
+- **Swipe to switch Time and Files.** Sideways over the sidebar, with two
+  fingers on a touchpad or a mouse's side wheel (the thumb wheel on an MX
+  Master).
+
+### New
+- **Your own theme.** `Ctrl+E` in the theme list copies the one picked
+  into your themes folder, each colour said what it colours, opened to
+  edit. On Omarchy the page shows each save at once.
+- **Appearance in Settings.** The theme, the text size and the writing
+  and code fonts have a section of their own, out of General.
+- **"System" font.** At the top of both font lists, following your
+  desktop's font as it changes: Omarchy's, San Francisco on a Mac, Segoe
+  UI on Windows, your desktop's on GNOME or KDE.
+- **PDFs in your theme.** A PDF exported in "your theme" is in the theme
+  the page is in.
+
+### Keys
+- **`Ctrl+1` and `Ctrl+3` toggle.** Pressed in the sidebar or the agent's
+  pane, they close it.
+- **`Ctrl+Alt+1` and `Ctrl+Alt+3` switch.** The sidebar between Time and
+  Files; the agent's pane between the day's chat and the one for what
+  you're on.
+- **Esc in a block's chat.** Closes the agent's pane, instead of going
+  back to the day's chat first.
+
+### Fixed
+- **Font lists, one row per family.** A Nerd Font's Mono, Propo and NF
+  faces, a family's weights and widths, and Noto's scripts sit under one
+  name, with a faint +N. A face's own word ("propo") still finds it alone.
+- **Secrets with gitleaks 8.22 to 8.26.** A secret on the first line of
+  what the agent searched could be sent to it, and a harmless passage held
+  back in its place. Longhand now matches each secret to the passage that
+  holds it, on any version, and leaves no file named `-` behind.
 
 ## v0.6.0 — 2026-12-05
+
+Tasks in @, F to highlight, and a lighter page
 
 - `@` in a paper's or a note's chat offers your tasks too, of any day,
   beside papers and notes, so you can ask about a paper with the task it
@@ -90,6 +138,8 @@ it opens after an update; a release's notes on GitHub are its section here.
   kept.
 
 ## v0.5.0 — 2026-12-03
+
+Tasks open as cards, and the board reads in time
 
 - A task opens as a card: Enter on a task in the dashboard shows it in a
   window of its own over the page, with when it is due, the day you mean
@@ -176,6 +226,8 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## v0.4.0 — 2026-12-01
 
+One chat with the agent
+
 - One chat with the agent. It is today's, whatever the middle shows:
   another day's note, a note from Files, the dashboard. Only a paper and
   a task's space keep a chat of their own, shown while you are in them,
@@ -200,6 +252,8 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## v0.3.0 — 2026-12-01
 
+The dashboard is your week
+
 - The dashboard is your week. Today, the days after it and the weekend
   each have a band, every task one line, so the whole week fits on one
   screen; what has no day yet and what comes later wait below it. `b`
@@ -220,6 +274,8 @@ it opens after an update; a release's notes on GitHub are its section here.
   it from then on. Only tasks you open get one.
 
 ## v0.2.3 — 2026-12-01
+
+A wider page, and what's new in every version you missed
 
 - The page is wider: a line holds 80 characters, not 72. Its scroll bar
   is at the window's edge, not against the words, and the wheel scrolls
@@ -244,6 +300,8 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## v0.2.2 — 2026-11-30
 
+Settings is a page of its own
+
 - Settings is a page of its own. It takes the whole window (the sidebar
   steps aside and comes back as it was), its settings in sections on the
   left: General, Notes, Calendars, The agent, Keys, Updates, Advanced.
@@ -263,6 +321,8 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## v0.2.1 — 2026-11-30
 
+Deadlines that agree on every computer
+
 - Deadlines reach a computer set up afresh. One with no deadlines of its
   own yet never took in the other computers' (the notes came, the
   deadlines did not); now it takes them all in the first time Longhand
@@ -279,6 +339,8 @@ it opens after an update; a release's notes on GitHub are its section here.
   old self's.
 
 ## v0.2.0 — 2026-11-29
+
+Themes everywhere, and word of a new version
 
 - Themes on macOS, Windows and Linux desktops: Settings → Theme. Each one
   is shown on the page as you reach it in the list, and follows your

@@ -117,6 +117,22 @@ def _say(out):
     return lambda line: print(line, file=out or sys.stdout, flush=True)
 
 
+# How far an update has got, for the card that shows it (2026-12-05, the
+# update card): "fetch" (git pull, or a release's download and install
+# together), "install", "restart" (Longhand started again, or the page
+# reloading). Nothing unless the update was chosen in the page: app_update
+# sets it to write update-progress.json.
+on_step = None
+
+
+def step(name: str) -> None:
+    if on_step:
+        try:
+            on_step(name)
+        except OSError:
+            pass
+
+
 def config_home() -> pathlib.Path:
     return pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config")
 
@@ -363,6 +379,7 @@ def update_release(say, out, ended=None) -> int:
         return 0
     if running:
         say("quit the Longhand running: it starts again once updated")
+    step("fetch")
     code, said = run_install(["sh", str(ROOT / "install.sh"), "--no-open", *kept_choices()], env)
     new = release_tag() or "?"
     if old != new:
@@ -371,6 +388,7 @@ def update_release(say, out, ended=None) -> int:
         say(f"Longhand updated: {old} → {new} (the copy before it: "
             f"{'~' + before[len(home):] if not WINDOWS and before.startswith(home + os.sep) else before})")
         if not hosted() and code == 0:
+            step("restart")
             reload_window()
             say("the page reloads by itself: Omarchy's shell picks up the plugins changed in its folder (nothing restarted)")
     elif code == 0:
@@ -380,6 +398,7 @@ def update_release(say, out, ended=None) -> int:
     if ended:
         ended(code, old, new)
     if running:
+        step("restart")
         start_again(say, page=ended is not None)
     say_install(say, code, said)
     return code
@@ -401,6 +420,7 @@ def update(out=None, ended=None) -> int:
     old = head()
     upstream = git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").stdout.strip()
     say(f"git pull --ff-only ({upstream})")
+    step("fetch")
     r = git("pull", "--ff-only")
     if r.returncode != 0:
         say(f"longhand update: git pull --ff-only failed, nothing changed:\n{(r.stderr or r.stdout).strip()}\n"
@@ -412,6 +432,7 @@ def update(out=None, ended=None) -> int:
     running = hosted() and quit_running()
     if running:
         say("quit the Longhand running: it starts again once updated")
+    step("install")
     code, said = run_install([console_python(), str(ROOT / "tools" / "install"), "--no-open", *kept_choices()])
     if old == new:
         say(f"Longhand is already the newest ({new})")
@@ -419,11 +440,13 @@ def update(out=None, ended=None) -> int:
         count = git("rev-list", "--count", f"{old}..{new}").stdout.strip() or "?"
         say(f"Longhand updated: {old} → {new} ({count} commit{'' if count == '1' else 's'})")
         if not hosted() and code == 0:
+            step("restart")
             reload_window()
             say("the page reloads by itself: Omarchy's shell picks up the plugins changed in its folder (nothing restarted)")
     if ended:
         ended(code, old, new)
     if running:
+        step("restart")
         start_again(say, page=ended is not None)
     say_install(say, code, said)
     return code
@@ -444,6 +467,7 @@ def update(out=None, ended=None) -> int:
 # the log's path. A Longhand quit for it comes back with its window open
 # (start_again's `page`), where what is new is shown.
 APP_LOG = "update-app.log"
+PROGRESS = "update-progress.json"     # how far it has got: {"step", "at"} (step above)
 LOCK = "update.lock"
 LOCK_STALE = 30 * 60        # seconds: a lock older than this is a run that died
 spawn = subprocess.Popen    # a seam for the tests
@@ -482,6 +506,7 @@ def start_app_update(out=None) -> int:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / LOCK).write_text(f"{os.getpid()}\n", encoding="utf-8")
         (folder / "update-result.json").unlink(missing_ok=True)      # a run before's end is not this one's
+        (folder / PROGRESS).unlink(missing_ok=True)
     except OSError as e:
         say(json.dumps({"error": f"the state folder could not be written ({e.strerror or e})"}))
         return 1
@@ -513,6 +538,7 @@ def start_app_update(out=None) -> int:
 def app_update() -> int:
     """The update itself, in the process start_app_update made: what it
     says to update-app.log, how it ended to update-result.json."""
+    global on_step
     folder = app_folder()
     folder.mkdir(parents=True, exist_ok=True)
     log = folder / APP_LOG
@@ -543,7 +569,14 @@ def app_update() -> int:
                 except OSError:
                     pass
 
+            def stepped(name: str) -> None:
+                path = folder / PROGRESS
+                tmp = path.with_name(path.name + ".tmp")
+                tmp.write_text(json.dumps({"step": name, "at": time.time()}) + "\n", encoding="utf-8")
+                os.replace(tmp, path)
+
             f.write(f"longhand update, chosen in the page, {datetime.datetime.now():%Y-%m-%d %H:%M}\n")
+            on_step = stepped
             try:
                 code = update(out=Out(), ended=ended)
             except Exception as e:  # noqa: BLE001 — said, and the page told
@@ -560,6 +593,7 @@ def app_update() -> int:
             except OSError:
                 pass
     finally:
+        on_step = None
         (folder / LOCK).unlink(missing_ok=True)
     return code
 

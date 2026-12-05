@@ -1335,7 +1335,8 @@ def updates_pass() -> None:
         check(not u()["line"], f"…and an older release says nothing under the date ({u()['lineMode']})")
 
         # Newer, once a day passed: the line.
-        release("v9.0.0", "## Highlights\n- One **thing** you will see\n- Two, in [a link](https://example.invalid)\n")
+        release("v9.0.0", "A calmer way to update\n\n## Highlights\n- **One thing.** You will `see` it\n- Two, in [a link](https://example.invalid)\n"
+                "\n## Fixed\n- **Three.** Under the fold\n")
         st = json.loads(state.read_text())
         st["checked"] = time.time() - 2 * 86400
         state.write_text(json.dumps(st))
@@ -1351,10 +1352,15 @@ def updates_pass() -> None:
         p.call("updateLineDo", "whatsNew")
         check(p.wait(lambda: u()["cardShown"], 3), "what's new opens the card")
         x = u()
-        check(x["mode"] == "release" and x["headline"] == "Longhand v9.0.0 is out", f"…the release's ({x['mode']}, {x['headline']!r})")
-        check(x["notes"] == ["Highlights", "One thing you will see", "Two, in a link"], f"…its notes, Markdown's marks off ({x['notes']})")
-        check(x["acts"] == ["whatsNewUpdate", "whatsNewRelease", "whatsNewHide", "Esc"], f"…every word with a key ({x['acts']})")
+        check(x["mode"] == "release" and x["headline"] == "A calmer way to update", f"…the release's, its headline ({x['mode']}, {x['headline']!r})")
+        check(x["notes"] == ["One thing. You will see it", "Two, in a link", "Fixed", "Three. Under the fold"],
+              f"…its notes, highlights first, Markdown's marks off ({x['notes']})")
+        check(x["acts"] == ["whatsNewUpdate", "Esc", "whatsNewHide", "whatsNewRelease"], f"…every button with a key, Update now first ({x['acts']})")
+        check(not x["all"] and x["highlights"] == 2, f"…the highlights shown, the rest folded ({x['all']}, {x['highlights']})")
         shot("whats-new-release")
+        check(p.call("whatsNewKey", 0x01000001, 0) == "true" and p.wait(lambda: u()["all"], 2), "Tab: every change")    # Tab
+        shot("whats-new-release-all")
+        p.call("whatsNewKey", 0x01000001, 0)
         check(p.call("whatsNewKey", 0x01000007, 0) == "true", "Del in the card")      # Del: not this version
         check(p.wait(lambda: not u()["card"] and not u()["line"], 3), f"…puts the line away and closes ({u()['line']}, {u()['card']})")
         check(json.loads(state.read_text()).get("dismissed") == "v9.0.0", "…for v9.0.0 only")
@@ -1362,8 +1368,18 @@ def updates_pass() -> None:
         # Looked for now: a newer one says itself again.
         p.call("whatsNew", "installed")
         check(p.wait(lambda: u()["cardShown"] and u()["mode"] == "installed", 3), "the version installed's card")
-        check(u()["notes"][:1] == [upd.section(upd.changelog(), mine["base"]).splitlines()[0]] if mine["base"] else True,
-              f"…its CHANGELOG.md section ({u()['notes'][:1]})")
+        if mine["base"]:
+            shown = u()["shown"]
+            p.call("whatsNewKey", 0x01000014, 0)                               # →: the version after (not installed yet)
+            check(p.wait(lambda: u()["shown"] not in ("", shown), 2), f"→ steps to the version after ({shown} → {u()['shown']})")
+            p.call("whatsNewKey", 0x01000012, 0)                               # ←: back
+            check(p.wait(lambda: u()["shown"] == shown, 2), f"…← back ({u()['shown']})")
+        if mine["base"]:
+            laid = upd.outline(upd.section(upd.changelog(), mine["base"]))
+            first = laid["groups"][0]["items"][0]
+            check(u()["headline"] == (laid["title"] or f"Longhand {mine['base']}")
+                  and u()["notes"][:1] == [(first["lead"] + ". " + first["text"] if first["lead"] else first["text"]).replace("`", "")],
+                  f"…its CHANGELOG.md section: its headline, its first item ({u()['headline']!r}, {u()['notes'][:1]})")
         p.call("whatsNewKey", 0x52, 0x04000000)                                # Ctrl+R: look now
         check(p.wait(lambda: u()["looked"] and u()["status"]["latest"] == "v9.1.0", 8), f"Ctrl+R asks now ({u()['status']['latest']})")
         check(u()["notice"], "…and v9.1.0, newer than the one put away, has its line again")
@@ -1401,6 +1417,7 @@ def updates_pass() -> None:
             state.write_text(json.dumps(st))
             p.call("updatesRefresh")
             check(p.wait(lambda: u()["card"] and u()["mode"] == "installed", 5), "after an update, what's new opens by itself")
+            check(u()["headline"] == f"You're on {mine['base']}", f"…\"You're on\" it ({u()['headline']!r})")
             check(p.wait(lambda: json.loads(state.read_text()).get("seen") == mine["base"], 3), "…and is kept as seen")
             shot("whats-new-installed")
             p.call("whatsNewKey", 0x01000000, 0)
@@ -1414,8 +1431,25 @@ def updates_pass() -> None:
         p.call("updatesRefresh")
         check(p.wait(lambda: u()["line"] and u()["lineMode"] == "failed", 5), f"a failed update is said under the date ({u()['lineMode']})")
         shot("update-failed")
+        p.call("whatsNew", "release")
+        check(p.wait(lambda: u()["cardShown"] and u()["headline"] == "The update didn't finish", 3),
+              f"…and the card says it stopped, and why ({u()['headline']!r})")
+        check("whatsNewLog" in u()["acts"], f"…with its log a key away ({u()['acts']})")
+        shot("update-failed-card")
+        p.call("whatsNewKey", 0x01000000, 0)
         p.call("updateLineDo", "ack")
         check(p.wait(lambda: u()["lineMode"] != "failed", 5), "…until it is seen")
+
+        # An update on its way: each step as it goes (update-progress.json, tools/upkeep.py).
+        (p.state / "longhand" / "update-progress.json").write_text(json.dumps({"step": "install", "at": time.time()}))
+        p.call("updatesWorking", True)
+        p.call("updatesRefresh")
+        p.call("whatsNew", "release")
+        check(p.wait(lambda: u()["cardShown"] and u()["headline"].startswith("Updating to ") and u()["step"] == "install", 5),
+              f"an update on its way: the card says the step it is on ({u()['headline']!r}, {u()['step']!r})")
+        shot("update-progress")
+        p.call("updatesWorking", False)
+        p.call("whatsNewKey", 0x01000000, 0)
     finally:
         p.close()
 

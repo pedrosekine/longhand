@@ -24,6 +24,29 @@ TestCase {
     compare(Notes.lines(undefined).length, 0)
   }
 
+  // The update card (2026-12-05): keys in an item's words drawn as keys,
+  // nothing else of it taken for markup; the highlights split from the rest.
+  function test_styled_keys() {
+    compare(Notes.styled("Press `Ctrl+E` <b> & go", "#ff0000"), "Press <font color=\"#ff0000\">Ctrl+E</font> &lt;b&gt; &amp; go")
+    compare(Notes.bare("Press `Ctrl+E` now"), "Press Ctrl+E now")
+    compare(Notes.styled(undefined, "#000"), "")
+  }
+
+  function test_arrange() {
+    var one = { tag: "v1.0.0", title: "T", count: 3, groups: [
+      { name: "Highlights", items: [{ lead: "A", text: "a" }] },
+      { name: "Fixed", items: [{ lead: "B", text: "b" }, { lead: "", text: "c" }] }] }
+    var a = Notes.arrange([one])
+    compare(a.total, 3)
+    compare(a.highlights.map(function (x) { return x.lead }), ["A"])
+    compare(a.rest.map(function (x) { return x.kind + ":" + (x.lead || x.text) }), ["head:Fixed", "item:B", "item:c"])
+    var old = { tag: "v0.9.0", title: "", count: 1, groups: [{ name: "", items: [{ lead: "", text: "d" }] }] }
+    var two = Notes.arrange([one, old])
+    compare(two.total, 4)
+    compare(two.rest.map(function (x) { return x.kind }), ["version", "head", "item", "item", "version", "item"])
+    compare(Notes.arrange([]).highlights.length, 0)
+  }
+
   function test_when_it_looked() {
     var now = new Date(2026, 10, 29, 15, 0).getTime()
     compare(Notes.looked(new Date(2026, 10, 29, 1, 0).getTime() / 1000, now), "today")

@@ -320,6 +320,123 @@ def section(text: str, version: str) -> str:
     return "\n".join(out).strip()
 
 
+def plain(text: str) -> str:
+    """Markdown's marks off a line, keys (`Ctrl+E`) kept in their
+    backticks: the card draws those as keys (Notes.js, styled)."""
+    s = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", str(text))
+    s = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", s)
+    s = re.sub(r"\*\*([^*]+)\*\*", r"\1", s)
+    s = re.sub(r"__([^_]+)__", r"\1", s)
+    s = re.sub(r"(^|[\s(])\*([^*\s][^*]*)\*", r"\1\2", s)
+    s = re.sub(r"(^|[\s(])_([^_\s][^_]*)_", r"\1\2", s)
+    s = re.sub(r"<[^>]+>", "", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+HIGHLIGHTS = "highlights"
+
+
+def outline(md: str) -> dict:
+    """A version's notes as the card lays them out (2026-12-05, the update
+    card): its `title`, the line under its heading (CHANGELOG.md's
+    "Themes your way, and an Esc that just closes"), and its `groups`,
+    each a `### Highlights` / `### New` / `### Keys` / `### Fixed` heading
+    and its items; an item's `lead` is its bold first words (`- **One Esc
+    closes the sidebar.** Wherever…`), its `text` the rest. Notes written
+    before (bullets alone, a GitHub release's own words) are one group
+    with no name, items with no lead: drawn as they are. `count`: every
+    item, the highlights among them."""
+    title, groups, item, in_title = "", [], None, False
+    for raw in str(md or "").splitlines():
+        line = raw.rstrip()
+        if not line.strip():
+            item, in_title = None, False
+            continue
+        h = re.match(r"^#{1,6}\s+(.*)$", line)
+        if h:
+            groups.append({"name": plain(h.group(1)), "items": []})
+            item, in_title = None, False
+            continue
+        b = re.match(r"^\s*[-*+]\s+(.*)$", line)
+        if b:
+            if not groups:
+                groups.append({"name": "", "items": []})
+            item = {"raw": b.group(1).strip()}
+            groups[-1]["items"].append(item)
+            in_title = False
+            continue
+        if item is not None:
+            item["raw"] += " " + line.strip()
+            continue
+        if not groups and (in_title or not title):
+            title = (title + " " + line.strip()).strip()
+            in_title = True
+        # A paragraph among the items (GitHub's "Full Changelog: …"): not an item.
+    out = []
+    for g in groups:
+        items = []
+        for it in g["items"]:
+            m = re.match(r"^\*\*(.+?)\*\*[\s:.]*(.*)$", it["raw"])
+            lead, rest = (m.group(1), m.group(2)) if m else ("", it["raw"])
+            lead = plain(lead).rstrip(".:")
+            if plain(rest) or lead:
+                items.append({"lead": lead, "text": plain(rest)})
+        if items:
+            out.append({"name": g["name"], "items": items})
+    return {"title": plain(title), "groups": out, "count": sum(len(g["items"]) for g in out)}
+
+
+def blocks(text: str) -> list[dict]:
+    """CHANGELOG.md's sections, as written (newest first): each version's
+    `tag`, `published` (the date after its dash) and `body`."""
+    out: list[dict] = []
+    cur = None
+    for line in text.splitlines():
+        m = re.match(r"^##\s+([^\s—–]+)(?:\s+[—–-]+\s+(\S+))?", line)
+        if m:
+            cur = {"tag": m.group(1).strip(), "published": (m.group(2) or "").strip(), "lines": []}
+            out.append(cur)
+        elif cur is not None:
+            cur["lines"].append(line)
+    return [{"tag": b["tag"], "published": b["published"], "body": "\n".join(b["lines"]).strip()} for b in out]
+
+
+def history(st: dict, mine: str, root: pathlib.Path = ROOT) -> list[dict]:
+    """The versions Settings → Updates lists and the card steps through
+    (← older, → newer), newest first: the releases past this one, as the
+    look kept them, then CHANGELOG.md's own up to this one. Each with its
+    outline; `mine` marks the one installed, `newer` one not yet."""
+    out, have = [], set()
+    for r in missing(st, mine):
+        tag = str(r.get("tag") or "")
+        have.add(base(tag))
+        out.append({"tag": tag, "published": str(r.get("published") or ""), "url": str(r.get("url") or RELEASES),
+                    "newer": True, "mine": False, **outline(str(r.get("notes") or ""))})
+    mine_t = parse(mine)
+    for b in blocks(changelog(root)):
+        t = parse(b["tag"])
+        if not t or not b["body"] or (mine_t and t[:3] > mine_t[:3]) or base(b["tag"]) in have:
+            continue
+        tag = "v" + b["tag"].lstrip("vV")
+        have.add(base(tag))
+        out.append({"tag": tag, "published": b["published"], "url": f"{RELEASES}/tag/{tag}", "newer": False,
+                    "mine": bool(mine_t) and t[:3] == mine_t[:3], **outline(b["body"])})
+    return out[:RELEASES_KEPT]
+
+
+def progress_path() -> pathlib.Path:
+    """How far the update from the app has got (upkeep.app_update)."""
+    return state_home() / "longhand" / "update-progress.json"
+
+
+def progress() -> dict | None:
+    try:
+        data = json.loads(progress_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def previous_release(root: pathlib.Path = ROOT) -> str:
     """The release the copy before this one was (app.old, which an update
     keeps beside the new copy); "" when there is none."""
@@ -407,6 +524,11 @@ def status(st: dict | None = None, root: pathlib.Path = ROOT) -> dict:
         "changes": section(changelog(root), mine["base"]) if mine["base"] else "",
         "whatsNew": whats_new(st, mine, root),
         "lastUpdate": last_update(),
+        # The card and Settings → Updates (2026-12-05): every version past
+        # this one laid out, and the versions to step through.
+        "outlines": [{"tag": r["tag"], "published": r.get("published", ""), **outline(r.get("notes", ""))} for r in behind],
+        "history": history(st, mine["base"] or mine["version"], root),
+        "progress": progress(),
         # How the page updates: as `longhand update` does, whatever the system.
         "command": "longhand update",
     }
