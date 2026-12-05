@@ -6,8 +6,8 @@ import "Notes.js" as Notes
 // Settings → Updates (2026-11-29; Updates.qml, tools/updates.py; rebuilt
 // 2026-12-05 with the update card). Three rows of Settings' list
 // (Page.qml, settingsKinds):
-// - "version": where this Longhand stands, on a card of its own: a newer
-//   one out (its headline, What's new, Update now), or the newest. Enter:
+// - "version": where this Longhand stands: a newer one out (its headline,
+//   What's new, Update now), or the newest (Look now). Enter:
 //   what's new; Ctrl+R: look now.
 // - "updateCheck": the daily look, said as it is (one request to GitHub,
 //   nothing about you in it) so it can be turned off knowingly. Enter: on
@@ -30,87 +30,51 @@ Column {
   spacing: page.sp(2)
 
   // ------------------------------------------------ where this one stands
-  Item {
-    width: sec.width
-    // Its own test, not the row's: a row in a hidden card reads as hidden too.
-    visible: page.settingsShown("version", -1)
-    height: visible ? versionRow.height + page.sp(16) : 0
-    Rectangle {
-      anchors.fill: parent
-      anchors.leftMargin: -page.sp(12)
-      anchors.rightMargin: -page.sp(12)
-      radius: page.overlayRadius
-      color: Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.03)
-      border.width: 1
-      border.color: sec.up.newer ? Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.45)
-        : Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.12)
+  // A row as the others are (2026-12-05, Pedro: a card holding the row and
+  // a download mark read as a card in a card): its words say it, and
+  // Update now is the one filled button on the page.
+  SettingRow {
+    id: versionRow
+    page: sec.page
+    kind: "version"
+    label: sec.up.newer ? sec.up.latest + " is out. You have " + sec.up.version + "."
+      : "Longhand " + (sec.up.version !== "" ? sec.up.version : "(version unknown)")
+        + (sec.up.status && sec.up.status.latest && !sec.up.status.error ? ", the newest" : "")
+    hint: {
+      var about = sec.up.newer ? (sec.newest && sec.newest.title ? sec.newest.title : "")
+        : sec.mine && sec.mine.title ? sec.mine.title : ""
+      var look = sec.up.looking ? "Looking…"
+        : sec.up.status && sec.up.status.error ? "GitHub could not be reached" + (sec.when !== "" ? " (" + sec.when + ")" : "")
+        : sec.when !== "" ? "Looked " + sec.when : "Not looked yet"
+      return (about !== "" ? about + "  ·  " : "") + look
     }
-    Rectangle {
-      id: mark
-      x: page.sp(4)
-      anchors.verticalCenter: parent.verticalCenter
-      width: page.sp(36)
-      height: width
-      radius: width / 2
-      color: Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.14)
-      Text {
-        anchors.centerIn: parent
-        textFormat: Text.PlainText
-        text: sec.up.looking ? "…" : sec.up.newer ? "↓" : "✓"
-        color: page.accent
-        font.family: page.fontFamily
-        font.weight: Font.DemiBold
-        font.pixelSize: page.fs(Style.font.title)
-      }
-    }
-    SettingRow {
-      id: versionRow
+    hintColor: sec.up.status && sec.up.status.error ? page.urgent : page.dim
+    onChosen: sec.sheet.focusActive()
+    onFocused: function (it) { sec.sheet.rowFocused(it) }
+    PageButton {
       page: sec.page
-      kind: "version"
-      x: mark.x + mark.width + page.sp(14)
-      y: page.sp(8)
-      width: parent.width - x - page.sp(16)
-      label: sec.up.newer ? sec.up.latest + " is out. You have " + sec.up.version + "."
-        : "Longhand " + (sec.up.version !== "" ? sec.up.version : "(version unknown)")
-          + (sec.up.status && sec.up.status.latest && !sec.up.status.error ? ", the newest" : "")
-      hint: {
-        var about = sec.up.newer ? (sec.newest && sec.newest.title ? sec.newest.title : "")
-          : sec.mine && sec.mine.title ? sec.mine.title : ""
-        var look = sec.up.looking ? "Looking…"
-          : sec.up.status && sec.up.status.error ? "GitHub could not be reached" + (sec.when !== "" ? " (" + sec.when + ")" : "")
-          : sec.when !== "" ? "Looked " + sec.when : "Not looked yet"
-        return (about !== "" ? about + "  ·  " : "") + look
-      }
-      hintColor: sec.up.status && sec.up.status.error ? page.urgent : page.dim
-      onChosen: sec.sheet.focusActive()
-      onFocused: function (it) { sec.sheet.rowFocused(it) }
-      PageButton {
-        page: sec.page
-        text: "What's new"
-        key: versionRow.picked ? page.keyName("settingsChange") : ""
-        tip: page.tip(sec.up.newer ? "What is new in " + sec.up.latest + ", before you update" : "What is new in this version", "settingsChange")
-        onClicked: { page.settingsFocus = page.settingsAt("version"); page.changeSetting("version") }
-      }
-      PageButton {
-        visible: !sec.up.newer
-        page: sec.page
-        text: "Look now"
-        key: versionRow.picked ? page.keyName("settingsFetch") : ""
-        tip: page.tip("Ask GitHub now: one request", "settingsFetch")
-        onClicked: { page.settingsFocus = page.settingsAt("version"); page.lookForUpdate(); sec.sheet.focusActive() }
-      }
-      PageButton {
-        visible: sec.up.newer
-        page: sec.page
-        primary: true
-        text: sec.up.updating ? "Updating…" : "Update now"
-        tip: page.inShell ? "The page reloads by itself once it is done" : "Longhand quits, updates and opens again; what you typed is saved first"
-        onClicked: { page.settingsFocus = page.settingsAt("version"); if (!sec.up.updating) page.startUpdate() }
-      }
+      text: "What's new"
+      key: versionRow.picked ? page.keyName("settingsChange") : ""
+      tip: page.tip(sec.up.newer ? "What is new in " + sec.up.latest + ", before you update" : "What is new in this version", "settingsChange")
+      onClicked: { page.settingsFocus = page.settingsAt("version"); page.changeSetting("version") }
+    }
+    PageButton {
+      visible: !sec.up.newer
+      page: sec.page
+      text: "Look now"
+      key: versionRow.picked ? page.keyName("settingsFetch") : ""
+      tip: page.tip("Ask GitHub now: one request", "settingsFetch")
+      onClicked: { page.settingsFocus = page.settingsAt("version"); page.lookForUpdate(); sec.sheet.focusActive() }
+    }
+    PageButton {
+      visible: sec.up.newer
+      page: sec.page
+      primary: true
+      text: sec.up.updating ? "Updating…" : "Update now"
+      tip: page.inShell ? "The page reloads by itself once it is done" : "Longhand quits, updates and opens again; what you typed is saved first"
+      onClicked: { page.settingsFocus = page.settingsAt("version"); if (!sec.up.updating) page.startUpdate() }
     }
   }
-
-  Item { width: 1; height: page.sp(10) }
 
   SettingRow {
     page: sec.page

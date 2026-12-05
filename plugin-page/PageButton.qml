@@ -49,6 +49,12 @@ Rectangle {
       page: btn.page
       key: btn.key
       size: page.fs(Style.font.caption)
+      // On the accent fill a cap of the page's paper was a dark hole in the
+      // button (Pedro, 2026-12-05): clear, drawn in the button's own ink.
+      face: btn.primary ? "transparent" : page.sheetColor
+      edge: btn.primary ? Qt.rgba(page.background.r, page.background.g, page.background.b, 0.45)
+        : Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.16)
+      ink: btn.primary ? page.background : page.dim
     }
   }
   MouseArea {
