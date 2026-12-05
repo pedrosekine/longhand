@@ -161,8 +161,9 @@
             lifted off and drawn instead ("always drawn", chosen over raw
             markdown under the cursor). `Rows.js` derives the rows from the
             text and keeps prefix + body == line, so the note changes only
-            where typed. Blank lines are drawn as block space (a little air
-            when a block starts with no blank line), and arrows skip them.
+            where typed. Blank lines are drawn as one empty line each, and
+            the arrows stop on them (2026-12-05; they were block space,
+            skipped by the arrows).
             Enter carries list and quote markers, Backspace at a line's
             start drops its kind, then its indent, then joins; Ctrl+L ticks;
             (2026-10-19: Enter on an empty nested item steps out one level,
@@ -2035,7 +2036,8 @@ a fix or a feature to decide first):
   one paragraph's space (0.75) however many, and count towards a heading's.
   2026-11-13: the first blank line is a paragraph's space, each one after
   it a whole empty line (Enter pressed again moved nothing, the empty lines
-  piling up unseen).
+  piling up unseen). 2026-12-05: every blank line is one whole empty line,
+  on top of the rhythm and taking nothing off a heading's space.
   Left: lines that wrap inside one row keep the font's own line height
   (~1.3) — Qt's TextEdit has no line-height setting.
 - **Numbered lists don't nest.** Fixed 2026-10-12: Tab / Shift+Tab move an

@@ -118,16 +118,57 @@ after")
     }
 
     function test_vertical_rhythm() {
-      var r = Rows.derive("para one\npara two\n\n\n## Section\n- a\n\n# Top\ntext")
+      var r = Rows.derive("para one\npara two\n\n\n## Section\n- a\n\n# Top\ntext\n\nmore")
       compare(r[1].space, 0.25)                    // the next line of text
-      compare(r[2].space, 0.75); compare(r[2].extraBlank, false)   // a blank line: a paragraph's space
-      compare(r[3].extraBlank, true)               // each one after it: a whole empty line (2026-11-13)
-      compare(r[4].space, 0)                       // a heading: its own space, less what the blank lines gave
+      compare(r[2].space, 0.25); compare(r[3].space, 0.25)   // blank lines: each a line of a paragraph, its air included
+      compare(r[4].space, 1.4)                     // a heading: its own space, whatever blank lines are above it (2026-12-05)
       compare(r[5].space, 0.35)                    // under it
-      compare(r[7].space, 2.0 - 0.75)              // H1 after a list and a blank
+      compare(r[7].space, 2.0)                     // H1 after a list and a blank
       compare(r[8].space, 0.35)
-      r = Rows.derive("para\n\n## Section")
-      compare(r[2].space, 1.4 - 0.75)              // …one blank line counted
+      compare(r[10].space, 0.25)                   // text after a blank: as without it, the blank line on top
+    }
+
+    // Every blank line is one line's height, the first as much as the
+    // fifth, with the cursor on it or not (2026-12-05): each Enter moves the
+    // cursor down by the same step, and the lines below it too.
+    function test_each_enter_moves_down_one_line() {
+      start("Some words", 10)
+      var ys = [ed.cursorRect.y]
+      for (var k = 0; k < 4; k++) {
+        keyClick(Qt.Key_Return)
+        ys.push(ed.cursorRect.y)
+      }
+      var step = ys[1] - ys[0]
+      verify(step > 10, "a line's step (" + step + ")")
+      for (k = 1; k < ys.length; k++) compare(ys[k] - ys[k - 1], step, "Enter " + k)
+      for (k = 0; k < 4; k++) {
+        var y = ed.cursorRect.y
+        keyClick(Qt.Key_Backspace)
+        compare(y - ed.cursorRect.y, step, "Backspace " + (k + 1))
+      }
+      compare(ed.text, "Some words")
+    }
+
+    // With the page's leading, an empty line is still as tall as a written
+    // one: Qt draws an empty paragraph without its line-height, so it was a
+    // quarter shorter and grew under the first letter typed (2026-12-05).
+    function test_an_empty_line_is_as_tall_as_a_written_one() {
+      ed.leading = 1.6
+      ed.load("one\n\nthree")
+      tryVerify(function () { return ed.rowItem(2).field.height > 20 })
+      compare(ed.rowItem(1).height, ed.rowItem(2).height)
+      ed.leading = 0
+    }
+
+    // A blank line before a heading moves it down by a line, every one.
+    function test_each_blank_line_before_a_heading_shows() {
+      var tops = []
+      for (var k = 0; k < 3; k++) {
+        ed.load("Some words\n" + "\n".repeat(k) + "## Next")
+        tops.push(ed.rowItem(k + 1).y)
+      }
+      verify(tops[1] - tops[0] > 10, "one blank line moves it (" + (tops[1] - tops[0]) + ")")
+      compare(tops[2] - tops[1], tops[1] - tops[0])
     }
 
     function test_fence_keeps_markdown() {
@@ -691,7 +732,7 @@ after")
       type("second")
       compare(ed.text, "\nfirst\n\nsecond")
       compare(ed.rows[2].blank, true)
-      verify(ed.rowItem(2).height > 0 && ed.rowItem(2).height < ed.rowItem(3).height)
+      compare(ed.rowItem(2).height, ed.rowItem(3).height)   // an empty line is as tall as a written one (2026-12-05)
     }
 
     // Enter on an empty nested item steps out a level, as Shift+Tab does;
@@ -776,17 +817,26 @@ after")
       compare(ed.text, "\nfoobar")
     }
 
-    function test_arrows_skip_blank_lines() {
+    // Blank lines are places (2026-12-05): the arrows stop on each, so
+    // they can be counted by walking over them.
+    function test_arrows_stop_on_blank_lines() {
       start("\nabc\n\n\ndef", 2)
+      keyClick(Qt.Key_Down)
+      compare(ed.focusedRow, 2)
+      keyClick(Qt.Key_Down)
+      compare(ed.focusedRow, 3)
       keyClick(Qt.Key_Down)
       compare(ed.focusedRow, 4)
       keyClick(Qt.Key_Up)
+      keyClick(Qt.Key_Up)
+      keyClick(Qt.Key_Up)
       compare(ed.focusedRow, 1)
       keyClick(Qt.Key_Up)
-      compare(ed.focusedRow, 1)   // the leading blank line is not a place
+      compare(ed.focusedRow, 0)   // the leading blank line too
+      keyClick(Qt.Key_Down)
       keyClick(Qt.Key_End)
       keyClick(Qt.Key_Right)
-      compare(ed.focusedRow, 4)
+      compare(ed.focusedRow, 2)
       compare(focused().cursorPosition, 0)
       keyClick(Qt.Key_Left)
       compare(ed.focusedRow, 1)
@@ -1297,13 +1347,15 @@ after")
       compare(ed.rowItem(6).y, gammaY)
     }
 
-    function test_a_click_on_a_blank_line_still_opens_it() {
+    // A click on a blank line puts the cursor there, and nothing moves.
+    function test_a_click_on_a_blank_line_puts_the_cursor_there() {
       start("\nalpha\n\nbeta", 1)
       var it = ed.rowItem(2)
-      var h = it.height
+      var h = it.height, betaY = ed.rowItem(3).y
       mouseClick(ed, 20, it.y + it.height / 2)
       compare(ed.focusedRow, 2)
-      verify(ed.rowItem(2).height > h, "opened to a line's height")
+      compare(ed.rowItem(2).height, h, "already a line's height")
+      compare(ed.rowItem(3).y, betaY)
     }
 
     function test_triple_click_selects_the_line() {

@@ -1736,3 +1736,24 @@ only the window and the panels around it differ.
   (`sittingStarts`, `chatAboutBlock`, `chatAboutNote`, `todayAgent`),
   `DayPane.qml`, `DayRule.qml`, `SearchSheet.qml`, `longhand-agent`
   (`one_chat_turn`, `horizon_attach`).
+- **2026-12-05: an empty line is a line.** Enter pressed again and again
+  still moved the cursor unevenly — a line, then a third of one, then a
+  line — because the first blank line was a paragraph's space that opened
+  to a line only under the cursor; and blank lines were taken off a
+  heading's space, so one or two above a heading showed nothing. The
+  student could not tell how many empty lines were under the cursor, nor
+  how many Backspaces would clear them. Now every blank line is one line's
+  height (a written line's, the page's leading included: Qt drew an empty
+  paragraph a quarter shorter, so it grew under the first letter typed),
+  wherever it is and whether the cursor is on it or not; the
+  rhythm between lines of text is the same with or without them, so each
+  one moves what follows by exactly a line. The arrows stop on them, so
+  they can be counted. (Dots marking them were tried and left out: the
+  student did not want them.) `Rows.js` (`derive`, `spaceAbove`,
+  `nextTextRow`), `NoteEditor.qml` (the row's height, `lineHeight`);
+  `tests/tst_editor.qml`. The rhythm itself is kept as it was (headings by
+  level, list items, a change of kind): prose and lists without blank lines are drawn
+  pixel for pixel as before. Two reading fixes found looking at it: lines
+  of code and frontmatter get a little air (0.2 em; they were at the face's
+  1.2 beside the prose's 1.6), and a table's header is measured in its own
+  weight (a guessed 6% wrapped "model" onto two lines).

@@ -8,8 +8,8 @@
 // typed. Lines inside frontmatter or a code fence keep their markdown: there
 // it is the content.
 //
-// Blank lines are not rows you type on; the page draws them as the space
-// between blocks.
+// A blank line is drawn as what it is: one empty line, a line's height,
+// wherever it stands (2026-12-05). The cursor stops on it as on any line.
 //
 // A checkbox line can also carry a tail: `📅 2026-10-16 17:00 ^d6`, the
 // date of the deadline it stands for and an Obsidian block id naming that
@@ -238,9 +238,8 @@ function readCue(t) {
 // The whole note as rows. Each row also carries:
 //   raw        the line as it is on disk
 //   start      offset of the line in the text
-//   blank      a whitespace-only line outside fences: drawn as space
-//   extraBlank a blank line after another: drawn as a whole empty line
-//   lead       a blank line before any text: drawn as nothing at all
+//   blank      a whitespace-only line outside fences: drawn as one empty line
+//   lead       a blank line before any text
 //   priv       inside a `> [!private]` callout
 //   paperEnd   the last line of one
 //   paperAbove, paperBelow   a blank line touching one, above it or below
@@ -262,7 +261,7 @@ function derive(text) {
   var fence = false
   var seenText = false
   var lastText = null   // the last row with text
-  var blankGap = 0      // space already given by blank lines since it
+  var blanks = 0        // blank lines since it
   for (var i = 0; i < lines.length; i++) {
     var raw = lines[i]
     var r
@@ -290,20 +289,22 @@ function derive(text) {
     r.priv = !!priv[i]
     r.blank = r.kind === "blank"
     r.lead = r.blank && !seenText
-    r.extraBlank = false
     if (r.blank) {
-      // The first blank line after text is a paragraph's space; each one
-      // after it is a whole empty line (2026-11-13), so Enter pressed again
-      // and again moves down each time and the page shows what the note
-      // holds. They were all one paragraph's space however many, and from
-      // the third Enter on nothing moved while empty lines piled up unseen.
-      r.extraBlank = !r.lead && blankGap > 0
-      r.space = r.lead || blankGap > 0 ? 0 : SPACE.paragraph
-      blankGap += r.extraBlank ? SPACE.emptyLine : r.space
+      // Every blank line is one whole empty line, the first as much as the
+      // fifth, the cursor on it or not (2026-12-05), so each Enter moves
+      // down a line, each Backspace up one, and the empty lines can be
+      // counted by eye. The first used to be a paragraph's space that
+      // opened to a line under the cursor (2026-11-13: the rest became
+      // lines), and blank lines were taken off a heading's air, so a
+      // keystroke could move the cursor a third of a line, or nothing.
+      // It takes what a line of a paragraph takes, its air above included,
+      // so the first letter typed on it moves nothing below.
+      r.space = SPACE.line
+      blanks++
     } else {
-      r.space = lastText ? spaceAbove(lastText, r, blankGap) : 0
+      r.space = lastText ? spaceAbove(lastText, r, blanks) : 0
       lastText = r
-      blankGap = 0
+      blanks = 0
       seenText = true
     }
     out.push(r)
@@ -398,18 +399,21 @@ function aligns(sep) {
 
 // The page's vertical rhythm, in body ems. More above a heading than below
 // it, so a heading sits with what it heads; list items close; the lines of
-// one quote, callout, fence or frontmatter with none between them. Blank
-// lines in the markdown are one paragraph's space however many there are,
-// and count towards a heading's. A title gets a clearing of its own (2.0
+// one quote or callout with none between them, of a fence or frontmatter
+// a little (their face has no leading of its own). Blank
+// lines in the markdown add one empty line each on top of this, and take
+// nothing off it (2026-12-05), so each one moves what follows by exactly a
+// line. A title gets a clearing of its own (2.0
 // since 2026-10-15): air above is the quietest way to say "this starts
 // something", and it was doing none of that work before.
-var SPACE = { paragraph: 0.75, emptyLine: 1.3, line: 0.25, item: 0.25, change: 0.5, belowHeading: 0.35,
+var SPACE = { line: 0.25, codeLine: 0.2, item: 0.25, change: 0.5, belowHeading: 0.35,
               heading: [0, 2.0, 1.4, 1.1, 0.9, 0.9, 0.9] }
 
 function listy(r) { return r.kind === "task" || r.kind === "bullet" || r.kind === "ordered" }
 
 // The space above row `r`, whose previous row with text is `p`, with
-// `blank` ems of blank lines between them already.
+// `blank` blank lines between them: they part two quotes into two blocks,
+// and otherwise change nothing here (each is drawn as a line of its own).
 function spaceAbove(p, r, blank) {
   // Inside one quote or callout the lines keep together, as a block's do:
   // a heading there is a change, not a section of the note.
@@ -419,11 +423,13 @@ function spaceAbove(p, r, blank) {
     if (r.kind === "quote" && p.kind !== "heading") return 0
     return p.kind === "calloutHead" ? 0 : SPACE.line
   }
-  if (r.kind === "heading") return Math.max(0, SPACE.heading[r.headingLevel] - blank)
-  if (blank > 0) return 0
+  if (r.kind === "heading") return SPACE.heading[r.headingLevel]
   if (p.kind === "heading") return SPACE.belowHeading
   if (r.kind === "quote" && (p.kind === "quote" || p.kind === "calloutHead")) return 0
-  if (r.kind === p.kind && (r.kind === "code" || r.kind === "front")) return 0
+  // Code and frontmatter are plain text, with no leading of their own: a
+  // little air between their lines keeps them from reading cramped beside
+  // the prose's (2026-12-05: 1.2 against the prose's 1.6).
+  if (r.kind === p.kind && (r.kind === "code" || r.kind === "front")) return SPACE.codeLine
   if (listy(r) && listy(p)) return SPACE.item
   if (r.kind === "plain" && p.kind === "plain") return SPACE.line
   return SPACE.change
@@ -490,18 +496,16 @@ function columnIn(row, pos) {
   return Math.max(0, Math.min(row.body.length, pos - row.start - row.prefixLen))
 }
 
-// The next row a cursor moving `dir` (+1 / -1) lands on: blank lines are
-// space, not places, so they are skipped — unless nothing but blank lines
-// lies below, which is where a new block is being started.
+// The next row a cursor moving `dir` (+1 / -1) lands on. A blank line is
+// a place like any other (2026-12-05: they were skipped, so the arrows
+// could not count them); an empty private head is passed over.
 // `shown` (optional): a flag per row, false for a folded one (Focus.js),
-// which is passed over as a blank one is.
+// which is passed over too.
 function nextTextRow(rows, i, dir, shown) {
   var out = function (k) { return !!shown && !shown[k] }
   var j = i + dir
-  while (j >= 0 && j < rows.length && (rows[j].blank || sunkHead(rows[j]) || out(j))) j += dir
-  if (j >= 0 && j < rows.length) return j
-  if (dir > 0 && i + 1 < rows.length && !out(i + 1)) return i + 1
-  return -1
+  while (j >= 0 && j < rows.length && (sunkHead(rows[j]) || out(j))) j += dir
+  return j >= 0 && j < rows.length ? j : -1
 }
 
 // A private callout's own `> [!private]` line with nothing written on it:

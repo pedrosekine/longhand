@@ -185,6 +185,26 @@ Item {
   // even then scrolls sideways in its block (2026-11-14), every row of it
   // together, by a sideways swipe or Shift and the wheel.
   FontMetrics { id: cellMetrics; font.family: ed.fontFamily; font.styleName: ed.fontStyle; font.pixelSize: ed.textSize }
+  // The header's cells, measured in the weight they are drawn in
+  // (2026-12-05): a guess of 6% wider than the regular wrapped "model"
+  // onto two lines in DejaVu Sans, whose bold is wider still.
+  FontMetrics { id: headMetrics; font.family: ed.fontFamily; font.weight: Font.DemiBold; font.pixelSize: ed.textSize }
+  // A line of prose, as tall as it is drawn (the leading included): what
+  // an empty line is given (2026-12-05). Qt draws an empty paragraph at the
+  // face's own height whatever its line-height, so an empty line was a
+  // quarter shorter than a written one and grew under the first letter
+  // typed on it, moving every line below.
+  TextEdit {
+    id: proseLine
+    visible: false
+    textFormat: TextEdit.RichText
+    font.family: ed.fontFamily
+    font.styleName: ed.fontStyle
+    font.pixelSize: ed.textSize
+    readonly property int pct: ed.leading > 0 && cellMetrics.height > 0 ? Math.round(100 * ed.leading * ed.textSize / cellMetrics.height) : 0
+    text: pct > 0 ? "<p style=\"line-height:" + pct + "%;margin:0\">x</p>" : "x"
+  }
+  readonly property real lineHeight: proseLine.height
   readonly property real cellGap: Math.round(ed.textSize * 1.2)
   readonly property real cellMin: Math.max(40, Math.round(cellMetrics.advanceWidth("abcdefgh")))
   // How far each drawn table is scrolled sideways, by its first line.
@@ -217,7 +237,7 @@ Item {
       if (k === 1) continue
       var cs = Rows.cells(lines[k])
       for (var j = 0; j < n; j++)
-        natural[j] = Math.max(natural[j], cellMetrics.advanceWidth(cs[j] || "") * (k === 0 ? 1.06 : 1) + 2)
+        natural[j] = Math.max(natural[j], (k === 0 ? headMetrics : cellMetrics).advanceWidth(cs[j] || "") + 2)
     }
     var room = Math.max(1, width - ed.cellGap * (n - 1))
     var widths = natural.slice()
@@ -932,7 +952,7 @@ Item {
 
   // ------------------------------------------------------------ rows
 
-  readonly property var roles: ["kind", "body", "level", "checked", "cancelled", "ordinal", "headingLevel", "callout", "priv", "blank", "lead", "space", "deadline", "dueLabel", "dueAt", "doDay", "raw", "cueAt", "cueEnd", "cueLabel", "cueBad", "tableRow", "tableStart", "tableLen", "quoteDepth", "outerLevel", "paperEnd", "paperAbove", "paperBelow", "extraBlank"]
+  readonly property var roles: ["kind", "body", "level", "checked", "cancelled", "ordinal", "headingLevel", "callout", "priv", "blank", "lead", "space", "deadline", "dueLabel", "dueAt", "doDay", "raw", "cueAt", "cueEnd", "cueLabel", "cueBad", "tableRow", "tableStart", "tableLen", "quoteDepth", "outerLevel", "paperEnd", "paperAbove", "paperBelow"]
 
   function roleValues(r) {
     var o = {}
@@ -2462,7 +2482,6 @@ Item {
         required property bool paperEnd
         required property bool paperAbove
         required property bool paperBelow
-        required property bool extraBlank
 
         property alias field: field
         property alias box: box
@@ -2500,12 +2519,11 @@ Item {
         // after a private block used to blink half on the paper. Its top is
         // the `> [!private]` line, a sliver when empty and the margin over
         // its words when written on; its bottom, room under the last line.
-        // A blank line touching the paper keeps that much clear when the
-        // cursor opens it.
+        // A blank line touching the paper keeps that much clear.
         readonly property int paperPad: Math.round(ed.textSize * 0.4)
         readonly property int padTop: kind === "calloutHead" && priv && !sunkHead ? paperPad : 0
-        readonly property int padBottom: paperEnd || (blank && opened && paperBelow) ? paperPad : 0
-        readonly property int baseGap: blank ? (opened && paperAbove ? paperPad : 0) : Math.round(space * ed.textSize) + padTop
+        readonly property int padBottom: paperEnd || (blank && paperBelow) ? paperPad : 0
+        readonly property int baseGap: blank && paperAbove ? paperPad : Math.round(space * ed.textSize) + padTop
         readonly property int gapTop: foldTop + baseGap
         readonly property real indentX: outerLevel * ed.markerWidth + (quoteRow ? 0 : quoteSpace) + (level - outerLevel) * ed.markerWidth
         readonly property real labelWidth: kind === "calloutHead" && !priv ? label.implicitWidth + Math.round(ed.textSize * 0.4) : 0
@@ -2514,14 +2532,14 @@ Item {
 
         width: column.width
         readonly property real room: index === ed.roomRow ? ed.roomHeight : 0
-        // A blank line opens to a line's height when the cursor is on it —
-        // but not under a selection or a press: a drag passing over it
-        // would move every line below by that much and back (2026-10-19).
+        // A blank line is a line's height always (2026-12-05), so nothing
+        // moves as the cursor comes onto it or leaves it. Its cursor still
+        // hides under a selection or a press (2026-10-19).
         readonly property bool opened: !blank || field.activeFocus && !ed.spanning && !pointer.pressed
         height: folded ? 0 : foldTop + foldBottom + room + padBottom
                  + (sunkHead ? baseGap + paperPad : (tableDrawn ? (tableRow === 1 ? Math.round(ed.textSize * 0.5) : baseGap + cellRow.height + Math.round(ed.textSize * 0.5))
                  : img ? baseGap + (reveal ? field.height + imgGap : 0) + picture.height
-                 : opened || extraBlank ? baseGap + field.height : Math.round(space * ed.textSize)))
+                 : baseGap + (blank ? Math.max(field.height, ed.lineHeight) : field.height)))
         Binding { when: row.index === ed.roomRow; target: ed; property: "roomTop"; value: row.y + row.height - row.room - row.foldBottom }
 
         // The folds' marks: how many written lines of the day are folded
