@@ -3934,11 +3934,12 @@ def checks() -> int:
               and p.call("settingsShown", "inboxDir") == ("true" if was_on else "false"),
               "…and back, the folder it had kept")
         p.call("settingsPick", "pointer")
-        # Updates' two rows, a section of their own (2026-11-29, SettingsUpdates.qml;
-        # 2026-11-30, the settings page), before Advanced.
+        # Updates' rows, a section of their own (2026-11-29, SettingsUpdates.qml;
+        # 2026-11-30, the settings page; 2026-12-05, the recent versions), before Advanced.
         p.call("settingsGo", "updates")
         check(p.call("settingsSection") == "updates" and p.call("settingsPicked") == "version", "Updates' first row: the version")
         check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "updateCheck", "…and its daily look")
+        check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "history", "…and the recent versions")
         check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "languages" and p.call("settingsSection") == "advanced",
               "…↓ past it is Advanced's first row")
         # The theme (2026-11-29, themes/README.md): its list one key from
