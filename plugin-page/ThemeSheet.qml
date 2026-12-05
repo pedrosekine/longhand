@@ -13,8 +13,9 @@ import qs.Ui
 // block, at the size a note is read, since the page shown while Settings is
 // open is Settings, not a note. Tab shows that note in the theme's other
 // mode, light or dark. In a window too narrow for both, the list alone.
-// Never drawn on Omarchy, where the page is Omarchy's theme. `page` is the
-// page itself (its theme… functions).
+// On Omarchy too since 2026-12-05: there the list starts with following
+// Omarchy, and a theme kept is the page's alone. `page` is the page itself
+// (its theme… functions).
 BorderSurface {
   id: themeSheet
   required property Item page
@@ -46,7 +47,8 @@ BorderSurface {
   // Where a person's own themes go, as the page names the config's folder.
   readonly property string ownFolder: {
     var home = (Quickshell.env("HOME") || "").replace(/[\\/]+$/, "")
-    var dir = String(page.noteService.configPath).replace(/config\.json$/, "themes/")
+    var dir = page.themesOmarchy && page.themesOwnDir !== "" ? page.themesOwnDir + "/"
+      : String(page.noteService.configPath).replace(/config\.json$/, "themes/")
     return home !== "" && dir.indexOf(home + "/") === 0 ? "~" + dir.slice(home.length) : dir
   }
 
@@ -86,7 +88,7 @@ BorderSurface {
         width: (parent.roomy ? page.sp(240) : parent.width) + page.sp(20)
         clip: true
         contentWidth: width
-        contentHeight: themeColumn.implicitHeight + ownWords.implicitHeight + page.sp(24)
+        contentHeight: themeColumn.implicitHeight + ownWords.implicitHeight + makeLink.height + page.sp(34)
         boundsBehavior: Flickable.StopAtBounds
         TouchScroll { flickable: themeFlick }
 
@@ -106,7 +108,7 @@ BorderSurface {
               readonly property bool kept: page.themeKept === modelData.id
               readonly property bool lit: picked && page.here === "center" && themeSheet.visible
               // Its colours in the system's mode now, for the row's marks.
-              readonly property var sample: { Commons.Color.dark; return Commons.Color.sample(modelData.id) }
+              readonly property var sample: { page.systemDark; page.omarchyThemes; return page.themeSample(modelData.id) }
               onPickedChanged: if (picked) {
                 if (y < themeFlick.contentY) themeFlick.contentY = Math.max(0, y)
                 else if (y + height > themeFlick.contentY + themeFlick.height) themeFlick.contentY = Math.max(0, y + height - themeFlick.height)
@@ -121,7 +123,7 @@ BorderSurface {
                 anchors.leftMargin: -page.sp(10)
                 anchors.rightMargin: -page.sp(10)
                 radius: Style.cornerRadius
-                color: themeRow.picked ? Style.selectedFill : "transparent"
+                color: themeRow.picked ? page.selectedFill : "transparent"
               }
               // The pointer resting on a row shows it, as ↑↓ do: only with
               // the hand on the mouse, so a row the window opens under it is
@@ -165,8 +167,13 @@ BorderSurface {
                   anchors.baseline: themeName.baseline
                   elide: Text.ElideRight
                   textFormat: Text.PlainText
-                  text: [themeRow.kept ? "in use" : "", themeRow.modelData.own ? "yours" : "",
-                         themeRow.modelData.light && themeRow.modelData.dark ? "" : themeRow.modelData.dark ? "dark only" : "light only"]
+                  // On Omarchy each theme has one mode and most are dark:
+                  // only a light one says so, and following names what is set.
+                  text: [themeRow.modelData.follow ? page.omarchyNow : "",
+                         themeRow.kept ? "in use" : "", themeRow.modelData.own ? "yours" : "",
+                         themeRow.modelData.follow || (themeRow.modelData.light && themeRow.modelData.dark) ? ""
+                           : page.themesOmarchy ? (themeRow.modelData.dark ? "" : "light")
+                           : themeRow.modelData.dark ? "dark only" : "light only"]
                     .filter(function (w) { return w !== "" }).join(" · ")
                   color: page.faint
                   font.family: page.fontFamily
@@ -192,15 +199,28 @@ BorderSurface {
           }
         }
 
-        // Where a person's own themes go: one line under the list.
+        // Your own (2026-12-05): made from the theme picked, by Ctrl+E or
+        // the button, into a folder of the person's; or a folder put there
+        // by hand, an Omarchy theme's colors.toml in it. One line says where.
+        SettingLink {
+          id: makeLink
+          x: page.sp(10)
+          y: themeColumn.implicitHeight + page.sp(14)
+          page: themeSheet.page
+          readonly property var at: page.themeAtFocus
+          readonly property bool mine: !!(at && at.own && at.source !== "omarchy")
+          text: mine ? "edit this one" : "make your own from this one"
+          tip: page.tip(mine ? "Its file, opened to edit" : "A copy of its colours, yours to change, its file opened to edit", "themeMake")
+          onClicked: { page.makeTheme(); themeKeys.forceActiveFocus() }
+        }
         Text {
           id: ownWords
           x: page.sp(10)
-          y: themeColumn.implicitHeight + page.sp(14)
+          y: makeLink.y + makeLink.height + page.sp(8)
           width: themeColumn.width
           textFormat: Text.PlainText
           wrapMode: Text.WordWrap
-          text: "Your own: an Omarchy theme's colors.toml, in a folder in " + themeSheet.ownFolder
+          text: "Your own go in " + themeSheet.ownFolder + ": a folder with a light.toml and a dark.toml, or an Omarchy theme's colors.toml"
           color: page.faint
           font.family: page.fontFamily
           font.styleName: page.fontStyle
@@ -215,7 +235,7 @@ BorderSurface {
         id: otherPal
         given: true
         keys: themeSheet.visible && page.themeSampleFlipped && page.themeAtFocus
-          ? Commons.Color.sample(page.themeAtFocus.id, page.themeSampleDark) : ({})
+          ? page.themeSample(page.themeAtFocus.id, page.themeSampleDark) : ({})
       }
       Rectangle {
         id: sampleNote
@@ -383,7 +403,8 @@ BorderSurface {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         keys: page.footKeys([["↑↓ try a theme", ""], [page.themeBoth && parent.roomy ? "Tab light / dark" : "", "themeFlip"],
-                             ["Enter keeps it", ""], ["Esc back to " + page.themeNameOf(page.themeKept), ""]])
+                             ["Enter keeps it", ""], [page.keyName("themeMake") + " your own", "themeMake"],
+                             ["Esc back to " + page.themeNameOf(page.themeKept), ""]])
       }
     }
   }

@@ -24,7 +24,7 @@ Row {
       height: word.implicitHeight + choice.page.sp(9)
       radius: Style.cornerRadius
       color: on ? Qt.rgba(choice.page.accent.r, choice.page.accent.g, choice.page.accent.b, 0.16)
-        : area.containsMouse && choice.page.handOn ? Style.hoverFill : "transparent"
+        : area.containsMouse && choice.page.handOn ? page.hoverFill : "transparent"
       border.width: 1
       border.color: on ? Qt.rgba(choice.page.accent.r, choice.page.accent.g, choice.page.accent.b, 0.7)
         : Qt.rgba(choice.page.foreground.r, choice.page.foreground.g, choice.page.foreground.b, 0.14)

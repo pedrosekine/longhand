@@ -1160,7 +1160,7 @@ FocusScope {
               anchors.leftMargin: -setup.inset
               anchors.rightMargin: -setup.inset
               radius: Style.cornerRadius
-              color: row.picked ? Style.selectedFill : rowArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+              color: row.picked ? page.selectedFill : rowArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
             }
             MouseArea {
               id: rowArea

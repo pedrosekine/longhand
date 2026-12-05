@@ -7455,7 +7455,7 @@ def cmd_export(cfg: dict, args) -> int:
         raise Fail("nothing is picked")
     guard_write(paths, out)
     try:
-        exportlib.render(body, meta, look, exportlib.theme_colors(), face, out, note.parent)
+        exportlib.render(body, meta, look, exportlib.theme_colors(Path(args.colors).expanduser()) if args.colors else exportlib.theme_colors(), face, out, note.parent)
     except (RuntimeError, subprocess.SubprocessError) as e:
         raise Fail(str(e))
     sha = doclib.content_hash(out)
@@ -7770,6 +7770,8 @@ def main(argv: list[str]) -> int:
                    "0-based, and hash), or a bare hash for every block with it")
     p.add_argument("--title", default="", help="in place of the section's upmost heading")
     p.add_argument("--look", default="", help="minimal (the default) or omarchy")
+    p.add_argument("--colors", default="", help="with --look omarchy: this colors.toml in place of Omarchy's current "
+                   "one (the theme the page is drawn in, kept for Longhand alone)")
     p.add_argument("--out", default="", help="the folder (default: Settings, else ~/Downloads)")
     p.add_argument("--list", action="store_true", help="what would go, as JSON; no PDF")
     p.add_argument("--for", dest="for_", default="", help="a deadline's name: its section is found")

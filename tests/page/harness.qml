@@ -1257,10 +1257,20 @@ ShellRoot {
     function settingsAuthorType(t: string): void { page.settingsSheetItem.authorFieldRef.text = t }
     // The theme, off Omarchy (2026-11-29): its list, each one shown as it is reached.
     function themesHere(): bool { return page.themesHere }
+    function themesListed(): int { return page.themeList.length }
     function themeKey(key: int, mods: int): bool { return page.themeKey({ key: key, text: "", modifiers: mods }) }
     function themeState(): string {
       return JSON.stringify({ view: page.settingsView, shown: page.themeShown, kept: page.themeKept, focus: page.themeFocus,
-                              drawn: page.themesHere ? String(Commons.Color.theme) : "", saved: page.readSettings().theme || "" })
+                              drawn: page.themesHere ? String(Commons.Color.theme) : drawnOnOmarchy(), saved: page.readSettings().theme || "" })
+    }
+    // On Omarchy (2026-12-05): the theme whose file the page is drawn from,
+    // by that file; "omarchy" when it follows Omarchy's.
+    function drawnOnOmarchy(): string {
+      var f = page.palette.file
+      if (f === "") return "omarchy"
+      var l = page.themeList
+      for (var i = 0; i < l.length; i++) if (l[i].files && (l[i].files.light === f || l[i].files.dark === f)) return l[i].id
+      return "?" + f
     }
     // The note beside the list (2026-12-01): drawn, its paper, and which mode.
     function themeSample(): string {

@@ -184,7 +184,7 @@ BorderSurface {
     width: chipRow.implicitWidth + page.sp(16)
     height: Math.max(rowH, chipRow.implicitHeight + Math.round(page.textSize * 0.3))
     radius: Style.cornerRadius
-    color: cur ? Style.selectedFill : chipHover.hovered && page.handOn ? Style.hoverFill : "transparent"
+    color: cur ? page.selectedFill : chipHover.hovered && page.handOn ? page.hoverFill : "transparent"
     HoverHandler { id: chipHover }
     Tip { host: chip.page; shown: chip.tip !== "" && chipHover.hovered; text: chip.tip }
     Rectangle {
@@ -278,7 +278,7 @@ BorderSurface {
     onCurChanged: { page.selected(urow, "center", cur); if (cur) dash.showUnfolded(urow) }
     width: parent ? parent.width : 0
     height: ucol.implicitHeight + page.sp(8)
-    color: cur ? Style.selectedFill : uHover.hovered && page.handOn ? Style.hoverFill : "transparent"
+    color: cur ? page.selectedFill : uHover.hovered && page.handOn ? page.hoverFill : "transparent"
     HoverHandler { id: uHover }
     Column {
       id: ucol
@@ -1040,8 +1040,8 @@ BorderSurface {
               radius: Style.cornerRadius
               // The row talked about beside, while the keys are there: still
               // marked, faintly, so the list says which one it is.
-              color: dashRow.hot ? Style.selectedFill
-                : rowHover.hovered && page.handOn || (dashRow.focusHere && !isHead && page.talkOpen) ? Style.hoverFill : "transparent"
+              color: dashRow.hot ? page.selectedFill
+                : rowHover.hovered && page.handOn || (dashRow.focusHere && !isHead && page.talkOpen) ? page.hoverFill : "transparent"
             }
 
             // The gutter bar, as the note draws one beside a block: the
@@ -1419,7 +1419,7 @@ BorderSurface {
                     width: pillText.implicitWidth + Math.round(page.textSize * 0.9)
                     height: pillText.implicitHeight + Math.round(page.textSize * 0.25)
                     radius: Style.cornerRadius
-                    color: filled ? Style.selectedFill : "transparent"
+                    color: filled ? page.selectedFill : "transparent"
                     border.width: filled ? 0 : 1
                     border.color: lit ? page.accent : modelData.tone === "late" ? page.urgent : page.faint
                     Text {

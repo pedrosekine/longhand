@@ -211,8 +211,8 @@ Item {
     opacity: ghost === "on" ? 0.45 : 1
     color: ghost === "lit" ? Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.1))
       : ghost !== "" ? "transparent"
-      : sel ? Style.selectedFill
-      : cardArea.containsMouse && page.handOn || talked || previewed || askSel ? Style.hoverFill
+      : sel ? page.selectedFill
+      : cardArea.containsMouse && page.handOn || talked || previewed || askSel ? page.hoverFill
       : asks ? Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.06))
       : "transparent"
     border.width: ghost !== "" ? 0 : 1
@@ -476,8 +476,8 @@ Item {
           width: cardCol.width - x
           height: askCol.implicitHeight + page.sp(6)
           radius: Style.cornerRadius
-          color: on ? Style.selectedFill
-            : open ? Style.hoverFill
+          color: on ? page.selectedFill
+            : open ? page.hoverFill
             : Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.07))
           MouseArea {
             id: askArea
@@ -717,7 +717,7 @@ Item {
       width: board.edge
       height: page.sp(42)
       radius: Style.cornerRadius
-      color: leftEdgeArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+      color: leftEdgeArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
       Text {
         anchors.centerIn: parent
         text: board.first + "\n←"
@@ -864,7 +864,7 @@ Item {
       width: board.edge
       height: page.sp(42)
       radius: Style.cornerRadius
-      color: rightEdgeArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+      color: rightEdgeArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
       Text {
         anchors.centerIn: parent
         readonly property int more: board.days.length - board.first - board.nCols

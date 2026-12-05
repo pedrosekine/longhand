@@ -107,7 +107,7 @@ Rectangle {
             width: listCol.width
             height: matchCol.implicitHeight + page.sp(6)
             radius: Style.cornerRadius
-            color: page.switcherPick === index ? Style.selectedFill : matchArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+            color: page.switcherPick === index ? page.selectedFill : matchArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
             Column {
               id: matchCol
               anchors.left: parent.left

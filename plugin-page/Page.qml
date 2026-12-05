@@ -143,7 +143,7 @@ Item {
   onLinuxDesktopChanged: Sc.useDesktop(root.linuxDesktop)
   // The colours the export's other look takes: the theme shown, off
   // Omarchy (2026-11-29), or the system's under "System".
-  readonly property string themeName: root.themesHere && root.themeShown !== "system" ? root.themeNameOf(root.themeShown) + " theme"
+  readonly property string themeName: (root.themesHere && root.themeShown !== "system") || pal.file !== "" ? root.themeNameOf(root.themeShown) + " theme"
     : onWindows ? "Windows colours" : onMac ? "macOS colours"
     : onLinuxDesktop ? "desktop's colours" : "Omarchy theme"
   property var shell: null
@@ -486,14 +486,26 @@ Item {
   // `active` of its own).
   readonly property bool windowActive: windowOpen && !overlayOpen && content.Window.active
 
-  readonly property color background: Commons.Color.menu.background
+  // The shell's palette, or, on Omarchy with a theme kept for Longhand
+  // alone (pal.own, 2026-12-05), that theme's: the page's own ground, ink,
+  // hairline, scrim and fills, so nothing on the page is Omarchy's colour.
+  readonly property color background: pal.own ? pal.background : Commons.Color.menu.background
   // Text at the contrast the theme chose. It was softened a fifth of the way
   // back toward the background on 2026-10-15, to fight a heaviness that
   // turned out to be the font *cut*, not the contrast (see `fontStyle`);
   // against a genuine Regular the softening only cost legibility.
-  readonly property color foreground: Commons.Color.menu.text
-  readonly property color border: Commons.Color.menu.border
-  readonly property color scrim: Commons.Color.menu.scrim
+  readonly property color foreground: pal.own ? pal.foreground : Commons.Color.menu.text
+  readonly property color border: pal.own ? Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.16) : Commons.Color.menu.border
+  readonly property color scrim: pal.own ? Qt.rgba(root.background.r, root.background.g, root.background.b, 0.5) : Commons.Color.menu.scrim
+  // A row picked and a row under the pointer: the shell's fills, worked out
+  // from the page's own ink when the page has a theme of its own (the
+  // shell's are made from Omarchy's ink, and vanish on another paper).
+  readonly property color selectedFill: !pal.own ? Style.selectedFill
+    : typeof Style.selectedFillFor === "function" ? Style.selectedFillFor(root.foreground, pal.accent, pal.red)
+    : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.18)
+  readonly property color hoverFill: !pal.own ? Style.hoverFill
+    : typeof Style.hoverFillFor === "function" ? Style.hoverFillFor(root.foreground, pal.accent, pal.red)
+    : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.08)
   // The Omarchy theme's palette, by role (ThemeColors.qml): secondary and faint
   // text in the theme's own tuned greys, headings and marks in its colours.
   readonly property color accent: pal.accentText
@@ -1253,7 +1265,9 @@ Item {
     root.exportError = ""
     root.exportWriting = true
     var cmd = [svc.runner, "export"].concat(root.exportArgs, ["--blocks", picked.join(","),
-      "--title=" + (root.exportTitle.trim() || root.exportData.title), "--look", root.exportLook])
+      "--title=" + (root.exportTitle.trim() || root.exportData.title), "--look", root.exportLook]
+      // On Omarchy with a theme kept for Longhand: the PDF in that theme, as the page is.
+      .concat(root.exportLook === "omarchy" && pal.file !== "" ? ["--colors", pal.file] : []))
     // One still stopping (the last export's, cancelled): this one as it ends.
     if (exportProc.running) { exportProc.again = cmd; exportProc.signal(15); return }
     exportProc.gen = root.exportGen
@@ -4243,7 +4257,7 @@ Item {
     }
     root.dashKeys = mk
   }
-  Component.onCompleted: { Sc.useDesktop(root.linuxDesktop); root.syncDash() }
+  Component.onCompleted: { Sc.useDesktop(root.linuxDesktop); root.syncDash(); root.loadOmarchyThemes() }
   onDashNarrowedChanged: if (!root.dashNarrowed) Qt.callLater(root.syncDash)
   onTaskRowsChanged: {
     root.syncDash()
@@ -5339,8 +5353,68 @@ Item {
   // keeps it; Esc, or leaving the list any other way, goes back to the one
   // kept. Omarchy's shell has no `useTheme`: there the page is Omarchy's
   // theme, and Settings only says so.
+  //
+  // On Omarchy (2026-12-05) the same list, worked out by page_themes.py
+  // instead of the host: Omarchy's theme followed (the default), Longhand's
+  // own, each of Omarchy's themes, and the person's. One picked there is
+  // the page's alone (pal.file); the shell, the bar and the desktop stay
+  // Omarchy's. Each is shown as the list reaches it, as off Omarchy.
   readonly property bool themesHere: typeof Commons.Color.useTheme === "function"
-  readonly property var themeList: root.themesHere ? Commons.Color.themes : []
+  readonly property bool themesOmarchy: !root.themesHere
+  property var omarchyThemes: []       // page_themes.py's list
+  property string omarchyNow: ""       // the name of Omarchy's theme now, where the list knows it
+  property var omarchyNowKeys: ({})    // its colours, for the follow row's marks
+  property string themesOwnDir: ""     // where a person's own themes go
+  readonly property var themeList: root.themesHere ? Commons.Color.themes
+    : [{ id: "omarchy", name: "Follow Omarchy", follow: true, own: false,
+         light: !root.omarchyDark, dark: root.omarchyDark, files: {}, keys: {} }].concat(root.omarchyThemes)
+  readonly property string themeDefault: root.themesHere ? "longhand" : "omarchy"
+  // Whether Omarchy's theme now is a dark one: Longhand's own theme, and
+  // any with both, are drawn in the same mode as it.
+  readonly property bool omarchyDark: root.themesOmarchy && pal.luminance(Commons.Color.menu.background) < 0.5
+  readonly property bool systemDark: root.themesHere ? !!Commons.Color.dark : root.omarchyDark
+  // The colors.toml the page is drawn from on Omarchy for theme `id`: ""
+  // to follow Omarchy (and for one not in the list).
+  function themeFileOf(id) {
+    var i = root.themeAt(id)
+    if (i < 0) return ""
+    var t = root.themeList[i]
+    if (t.follow || !t.files) return ""
+    var dark = t.light && t.dark ? root.omarchyDark : !!t.dark
+    return String(t.files[dark ? "dark" : "light"] || t.files.light || t.files.dark || "")
+  }
+  // A theme's colours in the mode asked (the system's, else), for the list's
+  // marks and the note beside it: the host's, or page_themes.py's.
+  function themeSample(id, dark) {
+    if (root.themesHere) return dark === undefined ? Commons.Color.sample(id) : Commons.Color.sample(id, dark)
+    var i = root.themeAt(id)
+    if (i < 0) return ({})
+    var t = root.themeList[i]
+    if (t.follow) return root.omarchyNowKeys
+    var d = dark === undefined ? (t.light && t.dark ? root.omarchyDark : !!t.dark) : !!dark
+    return (t.keys && (t.keys[d ? "dark" : "light"] || t.keys.light || t.keys.dark)) || ({})
+  }
+  readonly property string pageThemesPy: Links.fromFileUrl(Qt.resolvedUrl("page_themes.py").toString())
+  function loadOmarchyThemes() {
+    if (!root.themesOmarchy || omarchyThemesProc.running) return
+    omarchyThemesProc.running = true
+  }
+  Process {
+    id: omarchyThemesProc
+    command: ["python3", root.pageThemesPy, "list"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try {
+          var got = JSON.parse(text)
+          root.omarchyThemes = got.themes || []
+          root.omarchyNow = String(got.now || "")
+          root.omarchyNowKeys = got.nowKeys || ({})
+          root.themesOwnDir = String(got.own || "")
+        } catch (e) {}
+        if (root.themeMade) root.madeTheme()
+      }
+    }
+  }
   // Omarchy's colors.toml, where one is on this machine: it wins (Settings says so).
   readonly property string themeFile: root.themesHere ? String(Commons.Color.themeFile || "") : ""
   function themeAt(id) {
@@ -5349,7 +5423,7 @@ Item {
   }
   readonly property string themeKept: {
     var t = root.settingsData.theme || (svc.config && svc.config.theme) || ""
-    return root.themeAt(t) >= 0 ? t : "longhand"
+    return root.themeAt(t) >= 0 ? t : root.themeDefault
   }
   property string themeTrying: ""      // the theme the list is on, shown and not kept
   readonly property string themeShown: root.themeTrying !== "" ? root.themeTrying : root.themeKept
@@ -5362,22 +5436,33 @@ Item {
   readonly property var themeAtFocus: root.themeFocus >= 0 && root.themeFocus < root.themeList.length ? root.themeList[root.themeFocus] : null
   readonly property bool themeBoth: !!(root.themeAtFocus && root.themeAtFocus.light && root.themeAtFocus.dark)
   // Dark as the page draws it: as the system is, or the one mode a theme has.
-  readonly property bool themeShownDark: !root.themeAtFocus || root.themeBoth ? !!Commons.Color.dark : !!root.themeAtFocus.dark
+  readonly property bool themeShownDark: !root.themeAtFocus || root.themeBoth ? root.systemDark : !!root.themeAtFocus.dark
   readonly property bool themeSampleDark: root.themeFlip && root.themeBoth ? !root.themeShownDark : root.themeShownDark
   readonly property bool themeSampleFlipped: root.themeSampleDark !== root.themeShownDark
   // The page's own roles (ThemeColors.qml), for the sample in the page's mode.
   property alias themePal: pal
-  function themeNameOf(id) { var i = root.themeAt(id); return i >= 0 ? root.themeList[i].name : "Longhand" }
+  function themeNameOf(id) {
+    var i = root.themeAt(id)
+    if (i < 0) return root.themesHere ? "Longhand" : "Omarchy's"
+    var t = root.themeList[i]
+    return t.follow ? (root.omarchyNow !== "" ? "Omarchy's · " + root.omarchyNow : "Omarchy's") : t.name
+  }
   // What a theme does with the system's light and dark, in the system's word for it.
   function sayModes(t) {
     if (!t) return ""
     var sys = root.onMac ? "macOS" : root.onWindows ? "Windows" : "your desktop"
     if (t.id === "system") return sys + "'s own colours and accent, light or dark as it is"
+    if (t.follow) return "Omarchy's theme, whichever is set: change it there and the page changes with it"
+    if (root.themesOmarchy) {
+      var mode = t.light && t.dark ? "light or dark as Omarchy's theme is" : t.dark ? "dark" : "light"
+      return (t.source === "omarchy" ? "an Omarchy theme, " : "") + mode + ", for Longhand alone" + (t.own ? " · yours" : "")
+    }
     var how = t.light && t.dark ? "light and dark, as " + sys + " is" : t.dark ? "dark only" : "light only"
     return t.own ? how + " · yours" : how
   }
   function openTheme() {
     if (root.themesHere) Commons.Color.reloadThemes()
+    else root.loadOmarchyThemes()
     root.settingsView = "theme"
     root.themeTrying = ""
     root.themeFlip = false
@@ -5407,11 +5492,69 @@ Item {
     root.themeTrying = ""
     root.closeNotebook()               // to Settings' list
   }
+  // Your own theme (2026-12-05; page_themes.py make): Ctrl+E on a theme in
+  // the list copies its colours, in each mode it has, into a new folder in
+  // your themes folder, keeps the copy and opens its file to edit, each key
+  // said what the page does with it. On Omarchy each save shows at once (the
+  // page watches the file it is drawn from). On one of your own already,
+  // Ctrl+E opens it. An editor in Settings itself is to come.
+  property var themeMade: null         // {id, files}: made, waiting for the list to have it
+  function themeEditFile(files) {
+    if (!files) return ""
+    return String(files[root.systemDark ? "dark" : "light"] || files.light || files.dark || "")
+  }
+  function makeTheme() {
+    var t = root.themeAtFocus
+    if (!t || makeThemeProc.running) return
+    if (t.own && t.source !== "omarchy" && t.files && root.themeEditFile(t.files) !== "") {
+      root.used("theme-edit", t.id)
+      Qt.openUrlExternally(Links.fileUrl(root.themeEditFile(t.files)))
+      return
+    }
+    var modes = {}
+    if (t.light) modes.light = root.themeSample(t.id, false)
+    if (t.dark) modes.dark = root.themeSample(t.id, true)
+    var base = t.follow ? (root.omarchyNow || "Omarchy") : t.name
+    var baseId = t.follow ? base.toLowerCase() : t.id
+    makeThemeProc.command = ["python3", root.pageThemesPy, "make", baseId, base, JSON.stringify(modes)]
+    makeThemeProc.running = true
+  }
+  function madeTheme() {
+    var got = root.themeMade
+    var i = root.themeAt(got.id)
+    if (i < 0) return                  // not listed yet
+    root.themeMade = null
+    root.themeTrying = ""
+    root.themeFocus = i
+    var cur = root.readSettings()
+    cur.theme = got.id
+    root.saveSettings(cur)
+    root.used("theme-make", got.id)
+    root.showHint("made " + got.name + ": its file is open to edit")
+    Qt.openUrlExternally(Links.fileUrl(root.themeEditFile(got.files)))
+  }
+  Process {
+    id: makeThemeProc
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var got = null
+        try { got = JSON.parse(text) } catch (e) {}
+        if (!got || got.error || !got.id) {
+          root.showHint("no theme made" + (got && got.error ? ": " + got.error : ""))
+          return
+        }
+        root.themeMade = got
+        if (root.themesHere) { Commons.Color.reloadThemes(); root.madeTheme() }
+        else root.loadOmarchyThemes()
+      }
+    }
+  }
   function themeKey(event) {
     if (root.anywhereKey(event)) return true
     var seq = Sc.fromEvent(event)
     if (seq === "Esc") { root.closeTheme(); return true }
     if (Sc.hit(event, "themeFlip")) { if (root.themeBoth) root.themeFlip = !root.themeFlip; return true }
+    if (Sc.hit(event, "themeMake")) { root.makeTheme(); return true }
     var to = root.listStep(seq, root.themeFocus, 0, Math.max(0, root.themeList.length - 1), null, 4)
     if (to !== -2) { root.tryTheme(to); return true }
     if (Sc.hit(event, "keysHere")) { root.toggleKeys(); return true }
@@ -6343,7 +6486,9 @@ Item {
   // moves; one that does not apply now (no review yet, no effort for an
   // opencode model) is skipped and not drawn.
   readonly property var settingsSections: [
-    { id: "general", title: "General", about: "How the page looks, sounds and moves." },
+    { id: "general", title: "General", about: "How the page sounds and moves." },
+    // How it looks (2026-12-05): the theme, and the text's size and faces.
+    { id: "appearance", title: "Appearance", about: "How the page looks: its theme, the text's size and its faces." },
     { id: "notes", title: "Notes", about: "Where your notes live, and what goes in and out of them: papers filed from a folder, PDFs exported." },
     { id: "calendars", title: "Calendars", about: "Classes are matched to your projects by their course code, for the sidebar's next session. Each calendar is fetched when the page or the sidebar opens, at most once an hour; the addresses stay on this machine." },
     { id: "agent", title: "The agent", about: "Who answers when you ask, and what it knows, may do and may search. Nothing here is done for you unasked." },
@@ -6353,13 +6498,13 @@ Item {
   ]
   readonly property var settingsMeta: ({
     calendar: { sec: "calendars", label: "Calendar", words: "calendar timetable classes ical" },
-    theme: { sec: "general", label: "Theme", words: "theme colours colors dark light appearance look" },
+    theme: { sec: "appearance", label: "Theme", words: "theme colours colors dark light appearance look" },
     sound: { sec: "general", label: "Tick sound", words: "sound tick audio click checkbox noise" },
     pointer: { sec: "general", label: "The pointer follows the keys", words: "mouse cursor pointer follow" },
     weekStart: { sec: "general", label: "Weeks start on", words: "calendar week monday sunday saturday first day" },
-    zoom: { sec: "general", label: "Text size", words: "zoom size scale bigger smaller larger" },
-    font: { sec: "general", label: "Writing font", words: "font face typeface type prose writing" },
-    codeFont: { sec: "general", label: "Code font", words: "font face typeface monospace code frontmatter" },
+    zoom: { sec: "appearance", label: "Text size", words: "zoom size scale bigger smaller larger" },
+    font: { sec: "appearance", label: "Writing font", words: "font face typeface type prose writing" },
+    codeFont: { sec: "appearance", label: "Code font", words: "font face typeface monospace code frontmatter" },
     notes: { sec: "notes", label: "Notes folder", words: "vault folder obsidian daily notes path where" },
     inbox: { sec: "notes", label: "File papers from a folder", words: "inbox downloads papers pdf file filing documents" },
     inboxDir: { sec: "notes", label: "Papers' folder", words: "inbox downloads papers pdf folder filing" },
@@ -6382,7 +6527,7 @@ Item {
     shareProposals: { sec: "advanced", label: "Proposals on every machine", words: "proposals sync share machines vault" },
     files: { sec: "advanced", label: "The files behind these", words: "config json settings file edit advanced folder" }
   })
-  readonly property var settingsKinds: ["theme", "sound", "pointer", "weekStart", "zoom", "font", "codeFont",
+  readonly property var settingsKinds: ["sound", "pointer", "weekStart", "theme", "zoom", "font", "codeFont",
     "notes", "inbox", "inboxDir", "exportAuthor", "exportLook", "exportDir", "field",
     "model", "effort", "fallback", "notebook", "autonomy", "search", "checkin", "review", "keys",
     "version", "updateCheck", "languages", "shareProposals", "files"]
@@ -6467,7 +6612,7 @@ Item {
   readonly property string settingsSection: {
     var v = root.settingsView
     if (v === "notes") return "notes"
-    if (v === "theme") return "general"
+    if (v === "theme") return "appearance"
     if (v !== "main") return "agent"
     var m = root.settingsMeta[root.settingsPicked()]
     return m ? m.sec : "general"
@@ -6573,7 +6718,7 @@ Item {
     else if (kind === "search") root.openSearchFolders()
     else if (kind === "checkin") root.openCheckin(false)
     else if (kind === "review") root.openReview()
-    else if (kind === "theme") { if (root.themesHere) root.openTheme(); else root.showHint("the page follows Omarchy's theme: change it there") }
+    else if (kind === "theme") root.openTheme()
     else if (kind === "sound") root.toggleTickSound()
     else if (kind === "pointer") root.cyclePointer()
     else if (kind === "version") root.showWhatsNew(updater.newer ? "release" : "installed")
@@ -12949,7 +13094,12 @@ Item {
     }
   }
 
-  ThemeColors { id: pal }
+  ThemeColors {
+    id: pal
+    // On Omarchy, the theme kept for Longhand (or the one Settings' list is
+    // on), its colors.toml in the mode it is shown in; empty to follow Omarchy.
+    file: root.themesHere ? "" : root.themeFileOf(root.themeShown)
+  }
   Paper { id: paperPart; page: root }
   ReadToday { id: readTodayPart; page: root }
   // What was read on each day, for the sidebar's READ list (ReadToday.qml):
@@ -15265,7 +15415,7 @@ Item {
               Rectangle {
                 anchors.fill: parent
                 radius: Style.cornerRadius
-                color: dayRow.lit ? Style.selectedFill : dayRowArea.containsMouse && root.handOn ? Style.hoverFill : "transparent"
+                color: dayRow.lit ? root.selectedFill : dayRowArea.containsMouse && root.handOn ? root.hoverFill : "transparent"
               }
               Text {
                 id: dayRowBox
@@ -15744,7 +15894,7 @@ Item {
                   width: mentionCol.width
                   height: mentionRow.implicitHeight + root.sp(4)
                   radius: Style.cornerRadius
-                  color: root.mentionFocus === index ? Style.selectedFill : mentionArea.containsMouse && root.handOn ? Style.hoverFill : "transparent"
+                  color: root.mentionFocus === index ? root.selectedFill : mentionArea.containsMouse && root.handOn ? root.hoverFill : "transparent"
                   Text {
                     id: mentionRow
                     anchors.left: parent.left

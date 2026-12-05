@@ -59,7 +59,7 @@ Column {
       width: list.width - listBar.lane   // clear of the scroll bar (2026-12-02)
       height: pick.page.sp(34)
       radius: Style.cornerRadius
-      color: on ? Style.selectedFill : faceArea.containsMouse && pick.page.handOn ? Style.hoverFill : "transparent"
+      color: on ? page.selectedFill : faceArea.containsMouse && pick.page.handOn ? page.hoverFill : "transparent"
       Text {
         anchors.left: parent.left
         anchors.leftMargin: pick.page.sp(10)

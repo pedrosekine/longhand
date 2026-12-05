@@ -13,7 +13,7 @@ Rectangle {
   width: word.implicitWidth + page.sp(18)
   height: word.implicitHeight + page.sp(9)
   radius: Style.cornerRadius
-  color: area.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+  color: area.containsMouse && page.handOn ? page.hoverFill : "transparent"
   border.width: 1
   border.color: area.containsMouse && page.handOn ? Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.7)
     : Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.16)
