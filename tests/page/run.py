@@ -627,6 +627,10 @@ esac
             (self.hypr / "bindings.lua").write_text("\n".join(BINDINGS.splitlines()[:2]) + "\n")
 
     def call(self, fn, *args):
+        # A bool as QML spells it: Quickshell's IPC reads "true" and "false",
+        # and Python's True came to it as "True", false (2026-12-05: the
+        # update card's "Updating to…" check failed on Omarchy only).
+        args = tuple(("true" if a else "false") if isinstance(a, bool) else a for a in args)
         if self.qt and MAC_KEYS and (fn.endswith("Key") or fn.startswith("key")):
             args = mac_keys(fn, args)
         if self.qt:
@@ -1047,16 +1051,32 @@ def first_run() -> None:
         p.call("settingsKey", enter, 0)
         check(p.wait(lambda: ms()["visible"] and ms()["found"] and ms()["step"] == "agent", 15), f"…the model question once more ({ms()})")
         s = ms()
-        want = next((i for i, t in enumerate(s["titles"]) if t.startswith("opencode")), -1)
-        check(want >= 0, f"…opencode offered ({s['titles']})")
-        for _ in range(len(s["titles"])):
-            if ms()["pick"] == want:
-                break
-            p.call("modelKey", down)
+        check(any(t.startswith("opencode") for t in s["titles"]), f"…opencode offered ({s['titles']})")
+
+        # To opencode's row by the arrows, its place read afresh each step
+        # and each step waited for: the rows can still move as the programs
+        # installed are found, and Enter on the row beside it once started a
+        # real Codex sign-in, on a machine that has Codex (2026-12-05).
+        def to_opencode() -> bool:
+            for _ in range(3 * len(ms()["titles"]) + 3):
+                s2 = ms()
+                w = next((i for i, t in enumerate(s2["titles"]) if t.startswith("opencode")), -1)
+                if w >= 0 and s2["pick"] == w:
+                    if p.settled(lambda: json.dumps([ms()["titles"], ms()["pick"]]), 0.5):
+                        return True
+                    continue
+                prev = s2["pick"]
+                p.call("modelKey", down if w < 0 or prev < w else up)
+                p.wait(lambda: ms()["pick"] != prev, 1)
+            return False
+        at_opencode = to_opencode()
+        check(at_opencode, f"…the arrows reach opencode's row ({ms()['titles']}, {ms()['pick']})")
         before = cfg
         # opencode names no model of its own (2026-11-29): Enter asks which
         # of its models, those of the provider signed in, in its order.
-        p.call("modelKey", enter)
+        # Never Enter on another row: that one may sign in for real.
+        if at_opencode:
+            p.call("modelKey", enter)
         check(ms()["step"] == "models", f"…Enter on opencode: which of its models ({ms()['step']})")
         check(p.wait(lambda: not ms()["looking"], 20) and ms()["titles"] == ["prov/m-1", "prov/m-2"],
               f"…the provider signed in's models, not the other's ({ms()})")
@@ -1074,7 +1094,9 @@ def first_run() -> None:
         s = ms()
         check(s["step"] == "agent" and s["titles"][s["pick"]].startswith("opencode") and json.loads(p.cfg_file.read_text()).get("model") == "none",
               f"…Esc: back to the model question, opencode's row picked, nothing written ({s['step']}, {s['pick']})")
-        p.call("modelKey", enter)
+        on_opencode = lambda: ms()["step"] == "agent" and ms()["titles"][ms()["pick"]].startswith("opencode")  # noqa: E731
+        if on_opencode():
+            p.call("modelKey", enter)
         check(p.wait(lambda: ms()["step"] == "models" and ms()["titles"] == ["prov/m-1", "prov/m-2"], 20),
               f"…Enter again: its models again ({ms()['titles']})")
         p.call("modelFilterKey", down)
@@ -1102,7 +1124,8 @@ def first_run() -> None:
                      and ms()["titles"][ms()["pick"]].startswith("opencode"), 15), f"…the model question again, opencode picked ({ms()})")
         s = ms()
         check("(prov/m-2)" in s["details"][s["pick"]], f"…opencode answering now, its model said ({s['details']})")
-        p.call("modelKey", enter)
+        if on_opencode():
+            p.call("modelKey", enter)
         check(p.wait(lambda: ms()["step"] == "models" and not ms()["looking"], 20) and ms()["titles"][ms()["pick"]] == "prov/m-2"
               and ms()["details"][ms()["pick"]] == "answering now", f"…its models, the one answering now picked ({ms()})")
         p.call("modelFilterKey", enter)
@@ -1467,13 +1490,13 @@ def updates_pass() -> None:
 
         # An update on its way: each step as it goes (update-progress.json, tools/upkeep.py).
         (p.state / "longhand" / "update-progress.json").write_text(json.dumps({"step": "install", "at": time.time()}))
-        p.call("updatesWorking", True)
+        p.call("updatesWorking", "true")
         p.call("updatesRefresh")
         p.call("whatsNew", "release")
         check(p.wait(lambda: u()["cardShown"] and u()["headline"].startswith("Updating to ") and u()["step"] == "install", 5),
               f"an update on its way: the card says the step it is on ({u()['headline']!r}, {u()['step']!r})")
         shot("update-progress")
-        p.call("updatesWorking", False)
+        p.call("updatesWorking", "false")
         p.call("whatsNewKey", 0x01000000, 0)
     finally:
         p.close()
