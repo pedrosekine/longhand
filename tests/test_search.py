@@ -87,6 +87,32 @@ def units(tmp: pathlib.Path) -> None:
     finally:
         os.environ["PATH"] = path
     check(search.leaks(["nothing secret here", "nor here"]) == set(), "…and one that finds nothing withholds nothing")
+    # A finding belongs to the text that holds its secret, whatever line
+    # gitleaks says: it counts a stdin line from 0 up to 8.26 and from 1
+    # since, and a line read the one way sent a token on the first line
+    # (2026-12-05). The real one, a token first and one further down:
+    g = random.Random(5)
+    first, later = ("ghp_" + "".join(g.choice(string.ascii_letters + string.digits) for _ in range(36)) for _ in range(2))
+    check(search.leaks([f"token {first}", "nothing here", f"a line\nand a token {later}"]) == {0, 2},
+          "a token on the very first line is withheld, and only the passages that hold one")
+    # …and one that says each line number, both ways, and a secret in none.
+    for base in (0, 1):
+        said = tmp / f"said-{base}"
+        said.mkdir()
+        (said / "gitleaks").write_text(
+            "#!/usr/bin/env python3\nimport json, sys\nlines = sys.stdin.read().split('\\n')\n"
+            "at = sys.argv[sys.argv.index('--report-path') + 1]\n"
+            "found = [{'StartLine': n + %d, 'Secret': l.split()[-1], 'Match': l} for n, l in enumerate(lines) if 'SECRET' in l]\n"
+            "found.append({'StartLine': 1, 'Secret': 'never-in-a-text'}) if '--odd' in lines else None\n"
+            "open(at, 'w').write(json.dumps(found))\nsys.exit(1 if found else 0)\n" % base)
+        (said / "gitleaks").chmod(0o755)
+        os.environ["PATH"] = f"{said}{os.pathsep}{path}"
+        try:
+            check(search.leaks(["SECRET one", "plain", "two\nSECRET three"]) == {0, 2},
+                  f"…by its secret, not its line, counted from {base}")
+            check(search.leaks(["plain", "--odd"]) == {0, 1}, f"…and a finding in no text is not understood: nothing is shared ({base})")
+        finally:
+            os.environ["PATH"] = path
     check("AT61" not in texts and "[IBAN masked]" in texts, "an IBAN is masked")
     check(any(h["path"].endswith("RTA reading.pdf") and h["where"] == "p. 1" for h in r["hits"]), "a PDF's passage comes with its page")
     check(r["withheld"].get("private") == 1 and r["withheld"].get("name") == 1 and r["withheld"].get("type") == 1,

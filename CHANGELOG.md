@@ -14,6 +14,11 @@ it opens after an update; a release's notes on GitHub are its section here.
   font as it changes: Omarchy's font (the one `omarchy font set`
   chooses), San Francisco on a Mac, Segoe UI on Windows, your desktop's
   on GNOME or KDE. An unchosen code font now says it is the system's.
+- With gitleaks 8.22 to 8.26 installed, a
+  secret on the first line of what the agent searched could be sent to it,
+  and a harmless passage held back in its place. Longhand now matches each
+  secret gitleaks finds to the passage that holds it, on any version, and
+  no longer leaves a file named `-` behind with gitleaks older than 8.22.
 
 ## v0.6.0 — 2026-12-05
 
