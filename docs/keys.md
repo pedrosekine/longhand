@@ -7,7 +7,7 @@ Every key the page answers to, as it starts. Any of them can be moved in the pag
 
 Where a row has two keys, either works: the second is usually the one another app taught (Notion, Todoist, vim) or one a laptop reaches without Fn.
 
-The keys that work **everywhere** (in a box you are typing in too) are the ones about the page itself and where you are in it: the zoom, these lists, the three panes and the page's shape. The panes are the digits, left to right: `Ctrl+1` the sidebar, `Ctrl+2` the middle, `Ctrl+3` the agent's pane; `Ctrl+\` and `Ctrl+|` open and close the side ones. How focus moves between them is in [navigation.md](navigation.md).
+The keys that work **everywhere** (in a box you are typing in too) are the ones about the page itself and where you are in it: the zoom, these lists, the three panes and the page's shape. The panes are the digits, left to right: `Ctrl+1` the sidebar, `Ctrl+2` the middle, `Ctrl+3` the agent's pane. A side pane's digit opens it and, pressed in it, closes it; with Alt (`Ctrl+Alt+1`, `Ctrl+Alt+3`) it switches what the pane shows. `Ctrl+\` and `Ctrl+|` open and close the side ones from anywhere. In the sidebar Esc closes it, ← and Backspace go back inside it. How focus moves between them is in [navigation.md](navigation.md).
 
 ## The page
 
@@ -23,10 +23,12 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Quick switcher: projects, notes, papers and views (? searches all notes) | `Ctrl+O` | everywhere |
 | Search across all notes (opens the switcher with ?) | `Ctrl+Shift+O` | everywhere |
 | The sidebar's first, second… project, from anywhere | `Alt+1` · `Alt+2` · `Alt+3` · `Alt+4` · `Alt+5` · `Alt+6` · `Alt+7` · `Alt+8` · `Alt+9` | everywhere |
-| The sidebar: go there, opening it; in it, Time ↔ Files | `Ctrl+1` | everywhere |
+| The sidebar: go there, opening it; in it, close it | `Ctrl+1` | everywhere |
+| The sidebar's other space, Time ↔ Files (opening it) | `Ctrl+Alt+1` | everywhere |
 | The middle: go there; in it, the note ↔ the dashboard | `Ctrl+2` | everywhere |
 | The dashboard, from anywhere (pressed on it, it stays) | `Ctrl+Alt+2` | everywhere |
-| The agent's pane: go there, opening it; in it, the chat ↔ a paper's or a task's own (beside a note: the block under the cursor attached) | `Ctrl+3` | everywhere |
+| The agent's pane: go there, opening it; in it, close it | `Ctrl+3` | everywhere |
+| The agent's pane: the day's chat ↔ a paper's or a task's own (beside a note: the block under the cursor attached), opening it | `Ctrl+Alt+3` | everywhere |
 | The sidebar: open or close | `Ctrl+\` | everywhere |
 | The agent's pane: open (on the day's chat) or close | `Ctrl+|` | everywhere |
 | The open pane to the left | `Alt+←` | everywhere |
@@ -215,7 +217,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Open the day in the sheet | `Enter` | in the calendar |
 | Down into the lists under it: the day's deadlines, the papers read that day, the projects | `Tab` | in the calendar |
 | Straight to the projects | `Shift+Tab` | in the calendar |
-| Close the sidebar (back where you were) | `Esc` | in the calendar |
+| Close the sidebar (back where you were; letters being typed stop first) | `Esc` | in the calendar, in the sidebar's lists |
 
 ## Deadlines, projects and sections in the sidebar
 
@@ -236,7 +238,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | A project: put its #tag at the cursor | `Ctrl+Enter` | in the sidebar's lists |
 | Skip to the next list (after the projects: the calendar) | `Tab` | in the sidebar's lists |
 | Skip to the list before (before the first: the calendar) | `Shift+Tab` | in the sidebar's lists |
-| Back out of the lists, to the calendar (inside a project: out of it; ← on an open fold closes it) | `Esc` · `←` | in the sidebar's lists |
+| Back out of the lists, to the calendar (inside a project: out of it; ← on an open fold closes it) | `←` · `Backspace` | in the sidebar's lists |
 | Find a project: type its letters (th picks #thesis), Enter its notes, Shift+Enter a section, Ctrl+Enter its tag (↑↓ the other matches, Esc stops) | `#` | in the calendar, in the sidebar's lists |
 
 ## Files in the sidebar
@@ -324,7 +326,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | The reply was not helpful (again: take it back) | `-` | in the margin |
 | Send what you wrote | `Enter` | in the chat's box |
 | Reply to the words selected in the agent's answer (several, each attached) | `Ctrl+R` | in the chat's box, in a PDF, in a paper's marks (the agent's pane, beside a PDF), in the note, in the sidebar's lists |
-| While the agent answers: stop it, your words back in the box; else back out: to the day's chat if it is open, else close the pane | `Esc` | in the margin, in the chat's box |
+| While the agent answers: stop it, your words back in the box (on a card: back to the box); in a paper's chat, to its marks; else close the pane | `Esc` | in the margin, in the chat's box |
 
 ## Settings
 
