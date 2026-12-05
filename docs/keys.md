@@ -347,6 +347,10 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | The release on GitHub, in the browser | `o` | in what's new |
 | Not this version: the line under the date goes until the next | `Del` · `Backspace` | in what's new |
 | Look for a newer Longhand now (one request to GitHub) | `Ctrl+R` | in what's new |
+| Every change, or only the highlights | `Tab` | in what's new |
+| What was new in the version before | `←` | in what's new |
+| What is new in the version after | `→` | in what's new |
+| An update that did not finish: what it said, in its log | `l` | in what's new |
 | Correct the picked note in your words (Enter too) | `Ctrl+E` · `F2` | in what the agent knows |
 | Forget the picked note, or take a correction back (it asks first) | `Del` · `Backspace` | in what the agent knows |
 | In settings and its sheets: a few rows up or down | `PgUp` · `PgDn` | |

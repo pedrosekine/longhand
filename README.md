@@ -190,23 +190,26 @@ you say y, and `--yes` never does), and the copies of `shell.json` it kept.
 Longhand says when a new version is out, and what changed:
 
 - **The line under the date.** "Longhand v0.2.0 is out · what's new ·
-  update · not now". *What's new* (Ctrl+Shift+N) shows the release's notes
-  before anything changes, and every version's you are missing when you
-  are more than one behind; *update* (Enter there) runs `longhand update`
-  for you, in a process of its own: on macOS, Windows and other Linux
-  desktops Longhand quits for it (what you typed is saved first) and opens
-  again when it is done; on Omarchy nothing quits and the page reloads by
-  itself. If it does not end well, the line says so and where its log is
-  (`~/.local/state/longhand/update-app.log`). *Not now* puts the line away
+  update · not now". *What's new* (Ctrl+Shift+N) opens the update card
+  before anything changes: the version's headline, its highlights, every
+  other change under "All changes" (Tab), and every version's you are
+  missing when you are more than one behind. *Update now* (Enter there)
+  runs `longhand update` for you, in a process of its own, and the card
+  says each step as it goes: on macOS, Windows and other Linux desktops
+  Longhand quits for it (what you typed is saved first) and opens again
+  when it is done; on Omarchy nothing quits and the page reloads by
+  itself. If it does not end well, the card and the line say so, with its
+  log (`~/.local/state/longhand/update-app.log`) and Try again. *Not now* puts the line away
   until the next version. In the menu bar or tray: About Longhand (with
   the version), Check for Updates…, and Update to v0.2.0… while one is out
   (on a Mac, About and Check for Updates… in the app menu too).
-- **What's new, once.** The first time the page opens after an update, a
-  small card shows what is new in that version, from
-  [CHANGELOG.md](CHANGELOG.md) (written for people, not for developers);
-  Esc or a click outside closes it.
-- **Which version you have**: Settings → Updates, About Longhand, or
-  `longhand version` in a terminal.
+- **What's new, once.** The first time the page opens after an update,
+  "You're on v…" and what is new in it, from [CHANGELOG.md](CHANGELOG.md)
+  (written for people, not for developers); ← and → step through the
+  versions before and after; Esc or a click outside closes it.
+- **Which version you have**: Settings → Updates (with the recent
+  versions, a line each), About Longhand, or `longhand version` in a
+  terminal.
 
 **What the check sends.** Once a day at most, Longhand asks GitHub for its
 newest releases: one GET of

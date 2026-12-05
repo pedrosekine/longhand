@@ -12,7 +12,11 @@ Row {
   property string key: ""
   property var parts: caps.key === "" ? [] : caps.key.split(/\+(?=.)/)
   property int size: page.fs(Style.font.bodySmall)
-  readonly property color edge: Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.16)
+  // On paper by default; a filled button (PageButton's primary) gives its
+  // own: the cap clear, its edge and letter in the button's ink.
+  property color ink: page.dim
+  property color face: page.sheetColor
+  property color edge: Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.16)
   spacing: page.sp(3)
 
   // The capitals of the cap's face, measured: what is centred on a cap.
@@ -34,7 +38,7 @@ Row {
       // A key's corners, not a pill's: a shell's radius (Windows 11's is 8)
       // on a cap this short made it a pill, and the lip ran past its ends.
       radius: Math.min(Style.cornerRadius, Math.round(height / 3))
-      color: caps.page.sheetColor
+      color: caps.face
       border.width: 1
       border.color: caps.edge
       // The lip: a second edge along the foot, one pixel above it, ending
@@ -61,7 +65,7 @@ Row {
                       - capital.tightBoundingRect.y - capital.tightBoundingRect.height / 2)
         textFormat: Text.PlainText
         text: cap.modelData
-        color: caps.page.dim
+        color: caps.ink
         font: capital.font
       }
     }

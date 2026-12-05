@@ -1015,6 +1015,60 @@ Looked at and left:
 - **Updating by itself.** Never: the person chooses, and the line can be
   put away.
 
+## Built: the update card (2026-12-05)
+
+Pedro, on v0.7.0's What's new: "this update screen is not a great
+experience." The card was CHANGELOG.md's bullets as they were written, a
+dozen long sentences none above another; Update was a faint word in a
+foot of faint words, the same weight as Esc; a git clone's hint showed to
+everyone; once chosen, the update said one line under the date; and after
+it, the same notes again. Of four sketched directions (a release card, the
+notes as a page, a download in the background with a tour, Settings
+rebuilt) he picked the card and Settings.
+
+- **A shape for the notes** (CHANGELOG.md's head says it): under each
+  version's heading one line, its headline; then `### Highlights` (three at
+  most), `### New`, `### Keys`, `### Fixed`; each item starting with its
+  point in bold. `tools/updates.py` lays a section out (`outline`: title,
+  groups, each item's `lead` and `text`), and `longhand version --json`
+  carries it: `outlines` for every version past this one, `history` for
+  the versions to step through (the releases past this one as the look
+  kept them, then CHANGELOG.md's up to this one). Notes in the old shape,
+  or GitHub's own words, are one group of items with no lead, drawn as
+  they are. Keys in backticks are drawn as keys (Notes.js, `styled`).
+- **The card** (`WhatsNewSheet.qml`): a label and the versions
+  (UPDATE AVAILABLE · v0.6.0 → v0.7.0), the headline, one line on it
+  (released when, how many changes, how the update goes), the highlights
+  a point each with its sentence under it, the rest under "All N
+  changes" (Tab). Buttons that say their keys (`PageButton.qml`): Update
+  now (Enter, the one filled), Later (Esc), Skip this version (Del),
+  GitHub (O).
+- **While it updates**: the card stays, and says each step: what you
+  typed saved (the page's flush, before anything starts), getting the
+  version, installing, opening again (or the page reloading). `upkeep`
+  writes the step it is on to the state folder's `update-progress.json`
+  (`step`, only for an update chosen in the page); the page reads it every
+  1.5 s while it waits. A step that stops is marked, with why, the log
+  (L) and Try again. The line under the date or Settings' Update now open
+  the card for it.
+- **After it**: "You're on v0.7.0", its headline and highlights, Back to
+  writing. From Settings or About it is "What's new" in the version
+  installed; ← and → step to the versions before and after it.
+- **Settings → Updates**: a card for where this Longhand stands (a newer
+  one out, its headline, What's new and Update now; or the newest, and
+  Look now), the daily look as before, and Recent versions, a line each
+  (its headline, "yours", "new"), each opening its card.
+- Tests: `tests/test_updates.py` (`laid_out`: the outline, old notes,
+  CHANGELOG.md's v0.7.0 in the shape, history, the steps written as they
+  go and cleared for the next), `tests/tst_notes.qml` (keys styled,
+  highlights split from the rest), and the live page (the headline, the
+  highlights folded and Tab, the buttons' order, ← →, "You're on", the
+  stopped update's card, a step on its way).
+
+Left for later: how Longhand updates as a choice (tell me, get it ready
+in the background, install on quit), which needs a download that is kept
+apart from the copy running until a restart.
+
 ## Making a release
 
 The one line and `longhand update` take the newest GitHub release, so a
@@ -1022,7 +1076,9 @@ release is what reaches people, and the page tells them of it:
 
 1. In `CHANGELOG.md`, rename "Unreleased" to `vX.Y.Z — YYYY-MM-DD` (and
    start a new empty "Unreleased" above it), in words for the people who
-   use Longhand. Bump `version` in `windows/pyproject.toml` and
+   use Longhand, in the shape the file's head gives: a headline line, up
+   to three highlights, then New, Keys and Fixed, each item's point in
+   bold. The update card is drawn from it. Bump `version` in `windows/pyproject.toml` and
    `macos/pyproject.toml` (the same `X.Y.Z`), commit, and merge to `main`.
 2. Tag `main` and publish the release, its notes the changelog's section
    (the page's "what's new" before an update shows these):
