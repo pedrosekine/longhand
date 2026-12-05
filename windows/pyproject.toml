@@ -11,7 +11,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "longhand-windows"
-version = "0.6.0"
+version = "0.7.0"
 description = "Longhand's page and commands on Windows: a host in place of omarchy-shell"
 requires-python = ">=3.11"
 # tzdata: Windows has no time zone database for Python's zoneinfo (the timetable).
