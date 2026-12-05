@@ -297,7 +297,9 @@ function derive(text) {
       // opened to a line under the cursor (2026-11-13: the rest became
       // lines), and blank lines were taken off a heading's air, so a
       // keystroke could move the cursor a third of a line, or nothing.
-      r.space = 0
+      // It takes what a line of a paragraph takes, its air above included,
+      // so the first letter typed on it moves nothing below.
+      r.space = SPACE.line
       blanks++
     } else {
       r.space = lastText ? spaceAbove(lastText, r, blanks) : 0
@@ -397,13 +399,14 @@ function aligns(sep) {
 
 // The page's vertical rhythm, in body ems. More above a heading than below
 // it, so a heading sits with what it heads; list items close; the lines of
-// one quote, callout, fence or frontmatter with none between them. Blank
+// one quote or callout with none between them, of a fence or frontmatter
+// a little (their face has no leading of its own). Blank
 // lines in the markdown add one empty line each on top of this, and take
 // nothing off it (2026-12-05), so each one moves what follows by exactly a
 // line. A title gets a clearing of its own (2.0
 // since 2026-10-15): air above is the quietest way to say "this starts
 // something", and it was doing none of that work before.
-var SPACE = { line: 0.25, item: 0.25, change: 0.5, belowHeading: 0.35,
+var SPACE = { line: 0.25, codeLine: 0.2, item: 0.25, change: 0.5, belowHeading: 0.35,
               heading: [0, 2.0, 1.4, 1.1, 0.9, 0.9, 0.9] }
 
 function listy(r) { return r.kind === "task" || r.kind === "bullet" || r.kind === "ordered" }
@@ -423,7 +426,10 @@ function spaceAbove(p, r, blank) {
   if (r.kind === "heading") return SPACE.heading[r.headingLevel]
   if (p.kind === "heading") return SPACE.belowHeading
   if (r.kind === "quote" && (p.kind === "quote" || p.kind === "calloutHead")) return 0
-  if (r.kind === p.kind && (r.kind === "code" || r.kind === "front")) return 0
+  // Code and frontmatter are plain text, with no leading of their own: a
+  // little air between their lines keeps them from reading cramped beside
+  // the prose's (2026-12-05: 1.2 against the prose's 1.6).
+  if (r.kind === p.kind && (r.kind === "code" || r.kind === "front")) return SPACE.codeLine
   if (listy(r) && listy(p)) return SPACE.item
   if (r.kind === "plain" && p.kind === "plain") return SPACE.line
   return SPACE.change

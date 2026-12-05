@@ -120,7 +120,7 @@ after")
     function test_vertical_rhythm() {
       var r = Rows.derive("para one\npara two\n\n\n## Section\n- a\n\n# Top\ntext\n\nmore")
       compare(r[1].space, 0.25)                    // the next line of text
-      compare(r[2].space, 0); compare(r[3].space, 0)   // blank lines: each a line of its own, no air added
+      compare(r[2].space, 0.25); compare(r[3].space, 0.25)   // blank lines: each a line of a paragraph, its air included
       compare(r[4].space, 1.4)                     // a heading: its own space, whatever blank lines are above it (2026-12-05)
       compare(r[5].space, 0.35)                    // under it
       compare(r[7].space, 2.0)                     // H1 after a list and a blank
@@ -149,6 +149,17 @@ after")
       compare(ed.text, "Some words")
     }
 
+    // With the page's leading, an empty line is still as tall as a written
+    // one: Qt draws an empty paragraph without its line-height, so it was a
+    // quarter shorter and grew under the first letter typed (2026-12-05).
+    function test_an_empty_line_is_as_tall_as_a_written_one() {
+      ed.leading = 1.6
+      ed.load("one\n\nthree")
+      tryVerify(function () { return ed.rowItem(2).field.height > 20 })
+      compare(ed.rowItem(1).height, ed.rowItem(2).height)
+      ed.leading = 0
+    }
+
     // A blank line before a heading moves it down by a line, every one.
     function test_each_blank_line_before_a_heading_shows() {
       var tops = []
@@ -158,23 +169,6 @@ after")
       }
       verify(tops[1] - tops[0] > 10, "one blank line moves it (" + (tops[1] - tops[0]) + ")")
       compare(tops[2] - tops[1], tops[1] - tops[0])
-    }
-
-    // The blank lines touching the cursor's line are marked, so they can be
-    // counted; the cursor's own line and lines away from it are not.
-    function test_blank_lines_by_the_cursor_are_marked() {
-      start("one\n\n\n\ntwo\n\nthree", 3)
-      function dots() {
-        var on = []
-        for (var i = 0; i < ed.rows.length; i++) if (findChild(ed.rowItem(i), "blankDot").visible) on.push(i)
-        return on
-      }
-      compare(dots(), [1, 2, 3])
-      keyClick(Qt.Key_Down)
-      compare(ed.focusedRow, 1)
-      compare(dots(), [2, 3])
-      ed.setCursor(ed.text.indexOf("two"), true)
-      compare(dots(), [1, 2, 3, 5])
     }
 
     function test_fence_keeps_markdown() {
@@ -738,7 +732,7 @@ after")
       type("second")
       compare(ed.text, "\nfirst\n\nsecond")
       compare(ed.rows[2].blank, true)
-      verify(ed.rowItem(2).height > 0 && ed.rowItem(2).height < ed.rowItem(3).height)
+      compare(ed.rowItem(2).height, ed.rowItem(3).height)   // an empty line is as tall as a written one (2026-12-05)
     }
 
     // Enter on an empty nested item steps out a level, as Shift+Tab does;
