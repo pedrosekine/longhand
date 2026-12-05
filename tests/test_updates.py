@@ -337,7 +337,11 @@ def laid_out():
     check(h[2]["mine"] and not h[2]["newer"] and h[2]["published"] == "2026-12-05" and h[2]["title"] == seven["title"],
           f"…the one installed marked, its date and headline from CHANGELOG.md ({h[2]['tag']}, {h[2]['published']})")
     check(len(h) <= updates.RELEASES_KEPT, "…at most the releases kept")
-    st = updates.status({"latest": "v9.1.0", **st}, ROOT)
+    os.environ["LONGHAND_INSTALLED"] = "v0.7.0"            # a CI checkout has no tags to say it
+    try:
+        st = updates.status({"latest": "v9.1.0", **st}, ROOT)
+    finally:
+        os.environ.pop("LONGHAND_INSTALLED", None)
     check([o["tag"] for o in st["outlines"]] == ["v9.1.0", "v9.0.0"] and st["outlines"][0]["groups"][0]["name"] == "New",
           "status: every version past this one laid out for the card")
 
