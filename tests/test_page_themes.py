@@ -122,7 +122,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check(ok and (to / "longhand.page" / "themes" / "longhand" / "dark.toml").is_file(), "…copied, and the install matches")
     inst = subprocess.run([sys.executable, "-I", str(to / "longhand.page" / "page_themes.py"), "list"], capture_output=True,
                           text=True, env=env, timeout=20).stdout
-    check(json.loads(inst)["themes"][0]["files"]["light"].startswith(str(to)), "…and the installed page finds it beside itself")
+    check(json.loads(inst)["themes"][0]["files"]["light"].startswith(str(to.resolve())), "…and the installed page finds it beside itself")
 
 print(f"\n{'FAIL' if failures else 'ok'}: test_page_themes ({failures} failing)")
 sys.exit(1 if failures else 0)
