@@ -472,7 +472,10 @@ esac
             "read": (ROOT / "cli" / "longhand-read").as_posix(), "weekStart": "monday",
             # This checkout's `longhand`, not the one an install linked
             # (tools/updates.py: the version the page says is this one's).
-            "longhand": (ROOT / ("windows/longhand_host.py" if self.qt else "cli/longhand")).as_posix(),
+            # On Linux the host runs it as written, and longhand_host.py is
+            # no program there (no #!, no x bit): cli/longhand, as on Omarchy.
+            "longhand": (ROOT / ("windows/longhand_host.py" if self.qt and (os.name == "nt" or sys.platform == "darwin")
+                                 else "cli/longhand")).as_posix(),
             "inbox": (self.tmp / "Downloads").as_posix(),
             "export": {"author": "A. Student", "dir": (self.tmp / "Downloads").as_posix()}}))
         (self.tmp / "Downloads").mkdir()
@@ -624,15 +627,22 @@ esac
             (self.hypr / "bindings.lua").write_text("\n".join(BINDINGS.splitlines()[:2]) + "\n")
 
     def call(self, fn, *args):
+        # A bool as QML spells it: Quickshell's IPC reads "true" and "false",
+        # and Python's True came to it as "True", false (2026-12-05: the
+        # update card's "Updating to…" check failed on Omarchy only).
+        args = tuple(("true" if a else "false") if isinstance(a, bool) else a for a in args)
         if self.qt and MAC_KEYS and (fn.endswith("Key") or fn.startswith("key")):
             args = mac_keys(fn, args)
         if self.qt:
             try:
                 req = json.dumps({"fn": fn, "args": [str(a) for a in args]}) + "\n"
-                self._sock.sendall(req.encode("utf-8"))
-                line = self._sock_f.readline()
+                try:
+                    self._sock.sendall(req.encode("utf-8"))
+                    line = self._sock_f.readline()
+                except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+                    line = ""            # Windows: the host gone resets the socket
                 if not line:
-                    raise PageFrozen(f"qt_host closed IPC during {fn}")
+                    raise PageFrozen(f"qt_host closed IPC during {fn}{self.host_end()}")
                 resp = json.loads(line)
                 if not resp.get("ok"):
                     return ""
@@ -656,6 +666,25 @@ esac
                              + (f": the screen is off ({', '.join(off)}), so it gets no frames" if off else "")) from None
         out = r.stdout
         return out[:-1] if out.endswith("\n") else out   # only IPC's own newline: a note may start with one
+
+    def host_end(self) -> str:
+        """How the qt host ended, and the last of what it said (PAGE_LOG),
+        for the job's own log: a host that dies on one runner only is read
+        there, not guessed at (2026-12-05: it died opening the dashboard on
+        macOS and Windows CI, now and then)."""
+        try:
+            code = self.proc.wait(5)
+        except subprocess.TimeoutExpired:
+            code = None
+        said = ""
+        if self._log:
+            try:
+                self._log.flush()
+                lines = pathlib.Path(self._log.name).read_text(encoding="utf-8", errors="replace").splitlines()
+                said = "\n".join("    " + l for l in lines[-40:])
+            except OSError:
+                pass
+        return f" (exit {code})" + (f"; the host's last words:\n{said}\n" if said else "")
 
     def settled(self, read, still=0.4):
         """True when `read()` gives the same answer, not empty, over `still`
@@ -1022,16 +1051,32 @@ def first_run() -> None:
         p.call("settingsKey", enter, 0)
         check(p.wait(lambda: ms()["visible"] and ms()["found"] and ms()["step"] == "agent", 15), f"…the model question once more ({ms()})")
         s = ms()
-        want = next((i for i, t in enumerate(s["titles"]) if t.startswith("opencode")), -1)
-        check(want >= 0, f"…opencode offered ({s['titles']})")
-        for _ in range(len(s["titles"])):
-            if ms()["pick"] == want:
-                break
-            p.call("modelKey", down)
+        check(any(t.startswith("opencode") for t in s["titles"]), f"…opencode offered ({s['titles']})")
+
+        # To opencode's row by the arrows, its place read afresh each step
+        # and each step waited for: the rows can still move as the programs
+        # installed are found, and Enter on the row beside it once started a
+        # real Codex sign-in, on a machine that has Codex (2026-12-05).
+        def to_opencode() -> bool:
+            for _ in range(3 * len(ms()["titles"]) + 3):
+                s2 = ms()
+                w = next((i for i, t in enumerate(s2["titles"]) if t.startswith("opencode")), -1)
+                if w >= 0 and s2["pick"] == w:
+                    if p.settled(lambda: json.dumps([ms()["titles"], ms()["pick"]]), 0.5):
+                        return True
+                    continue
+                prev = s2["pick"]
+                p.call("modelKey", down if w < 0 or prev < w else up)
+                p.wait(lambda: ms()["pick"] != prev, 1)
+            return False
+        at_opencode = to_opencode()
+        check(at_opencode, f"…the arrows reach opencode's row ({ms()['titles']}, {ms()['pick']})")
         before = cfg
         # opencode names no model of its own (2026-11-29): Enter asks which
         # of its models, those of the provider signed in, in its order.
-        p.call("modelKey", enter)
+        # Never Enter on another row: that one may sign in for real.
+        if at_opencode:
+            p.call("modelKey", enter)
         check(ms()["step"] == "models", f"…Enter on opencode: which of its models ({ms()['step']})")
         check(p.wait(lambda: not ms()["looking"], 20) and ms()["titles"] == ["prov/m-1", "prov/m-2"],
               f"…the provider signed in's models, not the other's ({ms()})")
@@ -1049,7 +1094,9 @@ def first_run() -> None:
         s = ms()
         check(s["step"] == "agent" and s["titles"][s["pick"]].startswith("opencode") and json.loads(p.cfg_file.read_text()).get("model") == "none",
               f"…Esc: back to the model question, opencode's row picked, nothing written ({s['step']}, {s['pick']})")
-        p.call("modelKey", enter)
+        on_opencode = lambda: ms()["step"] == "agent" and ms()["titles"][ms()["pick"]].startswith("opencode")  # noqa: E731
+        if on_opencode():
+            p.call("modelKey", enter)
         check(p.wait(lambda: ms()["step"] == "models" and ms()["titles"] == ["prov/m-1", "prov/m-2"], 20),
               f"…Enter again: its models again ({ms()['titles']})")
         p.call("modelFilterKey", down)
@@ -1077,7 +1124,8 @@ def first_run() -> None:
                      and ms()["titles"][ms()["pick"]].startswith("opencode"), 15), f"…the model question again, opencode picked ({ms()})")
         s = ms()
         check("(prov/m-2)" in s["details"][s["pick"]], f"…opencode answering now, its model said ({s['details']})")
-        p.call("modelKey", enter)
+        if on_opencode():
+            p.call("modelKey", enter)
         check(p.wait(lambda: ms()["step"] == "models" and not ms()["looking"], 20) and ms()["titles"][ms()["pick"]] == "prov/m-2"
               and ms()["details"][ms()["pick"]] == "answering now", f"…its models, the one answering now picked ({ms()})")
         p.call("modelFilterKey", enter)
@@ -1442,13 +1490,13 @@ def updates_pass() -> None:
 
         # An update on its way: each step as it goes (update-progress.json, tools/upkeep.py).
         (p.state / "longhand" / "update-progress.json").write_text(json.dumps({"step": "install", "at": time.time()}))
-        p.call("updatesWorking", True)
+        p.call("updatesWorking", "true")
         p.call("updatesRefresh")
         p.call("whatsNew", "release")
         check(p.wait(lambda: u()["cardShown"] and u()["headline"].startswith("Updating to ") and u()["step"] == "install", 5),
               f"an update on its way: the card says the step it is on ({u()['headline']!r}, {u()['step']!r})")
         shot("update-progress")
-        p.call("updatesWorking", False)
+        p.call("updatesWorking", "false")
         p.call("whatsNewKey", 0x01000000, 0)
     finally:
         p.close()
@@ -6044,8 +6092,21 @@ def checks() -> int:
         check(p.call("dayTurns") == turns_before and p.call("agentBusy", "day") == "false",
               "…and nothing is sent to the agent")
         check(mk()["picked"] == mk()["read"]["marks"][0]["id"], f"…the mark stays picked ({mk()['picked']!r})")
+        # A mark gone from under the pointer is hovered no more (2026-12-05:
+        # its box, made again when the marks changed, never said it was
+        # left, and the mark stayed "hovered", beating the one really under
+        # the pointer; macOS and Windows CI, now and then).
+        hovered = lambda: json.loads(p.call("pdfAcronyms"))["mark"]
+        cid = mk()["read"]["marks"][0]["id"]
+        cr = mk()["read"]["marks"][0]["boxes"][0]["rects"][0]
+        p.call("setPointer", "off")
+        p.call("pdfHover", "0", str(cr[0] + cr[2] / 2), str(cr[1] + cr[3] / 2))
+        p.wait(lambda: hovered() == cid, 2)
         p.call("pdfKey", 0x58, 0)                           # x
         p.wait(lambda: mk()["read"]["marks"] == [])
+        p.call("pdfHover", "0", "300", "600")
+        check(p.wait(lambda: hovered() == "", 2), f"a mark removed under the pointer is hovered no more ({hovered()!r})")
+        p.call("setPointer", "every")
         # The paper's room (plan.md item 15, step 2): beside the PDF, one
         # chat for the paper and its marks as a list. A question marked opens
         # the chat with it attached, nothing sent until Enter; Esc turns the

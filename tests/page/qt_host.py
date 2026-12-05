@@ -14,10 +14,15 @@ Special host commands:
 """
 from __future__ import annotations
 
+import faulthandler
 import json
 import os
 import sys
 from pathlib import Path
+
+# A crash in Qt (a fault, not an exception) ends the host with nothing said:
+# the Python stack it was in, on stderr (PAGE_LOG), and run.py shows it.
+faulthandler.enable()
 
 ROOT = Path(__file__).resolve().parents[2]
 WINDOWS = ROOT / "windows"
