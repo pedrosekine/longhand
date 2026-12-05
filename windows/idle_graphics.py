@@ -5,7 +5,10 @@ scene graph) after the window is hidden, so showing it again is instant. On
 a Mac that is ~64 MB of IOSurface held all day by a page that sits in the
 menu bar (measured on the Air, 2026-12-05: 85 MB before the overlay was
 first shown, 64 MB of IOSurface more after it was put away, still there
-minutes later). Here a window hidden for `after_ms` lets those go
+minutes later). On Windows (Direct3D 11, the ThinkPad's Intel UHD,
+2026-12-05) a closed page held 64 MB of GPU memory and ~75 MB more private
+memory for good; given back, a reopen after a long rest took ~100 ms
+against ~75 ms. Here a window hidden for `after_ms` lets those go
 (persistentGraphics and persistentSceneGraph off, then releaseResources),
 and a window shown again takes the setting back at once, so a page put
 away and called back within the delay is as quick as before; only a page
@@ -112,7 +115,7 @@ def install(app):
             w.setPersistentGraphics(False)
             w.setPersistentSceneGraph(False)
             w.releaseResources()
-            # The IOSurfaces are the native window's (its NSView's Metal
+            # On the Mac the IOSurfaces are the native window's (its NSView's Metal
             # layer), not Qt's renderer's: only the platform window going
             # lets them go (measured: releaseResources alone kept 64 MB).
             # Shown again, Qt makes it anew; the shims dress it again on
