@@ -39,7 +39,9 @@ import "Links.js" as Links
 // `m` keeps them as a highlight and `q` as a question; a mark clicked is
 // picked, and then `m`/`q` switch its kind and `x`/Del/Backspace remove it
 // (Esc, or a click on the page away from the marks, lets go of it);
-// `n` writes a note under the mark picked, else the last one made. Every
+// `c` comments on the words selected (a highlight is made for them), else
+// on the mark picked, else the last one made; a comment is written under
+// its quote and never asks the agent (2026-12-05, `n` before). Every
 // mark is kept in the paper's reading note in the vault by
 // `longhand-read`, which also finds its words on the page again and hands
 // back the rectangles drawn here, over each page drawn (`marksLayer`, the
@@ -146,6 +148,7 @@ Item {
   // as a name or tag is typed.
   property bool askingTag: false
   property string pendingAskMark: ""
+  property string pendingCommentMark: ""  // the same for a comment (`c` on words): its field opens after
   property int tagFocus: 0
   property string tagSaid: ""          // "#thesis": said a moment in the foot, once given
   Timer { id: tagSaidTimer; interval: 4000; onTriggered: pane.tagSaid = "" }
@@ -168,10 +171,12 @@ Item {
     pane.askingTag = false
     pane.jumpingPage = false
     if (tag) { pane.readRun(["tag", "--tag", tag]); pane.tagSaid = "#" + tag; tagSaidTimer.restart(); page.used("pdf", "project") }
-    var ask = pane.pendingAskMark
+    var ask = pane.pendingAskMark, comment = pane.pendingCommentMark
     pane.pendingAskMark = ""
+    pane.pendingCommentMark = ""
     if (away) return
     if (ask !== "") Qt.callLater(function () { page.paper.askAbout(ask) })
+    else if (comment !== "") Qt.callLater(function () { pane.picked = comment; pane.startNote() })
     else keys.forceActiveFocus()
   }
   // The paper's acronyms (longhand-read acronyms): short → { short, long,
@@ -269,7 +274,7 @@ Item {
   function markTip(id) {
     var m = pane.markById(id)
     if (!m) return null
-    if (m.kind !== "q") return m.note ? { line: pane.esc(m.note), more: "your note · " + page.keyName("pdfNote") + " edits it"
+    if (m.kind !== "q") return m.note ? { line: pane.esc(m.note), more: "your comment · " + page.keyName("pdfNote") + " edits it"
       + (page.paper.askable ? " · " + page.keyName("pdfGo") + " talks about it in the paper's chat" : "") } : null
     var a = Answers.forMark(page.noteTalk && page.noteTalk.turns ? page.noteTalk.turns : [], id)
     if (a) {
@@ -440,7 +445,7 @@ Item {
     pane.wholePage = false
     pane.askingTag = false
     pane.jumpingPage = false
-    pane.pendingAskMark = ""
+    pane.pendingAskMark = ""; pane.pendingCommentMark = ""; pane.commentAfter = ""
     pane.picked = ""; pane.lastMade = ""; pane.readError = ""; pane.noting = false; noteField.text = ""
     pane.footSaid = ""; pane.removed = null
     pane.readQueue = []
@@ -866,6 +871,10 @@ Item {
       var before = (pane.read.marks || []).map(function (m) { return m.id })
       var fresh = o.marks.filter(function (m) { return before.indexOf(m.id) < 0 })
       if (fresh.length === 1) pane.lastMade = fresh[0].id
+      // A comment asked for on these words (startNote): its field opens
+      // on the mark just made.
+      var commenting = pane.commentAfter !== "" && job.sel === pane.commentAfter
+      if (commenting) pane.commentAfter = ""
       if (job.sel !== "" && pane.view && pane.view.selectedText === job.sel) pane.clearSelection()
       // The paper's first mark: its project, guessed when plain, else
       // asked once (Esc leaves it with none; its note can name one later).
@@ -881,6 +890,11 @@ Item {
       if (fresh.length === 1 && fresh[0].kind === "q" && job.ask) {
         if (askedProj) pane.pendingAskMark = fresh[0].id
         else Qt.callLater(function () { page.paper.askAbout(fresh[0].id) })
+      }
+      if (commenting && fresh.length === 1) {
+        var made = fresh[0].id
+        if (askedProj) pane.pendingCommentMark = made
+        else Qt.callLater(function () { pane.picked = made; pane.startNote() })
       }
     }
     if (pane.picked !== "" && !o.marks.some(function (m) { return m.id === pane.picked })) pane.picked = ""
@@ -1220,8 +1234,8 @@ Item {
       does: m.kind === "q" ? "Its question in the paper's chat" : "Talk about it in the paper's chat" })
     out.push(m.kind === "q" ? { word: "highlight", act: "pdfMark", dot: "h", does: "Make it a highlight" }
                             : { word: "question", act: "pdfQuestion", dot: "q", does: "Make it a question" })
-    out.push({ word: "note", act: "pdfNote", dot: "", does: m.note ? "Edit its note" : "A note under it" })
-    out.push({ word: "remove", act: "pdfRemove", dot: "", does: "Remove it, and its note (" + page.keyName("pdfUndo") + " brings them back)" })
+    out.push({ word: "comment", act: "pdfNote", dot: "", does: m.note ? "Edit its comment" : "Comment on it (never sent to the agent to answer)" })
+    out.push({ word: "remove", act: "pdfRemove", dot: "", does: "Remove it, and its comment (" + page.keyName("pdfUndo") + " brings them back)" })
     return out
   }
   // A word of the pill clicked: what its key does in `key`.
@@ -1268,9 +1282,19 @@ Item {
     for (var i = 0; i < ms.length; i++) if (onPage(ms[i])) return ms[i].id
     return last ? pane.lastMade : ""
   }
+  // Words selected: they are kept as a highlight first, and the comment
+  // opens on that mark once longhand-read has made it (readDone), so `c`
+  // on a selection is one press, as a comment in any editor is.
+  property string commentAfter: ""
   function startNote() {
+    var sel = pane.selected()
+    if (sel) {
+      pane.commentAfter = sel.text
+      pane.mark("h")
+      return
+    }
     var id = pane.noteTarget()
-    if (id === "") { pane.readError = "no mark to write a note under"; return }
+    if (id === "") { pane.readError = "select words first, then " + page.keyName("pdfNote"); return }
     // A note of several lines (written in the reading note) is edited
     // there: the field here is one line, and would run them together.
     var m = pane.markById(id)
@@ -1280,7 +1304,7 @@ Item {
       page.openFile(note, false)
       // Open already (no load to land after): at its line now.
       if (page.noteService.filePath === note && page.noteService.ready) page.landOnLine()
-      page.showHint("a note of several lines: written in the reading note")
+      page.showHint("a comment of several lines: written in the reading note")
       return
     }
     pane.notingId = id
@@ -2317,7 +2341,7 @@ Item {
         : "page " + (pane.current + 1) + " / " + pane.pages + "   "
           + (page.paper.askable ? page.keyName("pdfGo") + " chat · " : "")
           + page.keyName("pdfMark") + "/" + page.keyName("pdfQuestion") + " kind · "
-          + page.keyName("pdfNote") + " note · " + page.keyName("pdfRemove") + " remove · " + page.keyName("pdfClose") + " done"
+          + page.keyName("pdfNote") + " comment · " + page.keyName("pdfRemove") + " remove · " + page.keyName("pdfClose") + " done"
       color: pane.error !== "" || pane.readError !== "" ? page.urgent : page.faint
       font.family: page.fontFamily
       font.styleName: page.fontStyle
