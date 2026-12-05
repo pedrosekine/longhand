@@ -6,6 +6,8 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## Unreleased
 
+## v0.7.0 — 2026-12-05
+
 - Swiping sideways over the sidebar switches between Time and Files, with
   two fingers on a touchpad or a mouse's side wheel (the thumb wheel on an
   MX Master). Neither reached the sidebar before.
