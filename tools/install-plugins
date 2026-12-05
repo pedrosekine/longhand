@@ -37,6 +37,11 @@ PLUGINS = {                       # repo folder -> the shell's plugin id
 SHARED = {
     "plugin-deadline": ["plugin-page/Store.js"],     # the deadline store, as the plugins read it
 }
+# Folders of the repo's a plugin carries too, at the same path inside it:
+# Longhand's own theme, for the page's list on Omarchy (page_themes.py).
+SHARED_DIRS = {
+    "plugin-page": ["themes/longhand"],
+}
 SKIP = shutil.ignore_patterns("__pycache__", "*.pyc")
 # The plugins as a person knows them, for --brief.
 NAMES = {"longhand.page": "page", "longhand.pomo": "timer", "longhand.deadline": "deadlines"}
@@ -51,6 +56,10 @@ def wanted(folder: str) -> dict:
             out[p.relative_to(src).as_posix()] = p
     for rel in SHARED.get(folder, []):
         out[pathlib.Path(rel).name] = ROOT / rel
+    for rel in SHARED_DIRS.get(folder, []):
+        for p in (ROOT / rel).rglob("*"):
+            if p.is_file():
+                out[p.relative_to(ROOT).as_posix()] = p
     return out
 
 
@@ -74,6 +83,8 @@ def install(dest: pathlib.Path, brief: bool = False) -> bool:
         shutil.copytree(ROOT / folder, to, dirs_exist_ok=True, ignore=SKIP)
         for rel in SHARED.get(folder, []):
             shutil.copy2(ROOT / rel, to / pathlib.Path(rel).name)
+        for rel in SHARED_DIRS.get(folder, []):
+            shutil.copytree(ROOT / rel, to / rel, dirs_exist_ok=True, ignore=SKIP)
         files = wanted(folder)
         differ = differing(folder, to)
         if differ or not brief:

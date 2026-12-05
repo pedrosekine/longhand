@@ -355,9 +355,9 @@ Item {
             anchors.leftMargin: -page.sp(8)
             anchors.rightMargin: -page.sp(8)
             radius: Style.cornerRadius
-            color: row.lit ? Style.selectedFill
-              : row.hot ? Qt.rgba(Style.selectedFill.r, Style.selectedFill.g, Style.selectedFill.b, 0.4)
-              : hover.hovered && page.handOn ? Style.hoverFill : "transparent"
+            color: row.lit ? page.selectedFill
+              : row.hot ? Qt.rgba(page.selectedFill.r, page.selectedFill.g, page.selectedFill.b, 0.4)
+              : hover.hovered && page.handOn ? page.hoverFill : "transparent"
           }
           HoverHandler { id: hover }
 

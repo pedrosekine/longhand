@@ -312,6 +312,7 @@ var actions = [
   { id: "settingsSection", group: "settings", places: ["settings"], does: "The next section of Settings", keys: ["Tab"] },
   { id: "settingsSectionBack", group: "settings", places: ["settings"], does: "The section before", keys: ["Shift+Tab"] },
   { id: "themeFlip", group: "settings", places: ["theme"], does: "The sample note in the theme's other mode, light or dark", keys: ["Tab"] },
+  { id: "themeMake", group: "settings", places: ["theme"], does: "Make your own theme from the picked one, its file opened to edit (on your own: open it)", keys: ["Ctrl+E"] },
   { id: "settingsFind", group: "settings", places: ["settings"], does: "Find a setting, in every section", keys: ["Ctrl+F", "/"] },
   // F2 renames and Backspace removes wherever something can be renamed or
   // removed, as on the dashboard (2026-11-25, the keyboard pass).

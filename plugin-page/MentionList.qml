@@ -36,7 +36,7 @@ Column {
       width: list.width
       height: mentionText.implicitHeight + page.sp(4)
       radius: Style.cornerRadius
-      color: page.dayMentionFocus === index ? Style.selectedFill : mentionArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+      color: page.dayMentionFocus === index ? page.selectedFill : mentionArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
       Text {
         id: mentionText
         anchors.left: parent.left

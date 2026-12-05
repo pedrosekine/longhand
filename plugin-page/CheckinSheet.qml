@@ -161,7 +161,7 @@ BorderSurface {
               anchors.leftMargin: -page.sp(10)
               anchors.rightMargin: -page.sp(10)
               radius: Style.cornerRadius
-              color: pairRow.picked ? Style.selectedFill : pairHover.hovered && page.handOn ? Style.hoverFill : "transparent"
+              color: pairRow.picked ? page.selectedFill : pairHover.hovered && page.handOn ? page.hoverFill : "transparent"
             }
             HoverHandler { id: pairHover }
             // A click on the row's words brings the keys to it, as its

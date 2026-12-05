@@ -61,7 +61,7 @@ Column {
       width: list.width - listBar.lane   // clear of the scroll bar (2026-12-02)
       height: pick.page.sp(34)
       radius: Style.cornerRadius
-      color: on ? Style.selectedFill : faceArea.containsMouse && pick.page.handOn ? Style.hoverFill : "transparent"
+      color: on ? pick.page.selectedFill : faceArea.containsMouse && pick.page.handOn ? pick.page.hoverFill : "transparent"
       readonly property bool isSystem: modelData.face === "system"
       Text {
         id: label

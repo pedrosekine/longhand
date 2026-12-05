@@ -94,7 +94,7 @@ BorderSurface {
           anchors.leftMargin: -page.sp(10)
           anchors.rightMargin: -page.sp(10)
           radius: Style.cornerRadius
-          color: horizonRow.picked ? Style.selectedFill : horizonArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+          color: horizonRow.picked ? page.selectedFill : horizonArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
         }
         MouseArea {
           id: horizonArea
@@ -281,7 +281,7 @@ BorderSurface {
                 anchors.leftMargin: -page.sp(10)
                 anchors.rightMargin: -page.sp(10)
                 radius: Style.cornerRadius
-                color: folderRow.picked ? Style.selectedFill : folderArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+                color: folderRow.picked ? page.selectedFill : folderArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
               }
               MouseArea {
                 id: folderArea

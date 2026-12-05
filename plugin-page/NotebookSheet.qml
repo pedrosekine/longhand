@@ -138,7 +138,7 @@ BorderSurface {
             visible: !nbRow.head
             anchors.fill: parent
             radius: Style.cornerRadius
-            color: nbRow.picked ? Style.selectedFill : nbHover.hovered && page.handOn ? Style.hoverFill : "transparent"
+            color: nbRow.picked ? page.selectedFill : nbHover.hovered && page.handOn ? page.hoverFill : "transparent"
           }
           HoverHandler { id: nbHover; enabled: !nbRow.head && !nbRow.picked }
 

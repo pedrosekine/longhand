@@ -490,14 +490,14 @@ BorderSurface {
               anchors.margins: 1
               radius: Style.cornerRadius
               visible: dayCell.isCursor && sidebarKeys.activeFocus
-              color: dayCell.lit ? Style.selectedFill : Qt.rgba(Style.selectedFill.r, Style.selectedFill.g, Style.selectedFill.b, Style.selectedFill.a * 0.4)
+              color: dayCell.lit ? page.selectedFill : Qt.rgba(page.selectedFill.r, page.selectedFill.g, page.selectedFill.b, page.selectedFill.a * 0.4)
             }
             Rectangle {
               anchors.fill: parent
               anchors.margins: 1
               radius: Style.cornerRadius
               visible: dayArea.containsMouse && page.handOn && !dayCell.lit
-              color: Style.hoverFill
+              color: page.hoverFill
             }
             Rectangle {
               anchors.fill: parent
@@ -596,8 +596,8 @@ BorderSurface {
           width: calendar.width
           height: dueRow.implicitHeight + page.sp(6)
           radius: Style.cornerRadius
-          color: page.dueFocus === index && sidebarKeys.activeFocus ? Style.selectedFill
-            : (dueArea.containsMouse || dueTick.containsMouse) && page.handOn ? Style.hoverFill : "transparent"
+          color: page.dueFocus === index && sidebarKeys.activeFocus ? page.selectedFill
+            : (dueArea.containsMouse || dueTick.containsMouse) && page.handOn ? page.hoverFill : "transparent"
           // Its mark by what it is (done ✓, dropped ✕, hidden –: the
           // calendar is history), and its hour unless it is the day's end,
           // as on the dashboard and in the note.
@@ -688,7 +688,7 @@ BorderSurface {
           width: calendar.width
           height: readRow.implicitHeight + page.sp(6)
           radius: Style.cornerRadius
-          color: lit ? Style.selectedFill : readArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+          color: lit ? page.selectedFill : readArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
           Text {
             id: readRow
             anchors.left: parent.left
@@ -736,7 +736,7 @@ BorderSurface {
           width: calendar.width
           height: projCol.implicitHeight + page.sp(6)
           radius: Style.cornerRadius
-          color: page.projFocus === index && sidebarKeys.activeFocus ? Style.selectedFill : projArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+          color: page.projFocus === index && sidebarKeys.activeFocus ? page.selectedFill : projArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
           // Its key from anywhere, Alt and its place, shown by Hold Ctrl.
           KeyBadge {
             host: page
@@ -808,7 +808,7 @@ BorderSurface {
         width: calendar.width
         height: newText.implicitHeight + page.sp(6)
         radius: Style.cornerRadius
-        color: lit ? Style.selectedFill : newArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+        color: lit ? page.selectedFill : newArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
         Text {
           id: newText
           anchors.left: parent.left
@@ -1020,7 +1020,7 @@ BorderSurface {
             width: spaceWord.implicitWidth + page.sp(18)
             height: spaceWord.implicitHeight + page.sp(6)
             radius: Style.cornerRadius
-            color: here ? Style.selectedFill : spaceArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+            color: here ? page.selectedFill : spaceArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
             Behavior on color { ColorAnimation { duration: 180 } }
             Text {
               id: spaceWord
@@ -1080,7 +1080,7 @@ BorderSurface {
           // open is filled the same as the space that is.
           height: spaceSwitch.height - page.sp(4)
           radius: Style.cornerRadius
-          color: open ? Style.selectedFill : footArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+          color: open ? page.selectedFill : footArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
           Behavior on color { ColorAnimation { duration: 180 } }
           Text {
             id: footWord
@@ -1217,7 +1217,7 @@ BorderSurface {
             : kind === "page" ? pageCol.implicitHeight + page.sp(14)
             : rowCol.implicitHeight + page.sp(kind === "fold" || kind === "doc" || kind === "paper" ? 4 : 8)
           radius: Style.cornerRadius
-          color: hot ? Style.selectedFill : rowArea.containsMouse && modelData.pick && page.handOn ? Style.hoverFill
+          color: hot ? page.selectedFill : rowArea.containsMouse && modelData.pick && page.handOn ? page.hoverFill
             : kind === "page" ? Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.03) : "transparent"
           // The project's and the week's pages are boxes of their own
           // (2026-11-21): where they lead, said before they are opened.

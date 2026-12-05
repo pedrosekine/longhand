@@ -259,7 +259,7 @@ BorderSurface {
           radius: Style.cornerRadius
           // Under the hand, the hover's fill, as other chips (2026-11-25, the
           // mouse pass).
-          color: on ? Style.selectedFill : chipArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+          color: on ? page.selectedFill : chipArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
           border.width: 1
           border.color: on ? page.accent : page.faint
           Text {
@@ -295,7 +295,7 @@ BorderSurface {
       width: parent.width
       height: wholeColumn.implicitHeight + page.sp(8)
       radius: Style.cornerRadius
-      color: hot ? Style.selectedFill : wholeArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+      color: hot ? page.selectedFill : wholeArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
       border.width: 1
       border.color: hot ? page.accent : page.faint
       onHotChanged: page.selected(wholeRow, "right", hot)
@@ -373,7 +373,7 @@ BorderSurface {
         width: paperListView.width - paperListBar.lane   // clear of the scroll bar (2026-12-02)
         height: markColumn.implicitHeight + page.sp(8)
         radius: Style.cornerRadius
-        color: hot || shown ? Style.selectedFill : markHover.hovered && page.handOn ? Style.hoverFill : "transparent"
+        color: hot || shown ? page.selectedFill : markHover.hovered && page.handOn ? page.hoverFill : "transparent"
         border.width: shown && !hot ? 1 : 0
         border.color: page.accent
         onHotChanged: page.selected(markRow, "right", hot)

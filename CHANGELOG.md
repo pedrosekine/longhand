@@ -6,6 +6,17 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## Unreleased
 
+- Settings has an Appearance section: the theme, the text size and the
+  writing and code fonts, out of General.
+- On Omarchy you can now pick the page's theme: follow Omarchy's, as
+  before (still the default), or keep Longhand's own, any Omarchy theme
+  (yours too) or one of your own for Longhand alone, each shown on the page
+  as you reach it. Your desktop, the bar and the launcher icon go on
+  following Omarchy. A PDF exported in "your theme" is in the theme the
+  page is in.
+- `Ctrl+E` in the theme list makes your own theme from the one picked: a
+  copy of its colours in your themes folder, each colour said what it
+  colours, opened to edit. On Omarchy the page shows each save at once.
 - `Esc` closes the sidebar in one press, wherever you are in it: inside a
   project, on a list, or on the calendar. `←` and Backspace go back inside
   it instead. It used to back out one level at a time, so it could take

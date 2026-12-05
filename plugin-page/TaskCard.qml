@@ -622,7 +622,7 @@ Item {
             width: fieldsCol.width
             height: side.rowH
             radius: Style.cornerRadius
-            color: on ? Style.selectedFill : rowArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+            color: on ? page.selectedFill : rowArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
             Rectangle { visible: fieldRow.on; width: page.sp(2); height: parent.height; color: page.accent }
             Text {
               x: page.sp(10)
@@ -742,7 +742,7 @@ Item {
               visible: !!shelfRow.it
               anchors.fill: parent
               radius: Style.cornerRadius
-              color: shelfRow.on ? Style.selectedFill : itemArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+              color: shelfRow.on ? page.selectedFill : itemArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
               Rectangle { visible: shelfRow.on; width: page.sp(2); height: parent.height; color: page.accent }
               Text {
                 id: glyph
@@ -835,7 +835,7 @@ Item {
             width: parent.width
             height: side.rowH
             radius: Style.cornerRadius
-            color: on ? Style.selectedFill : "transparent"
+            color: on ? page.selectedFill : "transparent"
             Text {
               x: page.sp(10)
               anchors.verticalCenter: parent.verticalCenter
@@ -1057,7 +1057,7 @@ Item {
               width: versionsCol.width
               height: vWhen.implicitHeight + (vWhy.visible ? vWhy.implicitHeight + page.sp(2) : 0) + page.sp(12)
               radius: Style.cornerRadius
-              color: on && many ? Style.selectedFill : vArea.containsMouse && page.handOn && many ? Style.hoverFill : "transparent"
+              color: on && many ? page.selectedFill : vArea.containsMouse && page.handOn && many ? page.hoverFill : "transparent"
               onOnChanged: if (on) {
                 if (y < versionsFlick.contentY) versionsFlick.contentY = y
                 else if (y + height > versionsFlick.contentY + versionsFlick.height) versionsFlick.contentY = y + height - versionsFlick.height
@@ -1148,7 +1148,7 @@ Item {
             width: docActs.width
             height: side.rowH
             radius: Style.cornerRadius
-            color: actArea.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+            color: actArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
             Text {
               x: page.sp(10)
               anchors.verticalCenter: parent.verticalCenter

@@ -22,7 +22,7 @@ Rectangle {
 
   height: headText.implicitHeight + page.sp(6)
   radius: Style.cornerRadius
-  color: lit ? Style.selectedFill : area.containsMouse && page.handOn ? Style.hoverFill : "transparent"
+  color: lit ? page.selectedFill : area.containsMouse && page.handOn ? page.hoverFill : "transparent"
 
   Text {
     id: headText

@@ -95,7 +95,7 @@ Column {
       anchors.margins: -page.sp(4)
       z: -1
       radius: Style.cornerRadius
-      color: Style.selectedFill
+      color: page.selectedFill
       visible: turn.lit
     }
   }
@@ -229,7 +229,7 @@ Column {
           anchors.margins: -page.sp(4)
           z: -1
           radius: Style.cornerRadius
-          color: Style.selectedFill
+          color: page.selectedFill
           visible: turn.lit && part.index === turn.litPart
         }
       }

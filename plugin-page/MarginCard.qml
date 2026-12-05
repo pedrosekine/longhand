@@ -39,7 +39,7 @@ Rectangle {
   Component.onCompleted: if (hot) page.selected(card, "right", true)
   height: cardColumn.implicitHeight + page.sp(14)
   radius: Style.cornerRadius
-  color: hot ? Style.selectedFill : cardHover.hovered && page.handOn && live ? Style.hoverFill : "transparent"
+  color: hot ? page.selectedFill : cardHover.hovered && page.handOn && live ? page.hoverFill : "transparent"
   border.width: 1
   border.color: hot ? page.accent : page.faint
   // Not on the list read yet, so not settled: drawn as an open one.
@@ -105,7 +105,7 @@ Rectangle {
         width: cardPillText.implicitWidth + Math.round(page.textSize * 0.9)
         height: cardPillText.implicitHeight + Math.round(page.textSize * 0.25)
         radius: Style.cornerRadius
-        color: card.p.kind === "do-date" ? Style.selectedFill : "transparent"
+        color: card.p.kind === "do-date" ? page.selectedFill : "transparent"
         border.width: card.p.kind === "do-date" ? 0 : 1
         border.color: page.faint
         Text {
