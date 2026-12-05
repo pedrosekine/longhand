@@ -17,6 +17,14 @@ it opens after an update; a release's notes on GitHub are its section here.
 - `Ctrl+E` in the theme list makes your own theme from the one picked: a
   copy of its colours in your themes folder, each colour said what it
   colours, opened to edit. On Omarchy the page shows each save at once.
+- Settings' font lists show one row per family: a Nerd Font's Mono,
+  Propo and NF faces, a family's weights and widths, and Noto's scripts
+  sit under one name, with a faint +N. A face's own word ("propo") still
+  finds it alone.
+- "System" sits at the top of both font lists and follows your desktop's
+  font as it changes: Omarchy's font (the one `omarchy font set`
+  chooses), San Francisco on a Mac, Segoe UI on Windows, your desktop's
+  on GNOME or KDE. An unchosen code font now says it is the system's.
 - With gitleaks 8.22 to 8.26 installed, a
   secret on the first line of what the agent searched could be sent to it,
   and a harmless passage held back in its place. Longhand now matches each

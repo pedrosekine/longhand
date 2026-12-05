@@ -1558,6 +1558,56 @@ def one_state_pass() -> None:
         p.close()
 
 
+def fonts_pass() -> None:
+    """Settings' font lists (2026-12-05; Faces.js): "System" first, then
+    the page's own, then one row a family; System taken follows the
+    desktop's face; a variant typed for is found; Backspace goes back to
+    the page's own. tests/tst_faces.qml has the families themselves."""
+    CTRL, KEY_COMMA, KEY_RETURN, KEY_UP, KEY_ESC, KEY_BACKSPACE = 0x04000000, 0x2c, 0x01000004, 0x01000013, 0x01000000, 0x01000003
+    p = Page()
+    settings_json = p.tmp / "config" / "longhand" / "settings.json"
+    fonts = lambda: json.loads(p.call("fonts"))  # noqa: E731
+    saved = lambda: json.loads(settings_json.read_text()) if settings_json.exists() else {}  # noqa: E731
+    try:
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Plan for the week.\n")
+        p.open_fresh()
+        check(p.call("pageKey", KEY_COMMA, CTRL) == "true" and p.call("settingsOpen") == "true", "Ctrl+, opens settings")
+        own = fonts()["family"]
+        p.call("settingsPick", "font")
+        p.call("settingsKey", KEY_RETURN, 0)
+        f = fonts()
+        check(f["picking"] == "font" and [r["label"] for r in f["rows"][:2]] == ["System", "The page's own"]
+              and f["focus"] == 1, f"the writing font's list: System, then the page's own, in use ({f['rows'][:3]}, {f['focus']})")
+        labels = [r["label"] for r in f["rows"]]
+        check(len(labels) == len(set(labels)), f"…one row a family ({labels})")
+        # ↑ to System, Enter takes it.
+        p.call("settingsKey", KEY_UP, 0)
+        check(fonts()["focus"] == 0, "↑: System")
+        p.call("settingsKey", KEY_RETURN, 0)
+        check(p.wait(lambda: saved().get("font") == "system"), f"…Enter keeps \"system\" in settings.json ({saved()})")
+        f = fonts()
+        check(f["family"] == f["system"] and f["shown"] == "System · " + f["systemName"] and f["systemName"] not in ("", "monospace"),
+              f"…the note is in the system's face, and the row says which ({f['family']}, {f['shown']})")
+        # The code font: System is its own, a single row.
+        f = fonts()
+        check(f["codeShown"].startswith("System · ") and f["code"] == f["systemCode"],
+              f"an unchosen code font is the system's monospace, and says so ({f['codeShown']}, {f['code']})")
+        p.call("settingsPick", "codeFont")
+        p.call("settingsKey", KEY_RETURN, 0)
+        f = fonts()
+        check(f["picking"] == "codeFont" and f["rows"][0]["label"] == "System" and f["focus"] == 0
+              and "The page's own" not in [r["label"] for r in f["rows"]],
+              f"…its list: System first and in use, no second row the same ({f['rows'][:3]})")
+        p.call("settingsKey", KEY_ESC, 0)
+        # Backspace on the writing font: back to the page's own.
+        p.call("settingsPick", "font")
+        p.call("settingsKey", KEY_BACKSPACE, 0)
+        check(p.wait(lambda: "font" not in saved()) and fonts()["family"] == own,
+              f"Backspace: the page's own again ({fonts()['family']}, {saved()})")
+    finally:
+        p.close()
+
+
 def checks() -> int:
     theme_switch()
     first_run()
@@ -1565,6 +1615,7 @@ def checks() -> int:
     updates_pass()
     one_chat_pass()
     one_state_pass()
+    fonts_pass()
     p = Page()
     try:
         # 0. The first open after the shell starts asks the note for the keys

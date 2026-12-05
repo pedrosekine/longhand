@@ -1255,6 +1255,14 @@ ShellRoot {
     function firstDow(): int { return page.firstDow }
     function leftShown(): bool { return page.leftShown }
     function settingsAuthorType(t: string): void { page.settingsSheetItem.authorFieldRef.text = t }
+    // The font lists (2026-12-05): one row a family, "System" first.
+    function fonts(): string {
+      return JSON.stringify({ picking: page.fontPicking, focus: page.fontFocus,
+                              rows: page.fontList.slice(0, 12).map(function (r) { return { label: r.label, face: r.face, more: r.more } }),
+                              family: page.fontFamily, code: page.codeFamily, shown: page.fontShown, codeShown: page.codeFontShown,
+                              system: page.systemFace, systemCode: page.systemCodeFace, systemName: page.systemFaceName })
+    }
+    function fontQuery(t: string): void { page.settingsSheetItem.fontFieldRef.text = t }
     // The theme, off Omarchy (2026-11-29): its list, each one shown as it is reached.
     function themesHere(): bool { return page.themesHere }
     function themesListed(): int { return page.themeList.length }
