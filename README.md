@@ -288,7 +288,10 @@ and `codeFont` in the config name other faces; without them the page reads
 in Adwaita Sans on every machine — the machine's own if it has it, else the
 copy the page brings (`plugin-page/fonts`) — and else the first it finds of
 Inter, Noto Sans, iA Writer Quattro S,
-then the shell's own. The page asks for the face's `Regular` cut by name:
+then the shell's own. Settings' font lists hold one row a family, and
+"System" first: the desktop's own face, followed as it changes (Omarchy's
+font, the one `omarchy font set` chooses; San Francisco on a Mac; Segoe UI
+on Windows; another Linux desktop's), kept as `"system"`. The page asks for the face's `Regular` cut by name:
 the iA Writer families declare the same weight for every style, so asking
 by weight hands back the Bold file. Size follows the
 shell's scale (your Omarchy font size); `Ctrl+=` / `Ctrl+-` / `Ctrl+0`

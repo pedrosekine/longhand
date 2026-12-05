@@ -6,14 +6,16 @@ import qs.Ui
 // The faces installed, under the writing or code font's row (2026-11-30,
 // the settings page): each name drawn in its own face, words typed narrow
 // them, ↑↓ pick one, Enter takes it, Esc keeps the one in use (Page.qml,
-// fontKey). The first row, while nothing is typed, is the page's own.
+// fontKey). One row a family, its variants found by their own words
+// (Faces.js); first, while nothing is typed, "System" (the desktop's face,
+// followed as it changes) and the page's own (2026-12-05).
 Column {
   id: pick
   required property Item page
   required property string kind
   property alias field: field
   readonly property bool open: page.fontPicking === kind
-  readonly property string inUse: kind === "font" ? String(page.settingsData.font || "") : String(page.settingsData.codeFont || "")
+  readonly property string inUse: page.fontInUse(kind)
   visible: open
   width: parent ? parent.width : 0
   height: open ? implicitHeight : 0
@@ -60,18 +62,34 @@ Column {
       height: pick.page.sp(34)
       radius: Style.cornerRadius
       color: on ? Style.selectedFill : faceArea.containsMouse && pick.page.handOn ? Style.hoverFill : "transparent"
+      readonly property bool isSystem: modelData.face === "system"
       Text {
+        id: label
         anchors.left: parent.left
         anchors.leftMargin: pick.page.sp(10)
-        anchors.right: used.left
-        anchors.rightMargin: pick.page.sp(10)
         anchors.verticalCenter: parent.verticalCenter
+        width: Math.min(implicitWidth, used.x - x - detail.implicitWidth - pick.page.sp(20))
         elide: Text.ElideRight
         textFormat: Text.PlainText
-        text: face.modelData === "" ? "The page's own" : face.modelData
+        text: face.modelData.label
         color: pick.page.foreground
-        font.family: face.modelData === "" ? (pick.kind === "codeFont" ? Style.font.family : pick.page.fontFamily) : face.modelData
+        font.family: face.isSystem ? (pick.kind === "codeFont" ? pick.page.systemCodeFace : pick.page.systemFace)
+          : face.modelData.face === "" ? (pick.kind === "codeFont" ? Style.font.family : pick.page.fontFamily) : face.modelData.face
         font.pixelSize: pick.page.fs(Style.font.body)
+      }
+      // What System is now, and how many more faces a family's row holds.
+      Text {
+        id: detail
+        anchors.left: label.right
+        anchors.leftMargin: pick.page.sp(10)
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: face.isSystem ? (pick.kind === "codeFont" ? pick.page.systemCodeFaceName : pick.page.systemFaceName)
+          : face.modelData.more > 0 ? "+" + face.modelData.more : ""
+        color: pick.page.faint
+        font.family: pick.page.fontFamily
+        font.styleName: pick.page.fontStyle
+        font.pixelSize: pick.page.fs(Style.font.caption)
       }
       Text {
         id: used
@@ -79,7 +97,7 @@ Column {
         anchors.rightMargin: pick.page.sp(10)
         anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText
-        text: face.modelData === pick.inUse ? "in use" : ""
+        text: face.modelData.face === pick.inUse || face.modelData.members.indexOf(pick.inUse) >= 0 ? "in use" : ""
         color: pick.page.faint
         font.family: pick.page.fontFamily
         font.styleName: pick.page.fontStyle
@@ -90,7 +108,7 @@ Column {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: pick.page.setFont(pick.kind, face.modelData)
+        onClicked: pick.page.setFont(pick.kind, face.modelData.face)
       }
     }
   }
