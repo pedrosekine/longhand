@@ -471,7 +471,10 @@ var actions = [
   { id: "pdfOcr", group: "pdf", places: ["pdf"], does: "A scan: read its words (OCR), into a copy that takes its place; the scan is not written", keys: ["R"] },
   { id: "pdfMark", group: "pdf", places: ["pdf"], does: "Highlight the words selected; on a mark clicked, make it a highlight", keys: ["F", "M"] },
   { id: "pdfQuestion", group: "pdf", places: ["pdf"], does: "Mark the words selected as a question; on a mark clicked, make it one", keys: ["Q"] },
-  { id: "pdfNote", group: "pdf", places: ["pdf"], does: "A note under the mark clicked, else the last one made", keys: ["N"] },
+  // `c` comments (2026-12-05, Pedro: "change 'n' of note for 'c' of
+  // comment, that gets no agent response, but is recorded nevertheless").
+  // The id stays pdfNote, so a key moved in keys.json still applies.
+  { id: "pdfNote", group: "pdf", places: ["pdf"], does: "Comment: on the words selected (kept as a highlight), else on the mark clicked or the last one made; kept in the reading note, never sent to the agent to answer", keys: ["C"] },
   { id: "pdfRemove", group: "pdf", places: ["pdf"], does: "Remove the mark clicked, and its note", keys: ["X", "Del", "Backspace"] },
   { id: "pdfUndo", group: "pdf", places: ["pdf"], does: "Bring back the mark just removed, with its note and name", keys: ["U", "Ctrl+Z"] },
   { id: "pdfAcronyms", group: "pdf", places: ["pdf"], does: "The paper's acronyms: each underlined on the pages, and a list to find one by its letters or words", keys: ["A"] },
@@ -482,7 +485,7 @@ var actions = [
   { id: "paperOpen", group: "paper", places: ["paper"], does: "To the paper's chat: on the first row, about the paper as a whole; on a mark, with it attached (or the ones kept)", keys: ["Enter"] },
   { id: "paperKeep", group: "paper", places: ["paper"], does: "Keep this mark, to attach several together (again: let go)", keys: ["Space"] },
   { id: "paperChat", group: "paper", places: ["paper"], does: "To the paper's chat, nothing attached", keys: ["Tab"] },
-  { id: "paperEdit", group: "paper", places: ["paper"], does: "To this mark in the PDF, to change its kind, write its note or remove it (a click on the row does the same)", keys: ["Right"] },
+  { id: "paperEdit", group: "paper", places: ["paper"], does: "To this mark in the PDF, to change its kind, comment on it or remove it (a click on the row does the same)", keys: ["Right"] },
   { id: "paperAll", group: "paper", places: ["paper"], does: "Every mark", keys: ["1"] },
   { id: "paperHighlights", group: "paper", places: ["paper"], does: "Only the highlights", keys: ["2"] },
   { id: "paperQuestions", group: "paper", places: ["paper"], does: "Only the questions, the waiting ones first", keys: ["3"] },
