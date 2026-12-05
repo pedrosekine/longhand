@@ -143,6 +143,8 @@ def main(argv: list[str]) -> int:
 
     apply_window_size()
 
+    state: dict = {}
+
     def invoke(fn: str, args: list[str]) -> tuple[bool, str]:
         if fn == "__quit":
             app.quit()
@@ -159,14 +161,29 @@ def main(argv: list[str]) -> int:
         # handlers, in the order Qt delivers to them, not a function called.
         if fn == "__wheel":
             from PySide6.QtCore import QPoint, QPointF, Qt as _Qt
-            from PySide6.QtGui import QWheelEvent
+            from PySide6.QtGui import QWheelEvent, QPointingDevice, QInputDevice
             x, y, pdx, pdy, adx, ady, ph = (int(float(a)) for a in args[:7])
             phase = [_Qt.NoScrollPhase, _Qt.ScrollBegin, _Qt.ScrollUpdate, _Qt.ScrollEnd][ph]
+            # With a phase, from a touchpad: a WheelHandler takes only the
+            # mouse's unless told, and Qt's default device is a mouse, so a
+            # "swipe" from it passed where a real touchpad was dropped.
+            dev = None
+            if ph:
+                dev = state.get("touchpad")
+                if dev is None:
+                    cap = QInputDevice.Capability
+                    dev = state["touchpad"] = QPointingDevice(
+                        "page test touchpad", 4242, QInputDevice.DeviceType.TouchPad, QPointingDevice.PointerType.Finger,
+                        cap.Position | cap.Scroll | cap.PixelScroll, 5, 0)
             for w in app.allWindows():
                 if w.title() == "Page scratch":
                     at = QPointF(x, y)
-                    ev = QWheelEvent(at, w.mapToGlobal(at), QPoint(pdx, pdy), QPoint(adx, ady),
-                                     _Qt.NoButton, _Qt.NoModifier, phase, False)
+                    if dev is not None:
+                        ev = QWheelEvent(at, w.mapToGlobal(at), QPoint(pdx, pdy), QPoint(adx, ady),
+                                         _Qt.NoButton, _Qt.NoModifier, phase, False, _Qt.MouseEventNotSynthesized, dev)
+                    else:
+                        ev = QWheelEvent(at, w.mapToGlobal(at), QPoint(pdx, pdy), QPoint(adx, ady),
+                                         _Qt.NoButton, _Qt.NoModifier, phase, False)
                     QGuiApplication.sendEvent(w, ev)
                     app.processEvents()
                     return True, ""

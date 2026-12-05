@@ -5701,9 +5701,10 @@ def checks() -> int:
         check(p.wait(lambda: "> Studies" in fs()["rows"]), f"…your notes' first level listed ({fs()['rows']})")
         if p.qt:
             # Sideways on the sidebar turns its space (2026-12-05): a mouse's
-            # side wheel (an MX Master's thumb wheel), which the sidebar's
-            # wheel handler never heard until then, and a touchpad's two
-            # fingers. Real wheel events, over the files' own list.
+            # side wheel (an MX Master's thumb wheel) and a touchpad's two
+            # fingers, neither of which the sidebar's wheel handler heard
+            # until then. Real wheel events, the swipe from a touchpad
+            # device (qt_host.py, __wheel), over the files' own list.
             sd = json.loads(p.call("sides"))
             wx, wy = int((sd["left"] + sd["leftEnd"]) / 2), 300
             for _ in range(4):
