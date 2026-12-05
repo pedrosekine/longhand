@@ -6,6 +6,10 @@ it opens after an update; a release's notes on GitHub are its section here.
 
 ## Unreleased
 
+- A mouse's side wheel (the thumb wheel on an MX Master) over the sidebar
+  switches between Time and Files, as a two-finger swipe on a touchpad
+  does.
+
 - `Esc` closes the sidebar in one press, wherever you are in it: inside a
   project, on a list, or on the calendar. `←` and Backspace go back inside
   it instead. It used to back out one level at a time, so it could take

@@ -74,8 +74,13 @@ BorderSurface {
   property real swipeTravel: 0
   property bool swiped: false
   Timer { id: swipeRest; interval: 280; onTriggered: { sidebar.swipeTravel = 0; sidebar.swiped = false } }
+  // Horizontal: a WheelHandler is Vertical unless told, and a vertical one
+  // never hears a wheel that turns only sideways, as a mouse's side wheel
+  // (an MX Master's thumb wheel) does; a touchpad's sideways swipe still
+  // came, its updates carrying a little of both (2026-12-05).
   WheelHandler {
     target: null
+    orientation: Qt.Horizontal
     onWheel: function (e) {
       var dx = e.pixelDelta.x !== 0 ? e.pixelDelta.x : e.angleDelta.x / 4
       var dy = e.pixelDelta.y !== 0 ? e.pixelDelta.y : e.angleDelta.y / 4

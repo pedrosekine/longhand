@@ -153,6 +153,24 @@ def main(argv: list[str]) -> int:
             apply_window_size()
             app.processEvents()
             return True, ""
+        # A real wheel event at (x, y) of the page's window, as a mouse's
+        # wheel (angle) or a touchpad's two fingers (pixels, with a phase:
+        # 0 none, 1 begin, 2 update, 3 end) send it: the page's own wheel
+        # handlers, in the order Qt delivers to them, not a function called.
+        if fn == "__wheel":
+            from PySide6.QtCore import QPoint, QPointF, Qt as _Qt
+            from PySide6.QtGui import QWheelEvent
+            x, y, pdx, pdy, adx, ady, ph = (int(float(a)) for a in args[:7])
+            phase = [_Qt.NoScrollPhase, _Qt.ScrollBegin, _Qt.ScrollUpdate, _Qt.ScrollEnd][ph]
+            for w in app.allWindows():
+                if w.title() == "Page scratch":
+                    at = QPointF(x, y)
+                    ev = QWheelEvent(at, w.mapToGlobal(at), QPoint(pdx, pdy), QPoint(adx, ady),
+                                     _Qt.NoButton, _Qt.NoModifier, phase, False)
+                    QGuiApplication.sendEvent(w, ev)
+                    app.processEvents()
+                    return True, ""
+            return False, "no page window"
         if fn not in methods:
             print(f"qt_host: no IPC method {fn!r}", file=sys.stderr, flush=True)
             return False, f"no IPC method {fn!r}"
