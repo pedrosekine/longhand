@@ -28,6 +28,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import time
 import unicodedata
 from pathlib import Path
@@ -195,26 +196,43 @@ def leaks(texts: list[str]) -> set[int]:
     or more lines; they are sent together, one gitleaks run."""
     if not texts:
         return set()
-    lines, owner = [], []
-    for i, t in enumerate(texts):
-        for l in t.split("\n"):
-            lines.append(l)
-            owner.append(i)
-    # The report on gitleaks' own stdout, which it names "-". It was asked
-    # for at "/dev/stdout", a file gitleaks has to open; where it cannot (a
-    # container, a service whose stdout is a socket) it found the secret,
-    # ended with 1 and wrote nothing, which read as "nothing found": the
-    # passage was sent whole (2026-11-24, the suite's first run on GitHub).
+    # The report goes to a file of its own, in a folder only this run can
+    # read, deleted at once. It was asked for at "/dev/stdout", a file
+    # gitleaks has to open; where it cannot (a container, a service whose
+    # stdout is a socket) it found the secret, ended with 1 and wrote
+    # nothing, which read as "nothing found": the passage was sent whole
+    # (2026-11-24, the suite's first run on GitHub). Then at "-", which
+    # gitleaks reads as its stdout only from 8.22; before that it wrote a
+    # file named "-" into whatever folder Longhand stood in (2026-12-05).
     # A run that ends badly and reports nothing has checked nothing.
+    #
+    # Each finding is given to the text that holds it, by the secret
+    # itself, not by its line: gitleaks counts a stdin line from 0 up to
+    # 8.26 and from 1 since 8.27, so a line number read the one way sent a
+    # token on the first line and withheld the passage before another
+    # (2026-12-05, gitleaks 8.24 and 8.26). Hence no --redact: the report
+    # holds the secret, in that private folder, for as long as this takes.
+    # A finding found in no text is not understood: share nothing.
     try:
-        r = subprocess.run(["gitleaks", "stdin", "--no-banner", "--redact", "--report-format", "json",
-                            "--report-path", "-"], input="\n".join(lines), capture_output=True, text=True, timeout=30)
-        if r.returncode != 0 and not r.stdout.strip():
+        with tempfile.TemporaryDirectory(prefix="longhand-leaks-") as d:
+            report = Path(d) / "report.json"
+            r = subprocess.run(["gitleaks", "stdin", "--no-banner", "--report-format", "json",
+                                "--report-path", str(report)],
+                               input="\n".join(texts), capture_output=True, text=True, timeout=30, cwd=d)
+            body = report.read_text(encoding="utf-8").strip() if report.exists() else ""
+        if r.returncode != 0 and not body:
             return set(range(len(texts)))           # unchecked: share nothing
-        found = json.loads(r.stdout or "[]")
+        found = json.loads(body or "[]")
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return set(range(len(texts)))               # cannot check: share nothing
-    return {owner[x["StartLine"] - 1] for x in found if 0 < x.get("StartLine", 0) <= len(owner)}
+    bad: set[int] = set()
+    for x in found:
+        said = [s for s in (x.get("Secret"), x.get("Match")) if isinstance(s, str) and s]
+        held = {i for i, t in enumerate(texts) if any(s in t for s in said)}
+        if not held:
+            return set(range(len(texts)))           # not understood: share nothing
+        bad |= held
+    return bad
 
 
 # ------------------------------------------------------------------ search
