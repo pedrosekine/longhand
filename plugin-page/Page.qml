@@ -20,6 +20,7 @@ import "Task.js" as Task
 import "Authorship.js" as Authorship
 import "Threads.js" as Threads
 import "Tags.js" as Tags
+import "Faces.js" as Faces
 import "Switch.js" as Switch
 import "Where.js" as Where
 import "Shortcuts.js" as Sc
@@ -537,13 +538,41 @@ Item {
     for (var i = 0; i < cuts.length; i++)
       Qt.createQmlObject("import QtQuick; FontLoader { source: \"" + Qt.resolvedUrl("fonts/AdwaitaSans-" + cuts[i] + ".ttf") + "\" }", root)
   }
+  // "System" (2026-12-05, Settings' font lists): the face the desktop draws
+  // in, followed as it changes, for whoever wants the page to match it. On
+  // Omarchy that is the one font `omarchy font set` chooses: it rewrites
+  // fontconfig's `monospace`, which the shell draws in, and restarts the
+  // shell (and the page with it). On a Mac, San Francisco, which no list of
+  // families names; Segoe UI Variable on Windows, which has no setting for
+  // it; another Linux desktop's own (Qt's application font, from GNOME's
+  // or KDE's settings). For code, the shell's monospace: SF Mono or Menlo,
+  // Cascadia Mono or Consolas, fontconfig's `monospace` on other desktops.
+  readonly property string systemFace: root.inShell ? Style.font.family
+    : root.onWindows ? (Qt.fontFamilies().indexOf("Segoe UI Variable Text") >= 0 ? "Segoe UI Variable Text" : "Segoe UI")
+    : Qt.application.font.family
+  readonly property string systemCodeFace: root.onLinuxDesktop ? "monospace" : Style.font.family
+  // What they draw in, by name, for the settings to say: an alias
+  // ("monospace") or a hidden face (".AppleSystemUIFont") is no name.
+  Text { id: systemProbe; visible: false; text: "a"; font.family: root.systemFace }
+  Text { id: systemCodeProbe; visible: false; text: "a"; font.family: root.systemCodeFace }
+  function faceName(face, probe) {
+    if (root.inShell && face === Style.font.family && Style.font.resolvedFamily && Style.font.resolvedFamily !== face) return Style.font.resolvedFamily
+    var drawn = String(probe.fontInfo.family || face)
+    return /^\./.test(drawn) || /^\./.test(face) ? "San Francisco" : drawn
+  }
+  readonly property string systemFaceName: root.faceName(root.systemFace, systemProbe)
+  readonly property string systemCodeFaceName: root.faceName(root.systemCodeFace, systemCodeProbe)
+  // A face as chosen: "system" is whatever the desktop's is now.
+  function chosenFace(face, system) { return face === Faces.SYSTEM ? system : face }
   // The face chosen in Settings (settings.json), then config.json's.
   readonly property var proseChoices: [String(root.settingsData.font || ""), svc.pageFont, "Adwaita Sans", "Inter", "Noto Sans", "Segoe UI Variable Text", "Segoe UI", "iA Writer Quattro S", Style.font.family]
   readonly property string fontFamily: {
     root.loadOwnFace()
     var have = Qt.fontFamilies()
-    for (var i = 0; i < root.proseChoices.length; i++)
+    for (var i = 0; i < root.proseChoices.length; i++) {
+      if (root.proseChoices[i] === Faces.SYSTEM) return root.systemFace
       if (root.proseChoices[i] !== "" && have.indexOf(root.proseChoices[i]) >= 0) return root.proseChoices[i]
+    }
     return Style.font.family
   }
   // The cut of the prose face. The iA Writer families ship with every style
@@ -558,9 +587,11 @@ Item {
   readonly property string codeFamily: {
     var have = Qt.fontFamilies()
     var chosen = String(root.settingsData.codeFont || "")
+    if (chosen === Faces.SYSTEM) return root.systemCodeFace
     if (chosen !== "" && have.indexOf(chosen) >= 0) return chosen
+    if (svc.pageCodeFont === Faces.SYSTEM) return root.systemCodeFace
     if (svc.pageCodeFont !== "" && have.indexOf(svc.pageCodeFont) >= 0) return svc.pageCodeFont
-    return Style.font.family
+    return root.systemCodeFace
   }
   // One size for the whole page, like a browser's zoom: text, spacing,
   // margins, the panel. The base is the shell's own type scale (which
@@ -6629,28 +6660,36 @@ Item {
   property int fontFocus: 0
   readonly property string chosenFont: String(root.settingsData.font || svc.pageFont || "")
   readonly property string chosenCodeFont: String(root.settingsData.codeFont || svc.pageCodeFont || "")
+  // One row a family, "System" first (Faces.js).
   readonly property var fontList: {
     if (root.fontPicking === "") return []
-    var mono = /mono|code|courier|consol|menlo|hack|iosevka|fixed|terminal|typewriter/i
     var all = Qt.fontFamilies().filter(function (f) {
       return f && f.charAt(0) !== "." && !/emoji|symbols?\b|icons?\b|awesome|dingbat|webdings|wingdings|math|braille/i.test(f)
     })
-    if (root.fontPicking === "codeFont")
-      all = all.filter(function (f) { return mono.test(f) }).concat(all.filter(function (f) { return !mono.test(f) }))
-    var words = root.fontQuery.toLowerCase().split(/\s+/).filter(function (w) { return w !== "" })
-    var out = words.length === 0 ? [""] : []
-    for (var i = 0; i < all.length && out.length < 400; i++) {
-      var low = all[i].toLowerCase()
-      if (words.every(function (w) { return low.indexOf(w) >= 0 })) out.push(all[i])
-    }
-    return out
+    var code = root.fontPicking === "codeFont"
+    return Faces.rows(all, {
+      query: root.fontQuery,
+      inUse: root.fontInUse(root.fontPicking),
+      // The code font's own is the system's monospace, unless config.json names one.
+      own: !code || svc.pageCodeFont !== "",
+      mono: code ? /mono|code|courier|consol|menlo|hack|iosevka|fixed|terminal|typewriter/i : null
+    })
   }
+  // The face in use as settings.json has it: "system", "" (the page's own),
+  // or a face. An unchosen code font is the system's, unless config.json
+  // names one.
+  function fontInUse(kind) {
+    var v = String((kind === "font" ? root.settingsData.font : root.settingsData.codeFont) || "")
+    return v === "" && kind === "codeFont" && svc.pageCodeFont === "" ? Faces.SYSTEM : v
+  }
+  // Settings' row: the face, or "System · <the face it is now>".
+  readonly property string fontShown: root.fontInUse("font") === Faces.SYSTEM ? "System · " + root.systemFaceName : root.fontFamily
+  readonly property string codeFontShown: root.fontInUse("codeFont") === Faces.SYSTEM ? "System · " + root.systemCodeFaceName : root.codeFamily
   function openFontPick(kind) {
     root.fontPicking = kind
     root.fontQuery = ""
     settingsSheet.fontFieldRef.text = ""
-    var now = kind === "font" ? String(root.settingsData.font || "") : String(root.settingsData.codeFont || "")
-    root.fontFocus = Math.max(0, root.fontList.indexOf(now))
+    root.fontFocus = Math.max(0, Faces.indexOf(root.fontList, root.fontInUse(kind)))
     root.used("font-pick", kind)
     Qt.callLater(settingsSheet.focusActive)
   }
@@ -6663,7 +6702,7 @@ Item {
     if (family === "") delete cur[kind]
     else cur[kind] = family
     root.saveSettings(cur)
-    root.used(kind, family === "" ? "default" : "chosen")
+    root.used(kind, family === "" ? "default" : family === Faces.SYSTEM ? "system" : "chosen")
     root.fontPicking = ""
     root.scheduleRepaint()
     Qt.callLater(settingsSheet.focusActive)
@@ -6678,7 +6717,7 @@ Item {
       return true
     }
     if (seq === "Enter") {
-      if (n > 0) root.setFont(root.fontPicking, root.fontList[Math.max(0, Math.min(n - 1, root.fontFocus))])
+      if (n > 0) root.setFont(root.fontPicking, root.fontList[Math.max(0, Math.min(n - 1, root.fontFocus))].face)
       return true
     }
     return false
