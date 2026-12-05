@@ -3742,6 +3742,7 @@ Item {
     if (root.replyKey("day", event)) return true
     if (root.anywhereKey(event)) return true
     if (Sc.hit(event, "marginBack") && root.stopAgent("day")) return true
+    // A paper's chat: its marks, then Esc there closes, two at most.
     if (root.paper.room && Sc.hit(event, "marginBack")) { root.paper.showList(); return true }
     if (Sc.hit(event, "marginBack")) { root.closeDay(); return true }
     if (Sc.hit(event, "chatSend")) { if (root.sendDay(dayPane.dayFieldRef.text)) { dayPane.dayFieldRef.text = ""; dayPane.toFoot() } return true }
@@ -4732,7 +4733,7 @@ Item {
     // one unseen.
     if (root.cardOpen) {
       var pressed = Sc.fromEvent(event)
-      var away = ["whatsNew", "pane1", "pane2", "dashGo", "pane3", "sidebar", "dayChat", "linkBack", "linkForward", "day",
+      var away = ["whatsNew", "pane1", "sideSpace", "pane2", "dashGo", "pane3", "roomSwap", "sidebar", "dayChat", "linkBack", "linkForward", "day",
                   "paneLeft", "paneRight", "paneFlip", "today", "switcher", "findAll", "projectKey"]
       for (var a = 0; a < away.length && pressed !== ""; a++) {
         if (Sc.keysOf(away[a]).indexOf(pressed) < 0) continue
@@ -4742,14 +4743,18 @@ Item {
         // Alt+Left with no sidebar open stops at the dashboard instead of
         // flashing "nothing to the left".
         if (away[a] === "pane2" || away[a] === "dashGo" || (away[a] === "paneLeft" && !root.leftShown)) return true
+        // The other chat, from a card: the day's (its chat was the card's).
+        if (away[a] === "roomSwap") { root.openDay(""); return true }
         break
       }
     }
     if (Sc.hit(event, "whatsNew")) { root.toggleWhatsNew(); return true }
     if (Sc.hit(event, "pane1")) { root.paneKey("left"); return true }
+    if (Sc.hit(event, "sideSpace")) { root.switchSpace(1); return true }
     if (Sc.hit(event, "pane2")) { root.paneKey("center"); return true }
     if (Sc.hit(event, "dashGo")) { root.showDash(); return true }
     if (Sc.hit(event, "pane3")) { root.paneKey("right"); return true }
+    if (Sc.hit(event, "roomSwap")) { root.roomSwap(); return true }
     if (Sc.hit(event, "sidebar")) { root.toggleSidebar(); return true }
     if (Sc.hit(event, "dayChat")) { root.openDay(""); return true }
     if (Sc.hit(event, "linkBack")) { root.goBack(-1); return true }
@@ -4965,21 +4970,29 @@ Item {
       if (root.settingsOpen) { root.leaveSettings(); if (root.sidebarOpen) { root.focusPane("left"); return } }
       if (!root.sidebarOpen) root.toggleSidebar()
       else if (root.here !== "left") root.focusPane("left")
-      else root.switchSpace(1)
+      else root.toggleSidebar()
       return
     }
     if (p === "right") {
       if (root.rightView === "") root.openRight()
       else if (root.here !== "right") root.focusPane("right")
-      // The paper's room and the day's chat, one key between them.
-      else if (root.rightView === "day") { if (root.paper.room) root.openRoom("", false); else root.openThisChat() }
-      else root.openDay("")
+      else root.closeRight()
       return
     }
     if (root.here !== "center") root.focusCenter()
     else if (root.keysOpen) root.toggleKeys()
     else if (root.settingsOpen) root.toggleSettings()
     else root.toggleDash()
+  }
+
+  // Ctrl+Alt+3: what the agent's pane shows, the other way (2026-12-05;
+  // Ctrl+3 pressed in it did this until then, and now closes it): the
+  // day's chat ↔ the paper's room, or the chat of what the middle has
+  // selected. Closed, it opens on that chat.
+  function roomSwap() {
+    if (root.rightView === "day") { if (root.paper.room) root.openRoom("", false); else root.openThisChat() }
+    else if (root.rightView === "") root.openThisChat()
+    else root.openDay("")
   }
 
   // Ctrl+Alt+2: the dashboard, wherever the keys are. It only shows: the
@@ -6227,6 +6240,10 @@ Item {
     if (Sc.hit(event, "close")) {
       if (editor.focusTag !== "") root.unfocus()
       else if (!root.alongside) root.dismiss()
+      // The window stays (it is tiled beside your work), so Esc there
+      // closes the sidebar left open by what was opened from it
+      // (2026-12-05): the keys came to the note and Esc did nothing.
+      else if (root.sidebarOpen) root.toggleSidebar()
       return true
     }
     if (Sc.hit(event, "focusSection")) { root.toggleFocus(); return true }
@@ -9191,7 +9208,7 @@ Item {
       { kind: "view", id: "settings", tag: "", title: "settings", sub: "calendars, autonomy, search, sound, the pointer", keywords: "settings preferences calendar autonomy sound pointer", hint: root.keyName("settings") },
       { kind: "view", id: "keys", tag: "", title: "keys", sub: "every key the page answers to, and moving one", keywords: "keys shortcuts bindings help", hint: root.keyName("keys") },
       { kind: "view", id: "export", tag: "", title: "export as a PDF", sub: "this section, or what is selected; on the dashboard, the deadline's", keywords: "export pdf print hand in", hint: root.keyName("exportPdf") },
-      { kind: "view", id: "files", tag: "", title: "files", sub: "your notes and papers, as folders in the sidebar", keywords: "files folders vault sidebar", hint: root.keyName("pane1") },
+      { kind: "view", id: "files", tag: "", title: "files", sub: "your notes and papers, as folders in the sidebar", keywords: "files folders vault sidebar", hint: root.keyName("sideSpace") },
       { kind: "view", id: "time", tag: "", title: "calendar and projects", sub: "the sidebar's time space", keywords: "calendar time sidebar projects", hint: root.keyName("pane1") },
       { kind: "view", id: "agent", tag: "", title: "the agent", sub: "the day's conversation (beside a note from Files, the note's)", keywords: "agent chat day conversation", hint: root.keyName("dayChat") || root.keyName("pane3") }
     ]
@@ -14620,7 +14637,7 @@ Item {
             anchors.left: parent.left
             anchors.verticalCenter: dateText.verticalCenter
             tip: root.tips([[root.sidebarOpen ? "Close the sidebar" : "The sidebar: calendar, projects, keys and settings", "sidebar"],
-                            ["Go there; in it, Time ↔ Files", "pane1"]])
+                            ["Go there; in it, close it", "pane1"], ["Time ↔ Files", "sideSpace"]])
             onClicked: root.sideDoorClicked()
           }
           PaneIcon {
@@ -14634,7 +14651,7 @@ Item {
             anchors.verticalCenter: dateText.verticalCenter
             // Both of the pane's keys, so the pair is remembered (2026-10-27).
             tip: root.tips([[root.rightView !== "" ? "Close the agent's pane" : "The agent's pane: the day's chat", "day"],
-                            ["Go there; in it, the day's chat ↔ this one", "pane3"]])
+                            ["Go there; in it, close it", "pane3"], ["The day's chat ↔ this one", "roomSwap"]])
             onClicked: { if (!svc.needsSetup) { root.used("agent-door"); root.toggleRight() } }
           }
           KeyBadge {
@@ -14689,7 +14706,7 @@ Item {
                 act: "sidebar"
                 shown: parent.containsMouse
                 text: root.tips([[root.sidebarOpen ? "Close the sidebar" : "The sidebar: calendar, projects, keys and settings", "sidebar"],
-                                 ["Go there; in it, Time ↔ Files", "pane1"]])
+                                 ["Go there; in it, close it", "pane1"], ["Time ↔ Files", "sideSpace"]])
               }
             }
           }

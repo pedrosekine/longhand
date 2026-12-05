@@ -17,6 +17,16 @@ it opens after an update; a release's notes on GitHub are its section here.
 - `Ctrl+E` in the theme list makes your own theme from the one picked: a
   copy of its colours in your themes folder, each colour said what it
   colours, opened to edit. On Omarchy the page shows each save at once.
+- `Esc` closes the sidebar in one press, wherever you are in it: inside a
+  project, on a list, or on the calendar. `←` and Backspace go back inside
+  it instead. It used to back out one level at a time, so it could take
+  three or four presses.
+- `Ctrl+1` pressed in the sidebar closes it, and `Ctrl+3` pressed in the
+  agent's pane closes that. `Ctrl+Alt+1` now switches the sidebar between
+  Time and Files, and `Ctrl+Alt+3` switches the agent's pane between the
+  day's chat and the one for what you're on.
+- `Esc` in a block's chat closes the agent's pane instead of going back to
+  the day's chat first.
 - Settings' font lists show one row per family: a Nerd Font's Mono,
   Propo and NF faces, a family's weights and widths, and Noto's scripts
   sit under one name, with a faint +N. A face's own word ("propo") still

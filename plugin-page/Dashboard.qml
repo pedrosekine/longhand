@@ -405,7 +405,7 @@ BorderSurface {
         x: page.dashOrder === "board" ? 0 : page.sp(10)
         anchors.verticalCenter: parent.verticalCenter
         tip: page.tips([[page.sidebarOpen ? "Close the sidebar" : "The sidebar: calendar, projects, keys and settings", "sidebar"],
-                        ["Go there; in it, Time ↔ Files", "pane1"]])
+                        ["Go there; in it, close it", "pane1"], ["Time ↔ Files", "sideSpace"]])
         onClicked: { dashKeys.forceActiveFocus(); page.sideDoorClicked() }
       }
       KeyBadge {
@@ -426,7 +426,7 @@ BorderSurface {
         x: dashTitle.width - width
         anchors.verticalCenter: parent.verticalCenter
         tip: page.tips([[page.rightView !== "" ? "Close the agent's pane" : "The agent's pane: the day's chat", "day"],
-                        ["Go there; in it, the day's chat ↔ this one", "pane3"]])
+                        ["Go there; in it, close it", "pane3"], ["The day's chat ↔ this one", "roomSwap"]])
         onClicked: { page.used("agent-door"); page.toggleRight() }
       }
       KeyBadge {

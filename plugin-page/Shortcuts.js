@@ -133,10 +133,17 @@ var actions = [
   { id: "switcher", group: "page", places: ["any"], does: "Quick switcher: projects, notes, papers and views (? searches all notes)", keys: ["Ctrl+O"] },
   { id: "findAll", group: "page", places: ["any"], does: "Search across all notes (opens the switcher with ?)", keys: ["Ctrl+Shift+O"] },
   { id: "projectKey", group: "page", places: ["any"], does: "The sidebar's first, second… project, from anywhere", keys: ["Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7", "Alt+8", "Alt+9"] },
-  { id: "pane1", group: "page", places: ["any"], does: "The sidebar: go there, opening it; in it, Time ↔ Files", keys: ["Ctrl+1"] },
+  // Pressed in its own pane, a pane's number closes it (2026-12-05, the
+  // student's: the key that opened it closes it, with no depth to count);
+  // what it shows is switched by its Ctrl+Alt, as Ctrl+Alt+2 is the
+  // middle's other view. Ctrl+1 switched Time ↔ Files in the sidebar, and
+  // Ctrl+3 the chats, until then.
+  { id: "pane1", group: "page", places: ["any"], does: "The sidebar: go there, opening it; in it, close it", keys: ["Ctrl+1"] },
+  { id: "sideSpace", group: "page", places: ["any"], does: "The sidebar's other space, Time ↔ Files (opening it)", keys: ["Ctrl+Alt+1"] },
   { id: "pane2", group: "page", places: ["any"], does: "The middle: go there; in it, the note ↔ the dashboard", keys: ["Ctrl+2"] },
   { id: "dashGo", group: "page", places: ["any"], does: "The dashboard, from anywhere (pressed on it, it stays)", keys: ["Ctrl+Alt+2"] },
-  { id: "pane3", group: "page", places: ["any"], does: "The agent's pane: go there, opening it; in it, the chat ↔ a paper's or a task's own (beside a note: the block under the cursor attached)", keys: ["Ctrl+3"] },
+  { id: "pane3", group: "page", places: ["any"], does: "The agent's pane: go there, opening it; in it, close it", keys: ["Ctrl+3"] },
+  { id: "roomSwap", group: "page", places: ["any"], does: "The agent's pane: the day's chat ↔ a paper's or a task's own (beside a note: the block under the cursor attached), opening it", keys: ["Ctrl+Alt+3"] },
   { id: "sidebar", group: "page", places: ["any"], does: "The sidebar: open or close", keys: ["Ctrl+\\"] },
   { id: "day", group: "page", places: ["any"], does: "The agent's pane: open (on the day's chat) or close", keys: ["Ctrl+|"] },
   { id: "paneLeft", group: "page", places: ["any"], does: "The open pane to the left", keys: ["Alt+Left"] },
@@ -394,7 +401,11 @@ var actions = [
   // The walk the other way round lands on the projects, the list used most
   // (plan.md item 19, 2026-11-17).
   { id: "calProjects", group: "calendar", places: ["calendar"], does: "Straight to the projects", keys: ["Shift+Tab"] },
-  { id: "calBack", group: "calendar", places: ["calendar"], does: "Close the sidebar (back where you were)", keys: ["Esc"] },
+  // Esc closes the sidebar from anywhere in Time (2026-12-05): going back
+  // inside it is ← and Backspace, so the sidebar's depth never adds an Esc.
+  // In the lists it went back one list at a time until then, and the
+  // sidebar opened again where it was left, so it took up to four.
+  { id: "calBack", group: "calendar", places: ["calendar", "lists"], does: "Close the sidebar (back where you were; letters being typed stop first)", keys: ["Esc"] },
 
   // One walk under the calendar (plan.md item 19, 2026-11-17): the arrows
   // go on from one list into the next; Tab only skips a list.
@@ -420,7 +431,7 @@ var actions = [
   { id: "listTag", group: "lists", places: ["lists"], does: "A project: put its #tag at the cursor", keys: ["Ctrl+Enter"] },
   { id: "listNext", group: "lists", places: ["lists"], does: "Skip to the next list (after the projects: the calendar)", keys: ["Tab"] },
   { id: "listPrev", group: "lists", places: ["lists"], does: "Skip to the list before (before the first: the calendar)", keys: ["Shift+Tab"] },
-  { id: "listBack", group: "lists", places: ["lists"], does: "Back out of the lists, to the calendar (inside a project: out of it; ← on an open fold closes it)", keys: ["Esc", "Left"] },
+  { id: "listBack", group: "lists", places: ["lists"], does: "Back out of the lists, to the calendar (inside a project: out of it; ← on an open fold closes it)", keys: ["Left", "Backspace"] },
   // Type to go (plan.md item 19): no field to open, the letters pick.
   // Since 2026-11-22 any letter starts it; `#` still does, as in the
   // switcher. Letters are no longer the lists' keys for it (above).
@@ -494,10 +505,11 @@ var actions = [
   // Words selected in an answer keep the keys where they were: the note,
   // the sidebar's lists, the PDF (Page.qml, chatSelectionKey).
   { id: "chatAnswer", group: "margin", places: ["chat", "pdf", "paper", "note", "lists"], does: "Reply to the words selected in the agent's answer (several, each attached)", keys: ["Ctrl+R"] },
-  // Esc backs out one level: a block's or a task's conversation to the
-  // day's, when that is open (the pane's home); else the pane closes and
-  // the keys go back where they were.
-  { id: "marginBack", group: "margin", places: ["margin", "chat"], does: "While the agent answers: stop it, your words back in the box; else back out: to the day's chat if it is open, else close the pane", keys: ["Esc"] }
+  // Esc lets go of what is passing (an answer coming, a card picked), then
+  // closes the pane and the keys go back where they were (2026-12-05: a
+  // block's chat went back to the day's first). A paper's chat goes to its
+  // marks, and Esc there closes: two at most.
+  { id: "marginBack", group: "margin", places: ["margin", "chat"], does: "While the agent answers: stop it, your words back in the box (on a card: back to the box); in a paper's chat, to its marks; else close the pane", keys: ["Esc"] }
 ]
 
 // The text field's own keys: shown, never moved, and never taken. `keys`

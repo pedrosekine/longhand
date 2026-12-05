@@ -143,6 +143,7 @@ BorderSurface {
       else if (Sc.hit(event, "listOpen")) page.openInProject()
       else if (Sc.hit(event, "listInto") && fold) { if (!fold.open) page.openInProject() }
       else if (event.key === Qt.Key_Left && fold && fold.open) page.openInProject()
+      else if (Sc.hit(event, "calBack")) page.toggleSidebar()
       else if (Sc.hit(event, "listBack")) page.leaveProject()
       else return false
       return true
@@ -150,6 +151,9 @@ BorderSurface {
     // Type to go (plan.md item 19): once `#` is pressed, the letters pick
     // a project, wherever the keys are under the calendar or in it.
     if (page.sideTyping && page.sideTypeKey(event)) return true
+    // Esc closes the sidebar from any of its lists, not one list at a time
+    // (2026-12-05): ← and Backspace go back inside it (listBack).
+    if (page.sideList !== "" && Sc.hit(event, "calBack")) { page.toggleSidebar(); return true }
     if (Sc.hit(event, "sideReach")) { page.sideReachStart(); return true }
     if (page.sideFindStart(event)) return true
     // Under the calendar the lists are one walk (plan.md item 19): the
@@ -902,7 +906,10 @@ BorderSurface {
     var k = function (id) { return page.keyName(id) }
     var all = [k("keysHere"), "every key"]
     if (page.sidebarSpace === "files") return [[k("filesOpen"), "open"], [k("filesFilter"), "filter by name"], all]
-    if (page.projectOpen) return [[k("listOpen"), "open"], [k("listPage"), "its page"], [k("listWeek"), "its week"], all]
+    // Inside a project, the way back and the way out (2026-12-05): ← is
+    // back to the projects, Esc closes the sidebar from here. Its page and
+    // week keys are on their own rows.
+    if (page.projectOpen) return [[k("listOpen"), "open"], [k("listBack"), "back"], [k("calBack"), "closes"], all]
     if (page.sideTyping) {
       var on = page.projects[page.projFocus]
       var hit = on && page.sideMatchTags.indexOf(on.tag) >= 0
@@ -1032,7 +1039,7 @@ BorderSurface {
               cursorShape: Qt.PointingHandCursor
               onClicked: page.setSpace(modelData.space, 0)
               // The key goes to the space not shown; the one shown just says what it is.
-              Tip { host: page; act: parent.parent.here ? "" : "pane1"; shown: parent.containsMouse; text: parent.parent.here ? modelData.tip : page.tip(modelData.tip, "pane1") }
+              Tip { host: page; act: parent.parent.here ? "" : "sideSpace"; shown: parent.containsMouse; text: parent.parent.here ? modelData.tip : page.tip(modelData.tip, "sideSpace") }
             }
           }
         }

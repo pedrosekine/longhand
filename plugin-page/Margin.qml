@@ -135,7 +135,7 @@ BorderSurface {
     anchors.rightMargin: paneSplit.visible ? page.sp(10) : margin.contentRightInset
     textFormat: Text.PlainText
     elide: Text.ElideRight
-    text: page.aboutChip ? "ABOUT THIS " + String(page.aboutChip.kind).toUpperCase() + "  ·  " + page.keyName("pane3") + " the whole chat" : ""
+    text: page.aboutChip ? "ABOUT THIS " + String(page.aboutChip.kind).toUpperCase() + "  ·  " + page.keyName("roomSwap") + " the whole chat" : ""
     color: aboutArea.containsMouse && page.handOn ? page.accent : page.dim
     font.family: page.fontFamily
     font.styleName: page.fontStyle
@@ -147,7 +147,7 @@ BorderSurface {
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       onClicked: { page.focusPane("right"); page.paneKey("right") }
-      Tip { host: margin.page; shown: parent.containsMouse; act: "pane3"; text: page.tip("The whole chat", "pane3") }
+      Tip { host: margin.page; shown: parent.containsMouse; act: "roomSwap"; text: page.tip("The whole chat", "roomSwap") }
     }
   }
   PaneSplit {
@@ -182,7 +182,10 @@ BorderSurface {
       if (margin.paneKeys(event)) { event.accepted = true; return }
       if (margin.talk) { if (page.talkKey(event)) event.accepted = true; return }
       if (Sc.hit(event, "marginBack") && page.stopAgent(margin.talk ? "talk" : "margin")) {}
-      else if (Sc.hit(event, "marginBack")) page.backToNote()
+      // On a card: back to the box; else the pane closes (2026-12-05: it went
+      // back to the day's chat first, so closing took two Esc or more).
+      else if (Sc.hit(event, "marginBack") && page.marginFocus >= 0 && page.marginFocus < page.currentProposals.length) page.moveMarginFocus(page.currentProposals.length)
+      else if (Sc.hit(event, "marginBack")) page.closeRight()
       else if (Sc.hit(event, "marginUp")) page.moveMarginFocus(-1)
       else if (Sc.hit(event, "marginDown")) page.moveMarginFocus(1)
       else if (Sc.hit(event, "marginAccept")) page.acceptProposal(page.marginFocus)
@@ -1020,7 +1023,7 @@ BorderSurface {
         }
         if (Sc.hit(event, "chatSend")) { page.sendChat(); if (text === "") margin.toFoot() }
         else if (Sc.hit(event, "marginBack") && page.stopAgent("margin")) {}
-        else if (Sc.hit(event, "marginBack")) page.backToNote()
+        else if (Sc.hit(event, "marginBack")) page.closeRight()
         else if (Sc.hit(event, "undo") && text === "" && page.undoLastCard()) {}
         else if (Sc.hit(event, "marginUp") && text === "" && page.marginLiveCards.length > 0) page.moveMarginFocus(-1)
         else return
