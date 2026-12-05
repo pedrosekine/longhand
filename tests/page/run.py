@@ -5952,7 +5952,7 @@ def checks() -> int:
         check(p.wait(lambda: not pd()["finding"]), "Esc closes the find bar, the PDF stays")
         # Marks (plan.md, item 15): words selected, `m` keeps them in the
         # paper's reading note and draws them; clicked, `q` makes it a
-        # question; `n` writes a note under it; `x` removes it.
+        # question; `c` writes a comment under it; `x` removes it.
         mk = lambda: json.loads(p.call("pdfMarks"))
         check(p.wait(lambda: mk()["dressed"] >= 1 and mk()["markable"] and mk()["read"]["marks"] == []),
               f"a PDF never marked has no marks, and its pages can take them ({mk()})")
@@ -6000,8 +6000,8 @@ def checks() -> int:
         p.call("pdfKey", 0x51, 0)                           # q
         check(p.wait(lambda: mk()["read"]["marks"][0]["kind"] == "q" and "> [!question]" in reading.read_text()),
               f"clicked, q makes it a question ({mk()})")
-        p.call("pdfKey", 0x4E, 0)                           # n
-        check(p.wait(lambda: mk()["noting"]), "n opens a line for a note under it")
+        p.call("pdfKey", 0x43, 0)                           # c (2026-12-05: a comment, `n` before)
+        check(p.wait(lambda: mk()["noting"]), "c opens a line for a comment under it")
         p.call("pdfWriteNote", "the method, in one line")
         check(p.wait(lambda: mk()["read"]["marks"][0]["note"] == "the method, in one line" and not mk()["noting"]
                      and "the method, in one line" in reading.read_text()),
@@ -6026,6 +6026,22 @@ def checks() -> int:
               f"u brings the mark removed back, with its name and note ({mk()})")
         p.call("pdfPick", m1["id"])
         p.call("pdfKey", 0x58, 0)                           # x, again
+        p.wait(lambda: mk()["read"]["marks"] == [])
+        # c on words selected (2026-12-05, Pedro: a comment "gets no agent
+        # response, but is recorded nevertheless"): one press keeps them as
+        # a highlight and opens its comment; Enter writes it, nothing asked.
+        p.call("pdfDrag", "0", "73", "69", "200", "69")
+        p.wait(lambda: mk()["selected"] != "")
+        p.call("pdfKey", 0x43, 0)                           # c
+        check(p.wait(lambda: len(mk()["read"]["marks"]) == 1 and mk()["read"]["marks"][0]["kind"] == "h" and mk()["noting"]),
+              f"c on words selected keeps them as a highlight and opens its comment ({mk()})")
+        p.call("pdfWriteNote", "a comment, for me only")
+        check(p.wait(lambda: mk()["read"]["marks"][0]["note"] == "a comment, for me only" and not mk()["noting"]
+                     and "a comment, for me only" in reading.read_text()),
+              f"…Enter writes it under the quote ({mk()})")
+        check(json.loads(p.call("dayTurns")) == [], "…and nothing is sent to the agent")
+        p.call("pdfPick", mk()["read"]["marks"][0]["id"])
+        p.call("pdfKey", 0x58, 0)                           # x
         p.wait(lambda: mk()["read"]["marks"] == [])
         # The paper's room (plan.md item 15, step 2): beside the PDF, one
         # chat for the paper and its marks as a list. A question marked opens
