@@ -5512,6 +5512,9 @@ def checks() -> int:
         walked = [(p.call("sideKey", k, 0), p.call("calAt")) for k, _ in steps]
         check(walked == [("true", d) for _, d in steps], f"→ ← ↓ ↑ and PgDn walk the calendar ({walked})")
         p.call("calDay", 2030, 3, 13)
+        # The deadline added above reaches the sidebar when the page reads the
+        # store again: on macOS's runner that came after the Tab (2026-12-05).
+        check(p.wait(lambda: int(p.call("focusDueCount")) == 1, 8), f"…the day's deadline is listed ({p.call('focusDueCount')})")
         check(p.call("sideKey", KEY_TAB, 0) == "true" and side() == {"due": 0, "proj": -1} and panes()["here"] == "left",
               f"Tab on a day with a deadline: into its list ({side()})")
         check(p.call("sideKey", KEY_LEFT, 0) == "true" and side() == {"due": -1, "proj": -1} and panes()["panes"] == ["left", "center"],

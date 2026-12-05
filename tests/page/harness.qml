@@ -780,6 +780,7 @@ ShellRoot {
       return sb.keyPressed({ key: key, text: "", modifiers: mods })
     }
     function sideFocus(): string { return JSON.stringify({ due: page.dueFocus, proj: page.projFocus }) }
+    function focusDueCount(): int { return page.focusDue.length }
     // Reaching a project (plan.md item 19): letters typed into the sidebar
     // as keys give them (after `#`), where the walk stands, the project
     // open, the switcher.
