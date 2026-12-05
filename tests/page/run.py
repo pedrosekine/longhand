@@ -472,7 +472,10 @@ esac
             "read": (ROOT / "cli" / "longhand-read").as_posix(), "weekStart": "monday",
             # This checkout's `longhand`, not the one an install linked
             # (tools/updates.py: the version the page says is this one's).
-            "longhand": (ROOT / ("windows/longhand_host.py" if self.qt else "cli/longhand")).as_posix(),
+            # On Linux the host runs it as written, and longhand_host.py is
+            # no program there (no #!, no x bit): cli/longhand, as on Omarchy.
+            "longhand": (ROOT / ("windows/longhand_host.py" if self.qt and (os.name == "nt" or sys.platform == "darwin")
+                                 else "cli/longhand")).as_posix(),
             "inbox": (self.tmp / "Downloads").as_posix(),
             "export": {"author": "A. Student", "dir": (self.tmp / "Downloads").as_posix()}}))
         (self.tmp / "Downloads").mkdir()
@@ -629,10 +632,13 @@ esac
         if self.qt:
             try:
                 req = json.dumps({"fn": fn, "args": [str(a) for a in args]}) + "\n"
-                self._sock.sendall(req.encode("utf-8"))
-                line = self._sock_f.readline()
+                try:
+                    self._sock.sendall(req.encode("utf-8"))
+                    line = self._sock_f.readline()
+                except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+                    line = ""            # Windows: the host gone resets the socket
                 if not line:
-                    raise PageFrozen(f"qt_host closed IPC during {fn}")
+                    raise PageFrozen(f"qt_host closed IPC during {fn}{self.host_end()}")
                 resp = json.loads(line)
                 if not resp.get("ok"):
                     return ""
@@ -656,6 +662,25 @@ esac
                              + (f": the screen is off ({', '.join(off)}), so it gets no frames" if off else "")) from None
         out = r.stdout
         return out[:-1] if out.endswith("\n") else out   # only IPC's own newline: a note may start with one
+
+    def host_end(self) -> str:
+        """How the qt host ended, and the last of what it said (PAGE_LOG),
+        for the job's own log: a host that dies on one runner only is read
+        there, not guessed at (2026-12-05: it died opening the dashboard on
+        macOS and Windows CI, now and then)."""
+        try:
+            code = self.proc.wait(5)
+        except subprocess.TimeoutExpired:
+            code = None
+        said = ""
+        if self._log:
+            try:
+                self._log.flush()
+                lines = pathlib.Path(self._log.name).read_text(encoding="utf-8", errors="replace").splitlines()
+                said = "\n".join("    " + l for l in lines[-40:])
+            except OSError:
+                pass
+        return f" (exit {code})" + (f"; the host's last words:\n{said}\n" if said else "")
 
     def settled(self, read, still=0.4):
         """True when `read()` gives the same answer, not empty, over `still`
@@ -6044,8 +6069,21 @@ def checks() -> int:
         check(p.call("dayTurns") == turns_before and p.call("agentBusy", "day") == "false",
               "…and nothing is sent to the agent")
         check(mk()["picked"] == mk()["read"]["marks"][0]["id"], f"…the mark stays picked ({mk()['picked']!r})")
+        # A mark gone from under the pointer is hovered no more (2026-12-05:
+        # its box, made again when the marks changed, never said it was
+        # left, and the mark stayed "hovered", beating the one really under
+        # the pointer; macOS and Windows CI, now and then).
+        hovered = lambda: json.loads(p.call("pdfAcronyms"))["mark"]
+        cid = mk()["read"]["marks"][0]["id"]
+        cr = mk()["read"]["marks"][0]["boxes"][0]["rects"][0]
+        p.call("setPointer", "off")
+        p.call("pdfHover", "0", str(cr[0] + cr[2] / 2), str(cr[1] + cr[3] / 2))
+        p.wait(lambda: hovered() == cid, 2)
         p.call("pdfKey", 0x58, 0)                           # x
         p.wait(lambda: mk()["read"]["marks"] == [])
+        p.call("pdfHover", "0", "300", "600")
+        check(p.wait(lambda: hovered() == "", 2), f"a mark removed under the pointer is hovered no more ({hovered()!r})")
+        p.call("setPointer", "every")
         # The paper's room (plan.md item 15, step 2): beside the PDF, one
         # chat for the paper and its marks as a list. A question marked opens
         # the chat with it attached, nothing sent until Enter; Esc turns the

@@ -1396,6 +1396,14 @@ Item {
             cursorShape: Qt.PointingHandCursor
             onHoveredChanged: hovered ? pane.markHover(box.modelData.id, box, pane.markArea(box.modelData.id)) : pane.markLeave(box)
           }
+          // Every box is made again when a mark comes or goes (the model is
+          // the page's rectangles, read again), and one gone while hovered
+          // never says it was left: its mark stayed "hovered" wherever the
+          // pointer went, and being small it beat the mark really under the
+          // pointer (2026-12-05: a question hovered showed the highlight made
+          // just before it, the pointer still on it when the question came;
+          // macOS and Windows CI, now and then).
+          Component.onDestruction: if (pane) pane.markLeave(box)
           TapHandler {
             acceptedDevices: PointerDevice.AllDevices
             onTapped: function (point) {
