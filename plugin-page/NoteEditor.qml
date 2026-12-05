@@ -150,6 +150,20 @@ Item {
   // prompt under.
   property int focusedRow: -1
   readonly property bool hasFocus: focusedRow >= 0
+
+  // The blank lines touching the cursor's line, as { a, b } rows (b < a:
+  // none): each is marked with a faint dot while the cursor is there
+  // (2026-12-05), so how many empty lines lie above and below it can be
+  // counted before Backspace or Delete. Away from the cursor they are
+  // only space, as a page's are.
+  readonly property var blankRun: {
+    var i = ed.focusedRow, rs = ed.rows
+    if (i < 0 || i >= rs.length || ed.spanning) return { a: 0, b: -1 }
+    var a = i, b = i
+    while (a > 0 && rs[a - 1].blank) a--
+    while (b + 1 < rs.length && rs[b + 1].blank) b++
+    return { a: a, b: b }
+  }
   property rect cursorRect: Qt.rect(0, 0, 0, 0)
 
   // Room under a line for something the page shows there (Ctrl+D's "when?",
@@ -932,7 +946,7 @@ Item {
 
   // ------------------------------------------------------------ rows
 
-  readonly property var roles: ["kind", "body", "level", "checked", "cancelled", "ordinal", "headingLevel", "callout", "priv", "blank", "lead", "space", "deadline", "dueLabel", "dueAt", "doDay", "raw", "cueAt", "cueEnd", "cueLabel", "cueBad", "tableRow", "tableStart", "tableLen", "quoteDepth", "outerLevel", "paperEnd", "paperAbove", "paperBelow", "extraBlank"]
+  readonly property var roles: ["kind", "body", "level", "checked", "cancelled", "ordinal", "headingLevel", "callout", "priv", "blank", "lead", "space", "deadline", "dueLabel", "dueAt", "doDay", "raw", "cueAt", "cueEnd", "cueLabel", "cueBad", "tableRow", "tableStart", "tableLen", "quoteDepth", "outerLevel", "paperEnd", "paperAbove", "paperBelow"]
 
   function roleValues(r) {
     var o = {}
@@ -2462,7 +2476,6 @@ Item {
         required property bool paperEnd
         required property bool paperAbove
         required property bool paperBelow
-        required property bool extraBlank
 
         property alias field: field
         property alias box: box
@@ -2500,28 +2513,42 @@ Item {
         // after a private block used to blink half on the paper. Its top is
         // the `> [!private]` line, a sliver when empty and the margin over
         // its words when written on; its bottom, room under the last line.
-        // A blank line touching the paper keeps that much clear when the
-        // cursor opens it.
+        // A blank line touching the paper keeps that much clear.
         readonly property int paperPad: Math.round(ed.textSize * 0.4)
         readonly property int padTop: kind === "calloutHead" && priv && !sunkHead ? paperPad : 0
-        readonly property int padBottom: paperEnd || (blank && opened && paperBelow) ? paperPad : 0
-        readonly property int baseGap: blank ? (opened && paperAbove ? paperPad : 0) : Math.round(space * ed.textSize) + padTop
+        readonly property int padBottom: paperEnd || (blank && paperBelow) ? paperPad : 0
+        readonly property int baseGap: blank ? (paperAbove ? paperPad : 0) : Math.round(space * ed.textSize) + padTop
         readonly property int gapTop: foldTop + baseGap
         readonly property real indentX: outerLevel * ed.markerWidth + (quoteRow ? 0 : quoteSpace) + (level - outerLevel) * ed.markerWidth
         readonly property real labelWidth: kind === "calloutHead" && !priv ? label.implicitWidth + Math.round(ed.textSize * 0.4) : 0
         readonly property real fieldX: indentX + (listy ? ed.markerWidth : (quoteRow ? quoteSpace : 0)) + labelWidth
         readonly property real firstLine: fm.height
 
+        // A blank line beside the cursor: a faint dot where its words would
+        // start (ed.blankRun). Not on the cursor's own line, where the
+        // cursor already says it.
+        Rectangle {
+          objectName: "blankDot"
+          readonly property int size: Math.max(3, Math.round(ed.textSize * 0.2))
+          visible: row.blank && !row.folded && row.index !== ed.focusedRow
+                   && row.index >= ed.blankRun.a && row.index <= ed.blankRun.b
+          x: row.fieldX + 1
+          y: row.gapTop + Math.round((field.height - size) / 2)
+          width: size; height: size; radius: size / 2
+          color: ed.dim
+          opacity: 0.6
+        }
+
         width: column.width
         readonly property real room: index === ed.roomRow ? ed.roomHeight : 0
-        // A blank line opens to a line's height when the cursor is on it —
-        // but not under a selection or a press: a drag passing over it
-        // would move every line below by that much and back (2026-10-19).
+        // A blank line is a line's height always (2026-12-05), so nothing
+        // moves as the cursor comes onto it or leaves it. Its cursor still
+        // hides under a selection or a press (2026-10-19).
         readonly property bool opened: !blank || field.activeFocus && !ed.spanning && !pointer.pressed
         height: folded ? 0 : foldTop + foldBottom + room + padBottom
                  + (sunkHead ? baseGap + paperPad : (tableDrawn ? (tableRow === 1 ? Math.round(ed.textSize * 0.5) : baseGap + cellRow.height + Math.round(ed.textSize * 0.5))
                  : img ? baseGap + (reveal ? field.height + imgGap : 0) + picture.height
-                 : opened || extraBlank ? baseGap + field.height : Math.round(space * ed.textSize)))
+                 : baseGap + field.height))
         Binding { when: row.index === ed.roomRow; target: ed; property: "roomTop"; value: row.y + row.height - row.room - row.foldBottom }
 
         // The folds' marks: how many written lines of the day are folded

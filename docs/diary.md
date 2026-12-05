@@ -1736,3 +1736,16 @@ only the window and the panels around it differ.
   (`sittingStarts`, `chatAboutBlock`, `chatAboutNote`, `todayAgent`),
   `DayPane.qml`, `DayRule.qml`, `SearchSheet.qml`, `longhand-agent`
   (`one_chat_turn`, `horizon_attach`).
+- **2026-12-05: an empty line is a line.** Enter pressed again and again
+  still moved the cursor unevenly — a line, then a third of one, then a
+  line — because the first blank line was a paragraph's space that opened
+  to a line only under the cursor; and blank lines were taken off a
+  heading's space, so one or two above a heading showed nothing. The
+  student could not tell how many empty lines were under the cursor, nor
+  how many Backspaces would clear them. Now every blank line is one line's
+  height, wherever it is and whether the cursor is on it or not; the
+  rhythm between lines of text is the same with or without them, so each
+  one moves what follows by exactly a line. The arrows stop on them, and
+  the blank lines touching the cursor's line carry a faint dot each, so
+  they can be counted. `Rows.js` (`derive`, `spaceAbove`, `nextTextRow`),
+  `NoteEditor.qml` (`blankRun`, the row's height); `tests/tst_editor.qml`.
