@@ -45,11 +45,12 @@ the note or the dashboard. There are two:
 | **Time** (the default) | the calendar, the day's deadlines, the projects, as today |
 | **Files** | the notes as folders and files: yours, then the agent's |
 
-- **Switching:** `Ctrl+1` pressed in the sidebar (since 2026-10-27; it was
-  `Ctrl+Shift+[` and `Ctrl+Shift+]` before), a two-finger swipe or
-  Ctrl+scroll on the sidebar, or a click on the two marks at the sidebar's
-  foot that show which space is open. From outside the sidebar `Ctrl+1` goes
-  there, and Esc still backs out one level ([navigation.md](navigation.md)).
+- **Switching:** `Ctrl+Alt+1`, from anywhere (since 2026-12-05; `Ctrl+1`
+  pressed in the sidebar from 2026-10-27, and `Ctrl+Shift+[` and
+  `Ctrl+Shift+]` before), a two-finger swipe on the sidebar, or a click on
+  the two marks at the sidebar's foot that show which space is open.
+  `Ctrl+1` goes there and, pressed in it, closes it; Esc closes it too
+  ([navigation.md](navigation.md)).
 - **Each space has its own tint**, so the space is known without reading.
 - **A fresh open lands on Time.** The page still opens blank on today.
 - **Essentials:** what stays at the sidebar's foot in every space. That is
@@ -91,7 +92,7 @@ the note or the dashboard. There are two:
 **Spaces.**
 - `page.sidebarSpace` holds the space, and a fresh open sets it back to
   `time`.
-- `Ctrl+1` in the sidebar calls `switchSpace` (the shifted brackets did, until 2026-10-27). A
+- `Ctrl+Alt+1` calls `switchSpace` (`Ctrl+1` in the sidebar did until 2026-12-05, the shifted brackets until 2026-10-27). A
   sideways swipe past a threshold does the same, once per gesture (a
   `WheelHandler` on the sidebar; `TouchScroll` passes sideways scrolls on).
   Ctrl and the wheel did it too until 2026-11-25; that is the page's zoom
@@ -550,7 +551,8 @@ block, `table` rows.
 
 - **The paper's room** (2026-11-15, plan.md item 15, step 2). With a PDF
   of the vault open, the agent's pane is the paper's: `Ctrl+3`, `Alt+→`
-  from the PDF, the seal; `Ctrl+3` in it goes to the day's chat and back.
+  from the PDF, the seal; `Ctrl+Alt+3` goes to the day's chat and back
+  (`Ctrl+3` in it did until 2026-12-05; now it closes the pane).
   One conversation per paper, never one per mark, kept as a note's
   (`agents/longhand/notes/<md5 of its path>.json`, `longhand-agent note
   --file X.pdf [--marks hN,…]`). The pane turns between the paper's

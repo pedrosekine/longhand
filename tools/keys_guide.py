@@ -109,7 +109,10 @@ def render(d, mine=False, platform=None):
         "The keys that work **everywhere** (in a box you are typing in too) are the ones about the page "
         "itself and where you are in it: the zoom, these lists, the three panes and the page's shape. "
         f"The panes are the digits, left to right: `{cmd}+1` the sidebar, `{cmd}+2` the middle, "
-        f"`{cmd}+3` the agent's pane; `{cmd}+\\` and `{cmd}+|` open and close the side ones. "
+        f"`{cmd}+3` the agent's pane. A side pane's digit opens it and, pressed in it, closes it; "
+        f"with Alt (`{cmd}+Alt+1`, `{cmd}+Alt+3`) it switches what the pane shows. "
+        f"`{cmd}+\\` and `{cmd}+|` open and close the side ones from anywhere. "
+        "In the sidebar Esc closes it, ← and Backspace go back inside it. "
         "How focus moves between them is in "
         "[navigation.md](navigation.md).",
     ]

@@ -4959,11 +4959,18 @@ def checks() -> int:
             p.call("closePanes")
         check(p.call("pageKey", KEY_1, CTRL) == "true" and panes()["panes"] == ["left", "center"] and panes()["here"] == "left",
               f"Ctrl+1 opens the sidebar on a wide window ({panes()})")
+        # Ctrl+1 in the sidebar closes it, and Ctrl+Alt+1 is its other space
+        # (2026-12-05: Ctrl+1 switched the spaces until then).
+        CTRL_ALT = CTRL | 0x08000000
         space = json.loads(p.call("files"))["space"]
-        check(p.call("sideKey", KEY_1, CTRL) == "true" and json.loads(p.call("files"))["space"] != space and panes()["panes"] == ["left", "center"],
-              f"…Ctrl+1 in it: the other space, nothing closed ({p.call('files')[:60]})")
-        p.call("sideKey", KEY_1, CTRL)
+        check(p.call("sideKey", KEY_1, CTRL_ALT) == "true" and json.loads(p.call("files"))["space"] != space and panes()["panes"] == ["left", "center"],
+              f"…Ctrl+Alt+1 in it: the other space, nothing closed ({p.call('files')[:60]})")
+        p.call("sideKey", KEY_1, CTRL_ALT)
         check(json.loads(p.call("files"))["space"] == space, "…and again, back")
+        check(p.call("sideKey", KEY_1, CTRL) == "true" and panes()["panes"] == ["center"] and panes()["here"] == "center",
+              f"…Ctrl+1 in it closes it, the keys back in the middle ({panes()})")
+        check(p.call("pageKey", KEY_1, CTRL) == "true" and panes()["panes"] == ["left", "center"] and panes()["here"] == "left",
+              f"…and Ctrl+1 opens it again ({panes()})")
         check(p.call("pageKey", KEY_3, CTRL) == "true" and panes()["panes"] == ["left", "center", "right"] and panes()["right"] == "day"
               and panes()["here"] == "right", f"Ctrl+3 opens the agent's pane, on the day, the keys in it ({panes()})")
         def against():
@@ -5307,11 +5314,11 @@ def checks() -> int:
         p.call("dashFocus", next(n for n, r in enumerate(json.loads(p.call("dashRows"))) if r.get("text") == "write the intro"))
         check(p.call("dashKey", KEY_3, CTRL) == "true" and panes()["here"] == "right" and panes()["right"] == "day",
               f"Ctrl+3 from the dashboard: the keys to the day beside it ({panes()})")
-        check(p.call("dayKey", KEY_3, CTRL) == "true" and p.wait(lambda: panes()["right"] == "talk", 2),
-              f"…Ctrl+3 in it: the selected task's chat ({panes()})")
+        check(p.call("dayKey", KEY_3, CTRL | 0x08000000) == "true" and p.wait(lambda: panes()["right"] == "talk", 2),
+              f"…Ctrl+Alt+3 in it: the selected task's chat ({panes()})")
         # (The margin asks the page's global keys first, as every place does;
         # the harness's talkKey is only the margin's own.)
-        check(p.call("pageKey", KEY_3, CTRL) == "true" and p.wait(lambda: panes()["right"] == "day", 2),
+        check(p.call("pageKey", KEY_3, CTRL | 0x08000000) == "true" and p.wait(lambda: panes()["right"] == "day", 2),
               f"…and again: the day's ({panes()})")
         p.call("pageKey", KEY_2, CTRL)
         check(p.wait(lambda: panes()["here"] == "center" and panes()["center"] == "dash", 2),
@@ -5410,7 +5417,7 @@ def checks() -> int:
         # (The sidebar comes back to the row it was left on, plan.md item
         # 19: out to the calendar first.)
         if side() != {"due": -1, "proj": -1}:
-            p.call("sideKey", KEY_ESC, 0)
+            p.call("sideKey", KEY_LEFT, 0)
         p.call("calDay", 2030, 3, 12)
         steps = [(KEY_RIGHT, "2030-03-13"), (KEY_LEFT, "2030-03-12"), (KEY_DOWN, "2030-03-19"), (KEY_UP, "2030-03-12"), (KEY_PGDN, "2030-04-12")]
         walked = [(p.call("sideKey", k, 0), p.call("calAt")) for k, _ in steps]
@@ -5418,17 +5425,25 @@ def checks() -> int:
         p.call("calDay", 2030, 3, 13)
         check(p.call("sideKey", KEY_TAB, 0) == "true" and side() == {"due": 0, "proj": -1} and panes()["here"] == "left",
               f"Tab on a day with a deadline: into its list ({side()})")
-        check(p.call("sideKey", KEY_ESC, 0) == "true" and side() == {"due": -1, "proj": -1} and panes()["panes"] == ["left", "center"],
-              f"…Esc backs out to the calendar, the sidebar open ({side()}, {panes()})")
+        check(p.call("sideKey", KEY_LEFT, 0) == "true" and side() == {"due": -1, "proj": -1} and panes()["panes"] == ["left", "center"],
+              f"…← backs out to the calendar, the sidebar open ({side()}, {panes()})")
         p.call("sideKey", KEY_TAB, 0)
         check(p.call("sideKey", KEY_TAB, 0) == "true" and side() == {"due": -1, "proj": 0}, f"Tab, Tab: on to the projects ({side()})")
-        check(p.call("sideKey", KEY_ESC, 0) == "true" and side() == {"due": -1, "proj": -1} and panes()["panes"] == ["left", "center"],
-              f"…Esc backs out to the calendar too ({side()}, {panes()})")
+        check(p.call("sideKey", 0x01000003, 0) == "true" and side() == {"due": -1, "proj": -1} and panes()["panes"] == ["left", "center"],
+              f"…Backspace backs out to the calendar too ({side()}, {panes()})")
+        # Esc from a list closes the sidebar in one press (2026-12-05): it
+        # backed out one list at a time until then.
+        p.call("sideKey", KEY_TAB, 0)
+        check(p.call("sideKey", KEY_ESC, 0) == "true" and p.wait(lambda: "left" not in panes()["panes"], 2),
+              f"Esc in a list closes the sidebar at once ({panes()})")
+        p.call("pageKey", KEY_1, CTRL)
+        if side() != {"due": -1, "proj": -1}:
+            p.call("sideKey", KEY_LEFT, 0)
         p.call("calDay", 2030, 3, 14)
         check(p.call("sideKey", KEY_TAB, 0) == "true" and side() == {"due": -1, "proj": 0}, f"Tab on a day with none: straight to the projects ({side()})")
         check(p.call("sideKey", 0x3f, 0x02000000) == "true" and p.call("keysOpen") == "true", "? in the sidebar's lists shows the keys")
         p.call("keys")
-        p.call("sideKey", KEY_ESC, 0)
+        p.call("sideKey", KEY_LEFT, 0)
 
         # Reaching a project (plan.md item 19, 2026-11-17): under the
         # calendar the lists are one walk — ↓ goes on from the day's
@@ -5451,14 +5466,14 @@ def checks() -> int:
         check(p.call("sideKey", KEY_BACKTAB, SHIFT) == "true" and side() == {"due": 0, "proj": -1}, f"Shift+Tab to the list before ({side()})")
         check(p.call("sideKey", KEY_BACKTAB, SHIFT) == "true" and side() == {"due": -1, "proj": -1}, f"…and before the first, the calendar ({side()})")
         check(p.call("sideKey", KEY_BACKTAB, SHIFT) == "true" and side() == {"due": -1, "proj": 0}, f"Shift+Tab in the calendar: straight to the projects ({side()})")
-        p.call("sideKey", KEY_ESC, 0)
+        p.call("sideKey", KEY_LEFT, 0)
         # Type to go: `#` and the letters, Enter opens; the project used rises.
         # (The list read again first: a project made and taken away above
         # is still listed until the sidebar opens.)
         p.call("sidebar")
         p.call("sidebar")
         check(p.wait(lambda: len(walk()["order"]) == len(list(pd.glob("*.md")))), f"the projects read again ({walk()})")
-        p.call("sideKey", KEY_ESC, 0) if walk()["list"] != "" else None
+        p.call("sideKey", KEY_LEFT, 0) if walk()["list"] != "" else None
         order = walk()["order"]
         last = order[-1]
         p.call("sideType", "#" + last[:2])
@@ -5467,7 +5482,14 @@ def checks() -> int:
         p.call("sideKey", KEY_RETURN, 0)
         check(p.wait(lambda: walk()["open"] == last) and not walk()["typing"] and panes()["here"] == "left",
               f"…Enter opens it, the keys in it ({walk()})")
-        p.call("sideKey", KEY_ESC, 0)                       # out of the project, onto its row
+        # Esc inside a project closes the sidebar at once (2026-12-05): it
+        # backed out to the projects, then the calendar, then closed. The
+        # sidebar opens again inside it; ← is the way out of it.
+        check(p.call("sideKey", KEY_ESC, 0) == "true" and p.wait(lambda: "left" not in panes()["panes"], 2),
+              f"…Esc inside the project closes the sidebar at once ({panes()})")
+        p.call("pageKey", KEY_1, CTRL)
+        check(p.wait(lambda: walk()["open"] == last and panes()["here"] == "left"), f"…Ctrl+1 opens it again, inside the project ({walk()}, {panes()})")
+        p.call("sideKey", KEY_LEFT, 0)                      # out of the project, onto its row
         p.call("sidebar")
         p.call("sidebar")
         check(p.wait(lambda: (lambda w: w["list"] == "proj" and w["order"][w["at"]] == last)(walk())),
@@ -5585,7 +5607,12 @@ def checks() -> int:
         p.call("pageKey", 0x4f, CTRL | SHIFT)
         check(not swx()["open"] and p.wait(lambda: panes()["here"] == "left"),
               f"…over ? it closes, the keys back in the sidebar ({swx()}, {panes()})")
-        p.call("sideKey", KEY_ESC, 0)
+        # Back out to the calendar, the sidebar open: ← out of the project
+        # left open above, then out of its list (Esc would close it).
+        for _ in range(3):
+            if json.loads(p.call("sideWalk"))["open"] == "" and json.loads(p.call("sideWalk"))["list"] == "":
+                break
+            p.call("sideKey", KEY_LEFT, 0)
         p.call("openDay", TODAY)
         # (Not whether a line of the note has the keys: a note shorter than
         # the line the cursor was on drops them, 2026-10-25, a bug of its own.)
@@ -5600,7 +5627,7 @@ def checks() -> int:
         p.call("openDay", TODAY)
 
         # 12h. the sidebar's spaces and the Files space (docs/files.md,
-        # 2026-10-26): Ctrl+1, and again in it, goes to Files; folders open as they are asked
+        # 2026-10-26): Ctrl+1, then Ctrl+Alt+1 in it, goes to Files; folders open as they are asked
         # for, hidden ones never listed; a file opens in the sheet, editable
         # and with no day's machinery; the agent's files read only; Ctrl+H
         # is home; a fresh open lands on Time.
@@ -5617,9 +5644,9 @@ def checks() -> int:
         fs = lambda: json.loads(p.call("files"))
         p.call("pageKey", KEY_1, CTRL)
         check(p.wait(lambda: fs()["open"] and fs()["here"] == "left" and fs()["space"] == "time"), f"Ctrl+1: the sidebar opens on Time ({fs()})")
-        p.call("sideKey", KEY_1, CTRL)
+        p.call("sideKey", KEY_1, CTRL_ALT)
         check(p.wait(lambda: fs()["space"] == "files" and fs()["open"] and fs()["here"] == "left"),
-              f"…Ctrl+1 in it: Files, the keys in it ({fs()})")
+              f"…Ctrl+Alt+1: Files, the keys in it ({fs()})")
         check(p.wait(lambda: "> Studies" in fs()["rows"]), f"…your notes' first level listed ({fs()['rows']})")
         rows = fs()["rows"]
         check(not any(r.endswith("Daily") or "_Attachments" in r or r.endswith("agents") for r in rows),
@@ -6121,9 +6148,9 @@ def checks() -> int:
         check(p.wait(lambda: pr()["flash"] > 0), f"…and opened, its words light where they are ({pr()})")
         p.call("openLink", "quote:1:" + urllib.parse.quote("words this paper never had"))
         check(p.wait(lambda: pr()["missed"] != ""), "…words that are not there are said to be missing")
-        p.call("pageKey", KEY_3, CTRL)
-        check(p.wait(lambda: not pr()["room"] and pr()["shown"]), f"Ctrl+3 in the paper's room: the day's chat ({pr()})")
-        p.call("pageKey", KEY_3, CTRL)
+        p.call("pageKey", KEY_3, CTRL | 0x08000000)
+        check(p.wait(lambda: not pr()["room"] and pr()["shown"]), f"Ctrl+Alt+3 in the paper's room: the day's chat ({pr()})")
+        p.call("pageKey", KEY_3, CTRL | 0x08000000)
         check(p.wait(lambda: pr()["room"] and pr()["shown"]), f"…and again: the paper's ({pr()})")
         p.call("paperKey", KEY_ESC, 0)
         check(p.wait(lambda: not pr()["shown"] and pd()["shown"]), "Esc on the marks closes the pane, the PDF stays")
@@ -6147,7 +6174,7 @@ def checks() -> int:
               f"the pane closed, a paper opened: it stays closed ({pn()})")
         p.call("pageKey", KEY_3, CTRL)
         p.wait(lambda: pn()["room"] and pn()["here"] == "right")
-        p.call("pageKey", KEY_3, CTRL)                      # in it: the day's chat
+        p.call("pageKey", KEY_3, CTRL | 0x08000000)         # in it, Ctrl+Alt+3: the day's chat
         p.wait(lambda: pn()["shown"] and not pn()["room"])
         p.call("pageKey", KEY_2, CTRL)                      # the keys back to the paper
         p.wait(lambda: pn()["here"] == "center")
@@ -6198,7 +6225,7 @@ def checks() -> int:
         p.call("dayType", "")
         p.call("pageKey", KEY_3, CTRL)                      # the keys to the pane…
         p.wait(lambda: pn()["here"] == "right")
-        p.call("pageKey", KEY_3, CTRL)                      # …and in it, the day's chat
+        p.call("pageKey", KEY_3, CTRL | 0x08000000)         # …and Ctrl+Alt+3, the day's chat
         p.wait(lambda: pn()["shown"] and not pn()["room"])
         p.call("dayType", "about the day")
         p.call("openFile", reading_rel, "false")

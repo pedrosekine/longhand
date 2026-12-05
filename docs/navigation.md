@@ -51,13 +51,17 @@ reason.
 ## Moving
 
 - **A pane's number** takes you to it, opening it if it is closed. Pressed
-  while you are in it, the pane switches between its two things: the sidebar
-  between Time and Files, the middle between the note and the dashboard (a
-  keys or settings sheet in its place closes instead), the agent's pane
-  between the day's chat and the chat of what the middle has selected (the
-  cursor's block beside the note, the row beside the dashboard). A side pane
-  opened by its number opens as it was left: the sidebar on its space, the
-  agent's pane on the day's chat.
+  while you are in a side pane, it closes it (2026-12-05, the student's:
+  the key that opened it closes it). In the middle it switches between the
+  note and the dashboard (a keys or settings sheet in its place closes
+  instead). A side pane opened by its number opens as it was left: the
+  sidebar on its space, the agent's pane on the day's chat.
+- **`Ctrl+Alt+1` / `Ctrl+Alt+3`** switch what a side pane shows, opening it
+  if need be: the sidebar between Time and Files, the agent's pane between
+  the day's chat and the chat of what the middle has selected (the cursor's
+  block beside the note, the row beside the dashboard, the paper). Until
+  2026-12-05 the number pressed in the pane did this, as `Ctrl+Alt+2` is
+  the middle's dashboard.
 - **`Ctrl+Alt+2`** goes straight to the dashboard from anywhere, closing a
   keys or settings sheet over the middle; pressed on the dashboard it stays,
   so it never needs a look first (2026-10-30, Craft's modifier-and-digit
@@ -189,19 +193,28 @@ longer only what the note leaves:
   tinted; a click flips, hovering names the three ways, the hint under the
   box names Alt+Z. Beside the dashboard the pane keeps its own width.
 
-## Esc: back out one level
+## Esc: let go, then close
 
-Esc always undoes the last step in. In order:
+Esc lets go of what is passing, then closes the pane you are in. A side
+pane never takes more than two (2026-12-05). In order:
 
-1. a box or list opened inside a pane closes (find, "when?", an `@` list, a
-   selection in the note, a list in the sidebar back to the calendar, a
-   project back to the projects, a settings sub-view back to settings);
-2. in the agent's pane, a block's or a task's conversation goes back to the
-   day's, if that is open (the pane's home);
-3. otherwise the pane you are in closes: the sidebar, the agent's pane, the
+1. something passing ends: find, "when?", an `@` list, a selection in the
+   note, letters typed to find a project, the files' filter, an answer
+   being written (it stops), a card picked in the agent's pane, a settings
+   sub-view back to settings;
+2. in a paper's chat, the paper's marks (the room's list);
+3. otherwise the pane you are in closes: the sidebar from any depth (the
+   calendar, a list under it, inside a project), the agent's pane, the
    dashboard, keys, settings;
 4. in the note itself, the overlay closes. The window shape stays, since it
-   is tiled beside your work.
+   is tiled beside your work: there Esc closes the sidebar if it is open
+   (something opened from it put the keys in the note).
+
+Going back *inside* the sidebar is not Esc: `←` and Backspace leave a
+project for the projects and a list for the calendar, as a file browser's
+back. Until 2026-12-05 Esc backed out one level at a time, and the sidebar
+opened again at the depth it was left, so closing it could take four
+presses with nothing on screen to say how many.
 
 ## Back and forward: one history
 
