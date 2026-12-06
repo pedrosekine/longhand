@@ -21,9 +21,26 @@ BorderSurface {
   readonly property bool hasKeys: (pdfLoader.item && (pdfLoader.item.keysRef.activeFocus || pdfLoader.item.findRef.activeFocus)) || noteKeys.activeFocus
   // One at a time (too narrow for both): shown while the keys are in it.
   property bool front: false
-  onHasKeysChanged: if (!hasKeys) front = false
+  // It stays in front while the keys go on to the agent's pane (paper and
+  // chat, the laptop's reading pair); the keys back in the note bring the
+  // note.
+  Connections {
+    target: bs.page
+    // Read once the keys have settled: on their way into this sheet they
+    // can pass through the note.
+    function onHereChanged() { if (bs.page.here === "center") Qt.callLater(bs.backToNote) }
+  }
+  function backToNote() {
+    if (bs.page.here === "center") bs.front = false
+  }
   function takeKeys() {
+    var shown = bs.visible
     bs.front = true
+    // Folded away (one at a time), it is shown first, then given the keys.
+    if (shown) bs.giveKeys()
+    else Qt.callLater(bs.giveKeys)
+  }
+  function giveKeys() {
     if (pdfLoader.item) pdfLoader.item.keysRef.forceActiveFocus()
     else noteKeys.forceActiveFocus()
   }
@@ -86,6 +103,16 @@ BorderSurface {
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
       spacing: page.sp(8)
+      // One at a time: the note it hides, a key away.
+      PageButton {
+        visible: !!bs.place && bs.place.alone
+        page: bs.page
+        small: true
+        quiet: true
+        text: "‹ " + bs.page.noteLabel
+        key: bs.page.keyName("paneLeft")
+        onClicked: bs.page.focusCenter()
+      }
       PageButton {
         id: hereBtn
         page: bs.page

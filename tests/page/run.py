@@ -2057,7 +2057,11 @@ def peek_pass() -> None:
         shot("1-paper")
         check(p.call("pageKey", ESC, 0) == "true" and peeked() is None, "Esc closes the card")
         link_at = text().index("[[Method chapter notes]]") + 4
-        p.call("clickLink", link_at, False)
+        # A link waits for the vault's names, read once after the page opens.
+        for _ in range(10):
+            p.call("clickLink", link_at, False)
+            if p.wait(lambda: peeked() is not None, 1.5):
+                break
         check(p.wait(lambda: (peeked() or {}).get("kind") == "note"), f"a click on a note's link: the note's card ({peeked()})")
         shot("2-note")
         check(p.wait(lambda: "What the chapter must say" in (peeked() or {}).get("text", "")) and not peeked()["text"].startswith("#"),
@@ -2146,6 +2150,88 @@ def peek_pass() -> None:
               f"…its card lists the reading notes' marks, page and words ({(peeked() or {}).get('marks')})")
         shot("8-bib-paper")
         p.call("pageKey", ESC, 0)
+    finally:
+        p.close()
+
+
+def laptop_pass() -> None:
+    """Screenshots at the laptop's size (2026-12-06, Pedro: notes, a paper
+    and the chat side by side work on the monitor, not on the laptop):
+    the note, a paper beside it, the agent's pane, at 1406 x 850 (the page
+    window on his laptop). Pictures only; checks only that it ran."""
+    W, H = int(os.environ.get("LAPTOP_W", "1406")), int(os.environ.get("LAPTOP_H", "850"))
+    ENTER, ALT, SHIFT, CTRL = 0x01000004, 0x08000000, 0x02000000, 0x04000000
+    p = Page()
+    cite_library(p, real_pdf=True)
+    lit = p.vault / "projects" / "thesis"
+    (lit / "pdf").mkdir(parents=True, exist_ok=True)
+    (lit / "references.bib").write_text(
+        "@article{moser2023individual,\n  author = {Moser, Martin and Resch, Bernd and Ehrhart, Max},\n"
+        "  title = {An Individual-Oriented Algorithm for Stress Detection},\n  journal = {Sensors},\n  year = {2023},\n}\n")
+    text_pdf(lit / "pdf" / "moser2023individual.pdf", "An Individual-Oriented Algorithm for Stress Detection", pages=6)
+    (p.vault / "Readings").mkdir(exist_ok=True)
+    (p.vault / "Readings" / "moser2023individual.md").write_text(
+        '---\npdf: "[[projects/thesis/pdf/moser2023individual.pdf]]"\n---\n#thesis\n\n'
+        "> ten acoustic stressors, created through an airhorn sound — [[projects/thesis/pdf/moser2023individual.pdf#page=1|p. 1]] · 2026-11-22 ^h1\n")
+    try:
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Method #thesis\n\n"
+            "Stress shows in the skin before it shows anywhere else [@moser2023individual], and the individual baseline is what "
+            "makes it readable at all: the mean and spread of each person's own signal.\n\n"
+            "The detection window of four seconds after a stressor was chosen because\n")
+        p.open_fresh()
+        p.resize(W, H)
+        p.call("loadCites", "true")
+        time.sleep(1.5)
+        text = lambda: p.call("text")  # noqa: E731
+        at = text().index("[@moser2023individual]") + 4
+        def shot(name):
+            if not SHOTS:
+                time.sleep(0.6)
+                return
+            SHOTS.mkdir(parents=True, exist_ok=True)
+            time.sleep(1.2)
+            p.call("shot", str(SHOTS / f"laptop-{W}-{name}.png"))
+            time.sleep(0.6)
+        shot("1-note")
+        p.call("cursor", at)
+        p.call("pageKey", ENTER, ALT)
+        p.wait(lambda: p.call("peek") != "null", 6)
+        p.call("pageKey", ENTER, SHIFT)
+        p.wait(lambda: p.call("beside") != "null", 6)
+        time.sleep(1.5)
+        shot("2-note-paper-beside")
+        p.call("pageKey", 0x7c, CTRL)                  # Ctrl+|: the agent's pane
+        p.wait(lambda: p.call("dayShown") == "true", 6)
+        shot("3-note-paper-chat")
+        p.call("movePane", -1)                         # Alt+←: into the paper, the note folded
+        time.sleep(1.5)
+        shot("3b-paper-chat")
+        b = json.loads(p.call("beside") or "null") or {}
+        if W < 1700:
+            check(b.get("place", {}).get("alone") and b.get("shown"),
+                  f"two at a time: with the chat open, Alt+← shows the paper in the note's stead ({b})")
+        p.call("movePane", -1)                         # Alt+← again: the note, the paper folded
+        time.sleep(1.0)
+        shot("3c-note-chat")
+        b = json.loads(p.call("beside") or "null") or {}
+        if W < 1700:
+            check(not b.get("shown") and json.loads(p.call("panes"))["here"] == "center",
+                  f"…and Alt+← again the note, the paper folded ({b})")
+        p.call("closePanes")
+        p.call("pageKey", 0x01000000, 0)
+        p.call("cursor", at)
+        p.call("pageKey", ENTER, ALT)
+        p.wait(lambda: p.call("peek") != "null", 6)
+        p.call("pageKey", ENTER, ALT)
+        p.wait(lambda: p.call("pdfOpen") != "", 6)
+        time.sleep(1.5)
+        shot("4-paper-here")
+        p.call("pageKey", 0x7c, CTRL)
+        p.wait(lambda: p.call("dayShown") == "true", 6)
+        shot("5-paper-chat")
+        p.call("sidebar")
+        shot("6-paper-chat-sidebar")
+        check(True, "the laptop's pictures taken")
     finally:
         p.close()
 

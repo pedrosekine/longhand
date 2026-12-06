@@ -6728,7 +6728,12 @@ Item {
       bw = room - noteW - gap
     }
     // Too narrow for both: one at a time, the one with the keys shown.
-    if (bw < root.sp(320)) {
+    // With the agent's pane open too, three do not share a laptop
+    // (2026-12-06, Pedro: "the laptop screen is way too small for that"):
+    // two at a time, the third a key away, before either is squeezed
+    // past reading.
+    var crowded = root.rightSpace > 0 && (noteW < root.sp(520) || bw < root.sp(600))
+    if (bw < root.sp(320) || crowded) {
       var w = Math.min(room, root.beside.kind === "pdf" ? root.pdfFor : root.sheetFor)
       return { alone: true, x: left + Math.round((room - w) / 2), width: w }
     }
@@ -15844,6 +15849,49 @@ Item {
             }
           }
 
+          // Two at a time (laptop): the sheet folded away, said, a click
+          // or its key away.
+          Rectangle {
+            id: foldChip
+            objectName: "foldChip"
+            visible: !!root.besidePlace && root.besidePlace.alone && !besideSheet.front && root.status === ""
+            anchors.right: headerRight.left
+            anchors.rightMargin: root.sp(12)
+            anchors.verticalCenter: dateText.verticalCenter
+            width: visible ? foldRow.implicitWidth + root.sp(14) : 0
+            height: foldRow.implicitHeight + root.sp(6)
+            radius: Style.cornerRadius
+            color: foldArea.containsMouse && root.handOn ? root.hoverFill : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.06)
+            Row {
+              id: foldRow
+              anchors.centerIn: parent
+              spacing: root.sp(7)
+              Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, root.sp(130))
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                text: (root.beside ? root.beside.name : "") + " ›"
+                color: foldArea.containsMouse && root.handOn ? root.accent : root.dim
+                font.family: root.fontFamily
+                font.styleName: root.fontStyle
+                font.pixelSize: root.fs(Style.font.bodySmall)
+              }
+              KeyCaps {
+                anchors.verticalCenter: parent.verticalCenter
+                page: root
+                key: root.keyName("paneRight")
+                size: Math.round(root.fs(Style.font.caption) * 0.92)
+              }
+            }
+            MouseArea {
+              id: foldArea
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: besideSheet.takeKeys()
+            }
+          }
           Text {
             id: dateText
             // The status line takes the date's place while it speaks.
@@ -17271,7 +17319,8 @@ Item {
               Text {
                 width: parent.width
                 topPadding: root.sp(4)
-                leftPadding: mentionBox.cite ? root.sp(4) : 0
+                // On the names' column, as everything in a list (2026-12-06).
+                leftPadding: mentionBox.kinds ? root.sp(44) : mentionBox.cite ? root.sp(4) : 0
                 textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
                 text: mentionBox.cite
