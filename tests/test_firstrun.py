@@ -722,8 +722,8 @@ def main() -> int:
             os.environ.pop("LONGHAND_PATH_BEFORE", None)
         else:
             os.environ["LONGHAND_PATH_BEFORE"] = saved_path
-    said = "ok   vault  x\n\nfeatures you can add (…):\n  + pandoc                 not installed: PDF export\n  + xelatex                not installed: PDF export\n"
-    check(install.missing_tools(said) == ["pandoc", "xelatex"], f"the doctor's features read back ({install.missing_tools(said)})")
+    said = "ok   vault  x\n\nfeatures you can add (…):\n  + gitleaks               not installed: secret scrubbing\n  + pdftotext              not installed: PDF reading\n"
+    check(install.missing_tools(said) == ["gitleaks", "pdftotext"], f"the doctor's features read back ({install.missing_tools(said)})")
 
     print("PASS" if failures == 0 else f"{failures} FAILED")
     return 1 if failures else 0

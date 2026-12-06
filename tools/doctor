@@ -35,20 +35,20 @@ INSTALL = (
     else "tools/install"
 )
 # What each optional program is for, in the summary's words.
-FEATURE = {"pandoc": "PDF export", "xelatex": "PDF export", "pdftotext": "PDF reading", "pdfinfo": "PDF reading",
+FEATURE = {"pdftotext": "PDF reading", "pdfinfo": "PDF reading",
            "gitleaks": "secret scrubbing", "pdftoppm": "OCR", "tesseract": "OCR", "qpdf": "OCR"}
 # The package that brings each, by Linux's package manager (Arch's is
 # Omarchy's). `longhand tools` does it on macOS (Homebrew) and Windows
 # (winget): a name a one-line install has too, where `tools/install
 # --tools` named a path only a clone has (2026-11-29).
 LINUX_PACKAGES = {
-    "pacman": ("sudo pacman -S --needed", {"pandoc": "pandoc-cli", "xelatex": "texlive-xetex", "pdftotext": "poppler",
+    "pacman": ("sudo pacman -S --needed", {"pdftotext": "poppler",
                                            "pdfinfo": "poppler", "pdftoppm": "poppler", "gitleaks": "gitleaks",
                                            "tesseract": "tesseract tesseract-data-eng", "qpdf": "qpdf"}),
-    "apt": ("sudo apt install", {"pandoc": "pandoc", "xelatex": "texlive-xetex", "pdftotext": "poppler-utils",
+    "apt": ("sudo apt install", {"pdftotext": "poppler-utils",
                                  "pdfinfo": "poppler-utils", "pdftoppm": "poppler-utils", "gitleaks": "gitleaks",
                                  "tesseract": "tesseract-ocr", "qpdf": "qpdf"}),
-    "dnf": ("sudo dnf install", {"pandoc": "pandoc", "xelatex": "texlive-xetex", "pdftotext": "poppler-utils",
+    "dnf": ("sudo dnf install", {"pdftotext": "poppler-utils",
                                  "pdfinfo": "poppler-utils", "pdftoppm": "poppler-utils", "gitleaks": "gitleaks",
                                  "tesseract": "tesseract", "qpdf": "qpdf"}),
 }
@@ -227,8 +227,6 @@ def diagnose() -> tuple[list[tuple[str, str, str]], bool]:
 
     # 6. Optional helpers
     for opt, why in (
-        ("pandoc", "PDF export"),
-        ("xelatex", "PDF export"),
         ("pdftotext", "PDF search & reading"),
         ("pdfinfo", "the Downloads inbox's PDF titles"),
         ("gitleaks", "secret scrubbing before agent search"),
@@ -247,37 +245,31 @@ def diagnose() -> tuple[list[tuple[str, str, str]], bool]:
             rows.append(("add", f"optional:{opt}", f"{why} needs poppler's ({found} is xpdf's): put poppler's first on PATH"))
         else:
             rows.append(("ok", f"optional:{opt}", found))
-    rows += _tex_rows()
+    rows += _engine_rows()
 
     ok = not any(st == "fail" for st, _, _ in rows)
     return rows, ok
 
 
-# What a PDF export asks of LaTeX beyond xelatex itself: its own look
-# (agent/export.py, look_tex) and what pandoc's template loads whatever the
-# note holds. TeX Live and MacTeX have them all; BasicTeX, the small one a
-# Mac installs with `brew install --cask basictex`, lacks some, and nothing
-# fetches them on the way (MiKTeX does, on Windows: not checked there).
-TEX_PACKAGES = ("sectsty", "etoolbox", "xcolor", "fontspec", "unicode-math", "geometry", "setspace", "hyperref")
-
-
-def _tex_rows() -> list[tuple[str, str, str]]:
-    if WINDOWS or not _bin_found("xelatex"):
-        return []
-    kpsewhich = _bin_found("kpsewhich")
-    if not kpsewhich:
-        return []
+def _engine_rows() -> list[tuple[str, str, str]]:
+    """PDF export: Typst and pandoc, pinned, fetched by Longhand the first
+    time a PDF is written (agent/engines.py, 2026-12-06): nothing to
+    install, only said whether they are here yet."""
+    sys.path.insert(0, str(ROOT / "agent"))
     try:
-        r = subprocess.run([kpsewhich, *(f"{p}.sty" for p in TEX_PACKAGES)], capture_output=True, text=True, timeout=20)
-    except (OSError, subprocess.SubprocessError):
+        import engines
+    except ImportError:
         return []
-    have = {pathlib.Path(line.strip()).stem for line in r.stdout.splitlines() if line.strip()}
-    missing = [p for p in TEX_PACKAGES if p not in have]
-    if not missing:
-        return [("ok", "PDF export (LaTeX)", "the packages it uses are installed")]
-    how = (f"`sudo tlmgr update --self && sudo tlmgr install {' '.join(missing)}`" if MACOS
-           else f"`tlmgr install {' '.join(missing)}` (or your distribution's texlive packages)")
-    return [("warn", "PDF export (LaTeX)", f"missing {', '.join(missing)} — {how}")]
+    finally:
+        sys.path.pop(0)
+    gone = engines.missing()
+    if not gone:
+        return [("ok", "PDF export", f"Typst {engines.TYPST} and pandoc {engines.PANDOC} in {engines.home()}")]
+    if any(not g["made"] for g in gone):
+        return [("warn", "PDF export", ", ".join(f"{g['name']} {g['version']}" for g in gone if not g["made"])
+                 + " is not made for this computer: PDF export is off here")]
+    mb = round(sum(g["bytes"] for g in gone) / 1048576)
+    return [("ok", "PDF export", f"{' and '.join(g['name'] for g in gone)} fetched the first time a PDF is written ({mb} MB)")]
 
 
 def _route_ready(program: str, cfg: dict) -> list[tuple[str, str, str]]:

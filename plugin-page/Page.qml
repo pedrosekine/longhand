@@ -1046,12 +1046,21 @@ Item {
   property string exportLook: "minimal"
   property string exportError: ""
   property string exportTo: "pdf"       // pdf, or docx for Word (2026-12-06)
-  property string exportMissingTools: "" // pandoc or xelatex not on PATH, space-separated
-  // What the file asked for needs and is not on PATH: said until it is.
-  // Word needs only pandoc.
+  // What the first file of this kind fetches (`export --list`'s `fetch`,
+  // agent/engines.py: Typst and pandoc, pinned, 2026-12-06): said while it
+  // is written. Nothing is asked of PATH for a PDF any more.
+  readonly property var exportFetch: root.exportData && root.exportData.fetch ? (root.exportData.fetch[root.exportTo] || []) : []
+  readonly property string exportFetchSaid: {
+    var f = root.exportFetch
+    if (f.length === 0) return ""
+    var mb = Math.round(f.reduce(function (n, e) { return n + (e.bytes || 0) }, 0) / 1048576)
+    return "getting " + f.map(function (e) { return e.name === "typst" ? "Typst" : e.name }).join(" and ") + " (" + mb + " MB), the first time only…"
+  }
+  // An engine not made for this computer: said, and nothing to write.
   readonly property string exportMissing: {
-    var need = root.exportMissingTools.split(" ").filter(function (t) { return t !== "" && (root.exportTo === "pdf" || t === "pandoc") })
-    return need.length === 0 ? "" : (root.exportTo === "docx" ? "Word export" : "PDF export") + " needs " + need.join(" ") + " installed on PATH"
+    var gone = root.exportFetch.filter(function (e) { return e.made === false })
+    return gone.length === 0 ? "" : (root.exportTo === "docx" ? "A Word file" : "A PDF") + " needs "
+      + gone.map(function (e) { return e.name + " " + e.version }).join(" and ") + ", which is not made for this computer"
   }
   // The citations the section makes (cites.py), as the sheet's foot says
   // them: "· 3 citations, 2 papers, APA Style 7th edition · not found: x".
@@ -1201,7 +1210,6 @@ Item {
     exportListProc.gen = root.exportGen
     exportListProc.command = [svc.runner, "export"].concat(root.exportArgs, ["--list"])
     exportListProc.running = true
-    if (!exportDepsProc.running) exportDepsProc.running = true
   }
   // The section's name for what was written from it: its note, its
   // title row's line and words, and a deadline's name.
@@ -1265,16 +1273,6 @@ Item {
     root.exportListing = true
     root.exportFocus = 0
     root.listExport()
-  }
-  Process {
-    id: exportDepsProc
-    command: ["python3", root.pageFsPy, "which", "pandoc", "xelatex"]
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var m = text.trim()
-        root.exportMissingTools = m
-      }
-    }
   }
   function exportToggle(i) {
     var r = root.exportRows[i]

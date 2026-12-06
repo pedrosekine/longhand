@@ -58,8 +58,8 @@ jobs:
       # What the suite calls, by Arch's names: qmltestrunner (qt6-declarative),
       # PyQt6 for test_cursors, gitleaks and pdftotext for what the agent
       # holds back and reads, node for the halves written twice, a font for
-      # Qt to lay text out in. pandoc and xelatex are left out: test_export
-      # says so and passes over the PDF itself.
+      # Qt to lay text out in. No pandoc or TeX: a PDF's engines are
+      # Longhand's own, fetched by the suite (LONGHAND_ENGINE_TEST, below).
       - name: The tools the suite calls
         run: >
           pacman -Syu --noconfirm --needed
@@ -70,6 +70,9 @@ jobs:
         env:
           LANG: C.UTF-8
           QT_QPA_PLATFORM: offscreen
+          # Typst and pandoc fetched as a first PDF does (engines.py), and
+          # real PDFs made with them: both looks, and citations.
+          LONGHAND_ENGINE_TEST: "1"
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           names=$(python3 tests/run_all.py --list | awk '{print $1}' | grep -vxE 'popup|page' | sort -u)
@@ -282,6 +285,8 @@ jobs:
       - name: The suite
         if: steps.host.outputs.here == 'true' && matrix.part == 'suite'
         shell: pwsh
+        env:
+          LONGHAND_ENGINE_TEST: "1"
         run: .venv\Scripts\python -X utf8 tests\run_all.py
       # The page as it runs on Omarchy, every check of it, over the host
       # that stands in for Quickshell. A tree from before --host qt has
@@ -425,6 +430,8 @@ jobs:
           command -v gitleaks && command -v pdftotext && command -v node
       - name: The suite
         if: matrix.part == 'suite'
+        env:
+          LONGHAND_ENGINE_TEST: "1"
         run: .venv/bin/python tests/run_all.py
       - name: The page, live, over the macOS host
         if: matrix.part == 'page'

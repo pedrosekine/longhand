@@ -152,8 +152,8 @@ def main() -> int:
         lean = dict(base_env, PATH=str(bare), HOME=str(tmp / "lean-home"))
         s3 = subprocess.run([sys.executable, str(DOCTOR), "--summary"], env=lean, capture_output=True, text=True)
         last = s3.stdout.strip().splitlines()[-1] if s3.stdout.strip() else ""
-        check(last == "PDF export, PDF reading, secret scrubbing and OCR can be added: `sudo pacman -S --needed pandoc-cli "
-                      "texlive-xetex poppler gitleaks tesseract tesseract-data-eng qpdf`"
+        check(last == "PDF reading, secret scrubbing and OCR can be added: `sudo pacman -S --needed "
+                      "poppler gitleaks tesseract tesseract-data-eng qpdf`"
               and "WARN optional:pdftotext" not in s3.stdout,
               f"--summary: the features to add in one line, with the command that adds them; xpdf's pdftotext no WARN ({last!r})")
         f3 = subprocess.run([sys.executable, str(DOCTOR)], env=lean, capture_output=True, text=True)

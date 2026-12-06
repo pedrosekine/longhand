@@ -58,6 +58,7 @@ if os.name == "nt":
 sys.path.insert(0, str(ROOT / "agent"))
 import blocks  # noqa: E402
 import lifespan  # noqa: E402
+import engines  # noqa: E402
 sys.path.insert(0, str(ROOT / "tests"))
 import desktop  # noqa: E402
 
@@ -492,6 +493,14 @@ esac
                         PATH=os.pathsep.join(extra_path + [os.environ["PATH"]]), FAKE_HYPR_DIR=str(self.hypr),
                         FAKE_HYPR_REAL=shutil.which("hyprctl") or "")
         self.env.pop("LONGHAND_SILENT", None)
+        # The PDF engines (agent/engines.py): the person's own when they are
+        # fetched, read where they are; else none, and never fetched from a
+        # test (the page says so instead of writing).
+        if engines.path("typst") and engines.path("pandoc"):
+            self.env["LONGHAND_ENGINES"] = str(engines.home())
+        else:
+            self.env["LONGHAND_ENGINES"] = str(self.tmp / "engines")
+            self.env["LONGHAND_NO_FETCH"] = "1"
         # GitHub's newest release, played by a file (tools/updates.py,
         # LONGHAND_UPDATES_URL): the page's daily look never reaches the
         # network from a test. An old one: no line under the date unless a
@@ -7392,9 +7401,9 @@ def checks() -> int:
         picks_then = [r["in"] for r in ex()["rows"]]
         p.call("exportKey", KEY_RETURN, 0)
         out = p.tmp / "Downloads" / "Diary 1.pdf"
-        # The PDF itself only where pandoc and xelatex are (agent/export.py
-        # looks them up on PATH, as here; tests/test_export.py the same).
-        if shutil.which("pandoc", path=p.env["PATH"]) and shutil.which("xelatex", path=p.env["PATH"]):
+        # The PDF itself only where Typst and pandoc are fetched already
+        # (agent/engines.py; the test never fetches them).
+        if not p.env.get("LONGHAND_NO_FETCH"):
             p.call("exportKey", KEY_SPACE, 0)
             p.call("exportKey", KEY_L, 0)
             check(ex()["writing"] and [r["in"] for r in ex()["rows"]] == picks_then and ex()["look"] == "minimal"
@@ -7407,10 +7416,9 @@ def checks() -> int:
                   f"…and it opens where the note was, the export closed ({p.call('pdf')}, open: {ex()['open']})")
             check(p.call("hint").startswith("written to "), f"…saying where it went ({p.call('hint')!r})")
         else:
-            print("skip the PDF itself: pandoc or xelatex is not installed")
-            check(p.wait(lambda: "installed on PATH" in ex()["error"] or "not installed" in ex()["error"], 15)
-                  and not out.exists() and not ex()["canWrite"],
-                  f"…without pandoc or xelatex, Enter says so and writes nothing ({ex()['error']!r})")
+            print("skip the PDF itself: Typst and pandoc are not fetched on this computer")
+            check(p.wait(lambda: "LONGHAND_NO_FETCH" in ex()["error"], 30) and not out.exists(),
+                  f"…with the engines not here and not to be fetched, Enter says so and writes nothing ({ex()['error']!r})")
         p.call("pdfKey", KEY_ESC, 0)
         check(p.wait(lambda: not json.loads(p.call("pdf"))["shown"]) and p.call("text") == before,
               "Esc: back to the note, its words untouched")
@@ -7467,7 +7475,7 @@ def checks() -> int:
               "…the section's blocks, the deadline's own box out")
         p.call("exportKey", KEY_ESC, 0)
         check(p.wait(lambda: not ex()["open"] and panes()["center"] == "dash"), f"Esc: back to the dashboard ({panes()})")
-        if shutil.which("pandoc", path=p.env["PATH"]) and shutil.which("xelatex", path=p.env["PATH"]):
+        if not p.env.get("LONGHAND_NO_FETCH"):
             p.call("dashFocus", diary_row())
             p.call("dashKey", KEY_E, CTRL | SHIFT)
             p.wait(lambda: ex()["open"] and not ex()["busy"] and ex()["from"], 15)

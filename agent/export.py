@@ -10,8 +10,9 @@ and omarchy (the current theme's colours, read when it is made: where
 there is no Omarchy theme file, on macOS, Windows and other Linux desktops,
 the theme picked in Settings, light or dark as the system is; its "System"
 is the system's own colours and accent, as it was before themes).
-pandoc and xelatex make the PDF, only when asked; nothing stays resident.
-Or a Word file (2026-12-06), pandoc alone. A section that cites papers
+pandoc and Typst make the PDF (2026-12-06, xelatex before), both fetched
+pinned the first time (engines.py), only when asked; nothing stays
+resident. Or a Word file (2026-12-06), pandoc alone. A section that cites papers
 (`[@key]`, cites.py) has its citations set in a style and a list of
 what it cites, in both.
 """
@@ -29,11 +30,12 @@ import tomllib
 from pathlib import Path
 
 import blocks as blocklib
+import engines
 
 LOOKS = ("minimal", "omarchy")
 # The page's own faces, in its order (Page.qml's proseChoices): the PDF
 # reads as the note does. Adwaita Sans first, from the page's own static
-# cuts (plugin-page/fonts), so it is there on every machine: xelatex takes
+# cuts (plugin-page/fonts), so it is there on every machine: xelatex took
 # no variable font's named instance, and GNOME installs Adwaita Sans as
 # one. Then the faces a machine may have, the static Segoe UI on Windows.
 OWN_FACE = "Adwaita Sans"
@@ -351,32 +353,17 @@ def picked_colors() -> dict:
     return {k: v.lstrip("#") for k, v in got.items() if isinstance(v, str) and re.fullmatch(r"#?[0-9A-Fa-f]{6}", v)}
 
 
-def look_tex(look: str, colors: dict) -> str:
-    """The LaTeX each look adds. Both left-align: the page's faces are
-    near-monospaced, and justifying them opens holes between words."""
-    # The PDF's text is the text written: without this, a face whose one
-    # hyphen glyph serves both "-" and U+2010 (Segoe UI, Calibri) gives
-    # "kick‐off" to a copy or a search, not "kick-off".
-    tex = [r"\XeTeXgenerateactualtext=1", r"\raggedright", r"\usepackage{xcolor}"]
-    if look == "omarchy" and colors.get("background") and colors.get("foreground"):
-        bg, fg = colors["background"], colors["foreground"]
-        ac = colors.get("accent", fg)
-        dim = colors.get("light_foreground", colors.get("muted", fg))
-        link = colors.get("blue", ac)
-        tex += [rf"\definecolor{{lhbg}}{{HTML}}{{{bg}}}", rf"\definecolor{{lhfg}}{{HTML}}{{{fg}}}",
-                rf"\definecolor{{lhac}}{{HTML}}{{{ac}}}", rf"\definecolor{{lhdim}}{{HTML}}{{{dim}}}",
-                rf"\definecolor{{lhlink}}{{HTML}}{{{link}}}",
-                r"\pagecolor{lhbg}\color{lhfg}",
-                r"\usepackage{sectsty}\allsectionsfont{\color{lhac}}",
-                r"\usepackage{etoolbox}\AtBeginEnvironment{quote}{\color{lhdim}}",
-                r"\AtBeginDocument{\hypersetup{colorlinks=true,urlcolor=lhlink,linkcolor=lhlink}}",
-                # ==marked== on the theme's ground: the accent sunk into it,
-                # under the theme's text (soul's yellow under light text
-                # could not be read).
-                r"\colorlet{lhmark}{lhac!35!lhbg}\AtBeginDocument{\ifdefined\sethlcolor\sethlcolor{lhmark}\fi}"]
-    else:
-        tex += [r"\AtBeginDocument{\hypersetup{colorlinks=true,urlcolor=black,linkcolor=black}}"]
-    return "\n".join(tex) + "\n"
+def look_vars(look: str, colors: dict) -> list[str]:
+    """pandoc's -V for each look (export.typst draws them): minimal is a
+    white page; the theme's look its ground, text, accent for headings,
+    a dimmed text for quotes and its blue for links. A theme with no
+    ground or text to read is the white page."""
+    if look != "omarchy" or not (colors.get("background") and colors.get("foreground")):
+        return []
+    bg, fg = colors["background"], colors["foreground"]
+    got = {"lh-bg": bg, "lh-fg": fg, "lh-accent": colors.get("accent", fg),
+           "lh-dim": colors.get("light_foreground", colors.get("muted", fg)), "lh-link": colors.get("blue", colors.get("accent", fg))}
+    return [a for k, v in got.items() for a in ("-V", f"{k}=#{v.lstrip('#')}")]
 
 
 def _win_fonts() -> set[str]:
@@ -485,13 +472,14 @@ def font(*wanted: str) -> str:
 
 
 def face_options(face: str) -> list[str]:
-    """pandoc's -V for the face: the page's own by its files, so its bold
-    and italic are its own cuts, never a variable font's guess."""
-    if face == OWN_FACE and own_cuts():
-        return ["-V", "mainfont=AdwaitaSans", "-V",
-                f"mainfontoptions=Path={OWN_CUTS.as_posix()}/,Extension=.ttf,UprightFont=*-Regular,"
-                "BoldFont=*-Bold,ItalicFont=*-Italic,BoldItalicFont=*-BoldItalic"]
+    """pandoc's -V for the face. The page's own Adwaita Sans is found by
+    Typst in its cuts (`fonts_dir`), so its bold and italic are its own."""
     return ["-V", f"mainfont={face}"] if face else []
+
+
+def fonts_dir(face: str) -> Path | None:
+    """The folder Typst is to look in for the face, beside the system's."""
+    return OWN_CUTS if face == OWN_FACE and own_cuts() else None
 
 
 def file_name(title: str, ext: str = "pdf") -> str:
@@ -512,48 +500,101 @@ def place(folder: Path, title: str, ours: set[str], ext: str = "pdf") -> Path:
 
 READER = "markdown+mark-tex_math_dollars-raw_tex-raw_attribute-yaml_metadata_block-implicit_figures"
 FORMATS = ("pdf", "docx")
+TEMPLATE = Path(__file__).resolve().parent / "export.typst"
+PICTURE = re.compile(r"!\[([^\]\n]*)\]\(<([^>\n]+)>\)")
 
 
-def needs(fmt: str = "pdf") -> list[str]:
-    """What is missing on PATH to write `fmt`: Word needs only pandoc."""
-    want = ["pandoc"] + (["xelatex"] if fmt == "pdf" else [])
-    return [w for w in want if not shutil.which(w)]
+def needs(fmt: str = "pdf") -> list[dict]:
+    """What the first export of `fmt` will fetch (engines.missing): Word
+    needs only a pandoc, which PATH's serves."""
+    if fmt == "docx" and engines.pandoc_for_word():
+        return []
+    got = engines.missing()
+    return [m for m in got if fmt == "pdf" or m["name"] == "pandoc"]
+
+
+def pictures(body: str, into: Path) -> str:
+    """Each picture the body embeds copied beside the page Typst sets, and
+    named there: Typst reads no file outside its folder, and a vault may be
+    on another drive than the temporary one."""
+    n = 0
+
+    def one(m: re.Match) -> str:
+        nonlocal n
+        src = Path(m.group(2))
+        if not src.is_file():
+            return m.group(0)
+        n += 1
+        name = f"picture-{n}{src.suffix.lower()}"
+        shutil.copyfile(src, into / name)
+        return f"![{m.group(1)}](<{name}>)"
+    return PICTURE.sub(one, body)
+
+
+def _run(cmd: list[str], cwd: str, what: str) -> subprocess.CompletedProcess:
+    r = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd, timeout=180)
+    if r.returncode != 0:
+        lines = [l.strip() for l in (r.stderr or "").splitlines() if l.strip()]
+        err = [l for l in lines if l.lower().startswith("error") or "Error" in l] or lines[-3:]
+        raise RuntimeError(f"{what} failed: " + "; ".join(err[:3])[:400])
+    return r
 
 
 def render(body: str, meta: dict, look: str, colors: dict, face: str, out: Path, beside: Path,
-           refs: list | None = None, cite_args=None, fmt: str = "pdf") -> None:
-    """pandoc → xelatex (or Word) in a throwaway folder; the file moved into
-    place whole, so the Downloads scan never sees half of one. `refs`: the
-    papers cited, as CSL JSON, and `cite_args(refs_path)` pandoc's options
-    for them (cites.args)."""
-    if not shutil.which("pandoc"):
-        raise RuntimeError("pandoc is not installed")
-    if fmt == "pdf" and not shutil.which("xelatex"):
-        raise RuntimeError("xelatex is not installed (texlive)")
+           refs: list | None = None, cite_args=None, fmt: str = "pdf", progress=None) -> None:
+    """The file, in a throwaway folder, moved into place whole so the
+    Downloads scan never sees half of one. A PDF: pandoc (Longhand's own,
+    pinned) writes the note as Typst into export.typst, and Typst sets it;
+    both are fetched the first time (engines.py, `progress(name, done,
+    total)` as they come). Word: pandoc alone. `refs`: the papers cited,
+    as CSL JSON, and `cite_args(refs_path)` pandoc's options for them
+    (cites.args)."""
+    if fmt == "pdf":
+        try:
+            pandoc = str(engines.fetch("pandoc", progress and (lambda d, t: progress("pandoc", d, t))))
+            typst = str(engines.fetch("typst", progress and (lambda d, t: progress("typst", d, t))))
+        except engines.Unavailable as e:
+            raise RuntimeError(str(e)) from None
+    else:
+        pandoc = engines.pandoc_for_word()
+        if not pandoc:
+            try:
+                pandoc = str(engines.fetch("pandoc", progress and (lambda d, t: progress("pandoc", d, t))))
+            except engines.Unavailable as e:
+                raise RuntimeError(str(e)) from None
     with tempfile.TemporaryDirectory(prefix="longhand-export-") as tmp:
         t = Path(tmp)
         made = t / ("out." + fmt)
-        cmd = ["pandoc", "-f", READER, "-o", str(made),
-               "--resource-path", str(beside)]           # a ![](picture.png) beside the note
-        if fmt == "pdf":
-            (t / "look.tex").write_text(look_tex(look, colors))
-            cmd += ["--pdf-engine=xelatex", "-H", str(t / "look.tex"),
-                    "-V", "papersize=a4", "-V", "geometry:margin=2.6cm", "-V", "fontsize=11pt", "-V", "linestretch=1.3"]
-            cmd += face_options(face)
-            if look == "omarchy" and colors.get("background") and colors.get("foreground"):
-                # pandoc's colours for code are dark ink for a white page: on the
-                # theme's ground, code is drawn in the theme's text instead.
-                cmd += ["--syntax-highlighting=none"]
+        cmd = [pandoc, "-f", READER]
         if refs is not None and cite_args:
             (t / "refs.json").write_text(json.dumps(refs, ensure_ascii=False))
             cmd += cite_args(t / "refs.json")
         for k, v in meta.items():
             if v:
                 cmd += ["-M", f"{k}={v}"]
-        r = subprocess.run(cmd, input=body, capture_output=True, text=True, cwd=tmp, timeout=120)
-        if r.returncode != 0 or not made.is_file():
-            err = [l for l in (r.stderr or "").splitlines() if l.startswith("!") or "Error" in l]
-            raise RuntimeError("pandoc failed: " + ("; ".join(err[:3]) or (r.stderr or "").strip()[-300:]))
+        if fmt == "pdf":
+            body = pictures(body, t)
+            # typst-citations: the citations as citeproc set them, not
+            # Typst's own #cite (its writer's default).
+            cmd += ["-t", "typst-citations", "-s", "--template", str(TEMPLATE), "-o", str(t / "out.typ")]
+            cmd += look_vars(look, colors) + face_options(face)
+            if look_vars(look, colors):
+                # pandoc's colours for code are dark ink for a white page: on
+                # the theme's ground, code is drawn in the theme's text.
+                cmd += ["--syntax-highlighting=none"]
+            (t / "in.md").write_text(body)
+            _run(cmd + [str(t / "in.md")], tmp, "pandoc")
+            typ = [typst, "compile", "--root", str(t)]
+            cuts = fonts_dir(face)
+            if cuts:
+                typ += ["--font-path", str(cuts)]
+            _run(typ + [str(t / "out.typ"), str(made)], tmp, "Typst")
+        else:
+            cmd += ["-o", str(made), "--resource-path", str(beside)]   # a ![](picture.png) beside the note
+            (t / "in.md").write_text(body)
+            _run(cmd + [str(t / "in.md")], tmp, "pandoc")
+        if not made.is_file():
+            raise RuntimeError("nothing was written")
         out.parent.mkdir(parents=True, exist_ok=True)
         part = out.with_name("." + out.name + ".part")
         shutil.copyfile(made, part)

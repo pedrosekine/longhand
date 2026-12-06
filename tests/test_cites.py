@@ -25,6 +25,7 @@ AGENT = ROOT / "agent" / "longhand-agent"
 sys.path.insert(0, str(ROOT / "agent"))
 sys.path.insert(0, str(ROOT / "tests"))
 import cites  # noqa: E402
+import engines  # noqa: E402
 import projects  # noqa: E402
 from test_zotero import Fake, serve  # noqa: E402
 
@@ -178,8 +179,9 @@ def end_to_end() -> None:
     got = json.loads(agent("export", "--date", "2026-12-07", "--line", "1", "--list").stdout)
     check(got["cites"] == {}, "a section that cites nothing says nothing of citations")
 
-    if not shutil.which("pandoc"):
-        print("skip the Word file: pandoc is not installed")
+    fetch = bool(os.environ.get("LONGHAND_ENGINE_TEST"))
+    if not (engines.pandoc_for_word() or fetch):
+        print("skip the Word file: no pandoc (LONGHAND_ENGINE_TEST=1 fetches Longhand's own)")
         srv.shutdown()
         return
     made = json.loads(agent("export", "--date", "2026-12-06", "--line", "1", "--to", "docx").stdout)
@@ -196,13 +198,36 @@ def end_to_end() -> None:
     asked = [a for a in fake.asked if a.startswith("csljson:")]
     check(len(asked) == 1, f"each paper's CSL asked for once, kept since ({asked})")
 
+    if fetch or not engines.missing():
+        # The PDF: pandoc's citeproc sets the citations, Typst the page.
+        for look in ("minimal", "omarchy"):
+            made = json.loads(agent("export", "--date", "2026-12-06", "--line", "1", "--to", "pdf",
+                                    "--look", look).stdout)
+            pdf = pathlib.Path(made["pdf"])
+            check(pdf.suffix == ".pdf" and pdf.read_bytes()[:5] == b"%PDF-", f"--to pdf, {look}: a PDF")
+            if shutil.which("pdftotext"):
+                text = subprocess.run(["pdftotext", str(pdf), "-"], capture_output=True, text=True).stdout
+                check("Eckert" in text and "2003" in text and "Gero" in text and "References" in text
+                      and "nobody2020x" in text and "[@" not in text and "#cite" not in text,
+                      f"…{look}: the citations set by citeproc and the papers listed ({text[:300]!r})")
+    else:
+        print("skip the PDF: Longhand's Typst and pandoc are not fetched (LONGHAND_ENGINE_TEST=1 fetches them)")
+
     srv.shutdown()
     made = json.loads(agent("export", "--date", "2026-12-06", "--line", "1", "--to", "docx").stdout)
     check(pathlib.Path(made["pdf"]).is_file() and made["cites"]["zotero"] != "on" and made["cites"]["thin"] == [],
           f"Zotero closed: the papers from what was kept ({made['cites']})")
 
 
+def engine_home() -> None:
+    """LONGHAND_ENGINE_TEST fetches the real engines into one folder of the
+    machine's temporary one, shared by the tests, never the home folder."""
+    if os.environ.get("LONGHAND_ENGINE_TEST") and not os.environ.get("LONGHAND_ENGINES"):
+        os.environ["LONGHAND_ENGINES"] = str(pathlib.Path(tempfile.gettempdir()) / "longhand-engine-test")
+
+
 def main() -> int:
+    engine_home()
     os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp(prefix="cites-test-config-")
     units()
     fallback()

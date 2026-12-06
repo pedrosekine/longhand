@@ -1,0 +1,72 @@
+// Longhand's page for a PDF (2026-12-06): pandoc writes the note as Typst
+// into this template, and Typst sets it. The two looks that xelatex drew
+// before, kept as they were: minimal (a white page, black headings) and the
+// theme's (its ground, text, accent for headings, dimmed quotes, its blue
+// for links, the accent sunk into the ground under ==marked== words).
+// Left-aligned: the page's faces are near-monospaced, and justifying them
+// opens holes between words. Started from pandoc's default.typst (BSD-3).
+
+#set terms(hanging-indent: 1.5em)
+#set table(inset: 6pt, stroke: none)
+#let horizontalrule = line(start: (25%, 0%), end: (75%, 0%))
+#let divider = if "divider" in std { divider } else { horizontalrule }
+
+$if(highlighting-definitions)$
+$highlighting-definitions$
+
+$endif$
+$if(smart)$
+$else$
+#set smartquote(enabled: false)
+
+$endif$
+#let lh-themed = $if(lh-bg)$true$else$false$endif$
+#let lh-bg = $if(lh-bg)$rgb("$lh-bg$")$else$white$endif$
+#let lh-fg = $if(lh-fg)$rgb("$lh-fg$")$else$black$endif$
+#let lh-accent = $if(lh-accent)$rgb("$lh-accent$")$else$black$endif$
+#let lh-dim = $if(lh-dim)$rgb("$lh-dim$")$else$luma(80)$endif$
+#let lh-link = $if(lh-link)$rgb("$lh-link$")$else$black$endif$
+
+#set document(title: [$if(title)$$title$$endif$])
+#set page(paper: "a4", margin: 2.6cm, fill: lh-bg)
+#set text(size: 11pt, fill: lh-fg$if(mainfont)$, font: ("$mainfont$",)$endif$)
+$if(lang)$
+#set text(lang: "$lang$")
+$endif$
+$if(region)$
+#set text(region: "$region$")
+$endif$
+#set par(justify: false, leading: 0.85em, spacing: 1.45em)
+#show heading: set text(fill: lh-accent)
+#show heading: set block(above: 1.6em, below: 0.9em)
+#show quote: set text(fill: lh-dim)
+#show link: set text(fill: lh-link)
+#set highlight(fill: if lh-themed { color.mix((lh-accent, 35%), (lh-bg, 65%)) } else { rgb("#fff59d") })
+#show raw: set text(fill: lh-fg) if lh-themed
+
+$for(header-includes)$
+$header-includes$
+
+$endfor$
+$if(title)$
+#align(center)[
+  #block(below: 0.9em)[#text(size: 1.75em, weight: "bold", hyphenate: false, fill: lh-accent)[$title$]]
+$if(author)$
+  #block(below: 0.5em)[#text(size: 1.2em)[$for(author)$$author$$sep$, $endfor$]]
+$endif$
+$if(date)$
+  #block(below: 0.5em)[#text(size: 1.2em)[$date$]]
+$endif$
+]
+#v(1.2em)
+
+$endif$
+$for(include-before)$
+$include-before$
+
+$endfor$
+$body$
+$for(include-after)$
+
+$include-after$
+$endfor$

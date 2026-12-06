@@ -50,7 +50,8 @@ On Windows (`py -3.13 tools\\install`), the same steps as Windows has them:
   4. (Omarchy's shell plugins: nothing; the page's host stands in for them.)
   5. `longhand-agent install`, as above.
   6. The doctor; `--tools` then installs with winget what it found missing
-     (pandoc, MiKTeX, poppler, gitleaks, Node), and says the rest. winget
+     (poppler, gitleaks, Node), and says the rest; PDF export needs none
+     of them (Typst and pandoc are fetched by Longhand, agent/engines.py). winget
      writes a program's folder into the registry's PATH only, so this
      process takes the registry's PATH again before it starts one of them
      (MiKTeX's initexmf). `--tools-only` (`longhand tools`) does only that,
@@ -93,7 +94,6 @@ WINDOWS = os.name == "nt"
 MACOS = sys.platform == "darwin"
 
 BREW = {
-    "pandoc": "pandoc",
     "pdftotext": "poppler",
     "pdfinfo": "poppler",
     "pdftoppm": "poppler",
@@ -107,8 +107,6 @@ BREW = {
 # (README → Windows, windows/README.md). tesseract and qpdf have none that
 # brings them whole: said, not installed.
 WINGET = {
-    "pandoc": "JohnMacFarlane.Pandoc",
-    "xelatex": "MiKTeX.MiKTeX",
     "pdftotext": "oschwartz10612.Poppler",
     "pdfinfo": "oschwartz10612.Poppler",
     "pdftoppm": "oschwartz10612.Poppler",
@@ -870,8 +868,8 @@ def add_tools(env: dict) -> None:
         missing.append("node")
     if MACOS:
         packages = list(dict.fromkeys(BREW[m] for m in missing if m in BREW))
-        if packages or "xelatex" in missing:
-            install_brew_tools(packages, "xelatex" in missing)
+        if packages:
+            install_brew_tools(packages)
         else:
             print("nothing to add: every optional program is here")
         return
@@ -941,19 +939,14 @@ def _framework_venv(python: pathlib.Path) -> bool:
     return r.stdout.strip() == "True"
 
 
-def install_brew_tools(packages: list[str], need_xelatex: bool) -> None:
+def install_brew_tools(packages: list[str]) -> None:
     brew = _mac_tool("brew")
     if not brew:
         print("\nHomebrew is not installed (https://brew.sh); install optional tools with:")
         print(f"  brew install {' '.join(packages)}")
-        if need_xelatex:
-            print("  brew install --cask basictex   # for xelatex (PDF export); longhand-doctor then names the LaTeX packages to add")
         return
     print(f"\nbrew install {' '.join(packages)}")
     run([brew, "install", *packages], check=False)
-    if need_xelatex:
-        print("\nfor PDF export (xelatex):  brew install --cask basictex")
-        print("  then longhand-doctor names the LaTeX packages BasicTeX lacks (sudo tlmgr install …)")
 
 
 def macos(args) -> int:

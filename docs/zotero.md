@@ -269,9 +269,22 @@ papers with bibliographies" doc:
   unknown keys, Zotero's state); "W" switches the file between PDF and
   Word.
 
-Next for export: Typst in place of xelatex (decided 2026-12-06: fetched
-pinned with its own pandoc on the first PDF export, the two looks ported),
-then a `.zip` for Overleaf (`main.tex` with natbib's `\cite`, a `.bib`
+**The PDF engine (2026-12-06, Pedro's pick)**: Typst in place of
+xelatex, so a PDF needs no TeX install. `agent/engines.py` pins Typst
+0.15.1 and pandoc 3.10.1 per OS and CPU with their SHA-256, and fetches
+both from their GitHub releases the first time a PDF is written (about
+50 MB together; the sheet says so while it fetches) into
+`~/.local/share/longhand/engines/` (the OS's data folder elsewhere,
+`$LONGHAND_ENGINES` to move it). A download whose checksum differs is
+never run. pandoc writes the note as Typst (`-t typst-citations`, so the
+citations are citeproc's text) into `agent/export.typst`, which draws both
+looks from `-V lh-*` colours; Typst sets the page with the page's own
+Adwaita Sans cuts on its font path. Word takes PATH's pandoc when there is
+one. CI fetches the real engines and makes real PDFs
+(`LONGHAND_ENGINE_TEST=1`, `tests/test_engines.py`, `test_export`,
+`test_cites`); the page test never fetches (`LONGHAND_NO_FETCH`).
+
+Next for export: a `.zip` for Overleaf (`main.tex` with natbib's `\cite`, a `.bib`
 from the same CSL data); Overleaf's git sync only where Pedro has it (a
 paid feature on overleaf.com).
 

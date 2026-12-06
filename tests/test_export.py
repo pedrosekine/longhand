@@ -3,8 +3,9 @@ line is in, from its upmost heading; which blocks start in or out; the
 layer's marks gone and the words kept; the two looks; where the file goes,
 never over one an export did not make; and the Downloads inbox never
 taking an export for a course document. Against export.py directly, and
-the CLI against a throwaway vault (the PDF itself only where pandoc and
-xelatex are installed).
+the CLI against a throwaway vault (the PDF itself only where Longhand's
+own Typst and pandoc are fetched already, or LONGHAND_ENGINE_TEST=1 lets
+the test fetch them, as CI does).
 
 Run: python3 tests/test_export.py
 """
@@ -22,6 +23,7 @@ AGENT = ROOT / "agent" / "longhand-agent"
 sys.path.insert(0, str(ROOT / "agent"))
 import blocks  # noqa: E402
 import documents as doclib  # noqa: E402
+import engines  # noqa: E402
 import export  # noqa: E402
 
 failures = 0
@@ -160,19 +162,23 @@ def units() -> None:
     projects = [{"name": "Design Studio", "tag": "studio"}, {"name": "Master Thesis", "tag": "thesis"}]
     check(export.course_of(bl, first, end, title, projects) == "Design Studio", "the course from the title's tag")
 
-    tex = export.look_tex("omarchy", {"background": "2A2A25", "foreground": "EFEDE4", "accent": "F5845B"})
-    check(r"\pagecolor{lhbg}" in tex and "F5845B" in tex and "2A2A25" in tex,
-          "omarchy: the theme's ground, text and accent")
-    check(r"\pagecolor" not in export.look_tex("minimal", {"background": "2A2A25", "foreground": "EFEDE4"})
-          and r"\pagecolor" not in export.look_tex("omarchy", {}),
+    got = export.look_vars("omarchy", {"background": "2A2A25", "foreground": "EFEDE4", "accent": "#F5845B"})
+    pairs = dict(got[i + 1].split("=", 1) for i in range(0, len(got), 2))
+    check(set(got[::2]) == {"-V"} and pairs["lh-bg"] == "#2A2A25" and pairs["lh-fg"] == "#EFEDE4"
+          and pairs["lh-accent"] == "#F5845B" and pairs["lh-link"] == "#F5845B" and pairs["lh-dim"] == "#EFEDE4",
+          f"omarchy: the theme's ground, text and accent, for the template ({pairs})")
+    check(export.look_vars("minimal", {"background": "2A2A25", "foreground": "EFEDE4"}) == []
+          and export.look_vars("omarchy", {}) == [],
           "minimal is a white page, and so is omarchy with no theme to read")
-    check(r"\sethlcolor{lhmark}" in tex and r"\ifdefined\sethlcolor" in tex,
-          "omarchy: a highlight in the accent sunk into the ground, not soul's yellow under light text")
+    typ = export.TEMPLATE.read_text()
+    check("lh-bg" in typ and "fill: lh-bg" in typ and "highlight" in typ and "mix" in typ,
+          "the template draws the ground, and a highlight in the accent sunk into it, not yellow under light text")
     check(export.font() == "Adwaita Sans" and export.font("No Such Face Here") == "Adwaita Sans",
           "the face: the page's own Adwaita Sans, from its cuts, when none asked for is installed")
-    check("mainfontoptions=Path=" in " ".join(export.face_options("Adwaita Sans"))
+    check(export.face_options("Adwaita Sans") == ["-V", "mainfont=Adwaita Sans"]
+          and export.fonts_dir("Adwaita Sans") == export.OWN_CUTS and export.fonts_dir("Some Face") is None
           and export.face_options("Some Face") == ["-V", "mainfont=Some Face"] and export.face_options("") == [],
-          "…set by its files, so its bold and italic are its own cuts")
+          "…found by Typst in its own cuts, so its bold and italic are its own")
     with tempfile.TemporaryDirectory() as t:
         toml = pathlib.Path(t) / "colors.toml"
         toml.write_text('mode = "dark"\naccent = "#F5845B"\nbackground = "#2A2A25"\n')
@@ -204,7 +210,7 @@ def units() -> None:
         check(export.font(sample) == sample, f"export.font({sample!r}) resolves an installed Windows face")
         check(export.font("NoSuchLonghandFontXYZ") == export.font(),
               "export.font passes over a face asked for that is not installed")
-        check(export.font() == "Adwaita Sans" and export.face_options("Adwaita Sans")[1] == "mainfont=AdwaitaSans",
+        check(export.font() == "Adwaita Sans" and export.fonts_dir("Adwaita Sans") == export.OWN_CUTS,
               "with no face asked for, the page's own Adwaita Sans from its cuts, not pandoc's Computer Modern")
 
         # No theme file on Windows: the omarchy look is Windows' own light
@@ -221,7 +227,7 @@ def units() -> None:
             check({"background", "foreground", "accent", "muted", "blue"} <= set(got)
                   and all(len(v) == 6 and not v.startswith("#") for v in got.values()),
                   "no colors.toml on Windows: the colours of the theme picked in Settings (Longhand's, or Windows's own under System)")
-            check(r"\pagecolor{lhbg}" in export.look_tex("omarchy", got),
+            check(export.look_vars("omarchy", got)[1].startswith("lh-bg=#"),
                   "…and the omarchy look is drawn in them, not a white page")
         with tempfile.TemporaryDirectory() as t:
             check(export.theme_colors(pathlib.Path(t) / "none.toml") == {},
@@ -246,7 +252,7 @@ def units() -> None:
             check({"background", "foreground", "accent", "muted", "blue"} <= set(got)
                   and all(len(v) == 6 and not v.startswith("#") for v in got.values()),
                   "no colors.toml on macOS: the colours of the theme picked in Settings (Longhand's, or macOS's own under System)")
-            check(r"\pagecolor{lhbg}" in export.look_tex("omarchy", got),
+            check(export.look_vars("omarchy", got)[1].startswith("lh-bg=#"),
                   "…and the omarchy look is drawn in them, not a white page")
 
 
@@ -361,8 +367,8 @@ def end_to_end() -> None:
     r = agent("export", "--for", "Pilot", "--tag", "nosuch", ok=False)
     check(r.returncode == 2 and "no section of #nosuch" in r.stderr, "no section of its course at all: said, not guessed")
 
-    if not (shutil.which("pandoc") and shutil.which("xelatex")):
-        print("skip the PDF itself: pandoc or xelatex is not installed")
+    if not os.environ.get("LONGHAND_ENGINE_TEST") and engines.missing():
+        print("skip the PDF itself: Longhand's Typst and pandoc are not fetched (LONGHAND_ENGINE_TEST=1 fetches them)")
         return
     made = json.loads(agent("export", "--date", "2026-11-02", "--line", line).stdout)
     pdf = pathlib.Path(made["pdf"])
@@ -405,7 +411,15 @@ def end_to_end() -> None:
           f"…code and a highlight in the omarchy look, the arrow drawn ({text!r})")
 
 
+def engine_home() -> None:
+    """LONGHAND_ENGINE_TEST fetches the real engines into one folder of the
+    machine's temporary one, shared by the tests, never the home folder."""
+    if os.environ.get("LONGHAND_ENGINE_TEST") and not os.environ.get("LONGHAND_ENGINES"):
+        os.environ["LONGHAND_ENGINES"] = str(pathlib.Path(tempfile.gettempdir()) / "longhand-engine-test")
+
+
 def main() -> int:
+    engine_home()
     # The theme picked is read from the config's folder (windows/themes.py):
     # a folder of the test's own, never the person's.
     os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp(prefix="export-test-config-")

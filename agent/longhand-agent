@@ -7547,7 +7547,9 @@ def cmd_export(cfg: dict, args) -> int:
     section_name = exportlib.title_of(bl[title_at]["text"]) if title_at is not None else ""
     report = {"title": title, "author": author, "course": course, "date": when, "look": look,
               "words": exportlib.words(body), "pdf": str(out), "to": fmt, "replaces": out.exists(), "note": str(note),
-              "cites": {k: v for k, v in cited.items() if k not in ("refs", "args")}}
+              "cites": {k: v for k, v in cited.items() if k not in ("refs", "args")},
+              # What the first PDF or Word file will fetch (engines.py): the sheet says so while it does.
+              "fetch": {f: exportlib.needs(f) for f in exportlib.FORMATS}}
     if args.list:
         # The folder's PDFs and Word files, and which an export made: the
         # sheet names the file for any title typed, either kind
