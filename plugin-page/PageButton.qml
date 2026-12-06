@@ -14,12 +14,15 @@ Rectangle {
   property string key: ""
   property bool primary: false
   property bool quiet: false            // words alone, no edge: a lesser way out (Skip this version)
+  // In a list's row (2026-12-06, archiving's question in the sidebar): the
+  // caption's size, and only as tall as its caps need.
+  property bool small: false
   property string tip: ""
   signal clicked()
 
   readonly property bool hot: area.containsMouse && page.handOn
-  implicitWidth: row.implicitWidth + page.sp(btn.quiet ? 8 : 22)
-  implicitHeight: Math.max(row.implicitHeight + page.sp(14), page.sp(32))
+  implicitWidth: row.implicitWidth + page.sp(btn.quiet ? 8 : btn.small ? 14 : 22)
+  implicitHeight: btn.small ? row.implicitHeight + page.sp(8) : Math.max(row.implicitHeight + page.sp(14), page.sp(32))
   width: implicitWidth
   height: implicitHeight
   radius: Style.cornerRadius
@@ -32,7 +35,7 @@ Rectangle {
   Row {
     id: row
     anchors.centerIn: parent
-    spacing: page.sp(8)
+    spacing: page.sp(btn.small ? 6 : 8)
     Text {
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
@@ -41,14 +44,14 @@ Rectangle {
       font.family: page.fontFamily
       font.styleName: page.fontStyle
       font.weight: btn.primary ? Font.DemiBold : Font.Normal
-      font.pixelSize: page.fs(Style.font.bodySmall)
+      font.pixelSize: page.fs(btn.small ? Style.font.caption : Style.font.bodySmall)
     }
     KeyCaps {
       anchors.verticalCenter: parent.verticalCenter
       visible: btn.key !== ""
       page: btn.page
       key: btn.key
-      size: page.fs(Style.font.caption)
+      size: btn.small ? Math.round(page.fs(Style.font.caption) * 0.92) : page.fs(Style.font.caption)
       // On the accent fill a cap of the page's paper was a dark hole in the
       // button (Pedro, 2026-12-05): clear, drawn in the button's own ink.
       face: btn.primary ? "transparent" : page.sheetColor

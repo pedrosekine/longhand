@@ -3,6 +3,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import QtQuick
 import QtQuick.Controls as QC
+import QtQuick.Shapes
 import Qt.labs.folderlistmodel
 import qs.Commons
 import qs.Ui
@@ -740,22 +741,23 @@ BorderSurface {
         Rectangle {
           id: projCell
           required property var modelData
+          objectName: "proj:" + modelData.tag
           // Its place in the list of projects, which the keys and Alt+digit go by.
           readonly property int index: page.projectIndex(modelData.tag)
           readonly property bool lit: page.projFocus === index && sidebarKeys.activeFocus
           // Del asked about it (2026-12-06): the row holds the question.
           readonly property bool asking: page.archiveAsking === modelData.tag
           readonly property bool quiet: !asking && page.quietHere(modelData)
-          // The mouse's way to archive it: "archive" on the row's right while hovered.
-          readonly property bool offer: (projArea.containsMouse || archLink.hovered) && page.handOn && !asking && !page.ctrlShown
+          // The mouse's way to archive it: an archive box on the row's right while hovered.
+          readonly property bool offer: (projArea.containsMouse || archAct.hovered) && page.handOn && !asking && !page.ctrlShown
           // While letters are typed the box they show in stays in sight, its
           // matches under it (sidebar.revealFind).
           onLitChanged: { page.selected(projCell, "left", lit); if (lit) sidebar.reveal(projCell, timeFlick, calendar, page.sideTyping ? findBox : null) }
           Component.onCompleted: if (lit) page.selected(projCell, "left", true)
           width: calendar.width
-          height: projCol.implicitHeight + page.sp(6)
+          height: projCol.implicitHeight + (asking ? page.sp(14) : page.sp(6))
           radius: Style.cornerRadius
-          color: page.projFocus === index && sidebarKeys.activeFocus ? page.selectedFill : (projArea.containsMouse || archLink.hovered) && page.handOn ? page.hoverFill : "transparent"
+          color: page.projFocus === index && sidebarKeys.activeFocus ? page.selectedFill : (projArea.containsMouse || archAct.hovered) && page.handOn ? page.hoverFill : "transparent"
           // Its key from anywhere, Alt and its place, shown by Hold Ctrl.
           KeyBadge {
             host: page
@@ -771,11 +773,12 @@ BorderSurface {
             anchors.right: parent.right
             anchors.leftMargin: page.sp(4)
             // Clear of its project key (Alt+digit), drawn over the row's corner while Ctrl is held,
-            // and of "archive" while the pointer is on the row.
-            anchors.rightMargin: page.ctrlShown && projCell.index < 9 ? page.sp(44) : projCell.offer ? archLink.width + page.sp(12) : page.sp(8)
+            // and of the archive box while the pointer is on the row.
+            anchors.rightMargin: projCell.asking ? page.sp(6) : page.ctrlShown && projCell.index < 9 ? page.sp(44)
+              : projCell.offer ? archAct.width + page.sp(8) : page.sp(8)
             anchors.verticalCenter: parent.verticalCenter
-            spacing: projCell.asking ? page.sp(3) : 0
             Text {
+              id: projName
               width: parent.width
               textFormat: Text.PlainText
               elide: Text.ElideRight
@@ -797,43 +800,95 @@ BorderSurface {
               font.pixelSize: page.fs(Style.font.caption)
             }
             // Quiet (2026-12-06): nothing written under it for 60 days and
-            // nothing ahead. It only says so; archiving stays the person's.
-            Text {
+            // nothing ahead. It only says so; archiving stays the person's,
+            // and its key shows while the row is the one at hand.
+            Row {
               visible: projCell.quiet
               width: parent.width
+              spacing: page.sp(5)
+              Text {
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: "quiet for 60 days"
+                color: page.accent
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.caption)
+              }
+              KeyCaps {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: projCell.lit
+                page: sidebar.page
+                key: page.keyName("listArchive")
+                size: Math.round(page.fs(Style.font.caption) * 0.92)
+              }
+              Text {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: projCell.lit
+                textFormat: Text.PlainText
+                text: "archives"
+                color: page.dim
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.caption)
+              }
+            }
+            // The question, on the row: what leaves, what stays, and the two
+            // answers as buttons that name their keys.
+            Item { visible: projCell.asking; width: 1; height: page.sp(5) }
+            Text {
+              visible: projCell.asking
+              width: parent.width
               textFormat: Text.PlainText
-              elide: Text.ElideRight
-              text: "quiet for 60 days · " + page.keyName("listArchive") + " archives"
-              color: page.accent
+              text: "Archive this project?"
+              color: page.foreground
               font.family: page.fontFamily
               font.styleName: page.fontStyle
+              font.weight: Font.DemiBold
               font.pixelSize: page.fs(Style.font.caption)
             }
-            // The question, on the row: what leaves, what stays, and the
-            // two answers, as keys and as buttons.
+            Item { visible: projCell.asking; width: 1; height: page.sp(2) }
             Text {
               visible: projCell.asking
               width: parent.width
               textFormat: Text.PlainText
               wrapMode: Text.WordWrap
-              text: "Archive #" + modelData.tag + "? It leaves this list, # and @, and the agent's day. Its notes stay where they are."
-              color: page.urgent
-              font.family: page.fontFamily
-              font.styleName: page.fontStyle
-              font.pixelSize: page.fs(Style.font.caption)
-            }
-            Text {
-              visible: projCell.asking && !!page.archiveAskCost
-              width: parent.width
-              textFormat: Text.PlainText
-              wrapMode: Text.WordWrap
-              text: page.archiveAskCost ? Tags.sayCost(page.archiveAskCost) + "." : ""
+              lineHeight: 1.15
+              text: "It leaves this list, # and @, and the agent's day. Its notes stay where they are."
+                + (page.archiveAskCost && (page.archiveAskCost.boxes || page.archiveAskCost.deadlines) ? " " + Tags.sayCost(page.archiveAskCost) + "." : "")
               color: page.dim
               font.family: page.fontFamily
               font.styleName: page.fontStyle
               font.pixelSize: page.fs(Style.font.caption)
             }
-            Item { visible: projCell.asking; width: 1; height: page.sp(2) }
+            Item { visible: projCell.asking; width: 1; height: page.sp(10) }
+            Item {
+              visible: projCell.asking
+              width: parent.width
+              height: askButtons.implicitHeight
+              Row {
+                id: askButtons
+                anchors.right: parent.right
+                spacing: page.sp(6)
+                PageButton {
+                  page: sidebar.page
+                  small: true
+                  text: "Keep"
+                  key: "Esc"
+                  tip: "Keep it in the list"
+                  onClicked: page.archiveAsking = ""
+                }
+                PageButton {
+                  page: sidebar.page
+                  small: true
+                  primary: true
+                  text: "Archive"
+                  key: "Enter"
+                  tip: "Archive it: " + page.keyName("dashUndo") + ", or the fold under the list, brings it back"
+                  onClicked: { page.archiveAsking = ""; page.setArchived(projCell.modelData, Qt.formatDate(new Date(), "yyyy-MM-dd")) }
+                }
+              }
+            }
           }
           MouseArea {
             id: projArea
@@ -843,7 +898,7 @@ BorderSurface {
             cursorShape: Qt.PointingHandCursor
             Tip {
               host: page
-              shown: parent.containsMouse && !projCell.offer
+              shown: parent.containsMouse && !archAct.hovered
               text: page.tips([["Its notes", "listOpen"], ["Shift-click: a new section for it", "listClass"], [(Sc.onMac ? "Cmd" : "Ctrl") + "-click: put its #tag at the cursor", "listTag"]])
             }
             onClicked: function (mouse) {
@@ -852,42 +907,23 @@ BorderSurface {
               else page.openProject(modelData)
             }
           }
-          SettingLink {
-            id: archLink
+          RowAction {
+            id: archAct
+            objectName: "rowAction"
             page: sidebar.page
             visible: projCell.offer
+            side: Math.round(projName.implicitHeight + page.sp(2))
             anchors.right: parent.right
-            anchors.rightMargin: page.sp(4)
+            anchors.rightMargin: page.sp(2)
             anchors.verticalCenter: parent.verticalCenter
-            text: "archive"
-            tip: page.tip("Archive it: out of the list, kept, asked first", "listArchive")
+            mode: "away"
+            tip: "Archive it, asked first"
+            key: "listArchive"
             onClicked: { page.projFocus = projCell.index; page.askArchive(projCell.modelData); page.focusPane("left") }
           }
-          Row {
-            visible: projCell.asking
-            anchors.right: parent.right
-            anchors.rightMargin: page.sp(4)
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: page.sp(4)
-            spacing: page.sp(6)
-            SettingLink {
-              page: sidebar.page
-              text: "archive it"
-              tip: page.tip("Archive it", "") + " · Enter"
-              onClicked: { page.archiveAsking = ""; page.setArchived(projCell.modelData, Qt.formatDate(new Date(), "yyyy-MM-dd")) }
-            }
-            SettingLink {
-              page: sidebar.page
-              text: "keep it"
-              tip: "Keep it · Esc"
-              onClicked: page.archiveAsking = ""
-            }
-          }
-          // Room for the two answers under the question.
           states: State {
             when: projCell.asking
-            PropertyChanges { target: projCell; height: projCol.implicitHeight + page.sp(44) }
-            PropertyChanges { target: projCol; anchors.verticalCenter: undefined; anchors.top: projCell.top; anchors.topMargin: page.sp(4) }
+            PropertyChanges { target: projCol; anchors.verticalCenter: undefined; anchors.top: projCell.top; anchors.topMargin: page.sp(3) }
           }
         }
       }
@@ -969,33 +1005,82 @@ BorderSurface {
 
       // The archived (2026-12-06, docs/explorations/archive): one row that
       // folds them away, Enter or a click to open it; while letters are
-      // typed, the archived that match, under it.
+      // typed, the archived that match, under it. Set off from the list by
+      // a little air, its archive box before the word.
+      Item { visible: foldCell.visible; width: 1; height: page.sp(3) }
       Rectangle {
         id: foldCell
+        objectName: "fold"
         visible: page.archivedProjects.length > 0
         readonly property bool lit: sidebarKeys.activeFocus && page.projFocus === page.foldRow && page.foldRow >= 0
+        readonly property bool hot: (foldArea.containsMouse || undoButton.hot) && page.handOn
+        readonly property color ink: foldArea.containsMouse && page.handOn ? page.accent : page.dim
         onLitChanged: { page.selected(foldCell, "left", lit); if (lit) sidebar.reveal(foldCell, timeFlick, calendar) }
         width: calendar.width
-        height: foldText.implicitHeight + page.sp(10)
+        // As tall as the undo button needs, whether it shows or not, so
+        // the list under it does not jump when it comes and goes.
+        height: Math.max(foldLabel.implicitHeight + page.sp(10), undoButton.implicitHeight + page.sp(6))
         radius: Style.cornerRadius
-        color: lit ? page.selectedFill : foldArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
+        color: lit ? page.selectedFill : hot ? page.hoverFill : "transparent"
         readonly property bool typing: page.sideTyping && page.sideTyped !== ""
-        Text {
-          id: foldText
+        Row {
+          id: foldRowItems
           anchors.left: parent.left
-          anchors.right: undoLink.visible ? undoLink.left : parent.right
           anchors.leftMargin: page.sp(4)
-          anchors.rightMargin: page.sp(8)
           anchors.verticalCenter: parent.verticalCenter
-          elide: Text.ElideRight
-          textFormat: Text.PlainText
-          text: foldCell.typing ? "ARCHIVED · " + page.sideMatchesAway.length + " of " + page.archivedProjects.length
-            : (page.archiveOpen ? "▾ " : "▸ ") + "Archived · " + page.archivedProjects.length
-          color: foldArea.containsMouse && page.handOn ? page.accent : page.dim
-          font.family: page.fontFamily
-          font.styleName: page.fontStyle
-          font.pixelSize: page.fs(Style.font.caption)
-          font.letterSpacing: foldCell.typing ? 1 : 0
+          spacing: page.sp(7)
+          ArchiveIcon {
+            id: foldIcon
+            anchors.verticalCenter: parent.verticalCenter
+            page: sidebar.page
+            size: page.fs(Style.font.caption)
+            ink: foldCell.ink
+          }
+          Text {
+            id: foldLabel
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            text: foldCell.typing ? "ARCHIVED" : "Archived"
+            color: foldCell.ink
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.caption)
+            font.letterSpacing: foldCell.typing ? 1 : 0
+          }
+          Text {
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            text: foldCell.typing ? page.sideMatchesAway.length + " of " + page.archivedProjects.length : String(page.archivedProjects.length)
+            color: page.faint
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.caption)
+          }
+          // Its fold: a chevron, pointing down while open.
+          Item {
+            visible: !foldCell.typing
+            anchors.verticalCenter: parent.verticalCenter
+            width: page.sp(8)
+            height: page.sp(8)
+            Shape {
+              anchors.centerIn: parent
+              width: page.sp(6)
+              height: page.sp(6)
+              rotation: page.archiveOpen ? 90 : 0
+              Behavior on rotation { NumberAnimation { duration: 120 } }
+              preferredRendererType: Shape.CurveRenderer
+              ShapePath {
+                strokeColor: foldCell.ink
+                strokeWidth: 1.2
+                fillColor: "transparent"
+                capStyle: ShapePath.RoundCap
+                joinStyle: ShapePath.RoundJoin
+                startX: page.sp(1.5); startY: 0
+                PathLine { x: page.sp(4.5); y: page.sp(3) }
+                PathLine { x: page.sp(1.5); y: page.sp(6) }
+              }
+            }
+          }
         }
         MouseArea {
           id: foldArea
@@ -1004,18 +1089,20 @@ BorderSurface {
           enabled: !foldCell.typing
           cursorShape: Qt.PointingHandCursor
           onClicked: { page.projFocus = page.foldRow; page.toggleArchiveFold(); page.focusPane("left") }
-          Tip { host: page; shown: parent.containsMouse; text: page.tip(page.archiveOpen ? "Fold the archived away" : "The archived projects", "listOpen") }
+          Tip { host: page; shown: parent.containsMouse && !undoButton.hot; text: page.tip(page.archiveOpen ? "Fold the archived away" : "The archived projects", "listOpen") }
         }
         // Just archived, from either hand: the way back while the hint says so.
-        SettingLink {
-          id: undoLink
+        PageButton {
+          id: undoButton
           page: sidebar.page
+          small: true
           visible: page.archiveUndoShown
           anchors.right: parent.right
-          anchors.rightMargin: page.sp(4)
+          anchors.rightMargin: page.sp(3)
           anchors.verticalCenter: parent.verticalCenter
-          text: "undo"
-          tip: page.tip("Take it back", "dashUndo")
+          text: "Undo"
+          key: page.keyName("dashUndo")
+          tip: "Take the archiving back"
           onClicked: page.untickLast()
         }
       }
@@ -1024,9 +1111,10 @@ BorderSurface {
         Rectangle {
           id: awayCell
           required property var modelData
+          objectName: "away:" + modelData.tag
           readonly property int index: page.projectIndex(modelData.tag)
           readonly property bool lit: page.projFocus === index && sidebarKeys.activeFocus
-          readonly property bool offer: (awayArea.containsMouse || backLink.hovered) && page.handOn
+          readonly property bool offer: (awayArea.containsMouse || backAct.hovered) && page.handOn
           onLitChanged: { page.selected(awayCell, "left", lit); if (lit) sidebar.reveal(awayCell, timeFlick, calendar, page.sideTyping ? findBox : null) }
           Component.onCompleted: if (lit) page.selected(awayCell, "left", true)
           width: calendar.width
@@ -1037,10 +1125,12 @@ BorderSurface {
             id: awayCol
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.leftMargin: page.sp(4)
-            anchors.rightMargin: awayCell.offer ? backLink.width + page.sp(12) : page.sp(8)
+            // Under the fold's word, past its box: they are the fold's.
+            anchors.leftMargin: page.sp(4) + foldIcon.width + foldRowItems.spacing
+            anchors.rightMargin: awayCell.offer ? backAct.width + page.sp(8) : page.sp(8)
             anchors.verticalCenter: parent.verticalCenter
             Text {
+              id: awayName
               width: parent.width
               textFormat: Text.PlainText
               elide: Text.ElideRight
@@ -1066,18 +1156,21 @@ BorderSurface {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            Tip { host: page; shown: parent.containsMouse && !awayCell.offer; text: page.tip("Its notes", "listOpen") }
+            Tip { host: page; shown: parent.containsMouse && !backAct.hovered; text: page.tip("Its notes", "listOpen") }
             onClicked: page.openProject(awayCell.modelData)
           }
-          SettingLink {
-            id: backLink
+          RowAction {
+            id: backAct
+            objectName: "rowAction"
             page: sidebar.page
             visible: awayCell.offer
+            side: Math.round(awayName.implicitHeight + page.sp(2))
             anchors.right: parent.right
-            anchors.rightMargin: page.sp(4)
+            anchors.rightMargin: page.sp(2)
             anchors.verticalCenter: parent.verticalCenter
-            text: "restore"
-            tip: page.tip("Back to current projects", "listArchive")
+            mode: "back"
+            tip: "Back to current projects"
+            key: "listArchive"
             onClicked: page.setArchived(awayCell.modelData, "")
           }
         }
@@ -1394,40 +1487,94 @@ BorderSurface {
           id: headArchiveCol
           width: parent.width
           spacing: page.sp(4)
+          // Archived: when, and the way back.
+          Item {
+            visible: headArchive.away && !headArchive.asking
+            width: parent.width
+            height: restoreButton.implicitHeight
+            Row {
+              anchors.left: parent.left
+              anchors.verticalCenter: parent.verticalCenter
+              spacing: page.sp(6)
+              ArchiveIcon {
+                anchors.verticalCenter: parent.verticalCenter
+                page: sidebar.page
+                size: page.fs(Style.font.caption)
+                ink: page.dim
+              }
+              Text {
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: headArchive.here ? (svc.today, Tags.archivedLabel(headArchive.here.archived, new Date())) : ""
+                color: page.dim
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.caption)
+              }
+            }
+            PageButton {
+              id: restoreButton
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              page: sidebar.page
+              small: true
+              text: "Restore"
+              key: page.keyName("listArchive")
+              tip: "Back to current projects"
+              onClicked: page.setArchived(headArchive.here, "")
+            }
+          }
+          // Del asked from inside it: the question, as the row asks it.
           Text {
+            visible: headArchive.asking
+            width: parent.width
+            textFormat: Text.PlainText
+            text: "Archive this project?"
+            color: page.foreground
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.weight: Font.DemiBold
+            font.pixelSize: page.fs(Style.font.caption)
+          }
+          Text {
+            visible: headArchive.asking
             width: parent.width
             textFormat: Text.PlainText
             wrapMode: Text.WordWrap
-            text: headArchive.asking
-              ? "Archive #" + headArchive.here.tag + "? It leaves the list, # and @, and the agent's day. " + (page.archiveAskCost ? Tags.sayCost(page.archiveAskCost) + "." : "")
-              : headArchive.away ? (svc.today, Tags.archivedLabel(headArchive.here.archived, new Date())) + " · " + page.keyName("listArchive") + " restores" : ""
-            color: headArchive.asking ? page.urgent : page.dim
+            lineHeight: 1.15
+            text: "It leaves the list, # and @, and the agent's day. Its notes stay where they are."
+              + (page.archiveAskCost && (page.archiveAskCost.boxes || page.archiveAskCost.deadlines) ? " " + Tags.sayCost(page.archiveAskCost) + "." : "")
+            color: page.dim
             font.family: page.fontFamily
             font.styleName: page.fontStyle
             font.pixelSize: page.fs(Style.font.caption)
           }
-          Row {
-            spacing: page.sp(6)
-            SettingLink {
-              page: sidebar.page
-              visible: headArchive.away && !headArchive.asking
-              text: "restore"
-              tip: page.tip("Back to current projects", "listArchive")
-              onClicked: page.setArchived(headArchive.here, "")
-            }
-            SettingLink {
-              page: sidebar.page
-              visible: headArchive.asking
-              text: "archive it"
-              tip: "Archive it · Enter"
-              onClicked: { page.archiveAsking = ""; page.setArchived(headArchive.here, Qt.formatDate(new Date(), "yyyy-MM-dd")) }
-            }
-            SettingLink {
-              page: sidebar.page
-              visible: headArchive.asking
-              text: "keep it"
-              tip: "Keep it · Esc"
-              onClicked: page.archiveAsking = ""
+          Item {
+            visible: headArchive.asking
+            width: parent.width
+            height: headAsk.implicitHeight + page.sp(4)
+            Row {
+              id: headAsk
+              anchors.right: parent.right
+              anchors.bottom: parent.bottom
+              spacing: page.sp(6)
+              PageButton {
+                page: sidebar.page
+                small: true
+                text: "Keep"
+                key: "Esc"
+                tip: "Keep it in the list"
+                onClicked: page.archiveAsking = ""
+              }
+              PageButton {
+                page: sidebar.page
+                small: true
+                primary: true
+                text: "Archive"
+                key: "Enter"
+                tip: "Archive it: " + page.keyName("dashUndo") + " brings it back"
+                onClicked: { page.archiveAsking = ""; page.setArchived(headArchive.here, Qt.formatDate(new Date(), "yyyy-MM-dd")) }
+              }
             }
           }
         }

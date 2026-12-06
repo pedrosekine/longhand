@@ -1712,6 +1712,47 @@ def archive_pass() -> None:
         check(p.wait(lambda: "msc1" not in st()["current"] and "Archived:" in (pd / "msc1.md").read_text()),
               f"…and Ctrl+Z archives it again ({st()})")
 
+        # The mouse's ways (2026-12-06, the archive polish): an archive box on
+        # the hovered row, the question's two buttons, Undo on the fold, and
+        # restore on a hovered archived row.
+        today = dt.date.today().isoformat()
+        check(p.call("sideHover", "proj:thesis") == "true", "the pointer on a project's row")
+        time.sleep(0.3)
+        shot("5-hover")
+        check(p.call("sideAction", "proj:thesis") == "true" and p.wait(lambda: st()["asking"] == "thesis"),
+              f"…its archive box shows, and a click on it asks first ({st()})")
+        p.call("sideHoverOff")
+        shot("6-asking-mouse")
+        check(p.call("sideButton", "proj:thesis", "Keep") == "true" and st()["asking"] == "" and "thesis" in st()["current"],
+              f"…Keep keeps it ({st()})")
+        # Apart, so no two clicks make a double click.
+        time.sleep(0.6)
+        p.call("sideHover", "proj:thesis")
+        p.call("sideAction", "proj:thesis")
+        time.sleep(0.6)
+        check(p.call("sideButton", "proj:thesis", "Archive") == "true" and p.wait(lambda: "thesis" not in st()["current"]),
+              f"…Archive archives it ({st()})")
+        check(p.wait(lambda: f"- Archived: {today}" in (pd / "thesis.md").read_text()), "…its line written")
+        shot("7-undo")
+        time.sleep(0.6)
+        check(p.call("sideButton", "fold", "Undo") == "true" and p.wait(lambda: "thesis" in st()["current"]),
+              f"Undo on the fold brings it back ({st()})")
+        check(p.wait(lambda: "Archived" not in (pd / "thesis.md").read_text()), "…its line taken out")
+        time.sleep(0.6)
+        if not st()["open"]:
+            check(p.call("sideClick", "fold") == "true" and p.wait(lambda: st()["open"]), f"a click on the fold opens it ({st()})")
+        time.sleep(0.5)              # the list done moving to show the fold
+        check(p.call("sideHover", "away:msc1") == "true", "the pointer on an archived row")
+        time.sleep(0.3)
+        shot("8-restore-hover")
+        time.sleep(0.6)
+        check(p.call("sideAction", "away:msc1") == "true" and p.wait(lambda: "msc1" in st()["current"]),
+              f"…its restore box brings it back ({st()})")
+        check(p.wait(lambda: "Archived" not in (pd / "msc1.md").read_text()), "…its line out")
+        p.call("sideHoverOff")
+        p.call("archiveSet", "msc1", today)
+        check(p.wait(lambda: "Archived:" in (pd / "msc1.md").read_text() and "msc1" not in st()["current"]), "msc1 archived again")
+
         p.call("sidePut", 0)
         p.call("sideType", "msc")
         check(st()["matches"] == ["msc1"], f"letters typed still find it ({st()['matches']})")
@@ -1725,6 +1766,19 @@ def archive_pass() -> None:
         check("msc1" not in p.call("mention"), f"# no longer offers it ({p.call('mention')})")
         p.call("switcherOpen", "#msc")
         check(p.wait(lambda: json.loads(p.call("switcher"))["matches"] == ["msc1"]), f"the switcher still reaches it ({p.call('switcher')})")
+        # Inside an archived project: it says so, and Restore names its key.
+        p.call("switcherKey", KEY_ESC, 0)
+        p.call("sidebar")
+        time.sleep(0.4)
+        if not st()["open"]:
+            p.call("sideClick", "fold")
+            time.sleep(0.5)
+        check(p.call("sideClick", "away:msc1") == "true", "a click on an archived row opens it")
+        time.sleep(0.6)
+        shot("9-inside")
+        check(p.call("sideButton", "", "Restore") == "true" and p.wait(lambda: "msc1" in st()["current"]),
+              f"…and Restore in its header brings it back ({st()})")
+        check(p.wait(lambda: "Archived" not in (pd / "msc1.md").read_text()), "…its line out")
     finally:
         p.close()
 

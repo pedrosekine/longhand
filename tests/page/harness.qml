@@ -855,6 +855,50 @@ ShellRoot {
     }
     function sidePut(i: int): void { page.sidePut("proj", i) }
     function archiveSet(tag: string, day: string): void { page.setArchived(page.allProjects.find(function (p) { return p.tag === tag }), day) }
+    // The mouse on the sidebar's archive rows (2026-12-06): a row by its
+    // objectName ("proj:thesis", "fold", "away:msc1"), the pointer on its
+    // right end, where its action shows; a click on its action, or on a
+    // button in it by its words.
+    function named(root: Item, name: string): Item {
+      if (!root) return null
+      if (root.objectName === name && root.visible) return root
+      var kids = root.children
+      for (var i = 0; i < kids.length; i++) { var f = named(kids[i], name); if (f) return f }
+      return null
+    }
+    function buttonIn(root: Item, words: string): Item {
+      if (!root || !root.visible) return null
+      if (root.text === words && typeof root.clicked === "function" && root.primary !== undefined) return root
+      var kids = root.children
+      for (var i = 0; i < kids.length; i++) { var f = buttonIn(kids[i], words); if (f) return f }
+      return null
+    }
+    function sideHover(name: string): bool {
+      var r = named(page.contentItem, name)
+      if (!r) return false
+      page.handOn = true
+      pointer.mouseMove(r, r.width - page.sp(12), r.height / 2)
+      return true
+    }
+    function sideHoverOff(): void { pointer.mouseMove(page.contentItem, page.contentItem.width - 4, page.contentItem.height - 4) }
+    function sideAction(name: string): bool {
+      var r = named(page.contentItem, name), a = r ? named(r, "rowAction") : null
+      if (!a) return false
+      pointer.mouseClick(a, a.width / 2, a.height / 2, Qt.LeftButton)
+      return true
+    }
+    function sideButton(name: string, words: string): bool {
+      var r = name === "" ? page.contentItem : named(page.contentItem, name), b = r ? buttonIn(r, words) : null
+      if (!b) return false
+      pointer.mouseClick(b, b.width / 2, b.height / 2, Qt.LeftButton)
+      return true
+    }
+    function sideClick(name: string): bool {
+      var r = named(page.contentItem, name)
+      if (!r) return false
+      pointer.mouseClick(r, page.sp(30), r.height / 2, Qt.LeftButton)
+      return true
+    }
     function dashTitles(): string { return JSON.stringify(page.taskRows.filter(function (r) { return r.kind === "task" }).map(function (r) { return r.task.title })) }
     function switcherOpen(text: string): void { page.openSwitcher(text) }
     function startClass(i: int): void { page.startClass(page.projects[i]) }

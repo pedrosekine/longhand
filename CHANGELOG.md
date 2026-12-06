@@ -49,7 +49,9 @@ A clearer way to update
   number, `#` and `@`, and the agent's day, and waits under "Archived" at
   the end of the list, still opened, searched and cited as before. It asks
   first and says what leaves the dashboard; `Ctrl+Z` takes it back. With
-  the mouse: "archive" on a project's row, "restore" on an archived one.
+  the mouse: an archive box on a hovered row, Keep / Archive buttons that
+  name their keys, Undo on the Archived row, and a restore box on an
+  archived one.
 - **Quiet projects.** A project with nothing written under it for 60 days
   and nothing ahead says so on its row. It is never archived for you.
 
