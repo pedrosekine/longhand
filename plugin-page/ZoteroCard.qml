@@ -11,8 +11,10 @@ import qs.Commons
 //
 // It is a quiet card over the middle while a paper with no PDF here is
 // picked in the project's list: the keys stay in the list (↑↓ walk the
-// papers and the card follows), Enter does its first button, Alt+O shows
-// it in Zotero, Alt+C copies its [@key]. A click on a button does the same.
+// papers and the card follows), Enter does its first button (gets its PDF
+// into Zotero, agent/getpdf.py, and says how that goes), Alt+B opens its
+// address in the browser and takes the PDF from Downloads, Alt+O shows it
+// in Zotero, Alt+C copies its [@key]. A click on a button does the same.
 // `page` is the page; `paper` the row's paper (cli/longhand-read zotero_row).
 Rectangle {
   id: card
@@ -64,10 +66,32 @@ Rectangle {
     { label: "DOI", value: card.zo.doi ? String(card.zo.doi) : "none" },
     { label: "Your reading", value: card.zo.group === "get" ? "not begun · it can be marked once its PDF is here" : "not begun · a reference: cite it with its key" }
   ].filter(function (f) { return f.value !== "" })
+  // Getting its PDF (Page.zoteroGets): what is happening now, said under
+  // the facts, and Enter's button by it.
+  readonly property var got: { page.zoteroGets; return page.zoteroGetOf(card.paper) }
+  readonly property string gotState: card.got ? String(card.got.state || "") : ""
+  readonly property string gotSaid: !card.got ? ""
+    : card.gotState === "getting" ? String(card.got.say || "getting its PDF…")
+    : card.gotState === "waiting" ? "Waiting. " + card.cap(card.got.say)
+    : card.gotState === "unsure" ? "Is it this paper? " + card.cap(card.got.say)
+    : card.gotState === "refused" ? "Zotero was told not to let Longhand add it. Enter asks Zotero again; choose Always Allow."
+    : card.cap(card.got.say)
+  function cap(t) { t = String(t || ""); return t.charAt(0).toUpperCase() + t.slice(1) + (/[.?!]$/.test(t) || t === "" ? "" : ".") }
+  readonly property string enterSaid: card.zo.state === "elsewhere" ? "Download it in Zotero"
+    : card.gotState === "getting" ? "Getting…"
+    : card.gotState === "unsure" ? "Yes, it is this paper"
+    : card.gotState === "waiting" ? "Try getting it again"
+    : card.gotState !== "" ? "Try again"
+    : "Get the PDF"
   // The buttons; the first is Enter's (Page.openInProject).
   readonly property var acts: [
-    { act: "listOpen", words: page.zoteroBest(card.zo.state), primary: true, run: function () { page.openInProject() } },
-    { act: "listZotero", words: "Show in Zotero", shown: card.zo.state !== "none", run: function () { page.showInZotero(card.paper) } },
+    { act: "listOpen", words: card.enterSaid, primary: true, run: function () { page.openInProject() } },
+    { act: "", words: "Look at it first", shown: card.gotState === "unsure",
+      run: function () { page.openOutside(card.got.file) } },
+    { act: "listBrowser", words: "Open in the browser", shown: card.zo.state !== "elsewhere" && card.zo.state !== "none" && card.gotState !== "waiting",
+      run: function () { page.zoteroBrowser(card.paper) } },
+    { act: "", words: "Stop waiting", quiet: true, shown: card.gotState === "waiting", run: function () { page.stopZoteroWait(card.paper) } },
+    { act: "listZotero", words: "Show in Zotero", shown: card.zo.state !== "none" || card.gotState === "", run: function () { page.showInZotero(card.paper) } },
     { act: "listCite", words: "Copy [@key]", shown: !!card.zo.citekey, run: function () { page.copyCite(card.paper) } }
   ].filter(function (a) { return a.shown !== false })
 
@@ -140,6 +164,18 @@ Rectangle {
         }
       }
     }
+    Text {
+      width: parent.width
+      visible: card.gotSaid !== ""
+      topPadding: page.sp(8)
+      textFormat: Text.PlainText
+      wrapMode: Text.WordWrap
+      text: card.gotSaid
+      color: card.gotState === "failed" || card.gotState === "refused" || card.gotState === "no" ? page.urgent : page.accent
+      font.family: page.fontFamily
+      font.styleName: page.fontStyle
+      font.pixelSize: page.fs(Style.font.bodySmall)
+    }
     Item { width: 1; height: page.sp(10) }
     Flow {
       width: parent.width
@@ -152,6 +188,7 @@ Rectangle {
           text: modelData.words
           key: { card.page.keysVersion; return card.page.keyName(modelData.act) }
           primary: !!modelData.primary
+          quiet: !!modelData.quiet
           onClicked: modelData.run()
         }
       }

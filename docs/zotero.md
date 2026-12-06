@@ -104,12 +104,49 @@ as it is each time (a hand-made list there went stale at once).
 Citing does not need the PDF: every state above can be cited by its key
 once `[@citekey]` lands. Reading and marking needs the file here.
 
+## Getting a PDF (2026-12-06)
+
+Pedro: "what happens after the person downloads it? We need to create the
+perfect interaction all the way." His rule (the decision card): **the PDF
+goes where the paper's record lives.** A paper Zotero has gets its PDF in
+Zotero, on its own item, so Zotero shows it at once, syncs it to his other
+computers and there is one copy; a paper with no Zotero item would get it
+in the vault. It is the Obsidian rule for reading (Longhand works with or
+without it), not for writing: Zotero is a database, so Longhand never
+copies a file into its storage or touches `zotero.sqlite`. It writes through
+Zotero 10's local API, which asks the person once in Zotero's own dialog
+("Always Allow"; the key is kept in the state folder, `zotero-key.json`).
+
+Enter on a paper of To get or References (agent/getpdf.py,
+`longhand-read zotero-get --item KEY`):
+
+1. **Get it**, with no browser: the address its lost PDF was saved from,
+   the item's own address, then doi.org. A landing page is read for the PDF
+   it names (`citation_pdf_url`).
+2. **Check it is this paper**: its DOI, or most of its title, on its first
+   two pages. Another paper's PDF, or a sign-in page saved as .pdf, is never
+   filed; a scan with no words is asked about ("Is it this paper?", with
+   "Look at it first").
+3. **Put it into Zotero**: on the attachment Zotero lost the file of (it is
+   filled in, no second one), else on a new attachment under the item,
+   named "Surname - Year - Title.pdf".
+4. **It opens at once** (Pedro: "ok"), and the paper is on the Shelf.
+
+Only the person can get it (a sign-in, a library's proxy): the card says
+so, the address opens in their own browser, and Longhand looks in Downloads
+every few seconds (`zotero-wait`, for 20 minutes) for a PDF that is this
+paper, which goes through 2–4 and is **moved out of Downloads, not copied**.
+Alt+B does that from the start. No password is ever given to Longhand or an
+agent. A paper Zotero has on another computer needs none of this: Enter
+opens it in Zotero, which downloads it, and the project is read again for
+two minutes so it moves to the Shelf.
+
 ## Next
 
-1. One key to get every PDF of "To get" that can be fetched, once it is
-   decided where a fetched PDF goes (Zotero's storage, Zotero's own "Find
-   Available PDF", or the vault), and a lookup of free copies for papers
-   known only by their DOI.
+1. One key for the whole of To get ("11 here, 3 need your browser"), and
+   free copies found by DOI (OpenAlex, arXiv) for papers whose own address
+   wants a sign-in — that sends their DOIs to an index, so it waits for
+   Pedro's yes. A paper with no Zotero item getting its PDF in the vault.
 2. Pointing at what needs tidying in Zotero (the same paper twice, no
    author or year), without writing to it.
 3. `[@citekey]` citations while writing, distinct from `[[links]]` (a link

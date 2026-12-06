@@ -1,0 +1,278 @@
+"""A Zotero paper's missing PDF, got and put into Zotero (agent/getpdf.py,
+2026-12-06): `longhand-read zotero-get` and `zotero-wait` against a
+stand-in for Zotero's local API that takes writes (Zotero 10: authorize,
+an attachment, a file in three steps) and a stand-in for the web.
+
+A lost PDF's saved address: fetched, checked, filled into the very
+attachment Zotero lost (no second one), and then a PDF here. A landing
+page: the PDF it names. A sign-in: the person's browser, and Downloads
+watched for the file, which is moved, not copied, once Zotero has it. Another
+paper's PDF never filed; a scan with no words asked about first. Zotero
+asks once ("Always Allow"), and a "Deny" is said.
+
+Run: python3 tests/test_getpdf.py
+"""
+import hashlib
+import http.server
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.parse
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+READ = ROOT / "cli" / "longhand-read"
+sys.path.insert(0, str(ROOT / "agent"))
+sys.path.insert(0, str(ROOT / "tests"))
+import getpdf  # noqa: E402
+from test_read import pdf  # noqa: E402
+
+failures = 0
+
+
+def check(cond, what):
+    global failures
+    print(("ok   " if cond else "FAIL ") + what)
+    if not cond:
+        failures += 1
+
+
+def item(key, title, colls=("COLLAAAA",), **more):
+    return {"key": key, "version": 1, "meta": {"parsedDate": "2021"},
+            "data": {"key": key, "itemType": "journalArticle", "title": title,
+                     "creators": [{"creatorType": "author", "lastName": "Jensen"}], "date": "2021",
+                     "collections": list(colls), **more}}
+
+
+def att(key, parent, filename, **more):
+    return {"key": key, "version": 1, "data": {"key": key, "itemType": "attachment", "linkMode": "imported_url",
+                                               "contentType": "application/pdf", "filename": filename,
+                                               "title": "Full Text PDF", "parentItem": parent, **more}}
+
+
+class World:
+    """Zotero (its local API, writes included) and the web, on one port."""
+
+    def __init__(self, data: pathlib.Path, web: dict):
+        self.data, self.web = data, web
+        self.version = 3
+        self.deny = False
+        self.authorized = 0
+        self.uploads: dict[str, dict] = {}
+        self.written: list[str] = []
+        self.tops = [item("ITEMLOST", "Modularity in adaptable machines"),
+                     item("ITEMLAND", "Landing pages and their papers", url="WEB/landing"),
+                     item("ITEMWALL", "Behind a sign in wall"),
+                     item("ITEMWRNG", "The paper we wanted", url="WEB/wrong.pdf"),
+                     item("ITEMSCAN", "A scanned old paper", url="WEB/scan.pdf"),
+                     item("ITEMDOWN", "Downloaded by hand at last", DOI="10.1/down.2021")]
+        self.atts = [att("ATTLOSTX", "ITEMLOST", "Jensen - 2021 - Modularity.pdf", url="WEB/lost.pdf"),
+                     att("ATTWALLX", "ITEMWALL", "Jensen - 2021 - Wall.pdf", url="WEB/wall")]
+
+    def library(self, path, q):
+        rows = {"/api/users/0/collections": [{"key": "COLLAAAA", "data": {"key": "COLLAAAA", "name": "Adaptable Design",
+                                                                          "parentCollection": False}}],
+                "/api/users/0/items/top": self.tops}.get(path)
+        if path == "/api/users/0/items" and q.get("itemType") == "attachment":
+            rows = self.atts
+        if rows is None:
+            return 404, b"Not found", {}
+        start, limit = int(q.get("start", 0)), int(q.get("limit", 25))
+        return 200, json.dumps(rows[start:start + limit]).encode(), {"Total-Results": str(len(rows)),
+                                                                     "Last-Modified-Version": str(self.version)}
+
+    def write(self, path, heads, body):
+        """A write: its key and server checked, as Zotero does."""
+        # The upload's own address needs neither: its key is in it.
+        if heads.get("Zotero-Server-ID") != "SRVTEST1" and not path.startswith("/api/local/uploads/"):
+            return 428, b"", {}
+        if path == "/api/local/authorize":
+            self.authorized += 1
+            if self.deny:
+                return 403, b'{"denied": true}', {}
+            return 200, json.dumps({"key": "K" * 32, "remember": True}).encode(), {}
+        if heads.get("Zotero-API-Key") != "K" * 32 and not path.startswith("/api/local/uploads/"):
+            return 401, b"", {}
+        if not path.startswith("/api/local/uploads/"):
+            self.written.append(path)
+        if path == "/api/users/0/items":
+            doc = json.loads(body)[0]
+            key = f"ATTNEW{len(self.atts):02d}"
+            self.atts.append(att(key, doc["parentItem"], doc["filename"], url=doc.get("url", "")))
+            self.version += 1
+            return 200, json.dumps({"success": {"0": key}, "successful": {}, "failed": {}}).encode(), {}
+        if path.startswith("/api/users/0/items/") and path.endswith("/file"):
+            key = path.split("/")[-2]
+            form = dict(urllib.parse.parse_qsl(body.decode()))
+            if "upload" in form:
+                up = self.uploads.pop(form["upload"])
+                a = next(x for x in self.atts if x["key"] == key)
+                a["data"].update(md5=up["md5"], filename=up["filename"])
+                dest = self.data / "storage" / key / up["filename"]
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(up["bytes"])
+                self.version += 1
+                return 204, b"", {"Last-Modified-Version": str(self.version)}
+            uk = f"up{len(self.uploads)}"
+            self.uploads[uk] = {**form, "key": key, "bytes": None}
+            return 200, json.dumps({"url": f"{self.base}/local/uploads/{uk}", "contentType": "application/pdf",
+                                    "prefix": "", "suffix": "", "uploadKey": uk}).encode(), {}
+        if path.startswith("/api/local/uploads/"):
+            uk = path.rsplit("/", 1)[1]
+            if hashlib.md5(body).hexdigest() != self.uploads[uk]["md5"]:
+                return 400, b"", {}
+            self.uploads[uk]["bytes"] = body
+            return 201, b"", {}
+        return 404, b"", {}
+
+
+def serve(world: World) -> str:
+    class H(http.server.BaseHTTPRequestHandler):
+        def reply(self, code, body, heads, kind="application/json"):
+            self.send_response(code)
+            for k, v in heads.items():
+                self.send_header(k, v)
+            self.send_header("Content-Type", kind)
+            self.send_header("Zotero-Server-ID", "SRVTEST1")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            u = urllib.parse.urlparse(self.path)
+            if u.path.startswith("/web/"):
+                name = u.path[5:]
+                got = world.web.get(name)
+                if got is None:
+                    return self.reply(404, b"", {}, "text/html")
+                if got == 403:
+                    return self.reply(403, b"<html>sign in</html>", {}, "text/html")
+                return self.reply(200, got, {}, "application/pdf" if got[:4] == b"%PDF" else "text/html")
+            if u.path in ("/api", "/api/"):
+                return self.reply(200, b"Nothing to see here.", {}, "text/plain")
+            code, body, heads = world.library(u.path, dict(urllib.parse.parse_qsl(u.query)))
+            self.reply(code, body, heads)
+
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            code, out, heads = world.write(urllib.parse.urlparse(self.path).path, self.headers, body)
+            self.reply(code, out, heads)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+def pdf_bytes(tmp: pathlib.Path, name: str, lines: list[str]) -> bytes:
+    p = tmp / "make" / name
+    pdf(p, [lines] if lines else [[]])
+    return p.read_bytes()
+
+
+def main() -> int:
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="longhand-getpdf-"))
+    vault, data, dl = tmp / "vault", tmp / "Zotero", tmp / "Downloads"
+    (vault / "human" / "Daily").mkdir(parents=True)
+    projs = vault / "agents" / "longhand" / "knowledge" / "projects"
+    projs.mkdir(parents=True)
+    (projs / "adaptable.md").write_text("# Adaptable Design\n\n- Tag: `#adaptable`\n")
+    dl.mkdir()
+    filler = ["Abstract. " + "Products that adapt to changing needs are studied here at length. " * 4] * 3
+    web = {"lost.pdf": pdf_bytes(tmp, "lost.pdf", ["Modularity in adaptable", "machines", *filler]),
+           "landing": b"",
+           "land.pdf": pdf_bytes(tmp, "land.pdf", ["Landing pages and their papers", *filler]),
+           "wall": 403,
+           "wrong.pdf": pdf_bytes(tmp, "wrong.pdf", ["Something else entirely about bridges", *filler]),
+           "scan.pdf": pdf_bytes(tmp, "scan.pdf", []),
+           "deny.pdf": pdf_bytes(tmp, "deny.pdf", ["Denied", *filler])}
+    world = World(data, web)
+    base = serve(world)
+    world.base = base + "/api"
+    web["landing"] = (b'<html><head><meta name="citation_title" content="Landing">'
+                      b'<meta name="citation_pdf_url" content="/web/land.pdf"></head><body>Sign in for more</body></html>')
+    for t in world.tops + world.atts:
+        if str(t["data"].get("url", "")).startswith("WEB/"):
+            t["data"]["url"] = base + "/web/" + t["data"]["url"][4:]
+    (tmp / "xdg").mkdir()
+    (tmp / "xdg" / "user-dirs.dirs").write_text(f'XDG_DOWNLOAD_DIR="{dl}"\n')
+    cfg = {"vault": str(vault), "daily": {"dir": "human/Daily"}, "zotero": {"url": world.base, "dir": str(data)}}
+    (tmp / "config.json").write_text(json.dumps(cfg))
+    env = dict(os.environ, XDG_STATE_HOME=str(tmp / "state"), XDG_CONFIG_HOME=str(tmp / "xdg"),
+               LONGHAND_CONFIG=str(tmp / "config.json"), TMPDIR=str(tmp / "t"),
+               no_proxy="127.0.0.1,localhost", NO_PROXY="127.0.0.1,localhost")
+    (tmp / "t").mkdir()
+
+    def run(*args):
+        r = subprocess.run([sys.executable, str(READ), *args], capture_output=True, text=True, env=env, timeout=120)
+        assert r.returncode == 0, r.stderr
+        return json.loads(r.stdout)
+
+    # ------------------------------------------------ is it this paper
+    it = {"title": "Modularity in adaptable machines", "doi": "10.1/x.2021"}
+    check(getpdf.matches("x " * 200 + "MODULARITY IN ADAPT- ABLE MACHINES", it) in ("yes", "unsure"), "a title broken at a line's end still counts")
+    check(getpdf.matches("doi: 10.1/X.2021 " + "y " * 10, it) == "yes", "its DOI on the page: it")
+    check(getpdf.matches("", it) == "unsure", "no words (a scan): unsure")
+    check(getpdf.matches("bridges and rivers " * 40, it) == "no", "plenty of words, none of its title: another paper")
+
+    # ------------------------------------------------ a lost PDF, at its saved address
+    got = run("zotero-get", "--item", "ITEMLOST")
+    check(got["state"] == "here" and got["attachment"] == "ATTLOSTX", f"a lost PDF: fetched and put into Zotero ({got})")
+    check(world.written == ["/api/users/0/items/ATTLOSTX/file", "/api/users/0/items/ATTLOSTX/file"],
+          f"…into the attachment Zotero lost the file of, not a second one ({world.written})")
+    check(got["pdf"].endswith("/storage/ATTLOSTX/Jensen - 2021 - Modularity in adaptable machines.pdf") and pathlib.Path(got["pdf"]).is_file(),
+          f"…and is a PDF here, named as Zotero names one ({got['pdf']})")
+    check(world.authorized == 1 and (tmp / "state" / "longhand" / "zotero-key.json").is_file(), "…Zotero asked once, its \"Always Allow\" kept")
+    papers = run("papers", "--tag", "adaptable")["papers"]
+    row = next(p for p in papers if (p.get("zotero") or {}).get("item") == "ITEMLOST")
+    check(row["pdf"] == got["pdf"], f"…and the project has it on its Shelf ({row['pdf'] or row['zotero'].get('state')})")
+
+    # ------------------------------------------------ a landing page that names its PDF
+    world.written.clear()
+    got = run("zotero-get", "--item", "ITEMLAND")
+    check(got["state"] == "here" and world.written[0] == "/api/users/0/items" and pathlib.Path(got["pdf"]).is_file(),
+          f"a landing page: the PDF it names, on a new attachment ({got}, {world.written})")
+    check(world.authorized == 1, "…asked no more: the key kept")
+
+    # ------------------------------------------------ a sign-in: the browser, then Downloads
+    got = run("zotero-get", "--item", "ITEMWALL")
+    check(got["state"] == "browser" and got["url"].endswith("/web/wall") and "sign-in" in got["say"],
+          f"a sign-in: the person's browser, at the address ({got})")
+    got = run("zotero-get", "--item", "ITEMWRNG")
+    check(got["state"] == "no" and not any("ITEMWRNG" in w for w in world.written), f"another paper's PDF: never filed ({got['state']})")
+    got = run("zotero-get", "--item", "ITEMSCAN")
+    kept = pathlib.Path(got.get("file", ""))
+    check(got["state"] == "unsure" and kept.is_file(), f"a scan with no words: asked first, kept meanwhile ({got['state']})")
+    got = run("zotero-get", "--item", "ITEMSCAN", "--file", str(kept), "--sure")
+    check(got["state"] == "here" and not kept.exists(), f"…said to be it: in Zotero, the kept one gone ({got['state']})")
+
+    since = time.time() - 1
+    check(run("zotero-wait", "--item", "ITEMDOWN", "--since", str(since)) == {}, "Downloads, nothing new: nothing")
+    (dl / "old.pdf").write_bytes(web["wrong.pdf"])
+    mine = dl / "fulltext (3).pdf"
+    pdf(mine, [["Downloaded by hand at last", "doi:10.1/down.2021", *filler]])
+    found = run("zotero-wait", "--item", "ITEMDOWN", "--since", str(since))
+    check(found == {"file": str(mine), "match": "yes"}, f"…the paper downloaded: found by its words, not another ({found})")
+    got = run("zotero-get", "--item", "ITEMDOWN", "--file", found["file"], "--move")
+    check(got["state"] == "here" and not mine.exists() and (dl / "old.pdf").exists(),
+          f"…put into Zotero and moved out of Downloads, nothing else touched ({got['state']})")
+
+    # ------------------------------------------------ Zotero says no
+    (tmp / "state" / "longhand" / "zotero-key.json").unlink()
+    world.deny = True
+    world.tops.append(item("ITEMDENY", "Denied", url=base + "/web/deny.pdf"))
+    world.version += 1
+    got = run("zotero-get", "--item", "ITEMDENY")
+    check(got["state"] == "refused" and "not to let Longhand" in got["say"], f"Zotero's Deny: said, nothing written ({got})")
+
+    print("\nall ok" if not failures else f"\n{failures} FAILED")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

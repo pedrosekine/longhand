@@ -149,6 +149,7 @@ BorderSurface {
       else if (Sc.hit(event, "listDone") && row && row.kind === "box") page.tickProjectBox(row)
       else if (Sc.hit(event, "listZotero") && row && row.paper && row.paper.zotero) page.showInZotero(row.paper)
       else if (Sc.hit(event, "listCite") && row && row.paper && row.paper.zotero) page.copyCite(row.paper)
+      else if (Sc.hit(event, "listBrowser") && row && row.away) page.zoteroBrowser(row.paper)
       else if (Sc.hit(event, "listOpen")) page.openInProject()
       else if (Sc.hit(event, "listInto") && fold) { if (!fold.open) page.openInProject() }
       else if (event.key === Qt.Key_Left && fold && fold.open) page.openInProject()

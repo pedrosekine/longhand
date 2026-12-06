@@ -2,8 +2,8 @@
 Zotero: docs/zotero.md).
 
 Zotero keeps a person's library: the papers, who wrote them and when, the
-collections they are filed in, the PDFs. Longhand reads it, and writes
-nothing to it: the papers of a project's collections are on the project's
+collections they are filed in, the PDFs. Longhand reads it, and writes to
+it only a paper's missing PDF, through Zotero's own API (agent/getpdf.py): the papers of a project's collections are on the project's
 Shelf, a PDF in Zotero's storage takes marks as one in the vault does (the
 marks go to a reading note in the vault, never into Zotero or the PDF), and
 each paper has a citation key.
