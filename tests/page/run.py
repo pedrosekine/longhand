@@ -2282,6 +2282,36 @@ def laptop_pass() -> None:
         p.call("pageKey", 0x5b, CTRL)                  # Ctrl+[: back to the note
         time.sleep(1.2)
         shot("10-reading-back-to-note")
+        # D: a carousel, as Hyprland's scrolling layout: the three at their
+        # own widths on a strip, scrolled to the one with the keys.
+        p.call("closePanes")
+        p.call("closeBeside")
+        p.call("pageKey", 0x01000000, 0)
+        p.call("focusCenter")
+        p.call("smallScreen", "carousel")
+        p.wait(lambda: p.call("smallScreen", "") == "carousel", 4)
+        note_paper_chat()
+        p.call("focusCenter")
+        time.sleep(1.0)
+        c = json.loads(p.call("carousel"))
+        if W < 1700:
+            check(c["on"] and c["offset"] == 0, f"carousel: the note at its own width, the strip at its start ({c})")
+        shot("11-carousel-note")
+        p.call("movePane", 1)                          # Alt+→: the paper
+        time.sleep(1.2)
+        c = json.loads(p.call("carousel"))
+        if W < 1700:
+            col = c["cols"]["paper"]
+            check(c["here"] == "beside" and col[0] >= c["offset"] - 1 and col[1] <= c["offset"] + c["cols"]["view"] + 1,
+                  f"…Alt+→ to the paper scrolls it wholly into view ({c})")
+        shot("12-carousel-paper")
+        p.call("movePane", 1)                          # Alt+→: the chat
+        time.sleep(1.2)
+        c = json.loads(p.call("carousel"))
+        if W < 1700:
+            check(c["here"] == "right" and abs(c["chatX"] + c["cols"]["chat"][1] - c["cols"]["chat"][0] - c["width"]) <= 2,
+                  f"…Alt+→ again to the chat, at the window's right edge ({c})")
+        shot("13-carousel-chat")
         p.call("smallScreen", "two")
         p.call("closePanes")
         p.call("closeBeside")

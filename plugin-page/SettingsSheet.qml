@@ -485,13 +485,14 @@ BorderSurface {
               page: settingsSheet.page
               kind: "smallScreen"
               hint: page.smallScreen === "drawer" ? "The note and the paper keep the width; the chat waits at the edge, and " + page.keyName("pane3") + " brings it over the paper or puts it away."
+                : page.smallScreen === "carousel" ? "All three at their own widths on a strip; " + page.keyName("paneLeft") + " / " + page.keyName("paneRight") + " scroll to the one you go to."
                 : page.smallScreen === "reading" ? "The paper moves in with its marks beside it; Back returns to the note."
                 : "Two at a time; the third waits a key away."
               onChosen: settingsSheet.focusActive()
               onFocused: function (it) { settingsSheet.rowFocused(it) }
               SettingChoice {
                 page: settingsSheet.page
-                options: [{ value: "two", text: "two at a time" }, { value: "drawer", text: "chat over the paper" }, { value: "reading", text: "paper with its marks" }]
+                options: [{ value: "two", text: "two at a time" }, { value: "drawer", text: "chat over the paper" }, { value: "reading", text: "paper with its marks" }, { value: "carousel", text: "carousel" }]
                 current: page.smallScreen
                 tip: "When a note, a paper and the chat do not fit (←→ on its row)"
                 onPicked: function (v) { page.settingsFocus = page.settingsAt("smallScreen"); page.setSmallScreen(v); settingsSheet.focusActive() }

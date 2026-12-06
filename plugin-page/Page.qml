@@ -813,6 +813,7 @@ Item {
     // Alt+Z is the split's alone (2026-12-06, Pedro: "why would we have
     // Alt+Z and Ctrl+3 for essentially the same thing?"): over the paper
     // there is none, and the chat is Ctrl+3's.
+    if (root.chatCarousel) { root.showHint("on the strip each keeps its width · " + root.keyName("paneLeft") + " / " + root.keyName("paneRight") + " move along it"); return }
     if (root.chatDrawer) { root.showHint(root.keyName("paneFlip") + " sets the chat's width beside a note · here the chat is " + root.keyName("pane3")); return }
     if (root.paneAlone) {
       if (root.here === "right") root.focusCenter(); else root.focusPane("right")
@@ -6724,6 +6725,12 @@ Item {
   readonly property int besideGap: root.alongside ? 0 : root.sp(14)
   readonly property var besidePlace: {
     if (!root.besideOn) return null
+    // A carousel (Small screens): the note, the paper and the chat at
+    // their own widths on one strip, scrolled to the one with the keys.
+    if (root.carouselCols) {
+      var c = root.carouselCols, o = c.left - root.carouselOffset
+      return { alone: false, carousel: true, noteX: o + c.note[0], noteW: c.note[1] - c.note[0], x: o + c.paper[0], width: c.paper[1] - c.paper[0] }
+    }
     var left = root.edge + root.sideSpace, right = content.width - root.edge - root.rightSpace
     var room = right - left, gap = root.besideGap
     var want = root.beside.kind === "pdf" ? root.pdfFor : root.sheetFor
@@ -6766,7 +6773,7 @@ Item {
   //            puts it away (chatDrawer, drawerKey)
   //   reading  the paper moves in with its marks in the pane, the note a
   //            Back away
-  readonly property var smallScreens: ["two", "drawer", "reading"]
+  readonly property var smallScreens: ["two", "drawer", "reading", "carousel"]
   readonly property string smallScreen: {
     var v = String(root.settingsData.smallScreen || Quickshell.env("LONGHAND_SMALL") || "")
     return root.smallScreens.indexOf(v) >= 0 ? v : "two"
@@ -6783,6 +6790,53 @@ Item {
     var j = wrap ? (i + d + l.length) % l.length : Math.max(0, Math.min(l.length - 1, i + d))
     root.setSmallScreen(l[j])
   }
+  // The carousel (2026-12-06, Pedro: "something like a carousel? Omarchy
+  // already has a mode that goes in this direction", Hyprland's scrolling
+  // layout): when the note, the paper and the chat do not fit, nothing
+  // folds, floats or narrows. They stand side by side on a strip, each at
+  // its own width, and the window shows the part of it the keys are in:
+  // Alt+←/→ (or Ctrl+3 for the chat) moves the keys, and the strip
+  // scrolls only when the column they reach is not wholly in view, as
+  // Hyprland's does (focus_fit_method "fit"). Its neighbours show at the
+  // edges as far as they fit.
+  readonly property var carouselCols: {
+    if (!root.besideOn || root.smallScreen !== "carousel" || root.rightView === "" || !root.paneSizable || root.paneAlone) return null
+    var left = root.edge + root.sideSpace, view = content.width - root.edge - left
+    // Crowded as two at a time reckons it: the three would squeeze.
+    var room = view - root.rightSpace, gap = root.besideGap
+    var want = root.beside.kind === "pdf" ? root.pdfFor : root.sheetFor
+    var noteW = root.sheetFor, bw = want
+    if (room < noteW + gap + bw) {
+      noteW = Math.min(root.sheetFor, Math.max(root.sp(380), Math.round(room * 0.46)))
+      bw = room - noteW - gap
+    }
+    if (noteW >= root.sp(520) && bw >= root.sp(600)) return null
+    var note = root.sheetFor
+    var paper = root.beside.kind === "pdf" ? Math.min(root.pdfFor, Math.max(root.sp(600), Math.round(view * 0.6))) : root.sheetFor
+    var chat = root.drawerWidth
+    var a = note + gap, b = a + paper
+    return { left: left, view: view, note: [0, note], paper: [a, b], chat: [b, b + chat] }
+  }
+  readonly property bool chatCarousel: !!root.carouselCols
+  property real carouselOffset: 0
+  // At Omarchy's own pace for a window moving (easeOutQuint, about 0.3 s).
+  Behavior on carouselOffset { NumberAnimation { duration: 300; easing.type: Easing.OutQuint } }
+  readonly property real carouselChatX: root.carouselCols ? root.carouselCols.left - root.carouselOffset + root.carouselCols.chat[0] : 0
+  function carouselFollow() {
+    var c = root.carouselCols
+    if (!c) { root.carouselOffset = 0; return }
+    var col = root.here === "right" ? c.chat : root.here === "beside" ? c.paper : c.note
+    var o = root.carouselOffset
+    if (col[0] < o) o = col[0]
+    else if (col[1] > o + c.view) o = col[1] - c.view
+    root.carouselOffset = Math.max(0, Math.min(o, c.chat[1] - c.view))
+  }
+  onCarouselColsChanged: Qt.callLater(root.carouselFollow)
+  Connections {
+    target: root
+    function onHereChanged() { if (root.carouselCols) root.carouselFollow() }
+  }
+
   // The chat over the paper (drawer). Only you move it (2026-12-06,
   // Pedro: "how can this be a very understandable and predictable
   // behavior?"): Ctrl+3 brings it out with the keys in it, Ctrl+3 in it
