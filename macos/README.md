@@ -315,10 +315,11 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
 ## Optional tools (Homebrew)
 
 ```bash
-brew install gitleaks poppler node pandoc tesseract qpdf
-brew install --cask basictex   # xelatex for PDF export
-longhand-doctor                # names the LaTeX packages BasicTeX lacks, with the tlmgr line to add them
+brew install gitleaks poppler node tesseract qpdf
 ```
+
+PDF export needs none of them: Longhand fetches Typst and pandoc, pinned,
+the first time a PDF is written (`agent/engines.py`).
 
 ## Tests
 

@@ -1,0 +1,108 @@
+// Longhand's page for a PDF (2026-12-06): pandoc writes the note as Typst
+// into this template, and Typst sets it. The two looks that xelatex drew
+// before, kept as they were: minimal (a white page, black headings) and the
+// theme's (its ground, text, accent for headings, dimmed quotes, its blue
+// for links, the accent sunk into the ground under ==marked== words).
+// Left-aligned: the page's faces are near-monospaced, and justifying them
+// opens holes between words. Started from pandoc's default.typst (BSD-3).
+
+#set terms(hanging-indent: 1.5em)
+#set table(inset: 6pt, stroke: none)
+#let horizontalrule = line(start: (25%, 0%), end: (75%, 0%))
+#let divider = if "divider" in std { divider } else { horizontalrule }
+
+$if(highlighting-definitions)$
+$highlighting-definitions$
+
+$endif$
+$if(smart)$
+$else$
+#set smartquote(enabled: false)
+
+$endif$
+#let lh-themed = $if(lh-bg)$true$else$false$endif$
+#let lh-bg = $if(lh-bg)$rgb("$lh-bg$")$else$white$endif$
+#let lh-fg = $if(lh-fg)$rgb("$lh-fg$")$else$black$endif$
+#let lh-accent = $if(lh-accent)$rgb("$lh-accent$")$else$black$endif$
+#let lh-dim = $if(lh-dim)$rgb("$lh-dim$")$else$black$endif$
+#let lh-link = $if(lh-link)$rgb("$lh-link$")$else$black$endif$
+
+// A table between a rule above and below, and one under its header
+// (pandoc's table.hline), as xelatex's booktabs drew it.
+#show table: it => box(stroke: (top: 0.8pt + lh-fg, bottom: 0.8pt + lh-fg), it)
+#set table.hline(stroke: 0.5pt + lh-fg)
+
+#set document(title: [$if(title)$$title$$endif$])
+#set text(size: 11pt, fill: lh-fg$if(mainfont)$, font: ("$mainfont$",)$endif$)
+// Every page numbered at its foot in the text's own size and colour, as
+// xelatex's were.
+#set page(paper: "a4", margin: 2.6cm, fill: lh-bg, numbering: "1",
+  footer: context align(center, text(size: 10pt, fill: lh-fg, counter(page).display("1"))))
+$if(lang)$
+#set text(lang: "$lang$")
+$endif$
+$if(region)$
+#set text(region: "$region$")
+$endif$
+#set par(justify: false, leading: 0.85em, spacing: 1.45em)
+// Headings near xelatex's (close in size, so "References" is not the
+// loudest line), bold, in the accent, with clear room above and below
+// (Typst measures a gap from the baseline, so it needs more than LaTeX's
+// figures), and never left alone at a page's foot.
+#show heading: it => {
+  let size = if it.level == 1 { 1.2em } else if it.level == 2 { 1.1em } else { 1em }
+  let above = if it.level == 1 { 2.3em } else { 2em }
+  let below = if it.level == 1 { 1.35em } else { 1.2em }
+  block(above: above, below: below, sticky: true,
+    text(size: size, weight: "bold", fill: lh-accent, hyphenate: false, it.body))
+}
+// A quote indented on both sides, as LaTeX's quote is, in the dimmed text
+// (the text's own on a white page).
+#show quote.where(block: true): it => pad(left: 2em, right: 2em, text(fill: lh-dim, it.body))
+#show link: set text(fill: lh-link)
+#set highlight(fill: if lh-themed { color.mix((lh-accent, 35%), (lh-bg, 65%)) } else { rgb("#fff59d") })
+#show raw: set text(fill: lh-fg) if lh-themed
+// Code in the page's code face where there is one (export.code_font), a
+// little under the text's size (Typst's own is 0.8 of it).
+$if(monofont)$
+#show raw: set text(font: ("$monofont$", "DejaVu Sans Mono"))
+$endif$
+#show raw: set text(size: 1.1em)
+// Lists indented from the text, as xelatex's were.
+#set list(indent: 1em, body-indent: 0.6em)
+#set enum(indent: 1em, body-indent: 0.6em)
+// The papers cited (pandoc's citeproc, in a block labelled refs): each
+// entry with a hanging indent, as APA and most styles ask, close together.
+#show <refs>: set par(hanging-indent: 1.5em, first-line-indent: 0em, spacing: 0.75em)
+#show <refs>: set block(spacing: 0.75em)
+
+$for(header-includes)$
+$header-includes$
+
+$endfor$
+$if(title)$
+// The title block as LaTeX's \maketitle sets it: the title large and in
+// the text's weight, the author and the date under it with room around
+// each, and room before the body.
+#v(1.2em)
+#align(center)[
+  #block(below: 1.8em)[#text(size: 1.57em, hyphenate: false)[$title$]]
+$if(author)$
+  #block(below: 1.2em)[#text(size: 1.09em)[$for(author)$$author$$sep$, $endfor$]]
+$endif$
+$if(date)$
+  #block(below: 0.9em)[#text(size: 1.09em)[$date$]]
+$endif$
+]
+#v(1.6em)
+
+$endif$
+$for(include-before)$
+$include-before$
+
+$endfor$
+$body$
+$for(include-after)$
+
+$include-after$
+$endfor$

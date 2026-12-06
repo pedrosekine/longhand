@@ -514,7 +514,8 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText
         elide: Text.ElideMiddle
-        text: page.exportWriting ? (page.exportTo === "docx" ? "writing the Word file…" : "writing the PDF…")
+        text: page.exportWriting ? (page.exportFetchSaid !== "" ? page.exportFetchSaid
+                                    : page.exportTo === "docx" ? "writing the Word file…" : "writing the PDF…")
           : !sheet.info ? ""
           : page.exportWords + (page.exportWords === 1 ? " word" : " words")
             + page.exportCitesSaid

@@ -692,10 +692,15 @@ name, the project's name and the note's day make the header. Two looks:
 `minimal` (white, black headings, the default) and `omarchy` (your current
 theme's colours). It goes to `~/Downloads`, replacing an earlier export of the
 same title but never a file it did not make, and the Downloads inbox never
-takes it for a course document. Needs `pandoc` and `xelatex` (texlive).
+takes it for a course document. Needs nothing installed: the first PDF
+fetches Typst and pandoc, pinned and checked against their checksums
+(`agent/engines.py`, about 60 MB, into `~/.local/share/longhand/engines`),
+and the sheet says so while it does; `longhand-doctor` says whether they
+are here yet.
 
 `W` in the sheet (`--to docx`) writes a Word file instead, for whoever edits
-in Word: the same words, no look, and only `pandoc` needed.
+in Word: the same words, no look; a `pandoc` on PATH serves, else
+Longhand's own.
 
 **Citations.** A section that cites papers from Zotero (`[@eckert2003can, p. 4]`,
 `[see @a; @b]`, `[-@key]`; docs/zotero.md) has them set in a citation style

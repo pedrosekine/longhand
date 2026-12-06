@@ -88,12 +88,11 @@ in a message box naming that file.
 `--tools` (or `longhand tools`, any time after) installs with winget what
 the doctor found missing; an xpdf `pdftotext` (Git for Windows') is one of
 them, poppler's to be put first on PATH. winget
-writes a program's folder into the registry's PATH only, so before
-starting MiKTeX's `initexmf` (below) the install takes the registry's PATH
-again, and looks in MiKTeX's own folders
-(`%LOCALAPPDATA%\Programs\MiKTeX\miktex\bin\x64`, the same under
-`%ProgramFiles%`); found nowhere, or with no winget, it says what to run by
-hand (`tests/test_install.py`, with winget and the registry played).
+writes a program's folder into the registry's PATH only, so the install
+takes the registry's PATH again before using what it installed; with no
+winget, it says what to run by hand (`tests/test_install.py`, with winget
+and the registry played). No TeX is installed: a PDF export fetches its
+own Typst and pandoc the first time (below).
 
 By hand, the first of those is:
 
@@ -150,8 +149,8 @@ whether a new terminal finds them by name), the
 program of each model the config names (`model`, `fallbackModel`,
 `planModel`; `"codex"` and the like when the config gives a path) and
 whether it can run (opencode's agents installed, Antigravity signed in), the
-Start menu entry and the session's start, and the optional tools: pandoc
-and xelatex (the export), poppler (`pdftotext`, `pdfinfo`, `pdftoppm`;
+Start menu entry and the session's start, whether the export's Typst and
+pandoc are fetched yet, and the optional tools: poppler (`pdftotext`, `pdfinfo`, `pdftoppm`;
 it says so when xpdf's `pdftotext`, which Git's shell carries, is found
 first), gitleaks, tesseract and qpdf (reading a scan).
 
@@ -273,22 +272,14 @@ winget install oschwartz10612.Poppler
 winget install OpenJS.NodeJS.LTS
 ```
 
-Exporting a note as a PDF (`Ctrl+Shift+E` in the page) takes pandoc and a
-xelatex; MiKTeX's, told to fetch the LaTeX packages it lacks by itself
-(otherwise it asks in a window, and an export from the page waits on it):
-
-```powershell
-winget install JohnMacFarlane.Pandoc
-winget install MiKTeX.MiKTeX
-initexmf --set-config-value="[MPM]AutoInstall=1"
-```
-
-The first export fetches those packages and takes a minute or two; after
-that, seconds. With no `font` in the export's config it is set in Segoe UI
-(the variable Segoe UI Variable is one xelatex cannot load), and the look
-`omarchy` ("your Windows colours" in the page) is Windows' own light or
-dark, headings in the accent as Windows sets text in it
-(`palette.theme`), checked on both 2026-11-24.
+Exporting a note as a PDF (`Ctrl+Shift+E` in the page) needs nothing
+installed (2026-12-06): the first export fetches Typst and pandoc, pinned
+and checked (`agent/engines.py`, about 60 MB, into
+`%LOCALAPPDATA%\longhand\engines`); after that, seconds. MiKTeX and
+xelatex are no longer used. With no `font` in the export's config it is set
+in Segoe UI, and the look `omarchy` ("your Windows colours" in the page) is
+Windows' own light or dark, headings in the accent as Windows sets text in
+it (`palette.theme`), checked on both 2026-11-24.
 
 ## Your own vault
 
@@ -486,8 +477,8 @@ whole and renamed.
 
 Not run here, and said so: the overlay (`--overlay`, as on Omarchy), a
 scanned paper's read (magick, pdftoppm, tesseract, qpdf), and the PDF an
-export writes, where pandoc and xelatex are not on PATH (as
-`tests/test_export.py`).
+export writes where Typst and pandoc are not fetched (the suite's
+`tests/test_export.py` fetches them in CI, LONGHAND_ENGINE_TEST).
 
 ## What stands in for what
 
