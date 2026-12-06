@@ -138,9 +138,12 @@ BorderSurface {
 
   readonly property bool besideDash: page.dayBesideDash
   // The flip, named under the box (2026-11-22): where Alt+Z goes from here.
+  // Over the paper (drawer) the chat has no split: Ctrl+3 puts it away.
+  // One at a time, Alt+← is the way to the middle.
   readonly property string flipHint: !page.paneSizable || besideDash ? ""
-    : page.keyName("paneFlip") + " " + (page.paneAlone ? (page.paneKind === "paper" ? "the paper" : "the note")
-      : page.paneSplit === "reading" ? "discussing" : "reading") + " · "
+    : dayPane.drawer ? page.keyName("pane3") + " puts it away · "
+    : page.paneAlone ? page.keyName("paneLeft") + " " + (page.paneKind === "paper" ? "the paper" : "the note") + " · "
+    : page.keyName("paneFlip") + " " + (page.paneSplit === "reading" ? "discussing" : "reading") + " · "
   // The rail of quoted words, beside a paper's answers when the pane is wide
   // enough for the measure (at least about 53 characters) and a rail of
   // 180 px; the measure gives way to it down to 440 px.
@@ -225,7 +228,7 @@ BorderSurface {
   PaneSplit {
     id: paneSplit
     page: dayPane.page
-    visible: shown && !dayPane.besideDash
+    visible: shown && !dayPane.besideDash && !dayPane.drawer
     anchors.verticalCenter: titleRow.verticalCenter
     anchors.right: parent.right
     anchors.rightMargin: dayPane.contentRightInset
@@ -1198,7 +1201,7 @@ BorderSurface {
       elide: Text.ElideRight
       readonly property var chip: page.chipMarked === "day" ? ["Backspace again lets it go", ""]
         : dayBox.chipAtHand ? ["Backspace " + (dayField.text === "" ? "lets go of the chip" : "marks the chip"), "chipDrop"] : null
-      readonly property var flip: dayPane.flipHint === "" ? null : [dayPane.flipHint.replace(/ · $/, ""), "paneFlip"]
+      readonly property var flip: dayPane.flipHint === "" ? null : [dayPane.flipHint.replace(/ · $/, ""), dayPane.drawer ? "pane3" : page.paneAlone ? "paneLeft" : "paneFlip"]
       text: page.footKeys(page.dayReplying ? [[page.keyName("chatSend") + " attaches reply", "chatSend"], [page.keyName("marginBack") + " cancels", "marginBack"], [page.keyName("keys") + " keys", "keys"]]
         : page.dayReplies.length > 0 ? [[page.dayReplies.length + (page.dayReplies.length === 1 ? " reply" : " replies"), ""],
             [page.keyName("chatSend") + " sends", "chatSend"], [page.keyName("chatAnswer") + " more", "chatAnswer"], [page.keyName("keys") + " keys", "keys"]]

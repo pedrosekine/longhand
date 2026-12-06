@@ -157,7 +157,7 @@ BorderSurface {
   PaneSplit {
     id: paneSplit
     page: margin.page
-    visible: shown && !margin.talk
+    visible: shown && !margin.talk && !margin.drawer
     anchors.verticalCenter: titleRow.verticalCenter
     anchors.right: parent.right
     anchors.rightMargin: margin.contentRightInset

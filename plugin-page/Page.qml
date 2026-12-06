@@ -810,7 +810,11 @@ Item {
     if (root.rightView === "" || !root.paneSizable) { root.showHint("the agent's pane is not open"); return }
     root.used("pane", "flip")
     // One at a time, the side shown follows the keys (onHereChanged).
-    if (root.paneAlone || root.chatDrawer) {
+    // Alt+Z is the split's alone (2026-12-06, Pedro: "why would we have
+    // Alt+Z and Ctrl+3 for essentially the same thing?"): over the paper
+    // there is none, and the chat is Ctrl+3's.
+    if (root.chatDrawer) { root.showHint(root.keyName("paneFlip") + " sets the chat's width beside a note · here the chat is " + root.keyName("pane3")); return }
+    if (root.paneAlone) {
       if (root.here === "right") root.focusCenter(); else root.focusPane("right")
       return
     }
@@ -5079,6 +5083,7 @@ Item {
       return
     }
     if (p === "right") {
+      if (root.chatDrawer) { root.drawerKey(); return }
       if (root.rightView === "") root.openRight()
       else if (root.here !== "right") root.focusPane("right")
       else root.closeRight()
@@ -6756,9 +6761,9 @@ Item {
   // Small screens (2026-12-06, Pedro: "the laptop screen is way too small"
   // for a note, a paper and the chat): three ways to try, in Settings.
   //   two      two at a time, the third a key away (besidePlace.alone)
-  //   drawer   the note and the paper share the width; the chat comes
-  //            over the paper while the keys are in it, else waits in its
-  //            strip at the edge, as one at a time it does
+  //   drawer   the note and the paper share the width; the chat waits in
+  //            a strip at the edge, Ctrl+3 brings it over the paper and
+  //            puts it away (chatDrawer, drawerKey)
   //   reading  the paper moves in with its marks in the pane, the note a
   //            Back away
   readonly property var smallScreens: ["two", "drawer", "reading"]
@@ -6778,9 +6783,35 @@ Item {
     var j = wrap ? (i + d + l.length) % l.length : Math.max(0, Math.min(l.length - 1, i + d))
     root.setSmallScreen(l[j])
   }
-  // The chat over the paper (drawer): out while the keys are in it.
+  // The chat over the paper (drawer). Only you move it (2026-12-06,
+  // Pedro: "how can this be a very understandable and predictable
+  // behavior?"): Ctrl+3 brings it out with the keys in it, Ctrl+3 in it
+  // puts it back in its strip at the edge, the keys where they were.
+  // Clicking or writing in the note or the paper leaves it as it is; an
+  // answer arriving puts a dot on its strip. It floats only while a sheet
+  // is beside the note and the three do not fit: opening that sheet is
+  // what sends it to its strip, and said so.
   readonly property bool chatDrawer: !!root.besidePlace && !!root.besidePlace.drawer
-  readonly property bool drawerOut: root.chatDrawer && root.here === "right"
+  property bool drawerAway: false
+  property string drawerFrom: "center"   // where Ctrl+3 in it gives the keys back
+  readonly property bool drawerOut: root.chatDrawer && !root.drawerAway
+  onChatDrawerChanged: if (root.chatDrawer) Qt.callLater(function () {
+    if (!root.chatDrawer) return
+    root.drawerAway = root.here !== "right"
+    if (root.drawerAway) root.showHint("the chat waits at the edge · " + root.keyName("pane3"))
+  })
+  onDrawerAwayChanged: if (root.drawerAway) root.paneSeen = root.dayTurns.length
+  function drawerKey() {
+    if (root.drawerAway || root.here !== "right") {
+      root.drawerFrom = root.here === "right" ? "center" : root.here
+      root.drawerAway = false
+      root.focusPane("right")
+      return
+    }
+    root.drawerAway = true
+    if (root.drawerFrom === "beside" && root.besideSheetRef) root.besideSheetRef.takeKeys()
+    else root.focusCenter()
+  }
   readonly property int drawerWidth: Math.min(root.marginWidth, root.sp(460))
   readonly property bool besideKeys: !!besideSheetRef && besideSheetRef.hasKeys
   readonly property Item besideSheetRef: besideSheet
@@ -17656,14 +17687,17 @@ Item {
           transformOrigin: Item.TopLeft
           x: parent.width / 2 + implicitHeight / 2
           textFormat: Text.PlainText
-          text: (parent.chat ? "THE CHAT" : root.paneKind === "paper" ? "THE PAPER" : "THE NOTE") + "  ·  " + root.keyName("paneFlip")
+          // The chat's own key (Ctrl+3) on its strip; the way back to the
+          // middle (Alt+←) on the middle's.
+          text: (parent.chat ? "THE CHAT" : root.paneKind === "paper" ? "THE PAPER" : "THE NOTE") + "  ·  " + root.keyName(parent.chat ? "pane3" : "paneLeft")
           color: stripArea.containsMouse && root.handOn ? root.accent : root.faint
           font.family: root.fontFamily
           font.styleName: root.fontStyle
           font.pixelSize: root.fs(Style.font.caption)
         }
         // Lit under the hand, as every word that acts (2026-11-25, the mouse pass).
-        MouseArea { id: stripArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.flipPane() }
+        MouseArea { id: stripArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+          onClicked: if (root.chatDrawer) root.drawerKey(); else if (parent.chat) root.focusPane("right"); else root.focusCenter() }
       }
     }
 

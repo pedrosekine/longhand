@@ -2243,16 +2243,30 @@ def laptop_pass() -> None:
             check(d["drawer"] and not d["out"] and not b.get("place", {}).get("alone"),
                   f"chat over the paper: the note and the paper side by side, the chat in its strip ({d}, {b})")
         shot("7-drawer-note-paper")
-        p.call("paneFlip")                             # Alt+Z: the chat comes over the paper
+        KEY_3 = 0x33
+        p.call("pageKey", KEY_3, CTRL)                 # Ctrl+3: the chat comes over the paper
         time.sleep(1.2)
         d = json.loads(p.call("drawer"))
         if W < 1700:
-            check(d["out"] and d["here"] == "right", f"…Alt+Z brings the chat over the paper, the keys in it ({d})")
+            check(d["out"] and d["here"] == "right", f"…Ctrl+3 brings the chat over the paper, the keys in it ({d})")
         shot("8-drawer-chat-out")
-        p.call("paneFlip")
-        time.sleep(0.8)
+        p.call("focusCenter")                          # into the note: the chat stays where it is
+        time.sleep(0.6)
+        d = json.loads(p.call("drawer"))
         if W < 1700:
-            check(not json.loads(p.call("drawer"))["out"], "…and Alt+Z again puts it back in its strip")
+            check(d["out"] and d["here"] == "center", f"…the keys in the note, the chat stays out: only Ctrl+3 moves it ({d})")
+        p.call("paneFlip")                             # Alt+Z: the split's, none here
+        time.sleep(0.4)
+        if W < 1700:
+            check(json.loads(p.call("drawer"))["out"] and "Ctrl+3" in p.call("hint"),
+                  f"…Alt+Z leaves it, and says the chat is Ctrl+3 ({p.call('hint')!r})")
+        p.call("pageKey", KEY_3, CTRL)                 # Ctrl+3 from the note: the keys into it
+        time.sleep(0.6)
+        p.call("pageKey", KEY_3, CTRL)                 # Ctrl+3 in it: back to its strip, the keys to the note
+        time.sleep(0.8)
+        d = json.loads(p.call("drawer"))
+        if W < 1700:
+            check(not d["out"] and d["here"] == "center", f"…and Ctrl+3 in it puts it back in its strip, the keys where they were ({d})")
         p.call("closePanes")
         p.call("closeBeside")
         p.call("pageKey", 0x01000000, 0)

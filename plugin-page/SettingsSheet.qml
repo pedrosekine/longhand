@@ -484,7 +484,7 @@ BorderSurface {
             SettingRow {
               page: settingsSheet.page
               kind: "smallScreen"
-              hint: page.smallScreen === "drawer" ? "The note and the paper keep the width; the chat comes over the paper while you are in it."
+              hint: page.smallScreen === "drawer" ? "The note and the paper keep the width; the chat waits at the edge, and " + page.keyName("pane3") + " brings it over the paper or puts it away."
                 : page.smallScreen === "reading" ? "The paper moves in with its marks beside it; Back returns to the note."
                 : "Two at a time; the third waits a key away."
               onChosen: settingsSheet.focusActive()
