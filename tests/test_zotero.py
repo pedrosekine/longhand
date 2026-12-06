@@ -175,7 +175,8 @@ def main() -> int:
     check([two["X1"]["citekey"], two["X2"]["citekey"]] == ["gero1996exploration", "gero1996explorationa"],
           f"…the same key made twice told apart by a letter ({two['X1']['citekey']}, {two['X2']['citekey']})")
     p = lib["pdfs"]["ATTAAAAA"]["path"]
-    check(p == str(data / "storage" / "ATTAAAAA" / "Eckert and Clarkson - 2003 - Can Pahl.pdf"),
+    # With `/` on every system, as the page names files.
+    check(p == (data / "storage" / "ATTAAAAA" / "Eckert and Clarkson - 2003 - Can Pahl.pdf").as_posix(),
           f"a stored PDF is where Zotero stores it ({p})")
 
     asked = len(fake.asked)
@@ -251,11 +252,11 @@ def main() -> int:
     check(s["note"] == note.relative_to(vault).as_posix() and len(s["marks"]) == 2 and all(m["placed"] for m in s["marks"]),
           "renamed by Zotero: the same note, every mark placed")
     days = run("days")["days"]["2026-12-06"]
-    check(days[0]["pdf"] == str(renamed) and days[0]["name"] == "Eckert and Clarkson 2003" and days[0]["h"] == 1 and days[0]["q"] == 1,
+    check(days[0]["pdf"] == renamed.as_posix() and days[0]["name"] == "Eckert and Clarkson 2003" and days[0]["h"] == 1 and days[0]["q"] == 1,
           f"the day's reading has it, where the file is now ({days})")
     got = run("papers", "--tag", "adaptable")["papers"]
     row = [r for r in got if r["name"] == "Eckert and Clarkson 2003"]
-    check(len(row) == 1 and row[0]["pdf"] == str(renamed) and row[0]["h"] == 1 and row[0]["last"] == "2026-12-06",
+    check(len(row) == 1 and row[0]["pdf"] == renamed.as_posix() and row[0]["h"] == 1 and row[0]["last"] == "2026-12-06",
           f"…the project's papers have it once, marked ({row})")
     r = run("move", "--pdf", str(renamed), "--to", "lit/", ok=False)
     check(r.returncode != 0 and "Zotero" in r.stderr and renamed.is_file(), f"a PDF Zotero keeps is never moved ({r.stderr.strip()})")
