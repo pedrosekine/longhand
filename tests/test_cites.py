@@ -123,6 +123,25 @@ class CslOnlyFake(CiteFake):
         return super().answer(path, q)
 
 
+class Zotero10Fake(CiteFake):
+    """Zotero 10 as it answers (seen 2026-12-06): `csljson` as JSON text of
+    a one-item array, a child attachment among the rows, and no more rows
+    than `limit`."""
+
+    def answer(self, path, q):
+        if path == "/api/users/0/items" and q.get("include") == "csljson":
+            code, body, heads = super().answer(path, q)
+            rows = [{"key": "CHILD001", "data": {"itemType": "attachment"}}]
+            for r in json.loads(body):
+                rows.append({"key": r["key"], "csljson": json.dumps([r["csljson"]])})
+            return code, json.dumps(rows[:int(q.get("limit") or 25)]), heads
+        if path == "/api/users/0/items" and q.get("format") == "csljson":
+            code, body, heads = super().answer(path, dict(q, include="csljson", format="json", limit="100"))
+            items = [{"id": "1/CHILD001", "type": "webpage"}] + [r["csljson"] for r in json.loads(body)]
+            return code, json.dumps({"items": items[:int(q.get("limit") or 25)]}), heads
+        return super().answer(path, q)
+
+
 def fallback() -> None:
 
     srv, url = serve(CslOnlyFake())
@@ -130,6 +149,14 @@ def fallback() -> None:
     srv.shutdown()
     check(sorted(got) == ["ITEMAAAA", "ITEMDDDD"] and got["ITEMAAAA"]["author"][0]["family"] == "Eckert",
           "a Zotero with no CSL beside the item: asked for as CSL JSON, matched by key")
+
+    fake = Zotero10Fake()
+    srv, url = serve(fake)
+    got = cites.fetch({"zotero": {"url": url}}, ["ITEMAAAA", "ITEMDDDD"])
+    srv.shutdown()
+    check(sorted(got) == ["ITEMAAAA", "ITEMDDDD"] and got["ITEMAAAA"]["author"][0]["family"] == "Eckert",
+          f"Zotero 10: CSL given as text, and a child attachment among the rows, every paper still whole ({sorted(got)})")
+    check(len(fake.asked) == 1, f"…in one request ({fake.asked})")
 
 
 def end_to_end() -> None:

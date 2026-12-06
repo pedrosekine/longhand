@@ -166,29 +166,58 @@ def _save(kept: dict) -> None:
         pass
 
 
+def _csl(v) -> dict | None:
+    """An item's CSL as Zotero's local API gives it: an object, or (Zotero
+    10, seen 2026-12-06) JSON text holding a one-item array."""
+    if isinstance(v, str):
+        try:
+            v = json.loads(v)
+        except ValueError:
+            return None
+    if isinstance(v, list):
+        v = v[0] if v else None
+    return v if isinstance(v, dict) else None
+
+
+def _ask(cfg: dict, batch: list[str], out: dict[str, dict]) -> None:
+    """Each item of `batch` with its CSL beside it (`include=csljson`).
+    Zotero answers an itemKey with the items' child attachments too (a
+    Google Books link under a book), so the rows are not cut to the keys'
+    count: a limit of that count dropped the last item asked for."""
+    got, _ = zotero.get(cfg, "items", {"itemKey": ",".join(batch), "format": "json", "include": "csljson",
+                                       "limit": LIMIT})
+    for it in got if isinstance(got, list) else []:
+        k = str(it.get("key") or "") if isinstance(it, dict) else ""
+        csl = _csl(it.get("csljson")) if k in batch else None
+        if csl:
+            out[k] = csl
+
+
+LIMIT = 100       # the most rows Zotero's API gives for one request
+BATCH = 25        # keys a request, leaving room for their attachments
+
+
 def fetch(cfg: dict, keys: list[str]) -> dict[str, dict]:
-    """{item key: CSL JSON} from Zotero's local API, 50 items a request.
-    Each item's CSL rides with its key (`include=csljson`), so nothing is
-    matched by guesswork."""
+    """{item key: CSL JSON} from Zotero's local API. Each item's CSL rides
+    with its key (`include=csljson`), so nothing is matched by guesswork;
+    one a batch left out is asked for on its own."""
     out: dict[str, dict] = {}
-    for i in range(0, len(keys), 50):
-        batch = keys[i:i + 50]
-        got, _ = zotero.get(cfg, "items", {"itemKey": ",".join(batch), "format": "json", "include": "csljson",
-                                           "limit": len(batch)})
-        for it in got if isinstance(got, list) else []:
-            csl = it.get("csljson")
-            if isinstance(csl, dict) and it.get("key"):
-                out[str(it["key"])] = csl
+    for i in range(0, len(keys), BATCH):
+        batch = keys[i:i + BATCH]
+        _ask(cfg, batch, out)
         if not any(k in out for k in batch):
             # A Zotero that does not include CSL with the item: asked for as
             # CSL JSON itself, each matched by the key its id ends in
             # ("1/ITEMAAAA").
-            got, _ = zotero.get(cfg, "items", {"itemKey": ",".join(batch), "format": "csljson", "limit": len(batch)})
+            got, _ = zotero.get(cfg, "items", {"itemKey": ",".join(batch), "format": "csljson", "limit": LIMIT})
             rows = got.get("items") if isinstance(got, dict) else got
             for csl in rows if isinstance(rows, list) else []:
                 k = str(csl.get("id") or "").rsplit("/", 1)[-1] if isinstance(csl, dict) else ""
                 if k in batch:
                     out[k] = csl
+            continue
+        for k in [k for k in batch if k not in out]:
+            _ask(cfg, [k], out)
     return out
 
 

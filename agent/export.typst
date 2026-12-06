@@ -8,6 +8,10 @@
 
 #set terms(hanging-indent: 1.5em)
 #set table(inset: 6pt, stroke: none)
+// A table between a rule above and below, and one under its header
+// (pandoc's table.hline), as xelatex's booktabs drew it.
+#show table: it => box(stroke: (top: 0.8pt + lh-fg, bottom: 0.8pt + lh-fg), it)
+#set table.hline(stroke: 0.5pt + lh-fg)
 #let horizontalrule = line(start: (25%, 0%), end: (75%, 0%))
 #let divider = if "divider" in std { divider } else { horizontalrule }
 
@@ -24,14 +28,15 @@ $endif$
 #let lh-bg = $if(lh-bg)$rgb("$lh-bg$")$else$white$endif$
 #let lh-fg = $if(lh-fg)$rgb("$lh-fg$")$else$black$endif$
 #let lh-accent = $if(lh-accent)$rgb("$lh-accent$")$else$black$endif$
-#let lh-dim = $if(lh-dim)$rgb("$lh-dim$")$else$luma(80)$endif$
+#let lh-dim = $if(lh-dim)$rgb("$lh-dim$")$else$black$endif$
 #let lh-link = $if(lh-link)$rgb("$lh-link$")$else$black$endif$
 
 #set document(title: [$if(title)$$title$$endif$])
 #set text(size: 11pt, fill: lh-fg$if(mainfont)$, font: ("$mainfont$",)$endif$)
-// Every page numbered at its foot, as xelatex's were, in the dimmed text.
+// Every page numbered at its foot in the text's own size and colour, as
+// xelatex's were.
 #set page(paper: "a4", margin: 2.6cm, fill: lh-bg, numbering: "1",
-  footer: context align(center, text(size: 9pt, fill: lh-dim, counter(page).display("1"))))
+  footer: context align(center, text(size: 10pt, fill: lh-fg, counter(page).display("1"))))
 $if(lang)$
 #set text(lang: "$lang$")
 $endif$
@@ -39,9 +44,19 @@ $if(region)$
 #set text(region: "$region$")
 $endif$
 #set par(justify: false, leading: 0.85em, spacing: 1.45em)
-#show heading: set text(fill: lh-accent)
-#show heading: set block(above: 1.6em, below: 0.9em)
-#show quote: set text(fill: lh-dim)
+// Headings as xelatex set them (LaTeX's article sizes at 11pt: 1.31, 1.09
+// and 1 of the text), bold, in the accent, with LaTeX's room above and
+// below, and never left alone at a page's foot.
+#show heading: it => {
+  let size = if it.level == 1 { 1.31em } else if it.level == 2 { 1.09em } else { 1em }
+  let above = if it.level == 1 { 2.1em } else { 1.9em }
+  let below = if it.level == 1 { 1.1em } else { 0.8em }
+  block(above: above, below: below, sticky: true,
+    text(size: size, weight: "bold", fill: lh-accent, hyphenate: false, it.body))
+}
+// A quote indented on both sides, as LaTeX's quote is, in the dimmed text
+// (the text's own on a white page).
+#show quote.where(block: true): it => pad(left: 2em, right: 2em, text(fill: lh-dim, it.body))
 #show link: set text(fill: lh-link)
 #set highlight(fill: if lh-themed { color.mix((lh-accent, 35%), (lh-bg, 65%)) } else { rgb("#fff59d") })
 #show raw: set text(fill: lh-fg) if lh-themed
@@ -52,8 +67,8 @@ $if(monofont)$
 $endif$
 #show raw: set text(size: 1.1em)
 // Lists indented from the text, as xelatex's were.
-#set list(indent: 0.6em, body-indent: 0.6em)
-#set enum(indent: 0.6em, body-indent: 0.6em)
+#set list(indent: 1em, body-indent: 0.6em)
+#set enum(indent: 1em, body-indent: 0.6em)
 // The papers cited (pandoc's citeproc, in a block labelled refs): each
 // entry with a hanging indent, as APA and most styles ask, close together.
 #show <refs>: set par(hanging-indent: 1.5em, first-line-indent: 0em, spacing: 0.75em)
@@ -64,16 +79,20 @@ $header-includes$
 
 $endfor$
 $if(title)$
+// The title block as LaTeX's \maketitle sets it: the title large and in
+// the text's weight, the author and the date under it with room around
+// each, and room before the body.
+#v(1.2em)
 #align(center)[
-  #block(below: 0.9em)[#text(size: 1.75em, weight: "bold", hyphenate: false, fill: lh-accent)[$title$]]
+  #block(below: 1.4em)[#text(size: 1.57em, hyphenate: false)[$title$]]
 $if(author)$
-  #block(below: 0.5em)[#text(size: 1.2em)[$for(author)$$author$$sep$, $endfor$]]
+  #block(below: 0.9em)[#text(size: 1.09em)[$for(author)$$author$$sep$, $endfor$]]
 $endif$
 $if(date)$
-  #block(below: 0.5em)[#text(size: 1.2em)[$date$]]
+  #block(below: 0.9em)[#text(size: 1.09em)[$date$]]
 $endif$
 ]
-#v(1.2em)
+#v(1.6em)
 
 $endif$
 $for(include-before)$
