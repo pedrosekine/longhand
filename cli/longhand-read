@@ -39,6 +39,7 @@ nowhere is reported as not placed, never dropped.
     longhand-read acronyms --pdf P                     (what its acronyms stand for, and where each is written)
     longhand-read move   --pdf P --to NEW               (moved, with its note, conversation and place)
     longhand-read zotero                               (Zotero's state, its collections and the projects each feeds)
+    longhand-read cites                                (every paper that can be cited, [@key], with its projects)
 
 P is the PDF's path in the vault (or a whole path). Pages are counted from
 1, as the link says. `--y` is where on the page the selection began, in
@@ -1670,6 +1671,41 @@ def paper_row(cfg: dict, pdf: str, note: "Note | None", near: str = "") -> dict:
             "cite": cite, "name": paper_name(cfg, pdf, near)}
 
 
+def cmd_cites(cfg: dict) -> dict:
+    """Every paper of the library that can be cited, for the writing pane's
+    `[@` (docs/zotero.md, "Citing"): one row a paper (the same paper entered
+    twice in Zotero is one, by its best entry, answering to every entry's
+    key and to keys pinned to it before), with how it is cited, what it has
+    and where it opens, and the projects whose collections hold it."""
+    lib, state = zot.library(cfg)
+    out = {"state": state, "papers": []}
+    if not lib:
+        return out
+    folder = Path(cfg["vault"]) / str(cfg.get("agentDir") or "agents/longhand") / "knowledge" / "projects"
+    feeds: dict[str, list[str]] = {}
+    for p in projlib.read(folder):
+        for k in zot.under(lib, zot.linked(lib, p.get("zotero") or [], p.get("name", ""), p.get("tag", ""))):
+            feeds.setdefault(k, []).append(p["tag"])
+    keys: dict[str, list[str]] = {}
+    for ck, it in zot.cite_index(cfg, lib).items():
+        keys.setdefault(it["key"], []).append(ck)
+    groups: dict[str, list[dict]] = {}
+    for it in lib["items"].values():
+        if it.get("citekey"):
+            groups.setdefault(zot.same(it), []).append({**it, **zot.where(lib, it)})
+    for group in groups.values():
+        group.sort(key=lambda x: (zot.RANK.index(x["state"]), x["key"]))
+        z = group[0]
+        aliases = sorted({ck for x in group for ck in keys.get(x["key"], [])} - {z["citekey"]})
+        tags = sorted({t for x in group for c in x["collections"] for t in feeds.get(c, [])})
+        out["papers"].append({"key": z["citekey"], "aliases": aliases, "item": z["key"], "label": z["label"] or z["title"],
+                              "authors": z["authors"], "year": z["year"], "title": z["title"], "venue": z.get("venue", ""),
+                              "type": z["type"], "state": z["state"], "say": z["say"], "path": z["path"], "open": z["open"],
+                              "select": f"zotero://select/library/items/{z['key']}", "projects": tags})
+    out["papers"].sort(key=lambda r: (r["label"].casefold(), r["key"]))
+    return out
+
+
 def zotero_card(z: dict) -> dict:
     """What the paper's card says of it, beyond its name (the page's
     ZoteroCard): its group, what it has and where Enter takes it, its kind,
@@ -1695,6 +1731,7 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("days")
     sub.add_parser("zotero", help="Zotero's state and its collections, each with the projects it feeds")
+    sub.add_parser("cites", help="every paper that can be cited, [@key], with its projects")
     rp = sub.add_parser("reading")
     rp.add_argument("--days", type=int, default=7)
     pp = sub.add_parser("papers")
@@ -1732,6 +1769,9 @@ def main() -> int:
     cfg = load_config()
     if a.cmd == "zotero":
         print(json.dumps(cmd_zotero(cfg), ensure_ascii=False))
+        return 0
+    if a.cmd == "cites":
+        print(json.dumps(cmd_cites(cfg), ensure_ascii=False))
         return 0
     if a.cmd == "days":
         print(json.dumps(cmd_days(cfg), ensure_ascii=False))

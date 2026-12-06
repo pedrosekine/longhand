@@ -50,6 +50,15 @@ plan are in the "Longhand vs Zotero" doc).
   line in Extra (Better BibTeX's), else made: first author's surname, year,
   the title's first word past "a", "the", "on"…, a letter added when two
   papers would share one (`gero1996exploration`, `gero1996explorationa`).
+  A key once given is the paper's for good: every key is pinned in the
+  vault's `.longhand/citekeys.json` (`{"version": 1, "keys": {citekey:
+  item key}}`, append-only, merged with the disk before each write, since
+  the person's computers share the vault). So a paper added later never
+  takes a key already written, a paper whose title or author is corrected
+  keeps its key, and when Zotero is given a key of its own the paper still
+  answers to the old one. `zotero.cite_index(cfg, lib)` is every key the
+  library answers to; the export and the writing pane read keys through it
+  and `zotero.pinned(cfg)`, never the file.
 - **The agent.** The vault is what the agent sees. A PDF outside it, a
   Zotero one included, is read and marked in Longhand but never given to
   the agent, so a Zotero paper has no chat of its own yet.
