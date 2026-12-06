@@ -63,7 +63,7 @@ Item {
     Text {
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
-      text: "EXPORT AS A PDF"
+      text: page.exportTo === "docx" ? "EXPORT FOR WORD" : "EXPORT AS A PDF"
       color: page.dim
       font.family: page.fontFamily
       font.styleName: page.fontStyle
@@ -81,7 +81,8 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       text: page.exportLook === "omarchy" ? "look: your " + page.themeName : "look: minimal"
-      color: sheet.locked ? page.faint : lookArea.containsMouse && page.handOn ? page.accent : page.foreground
+      // A Word file takes no look: Word draws it.
+      color: sheet.locked || page.exportTo === "docx" ? page.faint : lookArea.containsMouse && page.handOn ? page.accent : page.foreground
       font.family: page.fontFamily
       font.styleName: page.fontStyle
       font.pixelSize: page.fs(Style.font.caption)
@@ -95,6 +96,35 @@ Item {
         cursorShape: Qt.PointingHandCursor
         onClicked: { page.exportSetLook(page.exportLook === "omarchy" ? "minimal" : "omarchy"); keys.forceActiveFocus() }
         Tip { host: page; act: "exportLook"; shown: parent.containsMouse; text: page.tip("Switch between minimal (white) and your " + page.themeName, "exportLook") }
+      }
+    }
+    Text {
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: "·"
+      color: page.faint
+      font.family: page.fontFamily
+      font.pixelSize: page.fs(Style.font.caption)
+    }
+    // PDF to hand in, or Word for whoever edits in Word (2026-12-06).
+    Text {
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: page.exportTo === "docx" ? "file: Word" : "file: PDF"
+      color: sheet.locked ? page.faint : toArea.containsMouse && page.handOn ? page.accent : page.foreground
+      font.family: page.fontFamily
+      font.styleName: page.fontStyle
+      font.pixelSize: page.fs(Style.font.caption)
+      font.underline: !sheet.locked && toArea.containsMouse && page.handOn
+      MouseArea {
+        id: toArea
+        anchors.fill: parent
+        anchors.margins: -page.sp(4)
+        enabled: !sheet.locked
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: { page.exportSetTo(page.exportTo === "docx" ? "pdf" : "docx"); keys.forceActiveFocus() }
+        Tip { host: page; act: "exportFormat"; shown: parent.containsMouse; text: page.tip("Switch between a PDF and a Word file", "exportFormat") }
       }
     }
   }
@@ -484,9 +514,10 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText
         elide: Text.ElideMiddle
-        text: page.exportWriting ? "writing the PDF…"
+        text: page.exportWriting ? (page.exportTo === "docx" ? "writing the Word file…" : "writing the PDF…")
           : !sheet.info ? ""
           : page.exportWords + (page.exportWords === 1 ? " word" : " words")
+            + page.exportCitesSaid
             + (page.exportTarget !== "" ? "   ·   to " + page.exportTarget + (page.exportReplaces ? ", replacing the one made before" : "") : "")
         color: page.dim
         font.family: page.fontFamily
@@ -500,7 +531,7 @@ Item {
         spacing: page.sp(14)
         Text {
           textFormat: Text.PlainText
-          text: page.exportWriting ? "writing…" : "write the PDF"
+          text: page.exportWriting ? "writing…" : page.exportTo === "docx" ? "write the Word file" : "write the PDF"
           color: !page.exportCanWrite ? page.faint : writeBtnArea.containsMouse && page.handOn ? page.accent : page.foreground
           font.family: page.fontFamily
           font.styleName: page.fontStyle
@@ -515,7 +546,7 @@ Item {
             hoverEnabled: true
             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
             onClicked: page.writeExport()
-            Tip { host: page; act: "exportWrite"; shown: parent.containsMouse; text: page.tip("Write the PDF and open it", "exportWrite") }
+            Tip { host: page; act: "exportWrite"; shown: parent.containsMouse; text: page.tip(page.exportTo === "docx" ? "Write the Word file and open it" : "Write the PDF and open it", "exportWrite") }
           }
         }
         Text {
@@ -547,7 +578,7 @@ Item {
         : authorField.activeFocus ? "Enter: keep the name, for every export · Esc: as it was"
         : "↑↓ move · " + page.keyName("exportPick") + " in or out · "
           + (sheet.from && sheet.from.of > 1 ? "← → section · " : "")
-          + page.keyName("exportLook") + " look · "
+          + page.keyName("exportLook") + " look · " + page.keyName("exportFormat") + " PDF or Word · "
           + page.keyName("exportTitle") + " title · " + page.keyName("exportWrite") + " write · "
           + page.keyName("exportClose") + " cancel"
       color: page.faint

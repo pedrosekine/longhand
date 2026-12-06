@@ -11,6 +11,9 @@ there is no Omarchy theme file, on macOS, Windows and other Linux desktops,
 the theme picked in Settings, light or dark as the system is; its "System"
 is the system's own colours and accent, as it was before themes).
 pandoc and xelatex make the PDF, only when asked; nothing stays resident.
+Or a Word file (2026-12-06), pandoc alone. A section that cites papers
+(`[@key]`, cites.py) has its citations set in a style and a list of
+what it cites, in both.
 """
 from __future__ import annotations
 
@@ -491,51 +494,69 @@ def face_options(face: str) -> list[str]:
     return ["-V", f"mainfont={face}"] if face else []
 
 
-def file_name(title: str) -> str:
+def file_name(title: str, ext: str = "pdf") -> str:
     name = re.sub(r"[/\\:*?\"<>|\x00-\x1f]+", " ", title).strip(" .")
-    return (re.sub(r"\s+", " ", name)[:120] or "Export") + ".pdf"
+    return (re.sub(r"\s+", " ", name)[:120] or "Export") + "." + ext
 
 
-def place(folder: Path, title: str, ours: set[str]) -> Path:
-    """Where the PDF goes: its title's name, replaced when an earlier export
+def place(folder: Path, title: str, ours: set[str], ext: str = "pdf") -> Path:
+    """Where the file goes: its title's name, replaced when an earlier export
     made it, never over a file it did not make ("… (2)" instead)."""
-    base = folder / file_name(title)
+    base = folder / file_name(title, ext)
     p, n = base, 1
     while p.exists() and str(p) not in ours:
         n += 1
-        p = base.with_name(f"{base.stem} ({n}).pdf")
+        p = base.with_name(f"{base.stem} ({n}).{ext}")
     return p
 
 
-def render(body: str, meta: dict, look: str, colors: dict, face: str, out: Path, beside: Path) -> None:
-    """pandoc → xelatex in a throwaway folder; the PDF moved into place
-    whole, so the Downloads scan never sees half of one."""
+READER = "markdown+mark-tex_math_dollars-raw_tex-raw_attribute-yaml_metadata_block-implicit_figures"
+FORMATS = ("pdf", "docx")
+
+
+def needs(fmt: str = "pdf") -> list[str]:
+    """What is missing on PATH to write `fmt`: Word needs only pandoc."""
+    want = ["pandoc"] + (["xelatex"] if fmt == "pdf" else [])
+    return [w for w in want if not shutil.which(w)]
+
+
+def render(body: str, meta: dict, look: str, colors: dict, face: str, out: Path, beside: Path,
+           refs: list | None = None, cite_args=None, fmt: str = "pdf") -> None:
+    """pandoc → xelatex (or Word) in a throwaway folder; the file moved into
+    place whole, so the Downloads scan never sees half of one. `refs`: the
+    papers cited, as CSL JSON, and `cite_args(refs_path)` pandoc's options
+    for them (cites.args)."""
     if not shutil.which("pandoc"):
         raise RuntimeError("pandoc is not installed")
-    if not shutil.which("xelatex"):
+    if fmt == "pdf" and not shutil.which("xelatex"):
         raise RuntimeError("xelatex is not installed (texlive)")
     with tempfile.TemporaryDirectory(prefix="longhand-export-") as tmp:
         t = Path(tmp)
-        (t / "look.tex").write_text(look_tex(look, colors))
-        cmd = ["pandoc", "-f", "markdown+mark-tex_math_dollars-raw_tex-raw_attribute-yaml_metadata_block-implicit_figures",
-               "-o", str(t / "out.pdf"), "--pdf-engine=xelatex", "-H", str(t / "look.tex"),
-               "-V", "papersize=a4", "-V", "geometry:margin=2.6cm", "-V", "fontsize=11pt", "-V", "linestretch=1.3",
+        made = t / ("out." + fmt)
+        cmd = ["pandoc", "-f", READER, "-o", str(made),
                "--resource-path", str(beside)]           # a ![](picture.png) beside the note
-        cmd += face_options(face)
-        if look == "omarchy" and colors.get("background") and colors.get("foreground"):
-            # pandoc's colours for code are dark ink for a white page: on the
-            # theme's ground, code is drawn in the theme's text instead.
-            cmd += ["--syntax-highlighting=none"]
+        if fmt == "pdf":
+            (t / "look.tex").write_text(look_tex(look, colors))
+            cmd += ["--pdf-engine=xelatex", "-H", str(t / "look.tex"),
+                    "-V", "papersize=a4", "-V", "geometry:margin=2.6cm", "-V", "fontsize=11pt", "-V", "linestretch=1.3"]
+            cmd += face_options(face)
+            if look == "omarchy" and colors.get("background") and colors.get("foreground"):
+                # pandoc's colours for code are dark ink for a white page: on the
+                # theme's ground, code is drawn in the theme's text instead.
+                cmd += ["--syntax-highlighting=none"]
+        if refs is not None and cite_args:
+            (t / "refs.json").write_text(json.dumps(refs, ensure_ascii=False))
+            cmd += cite_args(t / "refs.json")
         for k, v in meta.items():
             if v:
                 cmd += ["-M", f"{k}={v}"]
         r = subprocess.run(cmd, input=body, capture_output=True, text=True, cwd=tmp, timeout=120)
-        if r.returncode != 0 or not (t / "out.pdf").is_file():
+        if r.returncode != 0 or not made.is_file():
             err = [l for l in (r.stderr or "").splitlines() if l.startswith("!") or "Error" in l]
             raise RuntimeError("pandoc failed: " + ("; ".join(err[:3]) or (r.stderr or "").strip()[-300:]))
         out.parent.mkdir(parents=True, exist_ok=True)
         part = out.with_name("." + out.name + ".part")
-        shutil.copyfile(t / "out.pdf", part)
+        shutil.copyfile(made, part)
         part.replace(out)
 
 

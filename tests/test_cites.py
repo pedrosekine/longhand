@@ -1,0 +1,215 @@
+"""Citations on export (agent/cites.py, 2026-12-06): `[@key]` in a
+section is set in a style with a list of what it cites, the papers' data
+from Zotero's local API as CSL JSON, kept for when Zotero is closed.
+
+Which `@` is a citation (brackets always, a bare one only when it is a
+known key, none in code); a paper cited by an old pinned key and its new
+one is one entry; the list under the section's own heading for it, else
+at the end; the style by the project's `Style:` line, Zotero's styles
+folder first; the export's report (count, papers, style, unknown keys);
+and, where pandoc is installed, the Word file with the citations set.
+
+Run: python3 tests/test_cites.py
+"""
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+AGENT = ROOT / "agent" / "longhand-agent"
+sys.path.insert(0, str(ROOT / "agent"))
+sys.path.insert(0, str(ROOT / "tests"))
+import cites  # noqa: E402
+import projects  # noqa: E402
+from test_zotero import Fake, serve  # noqa: E402
+
+failures = 0
+
+
+def check(cond, what):
+    global failures
+    print(("ok   " if cond else "FAIL ") + what)
+    if not cond:
+        failures += 1
+
+
+ECKERT = {"key": "ITEMAAAA", "citekey": "eckert2003can", "title": "Can Pahl", "authors": "Eckert and Clarkson",
+          "year": "2003", "venue": "Design Studies", "doi": "10.1016/x"}
+GERO = {"key": "ITEMDDDD", "citekey": "gero1996exploration", "title": "The Exploration of Design", "authors": "Gero",
+        "year": "1996", "venue": "", "doi": ""}
+INDEX = {"eckert2003can": ECKERT, "gero1996exploration": GERO, "gero1996old": GERO}
+
+
+def units() -> None:
+    body, used, unknown = cites.cite("As shown [@eckert2003can, p. 4]. Gero [-@gero1996exploration; see @eckert2003can].",
+                                     INDEX)
+    check(used == ["eckert2003can", "gero1996exploration"] and unknown == [] and "[@eckert2003can, p. 4]" in body
+          and "[-@gero1996exploration; see @eckert2003can]" in body,
+          f"bracketed citations, with a locator, suppressed author and two in one ({used})")
+    body, used, _ = cites.cite("Mail x@y.com, ping @alice, as @eckert2003can says.", INDEX)
+    check("x@y.com" in body and "\\@alice" in body and "as @eckert2003can says" in body and used == ["eckert2003can"],
+          f"a bare @word is a citation only when it is a key; an address stays ({body!r})")
+    body, used, unknown = cites.cite("Missing [@nobody2020x] here.", INDEX)
+    check(unknown == ["nobody2020x"] and "[@nobody2020x]" in body and used == [],
+          "an unknown key in brackets stays, named as unknown")
+    body, used, _ = cites.cite("Old [@gero1996old] and new [@gero1996exploration].", INDEX)
+    check(body == "Old [@gero1996exploration] and new [@gero1996exploration]." and used == ["gero1996exploration"],
+          f"a pinned old key is written as the paper's key now: one entry, not two ({body!r})")
+    body, used, _ = cites.cite("Code `[@eckert2003can]` and\n```\n@eckert2003can\n```\nend [@eckert2003can].", INDEX)
+    check(body.count("@eckert2003can") == 3 and "`[@eckert2003can]`" in body and used == ["eckert2003can"],
+          "nothing in code is a citation, and nothing there is escaped")
+    body, used, _ = cites.cite("A [link](https://x.org/@eckert2003can) and [text][ref].", INDEX)
+    check(used == [] and body == "A [link](https://x.org/@eckert2003can) and [text][ref].", "a link is no citation")
+    body, used, _ = cites.cite("End of a sentence @eckert2003can.", INDEX)
+    check(used == ["eckert2003can"] and body.endswith("@eckert2003can."), "a full stop after a key is not the key's")
+
+    got, meta = cites.place_list("# Intro\n\nWords.\n\n## References\n\nOld list.\n")
+    check("## References\n\n::: {#refs}\n:::\n" in got and meta == {}, "the list under the section's own References heading")
+    got, meta = cites.place_list("Words.\n", "de-AT")
+    check(got == "Words.\n" and meta == {"reference-section-title": "Literatur"},
+          "no heading for it: at the end, titled in the document's language")
+
+    check(projects.style_of("# Thesis\n- Tag: `#thesis`\n- Style: ieee\n") == "ieee", "a project's Style: line")
+    kept = projects.keep_identity("# Thesis\n- Tag: `#thesis`\n- Style: ieee\n", "# Thesis\n- Tag: `#thesis`\n\nNotes.\n", "thesis")
+    check("- Style: ieee" in kept, "…the person's line, kept through the agent's rewrites")
+
+    with tempfile.TemporaryDirectory() as t:
+        data = pathlib.Path(t) / "Zotero"
+        (data / "styles").mkdir(parents=True)
+        (data / "styles" / "ieee.csl").write_text("<style><info><title>IEEE</title></info></style>")
+        cfg = {"zotero": {"dir": str(data)}}
+        path, title = cites.style(cfg, "ieee")
+        check(path == data / "styles" / "ieee.csl" and title == "IEEE", "a style from Zotero's own styles folder")
+        path, title = cites.style(cfg, "")
+        check(path == cites.STYLES / "apa.csl" and title == "APA Style 7th edition", "no style named: APA 7th, Longhand's own")
+        path, title = cites.style(cfg, "nosuch")
+        check(path is None and "pandoc's own" in title and "nosuch" in title, "a style nowhere: pandoc's own, and said")
+
+
+class CiteFake(Fake):
+    """…and each item's CSL JSON, asked for by key (`include=csljson`)."""
+
+    def answer(self, path, q):
+        if path == "/api/users/0/items" and q.get("include") == "csljson":
+            self.asked.append("csljson:" + q.get("itemKey", ""))
+            rows = []
+            for it in self.tops:
+                if it["key"] in q.get("itemKey", "").split(","):
+                    d = it["data"]
+                    rows.append({"key": it["key"], "csljson": {
+                        "id": "1/" + it["key"], "type": "article-journal", "title": d["title"],
+                        "author": [{"family": c["lastName"], "given": c["firstName"]} for c in d["creators"]],
+                        "issued": {"date-parts": [[int(d["date"])]]}}})
+            return 200, json.dumps(rows), {"Total-Results": str(len(rows)), "Last-Modified-Version": str(self.version)}
+        return super().answer(path, q)
+
+
+class CslOnlyFake(CiteFake):
+    """A Zotero that answers `format=csljson` but includes no CSL with an
+    item."""
+
+    def answer(self, path, q):
+        if path == "/api/users/0/items" and q.get("include") == "csljson":
+            return 200, json.dumps([]), {"Total-Results": "0", "Last-Modified-Version": str(self.version)}
+        if path == "/api/users/0/items" and q.get("format") == "csljson":
+            code, body, heads = super().answer(path, dict(q, include="csljson", format="json"))
+            return code, json.dumps({"items": [r["csljson"] for r in json.loads(body)]}), heads
+        return super().answer(path, q)
+
+
+def fallback() -> None:
+
+    srv, url = serve(CslOnlyFake())
+    got = cites.fetch({"zotero": {"url": url}}, ["ITEMAAAA", "ITEMDDDD"])
+    srv.shutdown()
+    check(sorted(got) == ["ITEMAAAA", "ITEMDDDD"] and got["ITEMAAAA"]["author"][0]["family"] == "Eckert",
+          "a Zotero with no CSL beside the item: asked for as CSL JSON, matched by key")
+
+
+def end_to_end() -> None:
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="cites-test-"))
+    vault, data = tmp / "vault", tmp / "Zotero"
+    (vault / "Daily").mkdir(parents=True)
+    data.mkdir()
+    folder = vault / "agents" / "longhand" / "knowledge" / "projects"
+    folder.mkdir(parents=True)
+    (folder / "thesis.md").write_text("# Adaptable Design\n\n- Tag: `#thesis`\n")
+    (vault / "Daily" / "2026-12-06.md").write_text(
+        "# Chapter 2 #thesis\n"
+        "Procedures are adapted [@eckert2003can, p. 4], as @eckert2003can shows; ping @alice.\n"
+        "Gero disagrees [@gero1996exploration; @nobody2020x].\n")
+    fake = CiteFake()
+    srv, url = serve(fake)
+    cfgdir = tmp / "config"
+    (cfgdir / "longhand").mkdir(parents=True)
+    cfg = cfgdir / "longhand" / "config.json"
+    out = tmp / "Downloads"
+    cfg.write_text(json.dumps({"vault": str(vault), "daily": {"dir": "Daily", "format": "YYYY-MM-DD"},
+                               "agentDir": "agents/longhand", "zotero": {"url": url, "dir": str(data)},
+                               "export": {"author": "P. Student", "dir": str(out)}}))
+    env = dict(os.environ, LONGHAND_CONFIG=str(cfg), XDG_STATE_HOME=str(tmp / "state"), XDG_CONFIG_HOME=str(cfgdir))
+
+    def agent(*args, ok=True):
+        r = subprocess.run([sys.executable, str(AGENT), *args], capture_output=True, text=True, env=env)
+        if ok:
+            assert r.returncode == 0, r.stderr + r.stdout
+        return r
+
+    got = json.loads(agent("export", "--date", "2026-12-06", "--line", "1", "--list").stdout)
+    c = got["cites"]
+    check(c["count"] == 2 and c["papers"] == 2 and c["unknown"] == ["nobody2020x"] and c["style"] == "APA Style 7th edition"
+          and c["zotero"] == "on", f"--list: citations, papers, the style and the unknown key ({c})")
+    check(json.loads((vault / ".longhand" / "citekeys.json").read_text())["keys"].get("eckert2003can") == "ITEMAAAA",
+          "the keys cited are the ledger's")
+
+    (folder / "thesis.md").write_text("# Adaptable Design\n\n- Tag: `#thesis`\n- Style: ieee\n")
+    (data / "styles").mkdir()
+    (data / "styles" / "ieee.csl").write_text((cites.STYLES / "apa.csl").read_text().replace(
+        "<title>APA Style 7th edition</title>", "<title>IEEE</title>", 1))
+    got = json.loads(agent("export", "--date", "2026-12-06", "--line", "1", "--list").stdout)
+    check(got["cites"]["style"] == "IEEE", "the project's Style: line picks the style, from Zotero's folder")
+
+    (vault / "Daily" / "2026-12-07.md").write_text("# Plain #thesis\nNo citations, mail x@y.com.\n")
+    got = json.loads(agent("export", "--date", "2026-12-07", "--line", "1", "--list").stdout)
+    check(got["cites"] == {}, "a section that cites nothing says nothing of citations")
+
+    if not shutil.which("pandoc"):
+        print("skip the Word file: pandoc is not installed")
+        srv.shutdown()
+        return
+    made = json.loads(agent("export", "--date", "2026-12-06", "--line", "1", "--to", "docx").stdout)
+    docx = pathlib.Path(made["pdf"])
+    check(docx.suffix == ".docx" and docx.is_file() and made["to"] == "docx", "--to docx: a Word file")
+    with zipfile.ZipFile(docx) as z:
+        xml = z.read("word/document.xml").decode()
+    import re
+    text = re.sub(r"<[^>]+>", "", xml)
+    check("Eckert" in text and "Clarkson" in text and "2003" in text and "Gero" in text,
+          f"…the citations set and the papers listed ({text[:300]!r})")
+    check("@alice" in text and "(alice" not in text, "…a handle left as written")
+    check("nobody2020x" in text, "…and the unknown key shown, not dropped")
+    asked = [a for a in fake.asked if a.startswith("csljson:")]
+    check(len(asked) == 1, f"each paper's CSL asked for once, kept since ({asked})")
+
+    srv.shutdown()
+    made = json.loads(agent("export", "--date", "2026-12-06", "--line", "1", "--to", "docx").stdout)
+    check(pathlib.Path(made["pdf"]).is_file() and made["cites"]["zotero"] != "on" and made["cites"]["thin"] == [],
+          f"Zotero closed: the papers from what was kept ({made['cites']})")
+
+
+def main() -> int:
+    os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp(prefix="cites-test-config-")
+    units()
+    fallback()
+    end_to_end()
+    print("PASS" if failures == 0 else f"{failures} FAILED")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

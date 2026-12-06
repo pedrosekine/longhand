@@ -1041,7 +1041,24 @@ Item {
   property string exportTitle: ""
   property string exportLook: "minimal"
   property string exportError: ""
-  property string exportMissing: ""     // pandoc or xelatex not on PATH: said until it is
+  property string exportTo: "pdf"       // pdf, or docx for Word (2026-12-06)
+  property string exportMissingTools: "" // pandoc or xelatex not on PATH, space-separated
+  // What the file asked for needs and is not on PATH: said until it is.
+  // Word needs only pandoc.
+  readonly property string exportMissing: {
+    var need = root.exportMissingTools.split(" ").filter(function (t) { return t !== "" && (root.exportTo === "pdf" || t === "pandoc") })
+    return need.length === 0 ? "" : (root.exportTo === "docx" ? "Word export" : "PDF export") + " needs " + need.join(" ") + " installed on PATH"
+  }
+  // The citations the section makes (cites.py), as the sheet's foot says
+  // them: "· 3 citations, 2 papers, APA Style 7th edition · not found: x".
+  readonly property string exportCitesSaid: {
+    var c = root.exportData && root.exportData.cites
+    if (!c || !c.count && !(c.unknown && c.unknown.length)) return ""
+    var s = "   ·   " + c.count + (c.count === 1 ? " citation" : " citations")
+      + (c.papers ? ", " + c.papers + (c.papers === 1 ? " paper" : " papers") : "") + ", " + c.style
+    if (c.unknown && c.unknown.length) s += "   ·   not found: " + c.unknown.join(", ")
+    return s
+  }
   property bool exportListing: false
   property bool exportWriting: false
   readonly property bool exportBusy: root.exportListing || root.exportWriting
@@ -1080,8 +1097,8 @@ Item {
   // replacing one an export made (export.place) — from the folder's PDFs
   // the runner listed. A runner before them: its name for the title it
   // listed.
-  function exportFileName(title) {
-    return (String(title).replace(/[\/\\:*?"<>|\x00-\x1f]+/g, " ").replace(/^[ .]+|[ .]+$/g, "").replace(/\s+/g, " ").slice(0, 120) || "Export") + ".pdf"
+  function exportFileName(title, ext) {
+    return (String(title).replace(/[\/\\:*?"<>|\x00-\x1f]+/g, " ").replace(/^[ .]+|[ .]+$/g, "").replace(/\s+/g, " ").slice(0, 120) || "Export") + "." + (ext || "pdf")
   }
   readonly property var exportPlace: {
     var d = root.exportData
@@ -1090,15 +1107,16 @@ Item {
     var dir = pdf.replace(/[\\\/][^\\\/]*$/, "")
     var sep = pdf.charAt(dir.length) || "/"
     var title = root.exportTitle.trim() || d.title
+    var ext = root.exportTo === "docx" ? "docx" : "pdf"
     var name, replaces
     if (d.taken && d.ours) {
-      var base = root.exportFileName(title), stem = base.slice(0, -4)
+      var base = root.exportFileName(title, ext), stem = base.slice(0, -(ext.length + 1))
       name = base
-      for (var n = 2; d.taken.indexOf(name) >= 0 && d.ours.indexOf(name) < 0; n++) name = stem + " (" + n + ").pdf"
+      for (var n = 2; d.taken.indexOf(name) >= 0 && d.ours.indexOf(name) < 0; n++) name = stem + " (" + n + ")." + ext
       replaces = d.taken.indexOf(name) >= 0
     } else {
-      name = title === d.title ? pdf.slice(dir.length + 1) : root.exportFileName(title)
-      replaces = title === d.title && !!d.replaces
+      name = title === d.title && ext === "pdf" ? pdf.slice(dir.length + 1) : root.exportFileName(title, ext)
+      replaces = title === d.title && ext === "pdf" && !!d.replaces
     }
     return { path: root.homeShort(dir) + sep + name, replaces: replaces }
   }
@@ -1208,6 +1226,7 @@ Item {
     root.exportTitle = stepping ? (root.exportTitle !== root.exportData.title ? root.exportTitle : got.title || "")   // a title written over stays
       : mem ? mem.title : got.title || ""
     if (!stepping) root.exportLook = mem ? mem.look : got.look === "omarchy" ? "omarchy" : "minimal"
+    if (!stepping) root.exportTo = mem && mem.to === "docx" ? "docx" : "pdf"
     root.exportData = got
     root.exportPicks = picks
     root.exportFocus = 0
@@ -1249,7 +1268,7 @@ Item {
     stdout: StdioCollector {
       onStreamFinished: {
         var m = text.trim()
-        root.exportMissing = m !== "" ? "PDF export needs " + m + " installed on PATH" : ""
+        root.exportMissingTools = m
       }
     }
   }
@@ -1266,6 +1285,11 @@ Item {
   function exportSetLook(look) {
     if (root.exportWriting) return
     root.exportLook = look
+  }
+  function exportSetTo(to) {
+    if (root.exportWriting) return
+    root.exportTo = to === "docx" ? "docx" : "pdf"
+    root.exportError = ""
   }
   function exportEditTitle() {
     if (root.exportWriting || !root.exportData) return
@@ -1287,6 +1311,7 @@ Item {
     else if (Sc.hit(event, "exportPrevSection")) root.exportSection(-1)
     else if (Sc.hit(event, "exportNextSection")) root.exportSection(1)
     else if (Sc.hit(event, "exportLook")) root.exportSetLook(root.exportLook === "omarchy" ? "minimal" : "omarchy")
+    else if (Sc.hit(event, "exportFormat")) root.exportSetTo(root.exportTo === "docx" ? "pdf" : "docx")
     else if (Sc.hit(event, "exportTitle")) root.exportEditTitle()
     else if (Sc.hit(event, "exportWrite")) root.writeExport()
     else if (Sc.hit(event, "exportClose")) root.closeExport()
@@ -1301,7 +1326,7 @@ Item {
     root.exportError = ""
     root.exportWriting = true
     var cmd = [svc.runner, "export"].concat(root.exportArgs, ["--blocks", picked.join(","),
-      "--title=" + (root.exportTitle.trim() || root.exportData.title), "--look", root.exportLook]
+      "--title=" + (root.exportTitle.trim() || root.exportData.title), "--look", root.exportLook, "--to", root.exportTo]
       // On Omarchy with a theme kept for Longhand: the PDF in that theme, as the page is.
       .concat(root.exportLook === "omarchy" && pal.file !== "" ? ["--colors", pal.file] : []))
     // One still stopping (the last export's, cancelled): this one as it ends.
@@ -1315,18 +1340,27 @@ Item {
     if (!root.exportOpen) return
     var got = null
     try { got = JSON.parse(out) } catch (e) {}
-    if (code !== 0 || !got || !got.pdf) { root.exportError = err.trim().replace(/^longhand-agent: /, "") || "the PDF could not be made"; return }
+    if (code !== 0 || !got || !got.pdf) { root.exportError = err.trim().replace(/^longhand-agent: /, "") || (root.exportTo === "docx" ? "the Word file could not be made" : "the PDF could not be made"); return }
     root.used("export", root.exportLook)
     // What went, for the next export of this section.
     var mem = Object.assign({}, root.exportMemory), picks = {}
     root.exportData.blocks.forEach(function (b) { if (b.why !== "the title") picks[root.exportKeyOf(b)] = root.exportPicked(b) })
-    mem[root.exportMemoryKey(root.exportData)] = { picks: picks, title: root.exportTitle, look: root.exportLook }
+    mem[root.exportMemoryKey(root.exportData)] = { picks: picks, title: root.exportTitle, look: root.exportLook, to: root.exportTo }
     root.exportMemory = mem
     var back = root.exportFromDash
     root.exportFromDash = false
+    var lost = got.cites && got.cites.unknown && got.cites.unknown.length ? " · not found: " + got.cites.unknown.join(", ") : ""
+    if (got.to === "docx") {
+      // Word's own file, opened in Word (or what opens it here); the sheet
+      // closes as after a PDF.
+      root.closeExport()
+      Qt.openUrlExternally(Links.fileUrl(got.pdf))
+      root.showHint("written to " + root.homeShort(got.pdf) + lost)
+      return
+    }
     root.openPdf(got.pdf)
     root.pdfToDash = back                  // looked at, Esc goes back to the deadline
-    root.showHint("written to " + root.homeShort(got.pdf))
+    root.showHint("written to " + root.homeShort(got.pdf) + lost)
   }
   // The person's name on what is exported, set here rather than in a
   // file (2026-11-28: the byline said "export.author in config.json").

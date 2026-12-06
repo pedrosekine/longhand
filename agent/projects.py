@@ -27,6 +27,10 @@ ARCHIVED_LINE = re.compile(r"^[ \t]*-?[ \t]*Archived:[ \t]*(\d{4}-\d{2}-\d{2})?[
 # The Zotero collections its papers come from (agent/zotero.py), the
 # person's too: `- Zotero: Adaptable Design; Thesis / Methods`.
 ZOTERO_LINE = re.compile(r"^\s*-?\s*Zotero:\s*(.*?)\s*$", re.M)
+# The citation style its papers are written in (agent/cites.py), the
+# person's line too: `- Style: apa` (a style's name, as Zotero's styles
+# folder has it, or a path to a .csl file).
+STYLE_LINE = re.compile(r"^[ \t]*-?[ \t]*Style:[ \t]*(\S.*?)[ \t]*$", re.M)
 NAME_MAX = 80
 
 
@@ -68,7 +72,7 @@ def read(folder: Path) -> list[dict]:
         except OSError:
             continue
         out.append({"file": f.name, "name": name_of(text, f.stem), "tag": tag_of(text, f.stem),
-                    "archived": archived_of(text), "zotero": zotero_of(text)})
+                    "archived": archived_of(text), "zotero": zotero_of(text), "style": style_of(text)})
     return out
 
 
@@ -109,6 +113,12 @@ def zotero_of(text: str) -> list[str]:
     return [c.strip().strip("`").strip() for c in m.group(1).split(";") if c.strip().strip("`").strip()] if m else []
 
 
+def style_of(text: str) -> str:
+    """The citation style named on its `Style:` line, "" when it has none."""
+    m = STYLE_LINE.search(text or "")
+    return m.group(1).strip().strip("`").strip() if m else ""
+
+
 def name_of(text: str, stem: str) -> str:
     return next((l[2:].strip() for l in text.splitlines() if l.startswith("# ")), stem)
 
@@ -145,8 +155,8 @@ def keep_identity(old: str, new: str, stem: str) -> str:
     elif had_line:
         lines[h1 + 1:h1 + 1] = ["", f"- Tag: `#{tag}`"]
     # Where its documents are filed is the person's line too, and so are
-    # the Zotero collections its papers come from.
-    for kept in (ZOTERO_LINE, DOCS_LINE):
+    # the Zotero collections its papers come from and their citation style.
+    for kept in (ZOTERO_LINE, STYLE_LINE, DOCS_LINE):
         m = kept.search(old)
         if m:
             lines = [l for l in lines if not kept.fullmatch(l)]
@@ -157,7 +167,7 @@ def keep_identity(old: str, new: str, stem: str) -> str:
     lines = [l for l in lines if not ARCHIVED_LINE.fullmatch(l)]
     was = ARCHIVED_LINE.search(old)
     if was:
-        keys = [i for i, l in enumerate(lines) if DOCS_LINE.fullmatch(l) or ZOTERO_LINE.fullmatch(l)]
+        keys = [i for i, l in enumerate(lines) if DOCS_LINE.fullmatch(l) or ZOTERO_LINE.fullmatch(l) or STYLE_LINE.fullmatch(l)]
         at = keys[-1] if keys else next((i for i, l in enumerate(lines) if TAG_LINE.search(l)), h1)
         lines[at + 1:at + 1] = [was.group(0)]
     return "\n".join(lines)
