@@ -321,6 +321,11 @@ ShellRoot {
                                   shown: !!page.besideSheetRef && page.besideSheetRef.visible, text: page.besideText.length } : null)
     }
     function movePane(d: int): void { page.movePane(d) }
+    // Small screens (Settings): the way, set; what the chat does over the paper.
+    function smallScreen(v: string): string { if (v !== "") page.setSmallScreen(v); return page.smallScreen }
+    function drawer(): string { return JSON.stringify({ drawer: page.chatDrawer, out: page.drawerOut, here: page.here, width: page.drawerWidth }) }
+    function closeBeside(): void { page.closeBeside() }
+    function focusCenter(): void { page.focusCenter() }
     function besideKey(key: int, mods: int): bool { return page.besideSheetRef.key({ key: key, text: "", modifiers: mods }) }
     function backChip(): string { return JSON.stringify({ shown: page.backStack.length > 0, label: page.backLabel }) }
     function notePlace(): string { return JSON.stringify(page.notePlace) }

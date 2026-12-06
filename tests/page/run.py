@@ -2218,7 +2218,61 @@ def laptop_pass() -> None:
             check(not b.get("shown") and json.loads(p.call("panes"))["here"] == "center",
                   f"…and Alt+← again the note, the paper folded ({b})")
         p.call("closePanes")
+        p.call("closeBeside")
         p.call("pageKey", 0x01000000, 0)
+
+        # The other two ways (Settings > Appearance > Small screens).
+        def note_paper_chat():
+            p.call("focusCenter")
+            p.call("cursor", at)
+            p.call("pageKey", 0x7c, CTRL)              # the chat first, then the paper beside
+            p.wait(lambda: p.call("dayShown") == "true", 6)
+            p.call("focusCenter")
+            p.call("cursor", at)
+            p.call("pageKey", ENTER, ALT)
+            p.wait(lambda: p.call("peek") != "null", 6)
+            p.call("pageKey", ENTER, SHIFT)
+            time.sleep(1.5)
+        # B: the note and the paper keep the width; the chat over the paper.
+        check(p.call("smallScreen", "drawer") == "drawer" or p.wait(lambda: p.call("smallScreen", "") == "drawer", 4),
+              "Small screens: chat over the paper, set")
+        note_paper_chat()
+        d = json.loads(p.call("drawer"))
+        b = json.loads(p.call("beside") or "null") or {}
+        if W < 1700:
+            check(d["drawer"] and not d["out"] and not b.get("place", {}).get("alone"),
+                  f"chat over the paper: the note and the paper side by side, the chat in its strip ({d}, {b})")
+        shot("7-drawer-note-paper")
+        p.call("paneFlip")                             # Alt+Z: the chat comes over the paper
+        time.sleep(1.2)
+        d = json.loads(p.call("drawer"))
+        if W < 1700:
+            check(d["out"] and d["here"] == "right", f"…Alt+Z brings the chat over the paper, the keys in it ({d})")
+        shot("8-drawer-chat-out")
+        p.call("paneFlip")
+        time.sleep(0.8)
+        if W < 1700:
+            check(not json.loads(p.call("drawer"))["out"], "…and Alt+Z again puts it back in its strip")
+        p.call("closePanes")
+        p.call("closeBeside")
+        p.call("pageKey", 0x01000000, 0)
+        # C: the paper moves in, its marks in the pane; Back to the note.
+        p.call("smallScreen", "reading")
+        p.wait(lambda: p.call("smallScreen", "") == "reading", 4)
+        note_paper_chat()
+        if W < 1700:
+            check(p.wait(lambda: p.call("pdfOpen") != "", 6) and json.loads(p.call("backChip"))["shown"],
+                  f"paper with its marks: the paper moves in, Back to the note ({p.call('pdfOpen')!r}, {p.call('hint')!r})")
+        time.sleep(1.2)
+        shot("9-reading-paper-marks")
+        p.call("pageKey", 0x5b, CTRL)                  # Ctrl+[: back to the note
+        time.sleep(1.2)
+        shot("10-reading-back-to-note")
+        p.call("smallScreen", "two")
+        p.call("closePanes")
+        p.call("closeBeside")
+        p.call("pageKey", 0x01000000, 0)
+
         p.call("cursor", at)
         p.call("pageKey", ENTER, ALT)
         p.wait(lambda: p.call("peek") != "null", 6)

@@ -155,12 +155,18 @@ BorderSurface {
   visible: page.dayShown && (besideDash || (page.marginWidth > 0 && page.problem === ""))
   // Against the window's right edge, beside the note or the dashboard;
   // past it while one at a time the middle is shown (Page.paneTucked).
-  x: page.paneAlone && page.paneTucked && !besideDash ? page.contentItem.width + page.sp(40) : page.contentItem.width - page.edge - width
-  y: besideDash ? (page.alongside ? 0 : page.sheetMargin) : sheet.y
-  height: besideDash ? (page.alongside ? page.contentItem.height : page.contentItem.height - page.sheetMargin * 2) : sheet.height
-  width: besideDash ? page.talkWidth : page.marginWidth
-  radius: page.alongside ? 0 : page.overlayRadius
-  color: page.background
+  // Over the paper, as a card (Small screens: drawer), while the keys are
+  // in it; past the window's edge, its strip showing, while they are not.
+  readonly property bool drawer: page.chatDrawer && !besideDash
+  z: drawer ? 90 : 0
+  x: drawer ? (page.drawerOut ? page.contentItem.width - page.edge - width - page.sp(12) : page.contentItem.width + page.sp(40))
+    : page.paneAlone && page.paneTucked && !besideDash ? page.contentItem.width + page.sp(40) : page.contentItem.width - page.edge - width
+  y: besideDash ? (page.alongside ? 0 : page.sheetMargin) : drawer ? sheet.y + page.sp(12) : sheet.y
+  height: besideDash ? (page.alongside ? page.contentItem.height : page.contentItem.height - page.sheetMargin * 2)
+    : drawer ? sheet.height - page.sp(24) : sheet.height
+  width: besideDash ? page.talkWidth : drawer ? page.drawerWidth : page.marginWidth
+  radius: drawer ? Style.cornerRadius : page.alongside ? 0 : page.overlayRadius
+  color: drawer ? Qt.tint(page.background, Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.035)) : page.background
   borderSpec: page.cardSpec
   padding: page.sp(22)
 
@@ -170,12 +176,12 @@ BorderSurface {
   Component.onCompleted: if (visible) Qt.callLater(dayPane.atRest)
 
   // Its edge, dragged (PaneEdge.qml).
-  PaneEdge { page: dayPane.page }
+  PaneEdge { page: dayPane.page; visible: on && !dayPane.drawer }
 
   // In the window the pane sits on the same ground as the note; a
   // hairline keeps them apart, as the sidebar's does on its side.
   Rectangle {
-    visible: page.alongside
+    visible: page.alongside && !dayPane.drawer
     // On the pane's own edge, where the focus frame is drawn too.
     anchors.left: parent.left
     width: 1

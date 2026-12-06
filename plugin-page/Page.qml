@@ -810,7 +810,7 @@ Item {
     if (root.rightView === "" || !root.paneSizable) { root.showHint("the agent's pane is not open"); return }
     root.used("pane", "flip")
     // One at a time, the side shown follows the keys (onHereChanged).
-    if (root.paneAlone) {
+    if (root.paneAlone || root.chatDrawer) {
       if (root.here === "right") root.focusCenter(); else root.focusPane("right")
       return
     }
@@ -6733,13 +6733,55 @@ Item {
     // two at a time, the third a key away, before either is squeezed
     // past reading.
     var crowded = root.rightSpace > 0 && (noteW < root.sp(520) || bw < root.sp(600))
-    if (bw < root.sp(320) || crowded) {
+    // Or, as tried in Settings > Appearance > Small screens: the note and
+    // the paper keep the width, the chat comes over the paper ("drawer").
+    var drawer = crowded && root.smallScreen === "drawer" && root.rightView !== ""
+    if (drawer) {
+      right = content.width - root.edge - root.paneStrip
+      room = right - left
+      noteW = root.sheetFor
+      bw = want
+      if (room < noteW + gap + bw) {
+        noteW = Math.min(root.sheetFor, Math.max(root.sp(380), Math.round(room * 0.46)))
+        bw = room - noteW - gap
+      }
+    }
+    if (bw < root.sp(320) || (crowded && !drawer)) {
       var w = Math.min(room, root.beside.kind === "pdf" ? root.pdfFor : root.sheetFor)
-      return { alone: true, x: left + Math.round((room - w) / 2), width: w }
+      return { alone: true, crowded: crowded, x: left + Math.round((room - w) / 2), width: w }
     }
     var x0 = left + Math.round((room - noteW - gap - bw) / 2)
-    return { alone: false, noteX: x0, noteW: noteW, x: x0 + noteW + gap, width: bw }
+    return { alone: false, drawer: drawer, noteX: x0, noteW: noteW, x: x0 + noteW + gap, width: bw }
   }
+  // Small screens (2026-12-06, Pedro: "the laptop screen is way too small"
+  // for a note, a paper and the chat): three ways to try, in Settings.
+  //   two      two at a time, the third a key away (besidePlace.alone)
+  //   drawer   the note and the paper share the width; the chat comes
+  //            over the paper while the keys are in it, else waits in its
+  //            strip at the edge, as one at a time it does
+  //   reading  the paper moves in with its marks in the pane, the note a
+  //            Back away
+  readonly property var smallScreens: ["two", "drawer", "reading"]
+  readonly property string smallScreen: {
+    var v = String(root.settingsData.smallScreen || Quickshell.env("LONGHAND_SMALL") || "")
+    return root.smallScreens.indexOf(v) >= 0 ? v : "two"
+  }
+  function setSmallScreen(v) {
+    var cur = root.readSettings()
+    if (cur.smallScreen === v) return
+    cur.smallScreen = v
+    root.saveSettings(cur)
+    root.used("small-screen", v)
+  }
+  function stepSmallScreen(d, wrap) {
+    var l = root.smallScreens, i = l.indexOf(root.smallScreen)
+    var j = wrap ? (i + d + l.length) % l.length : Math.max(0, Math.min(l.length - 1, i + d))
+    root.setSmallScreen(l[j])
+  }
+  // The chat over the paper (drawer): out while the keys are in it.
+  readonly property bool chatDrawer: !!root.besidePlace && !!root.besidePlace.drawer
+  readonly property bool drawerOut: root.chatDrawer && root.here === "right"
+  readonly property int drawerWidth: Math.min(root.marginWidth, root.sp(460))
   readonly property bool besideKeys: !!besideSheetRef && besideSheetRef.hasKeys
   readonly property Item besideSheetRef: besideSheet
   function openBeside(t) {
@@ -6753,6 +6795,17 @@ Item {
     root.besideText = ""
     root.beside = { kind: kind, rel: t.rel, name: t.name, page: t.page || 0, heading: t.heading || "" }
     root.used("beside", kind)
+    // Reading (Small screens): too crowded beside the chat, the paper
+    // moves in instead, its marks in the pane; Back returns to the note.
+    if (kind === "pdf" && root.smallScreen === "reading" && root.besidePlace && root.besidePlace.crowded) {
+      // After the key that asked has been handled: the card it came from
+      // and the sheet are not taken from under it.
+      Qt.callLater(function () {
+        root.besideHere()
+        root.showHint("the paper moved in · " + root.keyName("linkBack") + " back to the note")
+      })
+      return
+    }
     root.showHint("beside · " + root.keyName("paneRight") + " moves in")
   }
   function closeBeside() {
@@ -7234,6 +7287,7 @@ Item {
     zoom: { sec: "appearance", label: "Text size", words: "zoom size scale bigger smaller larger" },
     font: { sec: "appearance", label: "Writing font", words: "font face typeface type prose writing" },
     codeFont: { sec: "appearance", label: "Code font", words: "font face typeface monospace code frontmatter" },
+    smallScreen: { sec: "appearance", label: "Small screens", words: "laptop small screen narrow window layout panes chat paper beside drawer" },
     notes: { sec: "notes", label: "Notes folder", words: "vault folder obsidian daily notes path where" },
     inbox: { sec: "notes", label: "File papers from a folder", words: "inbox downloads papers pdf file filing documents" },
     inboxDir: { sec: "notes", label: "Papers' folder", words: "inbox downloads papers pdf folder filing" },
@@ -7258,7 +7312,7 @@ Item {
     shareProposals: { sec: "advanced", label: "Proposals on every machine", words: "proposals sync share machines vault" },
     files: { sec: "advanced", label: "The files behind these", words: "config json settings file edit advanced folder" }
   })
-  readonly property var settingsKinds: ["sound", "pointer", "weekStart", "theme", "zoom", "font", "codeFont",
+  readonly property var settingsKinds: ["sound", "pointer", "weekStart", "theme", "zoom", "font", "codeFont", "smallScreen",
     "notes", "inbox", "inboxDir", "zotero", "exportAuthor", "exportLook", "exportDir", "field",
     "model", "effort", "fallback", "notebook", "autonomy", "search", "checkin", "review", "keys",
     "version", "updateCheck", "history", "languages", "shareProposals", "files"]
@@ -7456,6 +7510,7 @@ Item {
     else if (kind === "updateCheck") root.toggleUpdateCheck()
     else if (kind === "history") root.showWhatsNew("installed")
     else if (kind === "weekStart") root.stepWeekStart(1, true)
+    else if (kind === "smallScreen") root.stepSmallScreen(1, true)
     else if (kind === "zoom") root.setZoom(1)
     else if (kind === "font" || kind === "codeFont") root.openFontPick(kind)
     else if (kind === "inbox") root.toggleInbox()
@@ -7473,6 +7528,7 @@ Item {
   function stepSetting(kind, d) {
     if (kind === "pointer") root.stepPointer(d)
     else if (kind === "weekStart") root.stepWeekStart(d, false)
+    else if (kind === "smallScreen") root.stepSmallScreen(d, false)
     else if (kind === "zoom") root.zoomBy(d)
     else if (kind === "exportLook") root.stepExportLook(d, false)
     else if (kind === "effort") root.stepEffort(d, false)
@@ -17575,7 +17631,8 @@ Item {
       Rectangle {
         required property string modelData
         readonly property bool chat: modelData === "chat"
-        visible: root.paneAlone && root.paneSizable && root.rightView !== "" && root.paneTucked === chat
+        visible: (root.paneAlone && root.paneSizable && root.rightView !== "" && root.paneTucked === chat)
+          || (chat && root.chatDrawer && !root.drawerOut)
         x: chat ? content.width - root.edge - root.paneStrip : root.edge + (root.canBothPanes ? root.sideSpace : 0)
         y: root.alongside ? 0 : root.sheetMargin
         width: chat ? root.paneStrip : root.paneStrip + root.marginGap
@@ -17590,8 +17647,10 @@ Item {
           width: root.sp(7); height: width; radius: width / 2
           color: root.accent
         }
+        // Turned about its corner, its width runs down the strip: placed
+        // by x alone (an anchor centred the unturned word, and the turned
+        // one fell over the paper beside the strip).
         Text {
-          anchors.horizontalCenter: parent.horizontalCenter
           y: root.sp(42)
           rotation: 90
           transformOrigin: Item.TopLeft
