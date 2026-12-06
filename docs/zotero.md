@@ -238,6 +238,43 @@ in PubMed Central is also tried at Europe PMC's own PDF renderer and PMC's
 too); PMC's own page puts a browser check before the file, which Longhand
 does not get around.
 
+## Citations on export (2026-12-06)
+
+The export (README, "Handing a note in as a PDF") sets a section's
+`[@key]` citations in a style and adds a list of the papers cited
+(`agent/cites.py`). Decided with Pedro that day, design in the "Export
+papers with bibliographies" doc:
+
+- **One formatter**, pandoc's citeproc, for the PDF and for Word: the CSL
+  styles Zotero uses, so a paper is cited as Zotero would cite it.
+- **Which `@` is a citation**: the contract above ("Citation keys"). On
+  export every key is written as its paper's key now, so a paper cited by
+  an old pinned key and by its new one is one entry of the list; a bare
+  `@word` that is no key is escaped, never printed as "(word?)"; nothing
+  in code, a link's address or a URL is read.
+- **The papers' details** are Zotero's CSL JSON, asked for by item key
+  (`items?itemKey=…&include=csljson`, 50 a request), kept in
+  `~/.local/state/longhand/zotero-csl.json` with the library's version:
+  asked again only when the library moved, and used as kept while Zotero
+  is closed. A paper never asked for (Zotero closed since it was added)
+  is cited from Longhand's own copy of the library (`thin`), said so.
+- **The style**: the project's `- Style:` line (the person's, kept through
+  the agent's rewrites), else `export.style`, else `apa`; a name is looked
+  for in Zotero's `styles/` folder first, then `agent/styles/`; a path to a
+  `.csl` works too. None found: pandoc's own Chicago author-date, said so.
+- **The list** goes under the section's own heading for it (References,
+  Bibliography, Literatur, Quellen…), else at the end under one titled in
+  `export.lang`'s language.
+- **What the sheet shows**: `--list`'s `cites` (count, papers, style,
+  unknown keys, Zotero's state); "W" switches the file between PDF and
+  Word.
+
+Next for export: Typst in place of xelatex (decided 2026-12-06: fetched
+pinned with its own pandoc on the first PDF export, the two looks ported),
+then a `.zip` for Overleaf (`main.tex` with natbib's `\cite`, a `.bib`
+from the same CSL data); Overleaf's git sync only where Pedro has it (a
+paid feature on overleaf.com).
+
 ## Next
 
 1. One key for the whole of To get ("11 here, 3 need your browser"). A
@@ -246,9 +283,9 @@ does not get around.
    author or year), without writing to it.
 3. ~~`[@citekey]` citations while writing~~: done, "Citing while writing"
    above.
-4. A bibliography on export, `pandoc --citeproc` with a `.bib` written from
-   the library and a CSL style; a `.tex` mode where every citation is
-   `\cite`.
+4. A bibliography on export: built for PDF and Word ("Citations on
+   export" above); Typst and the Overleaf `.zip`, where every citation is
+   `\cite`, next.
 5. Whether the agent may read Zotero's PDFs, and Zotero's own annotations
    shown beside Longhand's marks.
 6. Writing back (notes or tags into Zotero), only if it earns its place.
