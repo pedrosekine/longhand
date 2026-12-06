@@ -127,12 +127,11 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 
 | | Keys | Works |
 |---|---|---|
-| Open it here, in the note's place (Back returns) | `Enter` · `Alt+Enter` | in a peek (the card under a citation or link) |
+| Open it: a paper as a tab beside the note, a note here in the note's place (Back returns) | `Enter` · `Alt+Enter` | in a peek (the card under a citation or link) |
 | Open it beside the note | `Shift+Enter` · `Alt+Shift+Enter` | in a peek (the card under a citation or link) |
 | Scroll the card up | `↑` | in a peek (the card under a citation or link) |
 | Scroll the card down | `↓` | in a peek (the card under a citation or link) |
 | Close the card, the cursor where it was (typing closes it too) | `Esc` | in a peek (the card under a citation or link) |
-| Open what is beside in the note's place | `Alt+Enter` | in the sheet beside the note |
 | Close the sheet beside, the keys back in the note | `Esc` | in the sheet beside the note |
 | Scroll up (a note beside) | `↑` | in the sheet beside the note |
 | Scroll down (a note beside) | `↓` | in the sheet beside the note |
