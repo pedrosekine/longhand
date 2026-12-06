@@ -252,3 +252,16 @@ does not get around.
 5. Whether the agent may read Zotero's PDFs, and Zotero's own annotations
    shown beside Longhand's marks.
 6. Writing back (notes or tags into Zotero), only if it earns its place.
+7. **In-text citations** (Pedro asked to keep it for later, 2026-12-06):
+   "Gero (1996) shows…", the name in the sentence and the year in
+   brackets. Pandoc writes it as a bare `@gero1996design`; the export
+   already reads a bare `@key` as a citation when the library knows the
+   key. Still to settle: how `@` (which now writes `[@key]`) offers the
+   in-text form, perhaps Shift+Enter on a paper, and drawing a bare
+   `@key` as "Gero (1996)" in the editor without taking `@` from typing.
+8. **Citation keys for PDFs that Zotero does not have** (2026-12-06): a
+   paper in the vault with no Zotero item has no key, so it cannot be
+   cited. A key made the same way (surname, year, first title word, from
+   the PDF's metadata or its reading note), pinned in the same
+   `.longhand/citekeys.json` so it never changes, and the export given
+   its details from the reading note.
