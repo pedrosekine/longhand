@@ -2660,6 +2660,7 @@ Item {
                      var mid = row.body.substring(l.at + 1, l.end - 1)
                      var hidden = Math.max(0, fm1.advanceWidth(mid) - 0.48 * mid.length)
                      return fm.advanceWidth(Cites.shownText(Cites.shown(row.body, l, ed.citePaper))) - hidden - fm.advanceWidth(row.body.charAt(l.at))
+                       - (row.citeFix[row.citeKey(l)] || 0)
                    } : null,
                    citeClose: function (c) { return fm.advanceWidth(c) } }
         }
@@ -2771,10 +2772,48 @@ Item {
           row.drawn = row.richText ? row.fieldText() : ""
           if (field.cursorPosition !== col) field.cursorPosition = Math.max(0, Math.min(col, field.length))
           row.rendering = false
+          if (row.citeViews.length > 0) Qt.callLater(row.fitCites)
         }
 
-        onBodyChanged: row.show()
+        onBodyChanged: { row.fitting = 0; row.show() }
         Component.onCompleted: row.show()
+
+        // What the hidden letters really take, measured once drawn
+        // (2026-12-06, Pedro's video: the cursor after "(Moser et al. 2023)"
+        // rested a few pixels past its ")", as if after a space): the
+        // estimate (fm1, -0.48 px apart) is the font's and the screen's to
+        // get wrong, so each citation's width is corrected by what the
+        // layout says, until the cursor after it sits at its reading's end.
+        property var citeFix: ({})
+        property int fitting: 0
+        function citeKey(l) { return l.at + ":" + row.body.substring(l.at, l.end) }
+        // How far the cursor after each citation is from its reading's end (the tests read it).
+        function citeGaps() {
+          var out = []
+          for (var i = 0; i < row.links.length; i++) {
+            var l = row.links[i]
+            if (l.kind !== "cite" || l.at === row.revealLink || !ed.citePaper) continue
+            var a = field.positionToRectangle(l.at), b = field.positionToRectangle(l.end)
+            out.push(Math.round(((b.x - a.x) - fm.advanceWidth(Cites.shownText(Cites.shown(row.body, l, ed.citePaper)))) * 10) / 10)
+          }
+          return out
+        }
+        function fitCites() {
+          if (!ed.citePaper || !row.rich || row.citeViews.length === 0 || row.fitting > 3) return
+          var fix = Object.assign({}, row.citeFix), moved = false
+          for (var i = 0; i < row.links.length; i++) {
+            var l = row.links[i]
+            if (l.kind !== "cite" || l.at === row.revealLink) continue
+            var a = field.positionToRectangle(l.at), b = field.positionToRectangle(l.end)
+            if (Math.abs(a.y - b.y) > 1) continue
+            var d = (b.x - a.x) - fm.advanceWidth(Cites.shownText(Cites.shown(row.body, l, ed.citePaper)))
+            if (Math.abs(d) > 0.5) { fix[row.citeKey(l)] = (fix[row.citeKey(l)] || 0) + d; moved = true }
+          }
+          if (!moved) return
+          row.fitting++
+          row.citeFix = fix
+          row.show()
+        }
 
         FontMetrics { id: fm; font: field.font }
         // The letters drawn to nothing (Emph.HIDDEN: 1px, -0.48px apart)

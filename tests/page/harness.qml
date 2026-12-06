@@ -349,6 +349,7 @@ ShellRoot {
     function pdfOpen(): string { return page.pdfRel }
     function rowBox(line: int): string { var e = page.editorItem, it = e.rowItem(line)
       return JSON.stringify(it ? { h: it.height, field: it.field.height, line: e.lineHeight, caret: it.field.cursorRectangle.height, y: it.y } : null) }
+    function citeGaps(line: int): string { var it = page.editorItem.rowItem(line); return JSON.stringify(it ? it.citeGaps() : null) }
     function citeViews(line: int): string { var it = page.editorItem.rowItem(line); return JSON.stringify(it ? it.citeViews.map(function (v) { return v.html }) : null) }
     function hint(): string { return page.hint }
     function sayError(e: string): string { return page.sayPlanError(e) }

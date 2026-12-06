@@ -2023,6 +2023,10 @@ def cite_pass() -> None:
               and nxt["y"] >= b["y"] + b["line"] - 1,
               f"a line that is only a citation is a line high, the cursor after it too, the next line below it ({b}, {nxt})")
         shot("6-cite-alone")
+        # The cursor after it at its reading's end, not a space further
+        # (2026-12-06, Pedro's video): the hidden letters' width measured.
+        check(p.wait(lambda: all(abs(g) <= 1 for g in json.loads(p.call("citeGaps", i)) or [9]), 3),
+              f"…the cursor after it where its reading ends ({p.call('citeGaps', i)})")
         # One piece (2026-12-06, Pedro: the arrows go to its other side,
         # Backspace deletes the whole reference, never the inside shown).
         LEFT, RIGHT, BKSP, DEL = 0x01000012, 0x01000014, 0x01000003, 0x01000007
@@ -8101,3 +8105,4 @@ if __name__ == "__main__":
         print(f"FAIL {e}; stopped here, as every check after it would wait too")
         print("1 FAILED" if failures == 0 else f"{failures + 1} FAILED")
         sys.exit(1)
+
