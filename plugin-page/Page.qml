@@ -16050,7 +16050,8 @@ Item {
           Rectangle {
             id: foldChip
             objectName: "foldChip"
-            visible: !!root.besidePlace && root.besidePlace.alone && !besideSheet.front && root.status === ""
+            // Not under the tabs, which name it already.
+            visible: !!root.besidePlace && root.besidePlace.alone && !root.besidePlace.tabs && !besideSheet.front && root.status === ""
             anchors.right: headerRight.left
             anchors.rightMargin: root.sp(12)
             anchors.verticalCenter: dateText.verticalCenter
@@ -16090,8 +16091,9 @@ Item {
           }
           Text {
             id: dateText
-            // The status line takes the date's place while it speaks.
-            opacity: root.status === "" ? 1 : 0
+            // The status line takes the date's place while it speaks; under
+            // the tabs, which name the note, it is not said twice.
+            opacity: root.status === "" && !root.tabsOn ? 1 : 0
             anchors.left: backChip.visible ? backChip.right : sideDoor.visible ? sideDoor.right : parent.left
             anchors.leftMargin: backChip.visible || sideDoor.visible ? root.sp(10) : 0
             // A file's name can be long: it stops short of the seal, leaving

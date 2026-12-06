@@ -288,10 +288,17 @@ function citeHtml(l) {
   // As the paper will print it (sketch C, Pedro's pick): every letter of
   // the citation drawn to nothing, the first given the width of what it
   // reads as, which the editor draws over it (NoteEditor, `citeShown`).
+  // Its first and last letters at the line's own size (2026-12-06: drawn
+  // at 1 px, a line holding only a citation was 1 px high and the next
+  // line fell over it, and the cursor after it was a dot): the first given
+  // the width the reading takes, the last none, the rest 1 px.
   if (st.citeWidth) {
-    var w = Math.max(0, Math.round(st.citeWidth(l) * 100) / 100)
-    return "<span style=\"font-size:1px;color:transparent;letter-spacing:" + w + "px\">" + esc(SRC.charAt(l.at)) + "</span>"
-      + HIDDEN + esc(SRC.substring(l.at + 1, l.end)) + "</span>"
+    var w = Math.round(st.citeWidth(l) * 100) / 100
+    var last = SRC.charAt(l.end - 1)
+    var back = Math.round(st.citeClose(last) * 100) / 100
+    return "<span style=\"color:transparent;letter-spacing:" + w + "px\">" + esc(SRC.charAt(l.at)) + "</span>"
+      + HIDDEN + esc(SRC.substring(l.at + 1, l.end - 1)) + "</span>"
+      + "<span style=\"color:transparent;letter-spacing:" + (-back) + "px\">" + esc(last) + "</span>"
   }
   var out = "<span style=\"color:" + colour + "\">(", pos = l.at + 1
   for (var i = 0; i < l.keys.length; i++) {

@@ -2623,10 +2623,14 @@ Item {
           return { color: String(ed.linkColor), missing: String(ed.faint), source: String(ed.dim), reveal: row.revealLink,
                    known: function (l) { return !ed.linkKnown || ed.linkKnown(l) },
                    cite: String(ed.citeColor), citeKnown: function (k) { return !ed.citeKnown || ed.citeKnown(k) },
+                   // The first letter's spacing: the reading's width less its own
+                   // and the 1 px letters' after it; the last takes back its own.
                    citeWidth: ed.citePaper ? function (l) {
-                     var hidden = fm1.advanceWidth(row.body.substring(l.at, l.end)) - 0.48 * (l.end - l.at - 1)
-                     return fm.advanceWidth(Cites.shownText(Cites.shown(row.body, l, ed.citePaper))) - Math.max(0, hidden)
-                   } : null }
+                     var mid = row.body.substring(l.at + 1, l.end - 1)
+                     var hidden = Math.max(0, fm1.advanceWidth(mid) - 0.48 * mid.length)
+                     return fm.advanceWidth(Cites.shownText(Cites.shown(row.body, l, ed.citePaper))) - hidden - fm.advanceWidth(row.body.charAt(l.at))
+                   } : null,
+                   citeClose: function (c) { return fm.advanceWidth(c) } }
         }
         // Each citation as it reads, to be drawn over its hidden letters:
         // { at, html }. Not the one being edited, which shows as written.

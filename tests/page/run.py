@@ -2008,6 +2008,20 @@ def cite_pass() -> None:
         check(p.call("pageKey", TAB, 0) == "true", "Tab on a paper cites it at a page")
         p.call("type", "7")
         check(p.wait(lambda: p.lines()[-1].endswith("[@dorst2011core, p. 7]")), f"…the page typed in place ({p.lines()[-1]!r})")
+        # A line that is only a citation (2026-12-06, Pedro's screenshot: the
+        # next line fell over it, the cursor after it a dot): a line's height,
+        # the cursor a line high.
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Method #adaptable\n\n[@gero1996design]\nasdf\n")
+        p.open_fresh()
+        time.sleep(1.0)
+        i = p.lines().index("[@gero1996design]")
+        p.call("cursor", p.call("text").index("[@gero1996design]") + len("[@gero1996design]"))
+        time.sleep(0.6)
+        b, nxt = json.loads(p.call("rowBox", i)), json.loads(p.call("rowBox", i + 1))
+        check(json.loads(p.call("citeViews", i)) == ["(Gero 1996)"] and b["field"] >= b["line"] - 1 and b["caret"] >= b["line"] * 0.6
+              and nxt["y"] >= b["y"] + b["line"] - 1,
+              f"a line that is only a citation is a line high, the cursor after it too, the next line below it ({b}, {nxt})")
+        shot("6-cite-alone")
     finally:
         p.close()
 

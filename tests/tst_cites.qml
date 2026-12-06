@@ -119,8 +119,9 @@ Item {
       verify(missing[1].faint)
       var html = Emph.html(s, "mono", { color: "#00f", missing: "#999", source: "#555", reveal: -1, cite: "#a52",
                                         known: function () { return true }, citeKnown: function () { return true },
-                                        citeWidth: function (l) { return 120.5 } })
-      verify(html.indexOf("letter-spacing:120.5px\">[</span>") >= 0, "the first letter holds the room for what is drawn over it")
+                                        citeWidth: function (l) { return 120.5 }, citeClose: function (c) { return 4.25 } })
+      verify(html.indexOf("<span style=\"color:transparent;letter-spacing:120.5px\">[</span>") >= 0, "the first letter, at the line's size, holds the room for what is drawn over it")
+      verify(html.indexOf("<span style=\"color:transparent;letter-spacing:-4.25px\">]</span>") >= 0, "the last, at the line's size, takes back its own width (the line's height, the cursor's)")
       verify(html.indexOf("(Eckert") < 0, "the reading itself is the editor's, over the line")
     }
 

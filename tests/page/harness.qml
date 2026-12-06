@@ -334,6 +334,8 @@ ShellRoot {
     function backChip(): string { return JSON.stringify({ shown: page.backStack.length > 0, label: page.backLabel }) }
     function notePlace(): string { return JSON.stringify(page.notePlace) }
     function pdfOpen(): string { return page.pdfRel }
+    function rowBox(line: int): string { var e = page.editorItem, it = e.rowItem(line)
+      return JSON.stringify(it ? { h: it.height, field: it.field.height, line: e.lineHeight, caret: it.field.cursorRectangle.height, y: it.y } : null) }
     function citeViews(line: int): string { var it = page.editorItem.rowItem(line); return JSON.stringify(it ? it.citeViews.map(function (v) { return v.html }) : null) }
     function hint(): string { return page.hint }
     function sayError(e: string): string { return page.sayPlanError(e) }
