@@ -126,6 +126,30 @@ function namedIn(days, name) {
   return names.length > 2 ? names.slice(0, 2).join(", ") + ", …" : names.join(", ")
 }
 
+// How a group of Zotero papers breaks down, in the words given for each
+// state, most first: "62 DOI, 12 web page, 5 nothing".
+function refsSaid(list, words) {
+  var n = {}
+  for (var i = 0; i < list.length; i++) n[list[i].zotero.state] = (n[list[i].zotero.state] || 0) + 1
+  return Object.keys(words).filter(function (k) { return n[k] }).sort(function (a, b) { return n[b] - n[a] })
+    .map(function (k) { return n[k] + " " + words[k] }).join(", ")
+}
+
+// The project's papers in three: a PDF here (to read), a PDF to get, and
+// references with no file (Zotero's; 2026-12-06). For the summary and its bar.
+function paperCounts(papers) {
+  var c = { all: 0, here: 0, get: 0, refs: 0 }
+  for (var i = 0; i < (papers || []).length; i++) {
+    var p = papers[i]
+    if (p.missing || p.kind === "document") continue
+    c.all++
+    if (p.pdf) c.here++
+    else if (p.zotero && p.zotero.group === "get") c.get++
+    else c.refs++
+  }
+  return c
+}
+
 function rows(sections, papers, docs, opts) {
   sections = sections || []
   papers = papers || []
@@ -238,21 +262,36 @@ function rows(sections, papers, docs, opts) {
         out.push({ kind: "paper", pick: true, key: "p:" + shelf[c].pdf, paper: shelf[c],
                    label: citeLabel(shelf[c]), title: citeTitle(shelf[c]) })
   }
-  if (away.length > 0) {
-    var order = { elsewhere: 0, lost: 1, page: 2, link: 3, doi: 4, none: 5 }
-    away.sort(function (x, y) {
-      var a = order[x.zotero.state] || 0, b = order[y.zotero.state] || 0
-      if (a !== b) return a - b
-      return citeLabel(x).toLowerCase() < citeLabel(y).toLowerCase() ? -1 : 1
+  // A Zotero collection's papers with no PDF here (2026-12-06, Pedro's
+  // pick A + C): grouped by what can be done next. To get: a PDF Zotero
+  // has on another computer or lost, whose file can still be fetched.
+  // References: no file at all (a DOI, a saved web page, a link), to be
+  // cited or found. One entry Zotero has twice is one paper, said once.
+  var order = { elsewhere: 0, lost: 1, page: 2, link: 3, doi: 4, none: 5 }
+  var byState = function (x, y) {
+    var a = order[x.zotero.state] || 0, b = order[y.zotero.state] || 0
+    if (a !== b) return a - b
+    return citeLabel(x).toLowerCase() < citeLabel(y).toLowerCase() ? -1 : 1
+  }
+  var get = away.filter(function (p) { return p.zotero.group === "get" }).sort(byState)
+  var refs = away.filter(function (p) { return p.zotero.group !== "get" }).sort(byState)
+  var awayRows = function (list) {
+    return list.map(function (p) {
+      var t = citeTitle(p), l = citeLabel(p)
+      return { kind: "paper", pick: true, key: "z:" + p.zotero.item, paper: p, away: true,
+               label: l + (p.zotero.copies > 1 ? " · " + p.zotero.copies + " in Zotero" : ""),
+               title: p.zotero.say + (t !== "" && t !== l ? " · " + t : "") }
     })
-    out.push({ kind: "fold", pick: true, key: "fold:zotero", fold: "zotero", open: !!opts.zotero,
-               text: "In Zotero · " + away.length + " with no PDF here" })
-    if (opts.zotero)
-      for (var z = 0; z < away.length; z++) {
-        var t = citeTitle(away[z]), l = citeLabel(away[z])
-        out.push({ kind: "paper", pick: true, key: "z:" + away[z].zotero.item, paper: away[z], away: true,
-                   label: l, title: away[z].zotero.say + (t !== "" && t !== l ? " · " + t : "") })
-      }
+  }
+  if (get.length > 0) {
+    out.push({ kind: "fold", pick: true, key: "fold:get", fold: "get", open: !!opts.get,
+               text: "To get · " + get.length + " · " + refsSaid(get, { elsewhere: "not downloaded", lost: "lost, address kept" }) })
+    if (opts.get) out = out.concat(awayRows(get))
+  }
+  if (refs.length > 0) {
+    out.push({ kind: "fold", pick: true, key: "fold:refs", fold: "refs", open: !!opts.refs,
+               text: "References · " + refs.length + " · " + refsSaid(refs, { doi: "DOI", page: "web page", link: "link", none: "nothing" }) })
+    if (opts.refs) out = out.concat(awayRows(refs))
   }
   if (files.length > 0) {
     out.push({ kind: "fold", pick: true, key: "fold:files", fold: "files", open: !!opts.files,

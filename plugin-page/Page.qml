@@ -1784,12 +1784,13 @@ Item {
   // The day is read when the list is: the sections are read again often
   // enough that a week turning over at midnight shows by morning.
   property string projectRowKey: ""
-  property var projectFolds: ({ shelf: false, files: false, open: false, earlier: false, zotero: false })
+  property var projectFolds: ({ shelf: false, files: false, open: false, earlier: false, get: false, refs: false })
   readonly property var projectRows: PV.rows(root.sections, root.projectPapers, root.projectOpen ? root.projectDocs() : [],
-    { shelf: root.projectFolds.shelf, files: root.projectFolds.files, open: root.projectFolds.open, zotero: root.projectFolds.zotero,
+    { shelf: root.projectFolds.shelf, files: root.projectFolds.files, open: root.projectFolds.open, get: root.projectFolds.get, refs: root.projectFolds.refs,
       earlier: root.projectFolds.earlier, iso: root.sectionIso, name: root.projectName,
       today: Qt.formatDate(new Date(root.sideNow), "yyyy-MM-dd") })
   readonly property var projectRow: PV.find(root.projectRows, root.projectRowKey)
+  readonly property var projectPaperCounts: PV.paperCounts(root.projectPapers)
   // Nothing in it but its two pages; and while its lists are being read.
   readonly property bool projectBare: root.projectRows.every(function (r) { return r.kind === "page" || r.kind === "cap" })
   readonly property bool projectReading: sectionsProc.running || projectPapersProc.running
@@ -8841,7 +8842,7 @@ Item {
     root.docFocus = -1
     root.projectPaperFocus = -1
     root.projectRowKey = ""
-    root.projectFolds = ({ shelf: false, files: false, open: false, earlier: false, zotero: false })
+    root.projectFolds = ({ shelf: false, files: false, open: false, earlier: false, get: false, refs: false })
     root.projectPapers = []
     if (!root.sidebarOpen) root.ensureRoomFor("left")
     root.sidebarOpen = true
@@ -9612,6 +9613,37 @@ Item {
       return
     }
     Qt.openUrlExternally(Links.fileUrl(d.path))
+  }
+
+  // A Zotero paper with no PDF here, picked in the project's list with the
+  // keys there: its card over the middle says what it has (2026-12-06).
+  readonly property var zoteroCardPaper: root.projectOpen && root.here === "left" && !root.cardOpen && !root.whatsNewOpen
+    && !root.keysOpen && !root.settingsOpen && root.projectRow && root.projectRow.away ? root.projectRow.paper : null
+  // Enter's words on the card, by what Zotero has for it.
+  function zoteroBest(state) {
+    return state === "elsewhere" ? "Download it in Zotero"
+      : state === "lost" ? "Open where it was saved from"
+      : state === "doi" ? "Open at doi.org"
+      : state === "page" ? "Open the saved page"
+      : state === "link" ? "Open the link"
+      : "Show in Zotero"
+  }
+  function showInZotero(p) {
+    if (!p || !p.zotero) return
+    root.used("project-paper", "zotero-show")
+    Qt.openUrlExternally(p.zotero.select || ("zotero://select/library/items/" + p.zotero.item))
+    root.showHint("shown in Zotero")
+  }
+  // Its citation, as a note cites it ([@key]; docs/zotero.md).
+  function copyCite(p) {
+    if (!p || !p.zotero || !p.zotero.citekey) return
+    var t = "[@" + p.zotero.citekey + "]"
+    citeClip.text = t
+    citeClip.selectAll()
+    citeClip.copy()
+    citeClip.text = ""
+    root.used("project-paper", "zotero-cite")
+    root.showHint("copied " + t)
   }
 
   // Enter in a project, by what the row is: the project's or the week's
@@ -14609,6 +14641,11 @@ Item {
     // What's new, and the update: a card over the middle, as the switcher
     // is; a press outside it closes it. (WhatsNewSheet.qml)
     Loader { id: whatsNewLoader; active: root.whatsNewOpen; sourceComponent: Component { WhatsNewSheet { parent: content; page: root } } }
+
+    TextEdit { id: citeClip; visible: false; textFormat: TextEdit.PlainText }
+    // A Zotero paper's card, while one with no PDF here is picked in the
+    // project's list (ZoteroCard.qml): quiet, the keys stay in the list.
+    Loader { id: zoteroCardLoader; active: root.zoteroCardPaper !== null; sourceComponent: Component { ZoteroCard { parent: content; page: root } } }
 
     // A task's card: one window over the darkened page (TaskCard.qml).
     Loader { id: taskCardLoader; active: root.cardOpen; sourceComponent: Component { TaskCard { parent: content; page: root } } }

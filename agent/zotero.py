@@ -39,7 +39,7 @@ API = "http://localhost:23119/api"
 KEY = re.compile(r"^[A-Z0-9]{8}$")
 LIMIT = 100
 # The kept library's shape: one kept in another is read again.
-SHAPE = 3
+SHAPE = 4
 TIMEOUT = 4
 # Words a citation key's title part skips (as Google Scholar's do).
 STOP = {"a", "an", "the", "on", "of", "in", "for", "to", "and", "or", "with", "at", "by", "from", "as",
@@ -207,6 +207,20 @@ def is_pdf(att: dict) -> bool:
     return d.get("contentType") == "application/pdf" or str(d.get("filename") or d.get("path") or "").lower().endswith(".pdf")
 
 
+VENUE = ("publicationTitle", "proceedingsTitle", "bookTitle", "conferenceName", "websiteTitle",
+         "university", "institution", "publisher")
+
+
+def venue_of(d: dict) -> str:
+    """Where it was published, as Zotero names it: a journal, proceedings,
+    the book a chapter is in, a university for a thesis; else ""."""
+    for f in VENUE:
+        v = str(d.get(f) or "").strip()
+        if v:
+            return v
+    return ""
+
+
 def read_library(cfg: dict, version: str = "") -> dict:
     """The library, whole, from the local API: its collections, its items
     (papers, books…) with their PDFs, and where each PDF is."""
@@ -225,7 +239,7 @@ def read_library(cfg: dict, version: str = "") -> dict:
             continue
         items[k] = {"key": k, "type": d.get("itemType", ""), "title": str(d.get("title") or "").strip(),
                     "authors": creators_label(d.get("creators") or []), "year": year_of(d, meta),
-                    "doi": doi_of(d), "url": str(d.get("url") or ""), "collections": list(d.get("collections") or []),
+                    "doi": doi_of(d), "url": str(d.get("url") or ""), "venue": venue_of(d), "collections": list(d.get("collections") or []),
                     "citekey": given_key(d), "pdfs": [], "pages": [], "links": []}
     pdfs: dict[str, dict] = {}
     for att in atts:
@@ -461,11 +475,37 @@ def where(lib: dict, it: dict) -> dict:
     return out
 
 
+# What can be done next with a paper, the project's groups (2026-12-06,
+# chosen by Pedro on the design canvas): read it (the Shelf), get its PDF,
+# or cite it as it is (References).
+GROUP = {"here": "shelf", "elsewhere": "get", "lost": "get", "page": "refs", "link": "refs", "doi": "refs", "none": "refs"}
+RANK = ["here", "elsewhere", "lost", "page", "link", "doi", "none"]
+
+
+def same(it: dict) -> str:
+    """What makes two items one paper: the DOI, else the title's letters
+    and the year; an item with neither is only itself."""
+    if it.get("doi"):
+        return "doi:" + it["doi"].lower()
+    t = norm(it.get("title") or "")
+    return f"t:{t}:{it.get('year', '')}" if t else "k:" + it["key"]
+
+
 def papers_in(lib: dict, keys: list[str]) -> list[dict]:
-    """Every item filed in these collections (or inside them), each once,
-    with what it has (`where`)."""
+    """Every paper filed in these collections (or inside them), with what
+    it has (`where`) and its group. The same paper entered twice in Zotero
+    is one, by its best copy (a PDF here first), saying how many there are
+    (`copies`, every entry's key in `keys`)."""
     want = under(lib, keys)
-    return [{**it, **where(lib, it)} for it in lib["items"].values() if want.intersection(it["collections"])]
+    by: dict[str, list[dict]] = {}
+    for it in lib["items"].values():
+        if want.intersection(it["collections"]):
+            by.setdefault(same(it), []).append({**it, **where(lib, it)})
+    out = []
+    for group in by.values():
+        group.sort(key=lambda x: (RANK.index(x["state"]), x["key"]))
+        out.append({**group[0], "group": GROUP[group[0]["state"]], "copies": len(group), "keys": [x["key"] for x in group]})
+    return out
 
 
 def status(cfg: dict, projects: list[dict] | None = None) -> dict:

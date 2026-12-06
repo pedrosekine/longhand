@@ -249,6 +249,23 @@ def main() -> int:
     r = away["ITEMIIII"]
     check(r["name"] == "Dorst 2011" and r["zotero"]["say"] == "DOI only" and r["cite"]["title"] == "Known by its DOI" and r["zotero"]["citekey"] == "dorst2011known",
           f"…each named and cited as Zotero has it, saying what it has ({r['name']}, {r['zotero']['say']})")
+    groups = {k: r["zotero"]["group"] for k, r in away.items()}
+    check(groups == {"ITEMHHHH": "get", "ITEMLLLL": "get", "ITEMIIII": "refs", "ITEMJJJJ": "refs", "ITEMKKKK": "refs", "ITEMFFFF": "refs"},
+          f"…grouped by what can be done next: a PDF to get, else a reference ({groups})")
+    check(away["ITEMHHHH"]["zotero"]["select"] == "zotero://select/library/items/ITEMHHHH" and away["ITEMHHHH"]["zotero"]["copies"] == 1,
+          "…each with its place in Zotero for its card")
+    # One paper Zotero has twice (by its DOI, else its title and year) is
+    # one row: the entry with the most to read, the others counted.
+    lib2 = {"collections": {"C": {"key": "C", "name": "C", "parent": ""}}, "pdfs": {
+                "P1": {"key": "P1", "item": "D2", "path": "/nowhere/x.pdf", "synced": True, "url": ""}},
+            "items": {k: {"key": k, "title": t, "year": "2009", "doi": d, "url": "", "collections": ["C"], "pdfs": pdfs,
+                          "pages": [], "links": [], "authors": "Gu", "label": "Gu 2009", "citekey": "gu2009", "type": "journalArticle"}
+                      for k, t, d, pdfs in [("D1", "Same paper", "10.1/SAME", []), ("D2", "Same Paper!", "10.1/same", ["P1"]),
+                                            ("D3", "Same paper", "", []), ("D4", "Other", "", [])]}}
+    ps = zotero.papers_in(lib2, ["C"])
+    one = next(p for p in ps if "D1" in p["keys"])
+    check(len(ps) == 3 and one["copies"] == 2 and one["key"] == "D2" and one["state"] == "elsewhere" and one["group"] == "get",
+          f"a paper twice in Zotero: one, as its entry with a PDF, counted twice ({[(p['key'], p['copies']) for p in ps]})")
     got = run("papers", "--tag", "thesis")["papers"]
     check([r["name"] for r in got] == ["Norman et al. 1988"], f"a project's `Zotero:` line names its collections ({[r['name'] for r in got]})")
 

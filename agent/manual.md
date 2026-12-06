@@ -284,9 +284,12 @@ project takes the papers of a Zotero collection named as the project or
 its tag, or of those named on a line in its file
 (`- Zotero: Adaptable Design; Methods`), the collections inside them too;
 those whose PDF is on this computer are on the project's Shelf, named as
-Zotero has them; the rest are in a fold after it ("In Zotero · N with no
-PDF here"), each saying what it has, and Enter opens it in Zotero (which
-downloads its PDF), at its DOI, or at its link. A PDF Zotero
+Zotero has them; the rest fold apart by what can be done next, "To get"
+(a PDF on another computer, or lost with its address kept) and
+"References" (a DOI, a web page, a link, nothing), one paper Zotero has
+twice shown once. Picking one shows its card over the middle; Enter opens
+it in Zotero (which downloads its PDF), at its address, its DOI or its
+link, Alt+O shows it in Zotero, Alt+C copies its `[@key]`. A PDF Zotero
 keeps takes highlights, questions and comments as one in the vault does,
 kept in a reading note in the vault with the paper's `citekey:` (Zotero's
 own, else made as surname, year and the title's first word:

@@ -306,16 +306,27 @@ function projectSummary(sections, papers) {
     if (!days[sections[i].date]) { days[sections[i].date] = true; count++ }
     open += sections[i].open || 0
   }
-  var read = 0, asked = 0
+  // A Zotero collection's papers with no PDF here count as papers too, and
+  // what can be done with them is said (2026-12-06): "101 papers · 8 to
+  // read · 14 to get · 79 references".
+  var read = 0, asked = 0, here = 0, get = 0, refs = 0
   for (var k = 0; k < (papers || []).length; k++) {
     var p = papers[k]
     if (p.missing || p.kind === "document") continue
     read++
     asked += (p.questions || []).length
+    if (p.pdf) here++
+    else if (p.zotero && p.zotero.group === "get") get++
+    else refs++
   }
   var bits = []
   if (n > 0) bits.push((n === 1 ? "1 section" : n + " sections") + (count < n ? " on " + count + " days" : ""))
   if (read > 0) bits.push(read === 1 ? "1 paper" : read + " papers")
+  if (get + refs > 0) {
+    bits.push(here + " to read")
+    if (get > 0) bits.push(get + " to get")
+    if (refs > 0) bits.push(refs === 1 ? "1 reference" : refs + " references")
+  }
   if (open > 0) bits.push(open + " open")
   if (asked > 0) bits.push(asked === 1 ? "1 question" : asked + " questions")
   return bits.join(" · ")

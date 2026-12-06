@@ -55,6 +55,23 @@ plan are in the "Longhand vs Zotero" doc).
   the agent, so a Zotero paper has no chat of its own yet.
 - **Any other PDF outside the vault** is read and shown, never marked, and
   `move` refuses a PDF Zotero keeps (move it in Zotero).
+- **In the project's list** (2026-12-06, the design canvas's A + C + D):
+  under the project's name, "101 papers · 8 to read · 14 to get · 79
+  references" and a bar in three shades. The papers whose PDF is here are
+  on the Shelf; the rest fold apart by what can be done next: **To get**
+  (a PDF Zotero has on another computer, or lost with its address kept)
+  and **References** (a DOI, a saved web page, a link, or nothing), each
+  fold saying how it breaks down. One paper Zotero has twice or more (the
+  same DOI, else the same title and year) is one row, "· 2 in Zotero",
+  shown as its entry with the most to read.
+- **A paper's card.** Picking a paper of To get or References puts its card
+  over the middle: its authors, year, kind and venue, title, `[@key]`, what
+  its PDF is in a sentence, where it was saved from, its DOI. Its buttons
+  say their keys, and the keys stay in the list so ↑↓ walk the papers and
+  the card follows: Enter its best action (download in Zotero, open the
+  saved address, doi.org…), Alt+O shows it in Zotero, Alt+C copies its
+  `[@key]` (Cmd+Opt+O, Cmd+Opt+C on a Mac). A click picks a row; a second
+  click on it does Enter's.
 - **Seeing it.** Settings → Notes → Zotero says whether Zotero answers,
   how much it holds, and which collection feeds which project;
   `longhand-read zotero` prints the same as JSON.
@@ -89,10 +106,10 @@ once `[@citekey]` lands. Reading and marking needs the file here.
 
 ## Next
 
-1. The layout from the design canvas (2026-12-06): the papers grouped by
-   what can be done next (Shelf, To get, References), counts and one bar,
-   duplicates as one paper, a card in the middle for the paper picked,
-   and one key to get every PDF that can be fetched.
+1. One key to get every PDF of "To get" that can be fetched, once it is
+   decided where a fetched PDF goes (Zotero's storage, Zotero's own "Find
+   Available PDF", or the vault), and a lookup of free copies for papers
+   known only by their DOI.
 2. Pointing at what needs tidying in Zotero (the same paper twice, no
    author or year), without writing to it.
 3. `[@citekey]` citations while writing, distinct from `[[links]]` (a link

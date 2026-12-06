@@ -1586,11 +1586,13 @@ def cmd_papers(cfg: dict, tag: str, folder_rel: str = "") -> dict:
     # one; any other as what Zotero has for it, to be opened there.
     have = {r["zotero"]["item"] for r in out if r.get("zotero")}
     for z in zotero_papers(cfg, tag):
-        if z["key"] in have:
+        if have.intersection(z["keys"]):
             continue
-        have.add(z["key"])
+        have.update(z["keys"])
         if z["state"] == "here":
-            out.append(paper_row(cfg, z["path"], load_note(cfg, z["path"]), folder_rel))
+            row = paper_row(cfg, z["path"], load_note(cfg, z["path"]), folder_rel)
+            row["zotero"].update(zotero_card(z))
+            out.append(row)
         else:
             out.append(zotero_row(z))
     # With the project's folder: its PDFs too, those never marked as well
@@ -1668,14 +1670,22 @@ def paper_row(cfg: dict, pdf: str, note: "Note | None", near: str = "") -> dict:
             "cite": cite, "name": paper_name(cfg, pdf, near)}
 
 
+def zotero_card(z: dict) -> dict:
+    """What the paper's card says of it, beyond its name (the page's
+    ZoteroCard): its group, what it has and where Enter takes it, its kind,
+    DOI and how many entries Zotero has for it."""
+    return {"state": z["state"], "group": z["group"], "say": z["say"], "open": z["open"], "doi": z["doi"],
+            "type": z["type"], "venue": z.get("venue", ""), "copies": z["copies"],
+            "select": f"zotero://select/library/items/{z['key']}"}
+
+
 def zotero_row(z: dict) -> dict:
     """A paper of a Zotero collection whose PDF is not here: listed as
     Zotero has it, with what it has (`say`) and where Enter takes it
     (`open`), never opened in the reader."""
     return {"pdf": "", "title": z["title"], "kind": "paper", "missing": False, "note": "", "h": 0, "q": 0,
             "waiting": 0, "questions": [], "last": "", "saved": 0, "days": {},
-            "zotero": {"key": z["pdf"], "item": z["key"], "citekey": z["citekey"], "state": z["state"],
-                       "say": z["say"], "open": z["open"], "doi": z["doi"]},
+            "zotero": {"key": z["pdf"], "item": z["key"], "citekey": z["citekey"], **zotero_card(z)},
             "cite": {"authors": z["authors"], "year": z["year"], "title": z["title"]},
             "name": z["label"] or z["title"]}
 
