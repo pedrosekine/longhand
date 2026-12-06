@@ -71,6 +71,33 @@ def _surname(n: str) -> str:
     return (n.split(",")[0] if "," in n else n.split()[-1]).strip()
 
 
+def split_names(raw: str) -> list[str]:
+    """A name list's names, split at " and " outside braces ({Smith and
+    Sons} is one), as written."""
+    names, depth, cur, i = [], 0, "", 0
+    while i < len(raw):
+        c = raw[i]
+        depth += c == "{"
+        depth -= c == "}"
+        m = re.match(r"\s+and\s+", raw[i:]) if depth == 0 else None
+        if m:
+            names.append(cur)
+            cur = ""
+            i += m.end()
+            continue
+        cur += c
+        i += 1
+    names.append(cur)
+    return [n.strip() for n in names if n.strip() and n.strip() != "others"]
+
+
+def _family(n: str) -> str:
+    """The name a citation shows: a body's whole name ({World Health
+    Organization}), else the surname."""
+    n = n.strip()
+    return _plain(n) if n.startswith("{") and n.endswith("}") else _surname(_plain(n))
+
+
 def entries(text: str) -> dict:
     """A .bib's entries by key (lower case): {authors, year, title}, the
     authors as "Moser", "Moser and Resch" or "Moser et al."."""
@@ -78,11 +105,11 @@ def entries(text: str) -> dict:
     for m in re.finditer(r"@\w+\s*\{\s*([^,\s]+)\s*,", text):
         end = text.find("\n@", m.end())
         fields = bib_fields(text[m.end():end if end >= 0 else len(text)])
-        names = [n.strip() for n in re.split(r"\s+and\s+", _plain(fields.get("author", fields.get("editor", "")))) if n.strip()]
-        first = _surname(names[0]) if names else ""
+        names = split_names(fields.get("author", fields.get("editor", "")))
+        first = _family(names[0]) if names else ""
         year = (re.search(r"\d{4}", fields.get("year", "") or fields.get("date", "")) or [""])[0]
         out.setdefault(m.group(1).lower(), {
-            "authors": first + (" et al." if len(names) > 2 else f" and {_surname(names[1])}" if len(names) == 2 else ""),
+            "authors": first + (" et al." if len(names) > 2 else f" and {_family(names[1])}" if len(names) == 2 else ""),
             "year": year, "title": _plain(fields.get("title", ""))})
     return out
 
@@ -124,23 +151,9 @@ def csl(kind: str, fields: dict) -> dict:
     enough to cite it in any style (the id is the caller's)."""
     out: dict = {"type": CSL_TYPE.get(kind, "document"), "title": _plain(fields.get("title", ""))}
     for role in ("author", "editor"):
-        raw = fields.get(role, "")
-        if raw.strip():
-            # " and " between names, never inside braces ({Smith and Sons}).
-            names, depth, cur, i = [], 0, "", 0
-            while i < len(raw):
-                c = raw[i]
-                depth += c == "{"
-                depth -= c == "}"
-                if depth == 0 and re.match(r"\s+and\s+", raw[i:]):
-                    names.append(cur)
-                    cur = ""
-                    i += re.match(r"\s+and\s+", raw[i:]).end()
-                    continue
-                cur += c
-                i += 1
-            names.append(cur)
-            out[role] = [_person(n) for n in names if n.strip() and n.strip() != "others"]
+        names = split_names(fields.get(role, ""))
+        if names:
+            out[role] = [_person(n) for n in names]
     date = re.findall(r"\d+", fields.get("date", "")) or re.findall(r"\d{4}", fields.get("year", ""))
     if date:
         out["issued"] = {"date-parts": [[int(x) for x in date[:3]]]}

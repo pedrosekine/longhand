@@ -1693,6 +1693,7 @@ def cmd_cites(cfg: dict) -> dict:
     # its PDF here when one is named by its key, its reading note and what
     # is marked in it, and the projects its note is tagged with.
     reading = notes_by_pdf(cfg)
+    homes = project_homes(cfg, folder)
     for ck, it in index.items():
         if not it["key"].startswith("bib:"):
             continue
@@ -1703,7 +1704,8 @@ def cmd_cites(cfg: dict) -> dict:
                               "year": it["year"], "title": it["title"], "venue": it["venue"], "type": it["type"],
                               "state": "here" if pdf else "none", "say": "PDF here" if pdf else "in " + it["bib"] + ", no PDF",
                               "path": pdf, "open": "", "select": "", "bib": it["bib"],
-                              "projects": sorted({t for t in note.tags()}) if note else [],
+                              "projects": sorted(set(note.tags() if note else [])
+                                                 | {t for h, t in homes if any(x.startswith(h + "/") for x in (pdf, it["bib"]) if x)}),
                               "note": note.path.relative_to(Path(cfg["vault"])).as_posix() if note else "",
                               "h": sum(1 for m in marks if m["kind"] == "h"), "q": sum(1 for m in marks if m["kind"] == "q")})
     groups: dict[str, list[dict]] = {}
@@ -1721,6 +1723,36 @@ def cmd_cites(cfg: dict) -> dict:
                               "select": f"zotero://select/library/items/{z['key']}", "projects": tags})
     out["papers"].sort(key=lambda r: (r["label"].casefold(), r["key"]))
     return out
+
+
+def project_homes(cfg: dict, folder: Path) -> list[tuple[str, str]]:
+    """(folder, tag): where each project keeps its papers, by its `Docs:`
+    line, and that folder's project folder (projects/<x>) too, so a paper
+    or a bibliography there is the project's (2026-12-06: the thesis's
+    papers in projects/thesis_itu/literature/pdf, its .bib in
+    projects/thesis_itu/proposal)."""
+    out = []
+    vault = Path(cfg["vault"])
+    for f in projlib.files(folder) if folder.is_dir() else []:
+        try:
+            text = f.read_text()
+        except OSError:
+            continue
+        tag = projlib.tag_of(text, f.stem)
+        m = PROJECT_DOCS.search(text)
+        if not tag or not m:
+            continue
+        rel = m.group(1).strip().strip("/")
+        if not rel or rel.startswith("..") or Path(rel).is_absolute() or not (vault / rel).is_dir():
+            continue
+        out.append((rel, tag))
+        parts = rel.split("/")
+        if len(parts) > 2 and parts[0] == "projects":
+            out.append(("/".join(parts[:2]), tag))
+    return out
+
+
+PROJECT_DOCS = re.compile(r"^\s*-?\s*Docs:\s*`?([^`\n]+?)`?\s*$", re.M)
 
 
 def notes_by_pdf(cfg: dict) -> dict[str, "Note"]:

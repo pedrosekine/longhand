@@ -59,6 +59,10 @@ def rules(tmp: pathlib.Path) -> None:
     check(names.label(got["lee2020two"]) == "Lee and Park 2020" and names.label(got["solo2019"]) == "Solo 2019",
           "…two authors by both names, a year from its date or bare")
 
+    org = names.entries("@misc{Norm:ONR12658:2013, author = {{Austrian Standards International}}, title = {ONR 12658}, year = {2013}}")
+    check(names.label(org.get("norm:onr12658:2013", {})) == "Austrian Standards International 2013",
+          f"a body as author by its whole name, a key with colons read whole ({org})")
+
     vault = tmp / "nearest"
     for rel, key, who in (("projects/a/refs.bib", "kim2021", "Kim, A"), ("projects/b/refs.bib", "kim2021", "Kimura, B"),
                           ("projects/b/archive/old.bib", "old2000", "Old, C"), ("projects/b/.hidden/h.bib", "hid2000", "Hid, D")):
@@ -129,10 +133,13 @@ def commands(tmp: pathlib.Path) -> None:
     # A bibliography's papers can be cited with no Zotero (2026-12-06, the
     # thesis's references.bib): `[@`/`@` list them, the PDF named by the
     # key found, its reading note and marks with it.
+    proj = vault / "agents" / "longhand" / "knowledge" / "projects"
+    proj.mkdir(parents=True, exist_ok=True)
+    (proj / "thesis.md").write_text("# Thesis\n\n- Tag: #thesis\n- Docs: human/Studies/lit\n")
     cites = {r["key"]: r for r in run(READ, "cites")["papers"]}
     m = cites.get("moser2023individual", {})
     check(m.get("label") == "Moser et al. 2023" and m.get("state") == "here" and m.get("path") == paper
-          and m.get("note", "").startswith("human/Readings/") and m.get("h") == 1,
+          and m.get("note", "").startswith("human/Readings/") and m.get("h") == 1 and m.get("projects") == ["thesis"],
           f"a bibliography's paper is citable: its name, its PDF, its reading note and marks ({m})")
     import cites as citelib
     import zotero as zotlib
