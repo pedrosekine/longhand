@@ -66,12 +66,21 @@ A clearer way to update
   with no PDF here fold apart into To get and References, a paper Zotero
   has twice is shown once, and picking one shows its card: what it has,
   where it came from, and buttons for the next step.
+- **Cite as you write.** Type `[@` in a note and your Zotero papers are
+  listed under the line, the note's project's first; type a name, a year
+  or a word of the title to narrow it. `Enter` writes `[@key]`, `Tab`
+  writes `[@key, p. ]` for the page. A citation shows in its own colour
+  as (key, p. 12), a key no paper has shows faint, and with the cursor in
+  one the line under it names the paper. A paper's key never changes
+  once given, even when Zotero gets a paper with the same author and year.
 
 ### Keys
 - **`Del` on a project archives it,** asking first; on an archived one it
   brings it back.
 - `Alt+O` on a Zotero paper in a project shows it in Zotero; `Alt+C`
   copies its citation, `[@key]`.
+- **`Alt+Enter` on a citation** opens its PDF beside the note, at the
+  page it names; a paper whose PDF is not here shows in Zotero.
 
 ## v0.7.0 — 2026-12-05
 

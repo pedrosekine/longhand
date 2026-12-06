@@ -87,6 +87,42 @@ plan are in the "Longhand vs Zotero" doc).
 - **Config.** `"zotero": {"enabled": false}` never asks; `"dir"` names a data
   folder other than `~/Zotero`; `"url"` another API address.
 
+## Citing while writing (2026-12-06)
+
+The sketches are on the design canvas "Citing while writing"; Pedro's
+pick between drawing the key (A), the source (B) or author and year (C)
+was asked, and A was built while he looked.
+
+- **The form** is Pandoc's bracketed citation, which the export hands to
+  Pandoc and Overleaf reads as `\cite`: `[@key]`, `[@key, p. 3]`,
+  `[see @a; @b]`, `[-@a]` (the year alone). A bare `@word` is never one
+  in the writing pane: `@` calls a project there, and people write
+  handles and addresses. `[[x]]` is a file, `[@x]` a paper. Agreed with
+  the export thread: the export reads a bare `@key` as a citation only
+  when the library knows the key, and escapes any other `@`.
+- **`[@`** opens a list under the line (`Cites.js`, `Page.updateCiteMention`)
+  of every paper `longhand-read cites` gives: one row a paper (one Zotero
+  has twice is one), its label, title and what it has (PDF here, PDF to
+  get, reference). The note's projects' papers (by the `#tags` written in
+  it) come first, under "In this note's projects". Every word typed must
+  be in the key, an old key, the authors, the year or the title. Enter
+  writes the key and closes the bracket when it was left open; Tab writes
+  `, p. ` after it and stands there; Esc leaves the words as typed. Only
+  typing opens it: the cursor walking into a citation does not.
+- **Drawn**, a citation keeps every letter where it is on disk (the
+  editor's offsets are the file's): `[` and `]` are drawn as round
+  brackets, `@` to nothing, the rest in the citation colour (the theme's
+  green, apart from a link's blue); a key the library does not have is
+  faint. A row drawn with other characters than its own is read back
+  against what it drew (`Emph.readBack`), so typing beside a citation
+  never writes a round bracket into the file. With the cursor in one it
+  is drawn as written, and a line under it names the paper.
+- **Alt+Enter** (or a click) on a citation: its PDF opens here, at the
+  page the citation names; a paper whose PDF is not here is shown in
+  Zotero. Until the library is read, every key counts as known.
+- **Not yet**: vault PDFs with no Zotero entry have no key to cite;
+  a bare `@key` is not drawn; a bibliography is the export's.
+
 ## What a real library holds (seen 2026-12-06)
 
 Pedro's library on xmg: 164 items, 77 attachments, of which 28 are PDFs,
@@ -121,8 +157,8 @@ once `[@citekey]` lands. Reading and marking needs the file here.
    known only by their DOI.
 2. Pointing at what needs tidying in Zotero (the same paper twice, no
    author or year), without writing to it.
-3. `[@citekey]` citations while writing, distinct from `[[links]]` (a link
-   is a file, a citation is a paper), offered from the library.
+3. ~~`[@citekey]` citations while writing~~: done, "Citing while writing"
+   above.
 4. A bibliography on export, `pandoc --citeproc` with a `.bib` written from
    the library and a CSL style; a `.tex` mode where every citation is
    `\cite`.

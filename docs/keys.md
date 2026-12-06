@@ -83,7 +83,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | The day before, with a note | `Alt+[` · `Ctrl+PgUp` | in the note, in the dashboard |
 | The day after, with a note (and then today) | `Alt+]` · `Ctrl+PgDn` | in the note, in the dashboard |
 | Find in the note (in find: select the words) | `Ctrl+F` | in the note, in find (the note's, or a PDF's) |
-| Follow the link the cursor is in | `Alt+Enter` | in the note |
+| Follow the link the cursor is in; on a citation, open its paper | `Alt+Enter` | in the note |
 | Back: where the middle was before (a link, a day, the dashboard, a file) | `Ctrl+[` · `Ctrl+Alt+←` | everywhere |
 | On again, after going back | `Ctrl+]` · `Ctrl+Alt+→` | everywhere |
 
@@ -111,6 +111,16 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Write its #tag | `Enter` · `Tab` | while @ or # lists tags, or @ blocks, tasks, notes and papers in the day's box |
 | New section (# Name #tag) | `Shift+Enter` | while @ or # lists tags, or @ blocks, tasks, notes and papers in the day's box |
 | Close the list | `Esc` | while @ or # lists tags, or @ blocks, tasks, notes and papers in the day's box |
+
+## [@ a paper
+
+| | Keys | Works |
+|---|---|---|
+| Previous paper | `↑` | while [@ lists the library's papers |
+| Next paper | `↓` | while [@ lists the library's papers |
+| Cite it, [@key] | `Enter` | while [@ lists the library's papers |
+| Cite it and write its page, [@key, p. ] | `Tab` | while [@ lists the library's papers |
+| Close the list | `Esc` | while [@ lists the library's papers |
 
 ## Find
 

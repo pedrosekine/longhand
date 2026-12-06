@@ -31,6 +31,7 @@
 // code, nor inside a link.
 .pragma library
 .import "Links.js" as Links
+.import "Cites.js" as Cites
 
 // Longest first within a family, and the ones that bind tightest first:
 // a backtick opening at a position wins over anything inside it.
@@ -171,12 +172,20 @@ function has(s) {
 // faint when the vault has no such note. With the cursor inside one, it is
 // drawn as written instead, dim, so it can be edited; nothing else ever
 // hides a link's source. A link inside a code span is code.
+// Citations (`[@key]`, Cites.js) are read here too, as links of their own
+// kind ("cite"): drawn, revealed, followed and kept free of emphasis the
+// same way. One that overlaps a link is not one.
 function linksIn(s) {
   var code = parse(s, 0).filter(function (n) { return n.kind === "code" })
-  return Links.inLine(s).filter(function (l) {
+  var links = Links.inLine(s)
+  var cites = s.indexOf("@") >= 0 ? Cites.inLine(s).filter(function (c) {
+    for (var i = 0; i < links.length; i++) if (c.at < links[i].end && c.end > links[i].at) return false
+    return true
+  }) : []
+  return links.concat(cites).filter(function (l) {
     for (var i = 0; i < code.length; i++) if (l.at < code[i].end && l.end > code[i].at) return false
     return true
-  })
+  }).sort(function (a, b) { return a.at - b.at })
 }
 
 function esc(t) {
@@ -256,6 +265,7 @@ function words(t, at) {
 
 function linkHtml(l) {
   var links = STYLE
+  if (l.kind === "cite") return citeHtml(l)
   if (links.reveal === l.at) return "<span style=\"color:" + links.source + "\">" + esc(SRC.substring(l.at, l.end)) + "</span>"
   var known = links.known(l)
   return HIDDEN + esc(SRC.substring(l.at, l.inner[0])) + "</span>"
@@ -264,6 +274,46 @@ function linkHtml(l) {
     + HIDDEN + esc(SRC.substring(l.inner[1], l.end)) + "</span>"
 }
 
+
+// A citation, drawn (2026-12-06, the sketches' A): `[` and `]` as round
+// brackets, each key's `@` (and `-@`'s dash) to nothing, the rest as
+// written, in the citation colour; a key no paper has, faint. One for one:
+// a bracket is drawn as one character and the marks are still there, so
+// every column holds. The field's text no longer reads as the body, so a
+// row with a citation is read back by `readBack`.
+function citeHtml(l) {
+  var st = STYLE
+  var colour = st.cite || st.color
+  if (st.reveal === l.at) return "<span style=\"color:" + st.source + "\">" + esc(SRC.substring(l.at, l.end)) + "</span>"
+  var out = "<span style=\"color:" + colour + "\">(", pos = l.at + 1
+  for (var i = 0; i < l.keys.length; i++) {
+    var k = l.keys[i]
+    var known = !st.citeKnown || st.citeKnown(k.key)
+    out += esc(SRC.substring(pos, k.mark)) + HIDDEN + esc(SRC.substring(k.mark, k.at)) + "</span>"
+      + (known ? esc(SRC.substring(k.at, k.end)) : "<span style=\"color:" + st.missing + "\">" + esc(SRC.substring(k.at, k.end)) + "</span>")
+    pos = k.end
+  }
+  return out + esc(SRC.substring(pos, l.end - 1)) + ")</span>"
+}
+
+// Whether a body draws characters other than its own (a citation's
+// brackets), so its field is read back by `readBack`.
+function swaps(s) {
+  return s.indexOf("@") >= 0 && s.indexOf("[") >= 0 && linksIn(s).some(function (l) { return l.kind === "cite" })
+}
+
+// A field's text read back as the body, when what it drew differs from the
+// body letter for letter (one character drawn for one): whatever the field
+// has now that it did not draw was typed, and everything it kept is the
+// body's own at the same place.
+function readBack(drawn, now, body) {
+  if (drawn.length !== body.length) return now
+  var a = 0
+  while (a < drawn.length && a < now.length && drawn.charAt(a) === now.charAt(a)) a++
+  var b = 0
+  while (b < drawn.length - a && b < now.length - a && drawn.charAt(drawn.length - 1 - b) === now.charAt(now.length - 1 - b)) b++
+  return body.substring(0, a) + now.substring(a, now.length - b) + body.substring(body.length - b)
+}
 
 // ----------------------------------------------------------- the cursor
 

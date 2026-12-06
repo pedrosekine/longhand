@@ -260,6 +260,10 @@ Item {
   // (`linkKnown(link)`, the page's; resolveVersion moves when it can tell).
   property color linkColor: accent
   property var linkKnown: null
+  // Citations (`[@key]`, Cites.js): their colour, apart from a link's, and
+  // whether the library has the paper a key names (`citeKnown(key)`).
+  property color citeColor: linkColor
+  property var citeKnown: null
   property bool linkHover: false
 
   // The link under a hit, unless it is drawn as written (being edited).
@@ -267,7 +271,12 @@ Item {
     var item = ed.rowItem(h.i)
     if (!item || item.links.length === 0) return null
     var l = Links.at(item.links, h.col)
-    return l && l.at !== item.revealLink ? l : null
+    if (!l || l.at === item.revealLink) return null
+    if (l.kind !== "cite") return l
+    // A citation knows which of its keys was hit.
+    var c = { col: h.col }
+    for (var k in l) c[k] = l[k]
+    return c
   }
   // The link the cursor is in, for the key that follows it.
   function linkAtCursor() {
@@ -1046,7 +1055,8 @@ Item {
       var ls = Emph.linksIn(r.body)
       for (var k = 0; k < ls.length; k++) {
         if (ls[k].at === reveal) continue
-        hide.push({ a: ls[k].at, b: ls[k].inner[0] }, { a: ls[k].inner[1], b: ls[k].end })
+        if (ls[k].kind === "cite") for (var ck = 0; ck < ls[k].keys.length; ck++) hide.push({ a: ls[k].keys[ck].mark, b: ls[k].keys[ck].at })
+        else hide.push({ a: ls[k].at, b: ls[k].inner[0] }, { a: ls[k].inner[1], b: ls[k].end })
       }
     }
     if (hide.length === 0) return null       // drawn as written
@@ -2603,7 +2613,8 @@ Item {
         }
         function linkStyle() {
           return { color: String(ed.linkColor), missing: String(ed.faint), source: String(ed.dim), reveal: row.revealLink,
-                   known: function (l) { return !ed.linkKnown || ed.linkKnown(l) } }
+                   known: function (l) { return !ed.linkKnown || ed.linkKnown(l) },
+                   cite: String(ed.citeColor), citeKnown: function (k) { return !ed.citeKnown || ed.citeKnown(k) } }
         }
 
         // A picture: its source shown above it while the cursor is on the
@@ -2671,9 +2682,15 @@ Item {
         // A drawn arrow is its glyph over its first character (Emph.js):
         // read back, it is the characters that were typed.
         readonly property bool arrowed: rich && Emph.arrowsIn(body).length > 0
+        // A citation draws its brackets round (Emph.citeHtml): read back
+        // against what was drawn, letter for letter (Emph.readBack).
+        readonly property bool swapped: row.links.length > 0 && Emph.swaps(body)
+        property string drawn: ""
+        function fieldText() { return field.getText(0, field.length).replace(/[\u2028\u2029]/g, "\n") }
         function plain() {
           if (field.textFormat !== TextEdit.RichText) return field.text
-          var t = field.getText(0, field.length).replace(/[\u2028\u2029]/g, "\n")
+          var t = row.fieldText()
+          if (row.swapped && row.drawn !== "") return Emph.readBack(row.drawn, t, row.body)
           return row.arrowed ? Emph.unarrow(t) : t
         }
 
@@ -2687,6 +2704,7 @@ Item {
           field.textFormat = row.richText ? TextEdit.RichText : TextEdit.PlainText
           field.shown = want
           field.text = want
+          row.drawn = row.richText ? row.fieldText() : ""
           if (field.cursorPosition !== col) field.cursorPosition = Math.max(0, Math.min(col, field.length))
           row.rendering = false
         }
@@ -2744,7 +2762,8 @@ Item {
                 activeFocusOnPress: false
                 selectByMouse: false
                 text: Emph.html(row.tcells[index] || "", ed.codeFamily, { color: String(ed.linkColor), missing: String(ed.faint),
-                                  source: String(ed.dim), reveal: -1, known: function (l) { return !ed.linkKnown || ed.linkKnown(l) } })
+                                  source: String(ed.dim), reveal: -1, known: function (l) { return !ed.linkKnown || ed.linkKnown(l) },
+                                  cite: String(ed.citeColor), citeKnown: function (k) { return !ed.citeKnown || ed.citeKnown(k) } })
                 horizontalAlignment: row.tinfo.align[index] === "right" ? TextEdit.AlignRight : row.tinfo.align[index] === "center" ? TextEdit.AlignHCenter : TextEdit.AlignLeft
                 color: ed.foreground
                 font.family: ed.fontFamily
