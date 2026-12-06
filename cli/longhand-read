@@ -1581,14 +1581,18 @@ def cmd_papers(cfg: dict, tag: str, folder_rel: str = "") -> dict:
         if not pdf:
             continue
         out.append(paper_row(cfg, pdf, note, folder_rel))
-    # The papers of the project's Zotero collections, read or not
-    # (2026-12-06): where Zotero keeps them, each with its reading note
-    # when it has one.
-    have = {r["zotero"]["key"] for r in out if r.get("zotero")}
+    # Every paper of the project's Zotero collections (2026-12-06): one
+    # whose PDF is here as any paper, with its reading note when it has
+    # one; any other as what Zotero has for it, to be opened there.
+    have = {r["zotero"]["item"] for r in out if r.get("zotero")}
     for z in zotero_papers(cfg, tag):
-        if z["pdf"] not in have and Path(z["path"]).is_file():
-            have.add(z["pdf"])
+        if z["key"] in have:
+            continue
+        have.add(z["key"])
+        if z["state"] == "here":
             out.append(paper_row(cfg, z["path"], load_note(cfg, z["path"]), folder_rel))
+        else:
+            out.append(zotero_row(z))
     # With the project's folder: its PDFs too, those never marked as well
     # (a reading list not yet begun), and those marked under no tag.
     if folder_rel:
@@ -1646,7 +1650,7 @@ def paper_row(cfg: dict, pdf: str, note: "Note | None", near: str = "") -> dict:
     cite = {"authors": z["authors"], "year": z["year"], "title": z["title"]} if z.get("authors") or z.get("title") \
         else bibs(cfg).cite(pdf, near)
     return {"pdf": pdf, "title": Path(pdf).stem, "kind": "paper" if lit or zk else "document",
-            "zotero": {"key": zk, "item": z.get("item", ""), "citekey": z.get("citekey", "")} if zk else None,
+            "zotero": {"key": zk, "item": z.get("item", ""), "citekey": z.get("citekey", ""), "state": "here"} if zk else None,
             "missing": not (Path(cfg["vault"]) / pdf).is_file(),
             "note": note.path.relative_to(Path(cfg["vault"])).as_posix() if note else "",
             "h": sum(1 for m in marks if m["kind"] == "h"), "q": sum(1 for m in marks if m["kind"] == "q"),
@@ -1662,6 +1666,18 @@ def paper_row(cfg: dict, pdf: str, note: "Note | None", near: str = "") -> dict:
                          "q": sum(1 for m in marks if m["day"] == d and m["kind"] == "q")}
                      for d in sorted({m["day"] for m in marks if m["day"]})},
             "cite": cite, "name": paper_name(cfg, pdf, near)}
+
+
+def zotero_row(z: dict) -> dict:
+    """A paper of a Zotero collection whose PDF is not here: listed as
+    Zotero has it, with what it has (`say`) and where Enter takes it
+    (`open`), never opened in the reader."""
+    return {"pdf": "", "title": z["title"], "kind": "paper", "missing": False, "note": "", "h": 0, "q": 0,
+            "waiting": 0, "questions": [], "last": "", "saved": 0, "days": {},
+            "zotero": {"key": z["pdf"], "item": z["key"], "citekey": z["citekey"], "state": z["state"],
+                       "say": z["say"], "open": z["open"], "doi": z["doi"]},
+            "cite": {"authors": z["authors"], "year": z["year"], "title": z["title"]},
+            "name": z["label"] or z["title"]}
 
 
 def main() -> int:

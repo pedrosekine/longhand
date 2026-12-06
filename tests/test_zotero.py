@@ -79,6 +79,9 @@ class Fake:
                  extra="Citation Key: gero96on"),
             item("ITEMFFFF", "book", "A book with no PDF", [au("Simon", "editor")], "1969", ["COLLAAAA"]),
             item("ITEMHHHH", "journalArticle", "Not downloaded here", [au("Cross")], "2001", ["COLLAAAA"]),
+            item("ITEMIIII", "journalArticle", "Known by its DOI", [au("Dorst")], "2011", ["COLLAAAA"], DOI="10.1016/j.destud.2011.07.006"),
+            item("ITEMJJJJ", "webpage", "A saved page", [au("Ive")], "2019", ["COLLAAAA"], url="https://example.org/page"),
+            item("ITEMKKKK", "book", "A linked book", [au("Alexander")], "1964", ["COLLAAAA"]),
         ]
         self.atts = [att("ATTAAAAA", "ITEMAAAA", "Eckert and Clarkson - 2003 - Can Pahl.pdf"),
                      att("ATTBBBBB", "ITEMBBBB", "Norman - 1988 - Everyday.pdf"),
@@ -87,7 +90,9 @@ class Fake:
                      att("ATTEEEEE", "ITEMEEEE", "Gero - 1996 - On design.pdf"),
                      att("ATTGGGGG", "GONEGONE", "Trashed parent.pdf"),
                      # Synced from another machine, its file never downloaded here.
-                     att("ATTHHHHH", "ITEMHHHH", "Cross - 2001 - Not here.pdf")]
+                     att("ATTHHHHH", "ITEMHHHH", "Cross - 2001 - Not here.pdf"),
+                     att("ATTJJJJJ", "ITEMJJJJ", "page.html", mode="imported_url", contentType="text/html", url="https://example.org/page"),
+                     att("ATTKKKKK", "ITEMKKKK", "", mode="linked_url", contentType="", url="https://books.example/form")]
 
     def answer(self, path: str, q: dict):
         if self.off:
@@ -161,7 +166,7 @@ def main() -> int:
     lib, state = zotero.library(cfg)
     check(state == "on" and lib["version"] == "7", f"the library is read from the local API, with its version ({state})")
     items = lib["items"]
-    check(set(items) == {"ITEMAAAA", "ITEMBBBB", "ITEMCCCC", "ITEMDDDD", "ITEMEEEE", "ITEMFFFF", "ITEMHHHH"},
+    check(set(items) == {"ITEMAAAA", "ITEMBBBB", "ITEMCCCC", "ITEMDDDD", "ITEMEEEE", "ITEMFFFF", "ITEMHHHH", "ITEMIIII", "ITEMJJJJ", "ITEMKKKK"},
           "every item is there, the trashed one's PDF left out")
     check("ATTGGGGG" not in lib["pdfs"], "…a PDF whose paper is not in the library is not one of its PDFs")
     check(items["ITEMAAAA"]["label"] == "Eckert and Clarkson 2003" and items["ITEMBBBB"]["label"] == "Norman et al. 1988",
@@ -213,19 +218,32 @@ def main() -> int:
 
     st = run("zotero")
     by = {c["name"]: c for c in st["collections"]}
-    check(st["state"] == "on" and st["items"] == 7 and st["pdfs"] == 6, f"`zotero`: its state and size ({st['state']}, {st['items']}, {st['pdfs']})")
+    check(st["state"] == "on" and st["items"] == 10 and st["pdfs"] == 6, f"`zotero`: its state and size ({st['state']}, {st['items']}, {st['pdfs']})")
     check(by["Adaptable Design"]["projects"] == ["adaptable"] and by["Adaptable Design / Methods"]["projects"] == ["thesis"]
           and by["Elsewhere"]["projects"] == [], f"…each collection with the project it feeds: by name, or by the `Zotero:` line ({by})")
     check(st["here"] == 5 and by["Adaptable Design"]["here"] == 4, f"…and how many of its PDFs are on this computer ({st['here']})")
-    check(by["Adaptable Design"]["papers"] == 5, f"…a collection's papers include those inside it, a paper with no PDF not one ({by['Adaptable Design']['papers']})")
+    check(by["Adaptable Design"]["papers"] == 9, f"…a collection's papers: every item in it and inside it, whatever it has ({by['Adaptable Design']['papers']})")
 
     got = run("papers", "--tag", "adaptable")["papers"]
-    names = sorted(r["name"] for r in got)
+    names = sorted(r["name"] for r in got if r["pdf"])
     check(names == ["Eckert and Clarkson 2003", "Gero 1996", "Gero 1996", "Norman et al. 1988"],
           f"a project named as a collection has its papers, those inside it too, none whose PDF is not on this computer ({names})")
     row = next(r for r in got if r["name"] == "Eckert and Clarkson 2003")
     check(row["kind"] == "paper" and row["cite"]["title"].startswith("Can Pahl") and row["zotero"]["citekey"] == "eckert2003can"
           and not row["missing"] and row["note"] == "", f"…each a paper, cited as Zotero has it, not begun ({row})")
+    away = {r["zotero"]["item"]: r for r in got if not r["pdf"]}
+    check(set(away) == {"ITEMFFFF", "ITEMHHHH", "ITEMIIII", "ITEMJJJJ", "ITEMKKKK"},
+          f"…and every other paper of it, the PDF not here to read ({sorted(away)})")
+    st_of = {k: (r["zotero"]["state"], r["zotero"]["open"]) for k, r in away.items()}
+    check(st_of["ITEMHHHH"] == ("elsewhere", "zotero://open-pdf/library/items/ATTHHHHH"),
+          f"…a PDF Zotero has not downloaded here: opened in Zotero, which fetches it ({st_of['ITEMHHHH']})")
+    check(st_of["ITEMIIII"] == ("doi", "https://doi.org/10.1016/j.destud.2011.07.006"), f"…a DOI only: doi.org ({st_of['ITEMIIII']})")
+    check(st_of["ITEMJJJJ"] == ("page", "https://example.org/page"), f"…a saved web page: where it was saved from ({st_of['ITEMJJJJ']})")
+    check(st_of["ITEMKKKK"] == ("link", "https://books.example/form"), f"…a link: itself ({st_of['ITEMKKKK']})")
+    check(st_of["ITEMFFFF"] == ("none", "zotero://select/library/items/ITEMFFFF"), f"…nothing: the item in Zotero ({st_of['ITEMFFFF']})")
+    r = away["ITEMIIII"]
+    check(r["name"] == "Dorst 2011" and r["zotero"]["say"] == "DOI only" and r["cite"]["title"] == "Known by its DOI" and r["zotero"]["citekey"] == "dorst2011known",
+          f"…each named and cited as Zotero has it, saying what it has ({r['name']}, {r['zotero']['say']})")
     got = run("papers", "--tag", "thesis")["papers"]
     check([r["name"] for r in got] == ["Norman et al. 1988"], f"a project's `Zotero:` line names its collections ({[r['name'] for r in got]})")
 

@@ -38,6 +38,8 @@ from pathlib import Path
 API = "http://localhost:23119/api"
 KEY = re.compile(r"^[A-Z0-9]{8}$")
 LIMIT = 100
+# The kept library's shape: one kept in another is read again.
+SHAPE = 2
 TIMEOUT = 4
 # Words a citation key's title part skips (as Google Scholar's do).
 STOP = {"a", "an", "the", "on", "of", "in", "for", "to", "and", "or", "with", "at", "by", "from", "as",
@@ -177,6 +179,15 @@ def keys_given(items: dict) -> None:
             items[k]["made"] = True
 
 
+def doi_of(d: dict) -> str:
+    """The item's DOI: its field, else one written in Extra or its URL."""
+    for v in (d.get("DOI"), d.get("extra"), d.get("url")):
+        m = re.search(r"\b(10\.\d{4,9}/[^\s\"<>]+)", str(v or ""))
+        if m:
+            return m.group(1).rstrip(".,;")
+    return ""
+
+
 def file_of(cfg: dict, att: dict, folder: Path) -> str:
     """Where an attachment's file is on this computer, "" when it has none."""
     d = att.get("data") or {}
@@ -214,17 +225,24 @@ def read_library(cfg: dict, version: str = "") -> dict:
             continue
         items[k] = {"key": k, "type": d.get("itemType", ""), "title": str(d.get("title") or "").strip(),
                     "authors": creators_label(d.get("creators") or []), "year": year_of(d, meta),
-                    "doi": str(d.get("DOI") or ""), "collections": list(d.get("collections") or []),
-                    "citekey": given_key(d), "pdfs": []}
+                    "doi": doi_of(d), "url": str(d.get("url") or ""), "collections": list(d.get("collections") or []),
+                    "citekey": given_key(d), "pdfs": [], "pages": [], "links": []}
     pdfs: dict[str, dict] = {}
     for att in atts:
         d = att.get("data") or {}
         k = str(att.get("key") or d.get("key"))
         parent = str(d.get("parentItem") or k)
-        if d.get("deleted") or parent not in items or not is_pdf(att):
+        if d.get("deleted") or parent not in items:
             continue
         path = file_of(cfg, att, folder)
-        if not path:
+        if not is_pdf(att) or not path:
+            # Not a PDF to read here: a saved web page (its file and where
+            # it was saved from), else a link.
+            if path or d.get("linkMode") in ("imported_url", "imported_file"):
+                items[parent]["pages"].append({"key": k, "path": Path(path).as_posix() if path else "",
+                                               "url": str(d.get("url") or "")})
+            elif d.get("url"):
+                items[parent]["links"].append(str(d["url"]))
             continue
         # With `/` on every system, as the page names files (C:/Users/…).
         path = Path(path).as_posix()
@@ -233,7 +251,7 @@ def read_library(cfg: dict, version: str = "") -> dict:
     keys_given(items)
     for it in items.values():
         it["label"] = f"{it['authors']} {it['year']}".strip() if it["authors"] else ""
-    return {"version": version or str(heads.get("last-modified-version") or ""), "dir": str(folder),
+    return {"shape": SHAPE, "version": version or str(heads.get("last-modified-version") or ""), "dir": str(folder),
             "collections": {str(c.get("key")): {"key": str(c.get("key")), "name": str((c.get("data") or {}).get("name") or ""),
                                                 "parent": str((c.get("data") or {}).get("parentCollection") or "")}
                             for c in colls if c.get("key")},
@@ -243,7 +261,7 @@ def read_library(cfg: dict, version: str = "") -> dict:
 def load_cache() -> dict | None:
     try:
         got = json.loads(cache_file().read_text())
-        return got if isinstance(got, dict) and "items" in got else None
+        return got if isinstance(got, dict) and got.get("shape") == SHAPE else None
     except (OSError, ValueError):
         return None
 
@@ -401,17 +419,46 @@ def under(lib: dict, keys: list[str]) -> set[str]:
     return out
 
 
-def papers_in(lib: dict, keys: list[str]) -> list[dict]:
-    """The items filed in these collections (or inside them) that have a
-    PDF: each once, with its first PDF's key and path."""
-    want = under(lib, keys)
-    out = []
-    for it in lib["items"].values():
-        if not want.intersection(it["collections"]) or not it["pdfs"]:
-            continue
-        att = lib["pdfs"][it["pdfs"][0]]
-        out.append({**it, "pdf": att["key"], "path": att["path"]})
+# What a paper has, in Zotero and on this computer (2026-12-06: of 113
+# papers in a real collection, 8 had their PDF here). Each says so on the
+# project's list, and Enter takes it where it can be read.
+SAY = {"here": "", "elsewhere": "PDF in Zotero, not on this computer", "page": "a saved web page",
+       "link": "a link", "doi": "DOI only", "none": "no file"}
+
+
+def where(lib: dict, it: dict) -> dict:
+    """{state, pdf (an attachment's key), path (a PDF here), open (where
+    Enter goes when it is not read here), say}: a PDF here is read in
+    Longhand; one Zotero has not downloaded opens in Zotero, which fetches
+    it; a page opens where it was saved from; a link, itself; a DOI,
+    doi.org; anything else, the item in Zotero."""
+    pdfs = [lib["pdfs"][k] for k in it.get("pdfs", []) if k in lib["pdfs"]]
+    here = next((p for p in pdfs if Path(p["path"]).is_file()), None)
+    select = f"zotero://select/library/items/{it['key']}"
+    doi = f"https://doi.org/{it['doi']}" if it.get("doi") else ""
+    if here:
+        out = {"state": "here", "pdf": here["key"], "path": here["path"], "open": ""}
+    elif pdfs:
+        out = {"state": "elsewhere", "pdf": pdfs[0]["key"], "path": "",
+               "open": f"zotero://open-pdf/library/items/{pdfs[0]['key']}"}
+    elif it.get("pages"):
+        pg = it["pages"][0]
+        out = {"state": "page", "pdf": "", "path": "", "open": pg["url"] or doi or select}
+    elif it.get("links"):
+        out = {"state": "link", "pdf": "", "path": "", "open": it["links"][0]}
+    elif doi:
+        out = {"state": "doi", "pdf": "", "path": "", "open": doi}
+    else:
+        out = {"state": "none", "pdf": "", "path": "", "open": it.get("url") or select}
+    out["say"] = SAY[out["state"]]
     return out
+
+
+def papers_in(lib: dict, keys: list[str]) -> list[dict]:
+    """Every item filed in these collections (or inside them), each once,
+    with what it has (`where`)."""
+    want = under(lib, keys)
+    return [{**it, **where(lib, it)} for it in lib["items"].values() if want.intersection(it["collections"])]
 
 
 def status(cfg: dict, projects: list[dict] | None = None) -> dict:
@@ -436,5 +483,5 @@ def status(cfg: dict, projects: list[dict] | None = None) -> dict:
     for k in sorted(lib["collections"], key=lambda k: coll_path(lib, k).casefold()):
         papers = papers_in(lib, [k])
         out["collections"].append({"key": k, "name": coll_path(lib, k), "papers": len(papers),
-                                   "here": sum(1 for p in papers if p["pdf"] in here), "projects": links.get(k, [])})
+                                   "here": sum(1 for p in papers if p["state"] == "here"), "projects": links.get(k, [])})
     return out

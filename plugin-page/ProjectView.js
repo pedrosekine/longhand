@@ -132,10 +132,13 @@ function rows(sections, papers, docs, opts) {
   docs = docs || []
   opts = opts || {}
   var iso = opts.iso || function (s) { return s.date }
-  var reading = [], shelf = [], files = []
+  var reading = [], shelf = [], files = [], away = []
   for (var i = 0; i < papers.length; i++) {
     var p = papers[i]
     if (p.missing) continue
+    // A paper of the project's Zotero collection with no PDF here
+    // (2026-12-06): listed apart, opened where it can be read.
+    if (!p.pdf && p.zotero) { away.push(p); continue }
     if (p.kind === "document") files.push({ kind: "doc", pick: true, key: "d:" + p.pdf, pdf: p.pdf, name: p.title })
     else if (p.days && Object.keys(p.days).length > 0) reading.push(p)
     else shelf.push(p)
@@ -234,6 +237,22 @@ function rows(sections, papers, docs, opts) {
       for (var c = 0; c < shelf.length; c++)
         out.push({ kind: "paper", pick: true, key: "p:" + shelf[c].pdf, paper: shelf[c],
                    label: citeLabel(shelf[c]), title: citeTitle(shelf[c]) })
+  }
+  if (away.length > 0) {
+    var order = { elsewhere: 0, page: 1, link: 2, doi: 3, none: 4 }
+    away.sort(function (x, y) {
+      var a = order[x.zotero.state] || 0, b = order[y.zotero.state] || 0
+      if (a !== b) return a - b
+      return citeLabel(x).toLowerCase() < citeLabel(y).toLowerCase() ? -1 : 1
+    })
+    out.push({ kind: "fold", pick: true, key: "fold:zotero", fold: "zotero", open: !!opts.zotero,
+               text: "In Zotero · " + away.length + " with no PDF here" })
+    if (opts.zotero)
+      for (var z = 0; z < away.length; z++) {
+        var t = citeTitle(away[z]), l = citeLabel(away[z])
+        out.push({ kind: "paper", pick: true, key: "z:" + away[z].zotero.item, paper: away[z], away: true,
+                   label: l, title: away[z].zotero.say + (t !== "" && t !== l ? " · " + t : "") })
+      }
   }
   if (files.length > 0) {
     out.push({ kind: "fold", pick: true, key: "fold:files", fold: "files", open: !!opts.files,

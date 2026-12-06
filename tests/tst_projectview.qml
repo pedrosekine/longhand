@@ -90,6 +90,30 @@ TestCase {
             ["Earlier · 3 days · Bernd Meeting", "Shelf · 2 not begun", "Files · 2"])
   }
 
+  // A Zotero collection's papers with no PDF here (2026-12-06): folded
+  // after the shelf, the not-downloaded first, each saying what it has.
+  function test_zotero_papers_with_no_pdf_here_fold_apart() {
+    var z = papers.concat([
+      { pdf: "", title: "Known by its DOI", kind: "paper", days: {}, questions: [],
+        cite: { authors: "Dorst", year: "2011", title: "Known by its DOI" },
+        zotero: { item: "ITEMIIII", state: "doi", say: "DOI only", open: "https://doi.org/10.1/x" } },
+      { pdf: "", title: "Not here", kind: "paper", days: {}, questions: [],
+        cite: { authors: "Cross", year: "2001", title: "Not here" },
+        zotero: { item: "ITEMHHHH", state: "elsewhere", say: "PDF in Zotero, not on this computer", open: "zotero://open-pdf/library/items/ATTHHHHH" } }
+    ])
+    var r = PV.rows(sections, z, [], at)
+    var fold = r.filter(function (x) { return x.fold === "zotero" })
+    compare(fold.length, 1)
+    compare(fold[0].text, "In Zotero · 2 with no PDF here")
+    verify(!r.some(function (x) { return x.away }))
+    compare(r.filter(function (x) { return x.fold === "shelf" })[0].text, "Shelf · 2 not begun")
+    r = PV.rows(sections, z, [], at2({ zotero: true }))
+    var away = r.filter(function (x) { return x.away })
+    compare(away.map(function (x) { return x.label }), ["Cross 2001", "Dorst 2011"])
+    compare(away.map(function (x) { return x.key }), ["z:ITEMHHHH", "z:ITEMIIII"])
+    compare(away[1].title, "DOI only · Known by its DOI")
+  }
+
   function test_a_filed_document_in_the_folder_is_listed_once() {
     // 2026-12-03: the folder's PDFs and the filed documents both named the
     // papers filed into the project's docs/, and Files said 4 for 2.

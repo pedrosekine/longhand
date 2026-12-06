@@ -1414,6 +1414,7 @@ BorderSurface {
                 : page.tip(rowCell.kind === "fold" ? (modelData.open ? "Fold it" : "Unfold it")
                   : rowCell.kind === "box" ? "Go to its line"
                   : rowCell.kind === "question" ? "Open the paper on this question"
+                  : rowCell.kind === "paper" && modelData.away ? Say.zoteroOpen(modelData.paper.zotero.state)
                   : rowCell.kind === "read" || rowCell.kind === "paper" ? "Open it where it was left"
                   : rowCell.kind === "doc" ? "Open it"
                   : "Open it in the note", "listOpen")

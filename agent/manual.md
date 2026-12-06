@@ -283,7 +283,10 @@ computer to communicate with Zotero" on) and writes nothing to it. A
 project takes the papers of a Zotero collection named as the project or
 its tag, or of those named on a line in its file
 (`- Zotero: Adaptable Design; Methods`), the collections inside them too;
-they are on the project's Shelf, named as Zotero has them. A PDF Zotero
+those whose PDF is on this computer are on the project's Shelf, named as
+Zotero has them; the rest are in a fold after it ("In Zotero · N with no
+PDF here"), each saying what it has, and Enter opens it in Zotero (which
+downloads its PDF), at its DOI, or at its link. A PDF Zotero
 keeps takes highlights, questions and comments as one in the vault does,
 kept in a reading note in the vault with the paper's `citekey:` (Zotero's
 own, else made as surname, year and the title's first word:

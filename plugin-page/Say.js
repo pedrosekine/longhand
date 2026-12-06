@@ -361,3 +361,12 @@ function sayWithheld(w) {
   }
   return parts.length > 0 ? parts.join(", ") + " held back" : ""
 }
+
+// What Enter does on a Zotero paper with no PDF here (2026-12-06), by what
+// Zotero has for it (agent/zotero.py, `where`).
+function zoteroOpen(state) {
+  return state === "elsewhere" ? "Open it in Zotero, which downloads its PDF"
+    : state === "doi" ? "Open its DOI in the browser"
+    : state === "page" || state === "link" ? "Open it in the browser"
+    : "Show it in Zotero"
+}

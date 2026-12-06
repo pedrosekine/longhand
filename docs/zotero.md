@@ -65,24 +65,31 @@ plan are in the "Longhand vs Zotero" doc).
 
 Pedro's library on xmg: 164 items, 77 attachments, of which 28 are PDFs,
 48 web-page snapshots (HTML), 1 image and 5 bare links; only 8 of the 28
-PDFs are on that computer. A paper in Zotero is in one of these states,
-and slice 1 handles only the first:
+PDFs are on that computer; its one collection holds 113 papers, 8 of them
+with their PDF here. Every paper of a linked collection is listed, by what
+it has (`zotero.where`); the first on the Shelf, the rest in a fold after
+it, "In Zotero · N with no PDF here", each saying what it has:
 
-| State | What Zotero has | Slice 1 | Wanted |
+| State | What Zotero has | In the project | Enter |
 |---|---|---|---|
-| PDF here | a PDF attachment, its file in `storage/<KEY>/` | on the Shelf, opens, takes marks | — |
-| PDF not downloaded | a PDF attachment, the file still on zotero.org or another machine (synced metadata, "download files as needed") | left off the Shelf; counted apart in Settings | on the Shelf, faded, "open in Zotero to download" (`zotero://open-pdf/…` makes Zotero fetch it), then read |
-| Snapshot only | a saved web page (HTML) | left out | listed as a source, opens in the browser or Zotero |
-| Link only | a URL attachment (`linked_url`) | left out | listed, opens the link |
-| Metadata only | no attachment, often a DOI | left out | listed and citable: a DOI is enough to cite; "find the PDF" via the DOI or Unpaywall later |
+| PDF here | a PDF attachment, its file in `storage/<KEY>/` | Shelf | opens in Longhand, takes marks |
+| PDF not downloaded | a PDF attachment, the file still on zotero.org or another machine (synced metadata, "download files as needed") | the fold, first | `zotero://open-pdf/…`: Zotero fetches it; it is on the Shelf the next time the project opens |
+| Saved web page | an HTML snapshot | the fold | where it was saved from |
+| Link | a URL attachment (`linked_url`) | the fold | the link |
+| DOI only | no attachment, a DOI (its field, Extra or URL) | the fold | doi.org |
+| Nothing | no attachment, no DOI | the fold | the item in Zotero (`zotero://select/…`) |
+
+Settings counts the PDFs on this computer apart from all of them. Nothing
+about the library is written into the project's file: Longhand lists it
+as it is each time (a hand-made list there went stale at once).
 
 Citing does not need the PDF: every state above can be cited by its key
 once `[@citekey]` lands. Reading and marking needs the file here.
 
 ## Next
 
-1. Every paper of a linked collection on the Shelf, whatever it has (the
-   table above), the ones without a PDF here faded and saying why.
+1. Pointing at what needs tidying in Zotero (the same paper twice, no
+   author or year), without writing to it.
 2. `[@citekey]` citations while writing, distinct from `[[links]]` (a link
    is a file, a citation is a paper), offered from the library.
 3. A bibliography on export, `pandoc --citeproc` with a `.bib` written from
