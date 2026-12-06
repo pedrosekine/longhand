@@ -434,6 +434,10 @@ var actions = [
   { id: "listWeek", group: "lists", places: ["lists"], does: "The project's week: what was done, written and read, what is coming, what to ask (on a project, or inside one)", keys: ["Alt+W"] },
   // `#` went to reaching a project by its letters (2026-11-17), as the
   // switcher's "#th"; the tag is the T of "puts the tag".
+  // A paper of the project's Zotero collection (2026-12-06; its card says
+  // both): the item picked in Zotero, and its key for citing it.
+  { id: "listZotero", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: show it in Zotero", keys: ["Alt+O"] },
+  { id: "listCite", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: copy its citation, [@key]", keys: ["Alt+C"] },
   { id: "listTag", group: "lists", places: ["lists"], does: "A project: put its #tag at the cursor", keys: ["Ctrl+Enter"] },
   // Archived projects (2026-12-06, docs/explorations/archive): Del means
   // "set aside, kept" here as on the dashboard and the shelf. It asks
@@ -760,6 +764,8 @@ var macDefaults = {
   // its desktops; the rest take Cmd beside Opt, which types nothing.
   projectKey: ["Super+1", "Super+2", "Super+3", "Super+4", "Super+5", "Super+6", "Super+7", "Super+8", "Super+9"],
   paneFlip: ["Ctrl+Alt+Z"],
+  listZotero: ["Ctrl+Alt+O"],
+  listCite: ["Ctrl+Alt+C"],
   dayPrev: ["Ctrl+Alt+[", "Ctrl+PgUp"],
   dayNext: ["Ctrl+Alt+]", "Ctrl+PgDn"],
   dayHelpful: ["Ctrl+Alt+="],

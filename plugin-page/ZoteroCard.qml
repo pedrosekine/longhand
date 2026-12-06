@@ -1,0 +1,160 @@
+import QtQuick
+import qs.Commons
+
+// A Zotero paper's card (2026-12-06, Pedro's pick D on the design canvas):
+// what a paper of the project's Zotero collection has, said before anything
+// is clicked. Zotero's own list shows whether an item can be read as a
+// small icon and says a file is missing only once it is opened; here the
+// picked paper says it in words: its PDF (on another computer, lost with
+// its address kept, none), its DOI, how many entries Zotero has for it,
+// its citation key, and what to do next, each with its key.
+//
+// It is a quiet card over the middle while a paper with no PDF here is
+// picked in the project's list: the keys stay in the list (↑↓ walk the
+// papers and the card follows), Enter does its first button, Alt+O shows
+// it in Zotero, Alt+C copies its [@key]. A click on a button does the same.
+// `page` is the page; `paper` the row's paper (cli/longhand-read zotero_row).
+Rectangle {
+  id: card
+  required property Item page
+  readonly property var paper: page.zoteroCardPaper
+  readonly property var zo: paper && paper.zotero ? paper.zotero : ({})
+  readonly property var cite: paper && paper.cite ? paper.cite : ({})
+
+  z: 85
+  width: Math.min(page.sp(600), parent.width - page.sp(32))
+  x: Math.round((parent.width - width) / 2)
+  y: Math.max(page.sp(8), Math.min(page.sp(64), Math.round(parent.height * 0.09)))
+  height: col.implicitHeight + page.sp(40)
+  radius: page.overlayRadius
+  color: page.background
+  border.width: 1
+  border.color: Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.16)
+  clip: true
+
+  // The press stays on the card (the note under it keeps its cursor).
+  MouseArea { anchors.fill: parent; onWheel: function (wheel) { wheel.accepted = true } }
+
+  readonly property var kinds: ({ journalArticle: "journal article", conferencePaper: "conference paper", book: "book",
+    bookSection: "book chapter", thesis: "thesis", report: "report", webpage: "web page", preprint: "preprint",
+    manuscript: "manuscript", magazineArticle: "magazine article", newspaperArticle: "newspaper article",
+    presentation: "presentation", document: "document", blogPost: "blog post", dataset: "dataset", standard: "standard" })
+  readonly property string kindSaid: card.kinds[card.zo.type] || String(card.zo.type || "").replace(/([A-Z])/g, " $1").toLowerCase()
+  readonly property string label: String(card.cite.authors || "") !== "" ? (card.cite.authors + " " + (card.cite.year || "")).trim()
+    : String(card.cite.year || "")
+  readonly property string head: [card.label, card.kindSaid, String(card.zo.venue || "")]
+    .filter(function (s) { return s !== "" }).join("  ·  ")
+  readonly property string title: String(card.cite.title || card.paper && card.paper.title || "(no title in Zotero)")
+  readonly property string keyLine: (card.zo.citekey ? "[@" + card.zo.citekey + "]" : "")
+    + (card.zo.copies > 1 ? (card.zo.citekey ? "  ·  " : "") + "in Zotero " + (card.zo.copies === 2 ? "twice" : card.zo.copies + " times") + ": shown as one paper" : "")
+  // Where its file is, in a sentence, by what Zotero has (agent/zotero.py, `where`).
+  readonly property string address: card.zo.state === "doi" ? "doi.org/" + card.zo.doi : String(card.zo.open || "")
+  readonly property string pdfSaid: {
+    var s = card.zo.state
+    if (s === "elsewhere") return "In Zotero, on another computer, not downloaded to this one. Zotero downloads it when it is opened there; then it is on the Shelf here."
+    if (s === "lost") return "Not in Zotero's storage on any computer: the one that saved it never uploaded the file. Its address was kept, where it can be fetched again."
+    if (s === "page") return "No PDF. Zotero saved a web page of it."
+    if (s === "link") return "No PDF. Zotero has a link to it."
+    if (s === "doi") return "No file. Zotero has its DOI, which leads to the publisher."
+    return "No file and no address: only what Zotero knows of it (its title, authors, year)."
+  }
+  readonly property var facts: [
+    { label: "PDF", value: card.pdfSaid },
+    { label: card.zo.state === "lost" ? "Saved from" : "Address", value: card.zo.state === "none" || card.zo.state === "doi" ? "" : card.address },
+    { label: "DOI", value: card.zo.doi ? String(card.zo.doi) : "none" },
+    { label: "Your reading", value: card.zo.group === "get" ? "not begun · it can be marked once its PDF is here" : "not begun · a reference: cite it with its key" }
+  ].filter(function (f) { return f.value !== "" })
+  // The buttons; the first is Enter's (Page.openInProject).
+  readonly property var acts: [
+    { act: "listOpen", words: page.zoteroBest(card.zo.state), primary: true, run: function () { page.openInProject() } },
+    { act: "listZotero", words: "Show in Zotero", shown: card.zo.state !== "none", run: function () { page.showInZotero(card.paper) } },
+    { act: "listCite", words: "Copy [@key]", shown: !!card.zo.citekey, run: function () { page.copyCite(card.paper) } }
+  ].filter(function (a) { return a.shown !== false })
+
+  Column {
+    id: col
+    x: page.sp(22)
+    y: page.sp(20)
+    width: card.width - page.sp(44)
+    spacing: page.sp(6)
+    Text {
+      width: parent.width
+      textFormat: Text.PlainText
+      elide: Text.ElideRight
+      text: (card.zo.group === "get" ? "TO GET" : "REFERENCE") + "  ·  " + card.head
+      color: page.dim
+      font.family: page.fontFamily
+      font.styleName: page.fontStyle
+      font.pixelSize: page.fs(Style.font.caption)
+    }
+    Text {
+      width: parent.width
+      textFormat: Text.PlainText
+      wrapMode: Text.WordWrap
+      maximumLineCount: 3
+      elide: Text.ElideRight
+      text: card.title
+      color: page.foreground
+      font.family: page.fontFamily
+      font.styleName: page.fontStyle
+      font.pixelSize: page.fs(Style.font.title)
+    }
+    Text {
+      width: parent.width
+      visible: text !== ""
+      textFormat: Text.PlainText
+      elide: Text.ElideRight
+      text: card.keyLine
+      color: page.faint
+      font.family: page.fontFamily
+      font.styleName: page.fontStyle
+      font.pixelSize: page.fs(Style.font.caption)
+    }
+    Item { width: 1; height: page.sp(8) }
+    Repeater {
+      model: card.facts
+      delegate: Row {
+        required property var modelData
+        width: col.width
+        spacing: page.sp(12)
+        Text {
+          width: page.sp(96)
+          textFormat: Text.PlainText
+          text: modelData.label
+          color: page.dim
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.bodySmall)
+        }
+        Text {
+          width: col.width - page.sp(108)
+          textFormat: Text.PlainText
+          wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+          maximumLineCount: 4
+          elide: Text.ElideRight
+          text: modelData.value
+          color: page.foreground
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.bodySmall)
+        }
+      }
+    }
+    Item { width: 1; height: page.sp(10) }
+    Flow {
+      width: parent.width
+      spacing: page.sp(10)
+      Repeater {
+        model: card.acts
+        delegate: PageButton {
+          required property var modelData
+          page: card.page
+          text: modelData.words
+          key: { card.page.keysVersion; return card.page.keyName(modelData.act) }
+          primary: !!modelData.primary
+          onClicked: modelData.run()
+        }
+      }
+    }
+  }
+}

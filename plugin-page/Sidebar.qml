@@ -153,6 +153,8 @@ BorderSurface {
       else if (Sc.hit(event, "listDone") && row && row.kind === "box") page.tickProjectBox(row)
       else if (Sc.hit(event, "listArchive")) page.askArchive(page.projectHere())
       else if (Sc.hit(event, "dashUndo")) page.untickLast()
+      else if (Sc.hit(event, "listZotero") && row && row.paper && row.paper.zotero) page.showInZotero(row.paper)
+      else if (Sc.hit(event, "listCite") && row && row.paper && row.paper.zotero) page.copyCite(row.paper)
       else if (Sc.hit(event, "listOpen")) page.openInProject()
       else if (Sc.hit(event, "listInto") && fold) { if (!fold.open) page.openInProject() }
       else if (event.key === Qt.Key_Left && fold && fold.open) page.openInProject()
@@ -1456,6 +1458,25 @@ BorderSurface {
         font.styleName: page.fontStyle
         font.pixelSize: page.fs(Style.font.caption)
       }
+      // Its papers in one bar, when some have no PDF here (a Zotero
+      // collection's, 2026-12-06): to read, to get, references, by shade.
+      Row {
+        id: paperBar
+        readonly property var c: page.projectPaperCounts
+        visible: c.all > 0 && c.here < c.all
+        width: parent.width
+        height: page.sp(4)
+        topPadding: 0
+        Repeater {
+          model: [[paperBar.c.here, 1.0], [paperBar.c.get, 0.5], [paperBar.c.refs, 0.18]]
+          delegate: Rectangle {
+            required property var modelData
+            width: paperBar.c.all > 0 ? Math.round(paperBar.width * modelData[0] / paperBar.c.all) : 0
+            height: paperBar.height
+            color: Qt.rgba(page.accent.r, page.accent.g, page.accent.b, modelData[1])
+          }
+        }
+      }
       // Archived (2026-12-06): it says so, with the way back; and Del asked
       // about it from inside, the question.
       Item {
@@ -1788,9 +1809,13 @@ BorderSurface {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: function (mouse) {
+              var wasPicked = page.projectRowKey === modelData.key && page.here === "left"
               page.focusPane("left")
               page.pickProjectRow(modelData.key)
               if (rowCell.kind === "box" && mouse.x < page.sp(22)) { page.tickProjectBox(modelData); return }
+              // A Zotero paper with no PDF here: picked, its card says what
+              // it has and does it (ZoteroCard.qml); a second click, Enter's.
+              if (rowCell.kind === "paper" && modelData.away && !wasPicked) return
               page.openInProject()
             }
             // What a click does, and its key, as on every other row.
@@ -1801,6 +1826,7 @@ BorderSurface {
                 : page.tip(rowCell.kind === "fold" ? (modelData.open ? "Fold it" : "Unfold it")
                   : rowCell.kind === "box" ? "Go to its line"
                   : rowCell.kind === "question" ? "Open the paper on this question"
+                  : rowCell.kind === "paper" && modelData.away ? "Its card: what Zotero has of it · again: " + Say.zoteroOpen(modelData.paper.zotero.state).toLowerCase()
                   : rowCell.kind === "read" || rowCell.kind === "paper" ? "Open it where it was left"
                   : rowCell.kind === "doc" ? "Open it"
                   : "Open it in the note", "listOpen")

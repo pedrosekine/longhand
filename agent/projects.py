@@ -24,6 +24,9 @@ DOCS_LINE = re.compile(r"^\s*-?\s*Docs:.*$", re.M)     # its documents' folder (
 # Only a line that says nothing else: "- Archived: the old chapter 2" in a
 # project's notes is a note, not the project archived.
 ARCHIVED_LINE = re.compile(r"^[ \t]*-?[ \t]*Archived:[ \t]*(\d{4}-\d{2}-\d{2})?[ \t]*$", re.M)
+# The Zotero collections its papers come from (agent/zotero.py), the
+# person's too: `- Zotero: Adaptable Design; Thesis / Methods`.
+ZOTERO_LINE = re.compile(r"^\s*-?\s*Zotero:\s*(.*?)\s*$", re.M)
 NAME_MAX = 80
 
 
@@ -65,7 +68,7 @@ def read(folder: Path) -> list[dict]:
         except OSError:
             continue
         out.append({"file": f.name, "name": name_of(text, f.stem), "tag": tag_of(text, f.stem),
-                    "archived": archived_of(text)})
+                    "archived": archived_of(text), "zotero": zotero_of(text)})
     return out
 
 
@@ -98,6 +101,12 @@ def set_archived(text: str, day: str) -> str:
         end += 1
     lines[end:end] = [f"- Archived: {day}"]
     return "\n".join(lines)
+
+
+def zotero_of(text: str) -> list[str]:
+    """The collections named on its `Zotero:` line, [] when it has none."""
+    m = ZOTERO_LINE.search(text or "")
+    return [c.strip().strip("`").strip() for c in m.group(1).split(";") if c.strip().strip("`").strip()] if m else []
 
 
 def name_of(text: str, stem: str) -> str:
@@ -135,18 +144,20 @@ def keep_identity(old: str, new: str, stem: str) -> str:
         lines[at] = TAG_LINE.sub(lambda m: m.group(0)[:m.start(1) - m.start(0)] + tag, lines[at], count=1)
     elif had_line:
         lines[h1 + 1:h1 + 1] = ["", f"- Tag: `#{tag}`"]
-    # Where its documents are filed is the person's line too.
-    docs = DOCS_LINE.search(old)
-    if docs:
-        lines = [l for l in lines if not DOCS_LINE.fullmatch(l)]
-        at = next((i for i, l in enumerate(lines) if TAG_LINE.search(l)), h1)
-        lines[at + 1:at + 1] = [docs.group(0)]
-    # And whether it is archived: as it was, whatever the rewrite says.
+    # Where its documents are filed is the person's line too, and so are
+    # the Zotero collections its papers come from.
+    for kept in (ZOTERO_LINE, DOCS_LINE):
+        m = kept.search(old)
+        if m:
+            lines = [l for l in lines if not kept.fullmatch(l)]
+            at = next((i for i, l in enumerate(lines) if TAG_LINE.search(l)), h1)
+            lines[at + 1:at + 1] = [m.group(0)]
+    # And whether it is archived: as it was, whatever the rewrite says,
+    # under the person's other lines.
     lines = [l for l in lines if not ARCHIVED_LINE.fullmatch(l)]
     was = ARCHIVED_LINE.search(old)
     if was:
-        at = next((i for i, l in enumerate(lines) if DOCS_LINE.fullmatch(l)), -1)
-        if at < 0:
-            at = next((i for i, l in enumerate(lines) if TAG_LINE.search(l)), h1)
+        keys = [i for i, l in enumerate(lines) if DOCS_LINE.fullmatch(l) or ZOTERO_LINE.fullmatch(l)]
+        at = keys[-1] if keys else next((i for i, l in enumerate(lines) if TAG_LINE.search(l)), h1)
         lines[at + 1:at + 1] = [was.group(0)]
     return "\n".join(lines)

@@ -235,6 +235,8 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | A project: a new section for it in today's note (# Name #tag) | `Shift+Enter` | in the sidebar's lists |
 | The project's page: its papers, files, notes and deadlines in one scroll (on a project, or inside one) | `Alt+P` | in the sidebar's lists |
 | The project's week: what was done, written and read, what is coming, what to ask (on a project, or inside one) | `Alt+W` | in the sidebar's lists |
+| Inside a project, a Zotero paper: show it in Zotero | `Alt+O` | in the sidebar's lists |
+| Inside a project, a Zotero paper: copy its citation, [@key] | `Alt+C` | in the sidebar's lists |
 | A project: put its #tag at the cursor | `Ctrl+Enter` | in the sidebar's lists |
 | A project: archive it, asking first (on an archived one: back to current) | `Del` | in the sidebar's lists |
 | Skip to the next list (after the projects: the calendar) | `Tab` | in the sidebar's lists |

@@ -928,6 +928,9 @@ Item {
     var all = root.allProjects
     var known = function (t) { return all.some(function (p) { return p.tag === t }) }
     if (root.pdfFromTag !== "" && known(root.pdfFromTag)) return root.pdfFromTag
+    // A paper Zotero keeps: the one project its collections feed.
+    var z = pdfPane && pdfPane.rel === rel && pdfPane.read.zotero ? pdfPane.read.zotero.projects || [] : []
+    if (z.length === 1 && known(z[0])) return z[0]
     var abs = svc.configured ? svc.config.vault + "/" + rel : ""
     for (var i = 0; i < all.length; i++)
       if ((all[i].docs || []).some(function (d) { return d.path === abs })) return all[i].tag
@@ -1796,12 +1799,13 @@ Item {
   // The day is read when the list is: the sections are read again often
   // enough that a week turning over at midnight shows by morning.
   property string projectRowKey: ""
-  property var projectFolds: ({ shelf: false, files: false, open: false, earlier: false })
+  property var projectFolds: ({ shelf: false, files: false, open: false, earlier: false, get: false, refs: false })
   readonly property var projectRows: PV.rows(root.sections, root.projectPapers, root.projectOpen ? root.projectDocs() : [],
-    { shelf: root.projectFolds.shelf, files: root.projectFolds.files, open: root.projectFolds.open,
+    { shelf: root.projectFolds.shelf, files: root.projectFolds.files, open: root.projectFolds.open, get: root.projectFolds.get, refs: root.projectFolds.refs,
       earlier: root.projectFolds.earlier, iso: root.sectionIso, name: root.projectName,
       today: Qt.formatDate(new Date(root.sideNow), "yyyy-MM-dd") })
   readonly property var projectRow: PV.find(root.projectRows, root.projectRowKey)
+  readonly property var projectPaperCounts: PV.paperCounts(root.projectPapers)
   // Nothing in it but its two pages; and while its lists are being read.
   readonly property bool projectBare: root.projectRows.every(function (r) { return r.kind === "page" || r.kind === "cap" })
   readonly property bool projectReading: sectionsProc.running || projectPapersProc.running
@@ -5074,7 +5078,7 @@ Item {
       if (row && ["task", "deadline", "proposal", "question", "told"].indexOf(row.kind) >= 0) root.talkFocused()
       else root.showHint("this row has no chat")
     } else if (root.paper.shown) {
-      if (!root.paper.askable) root.showHint(pdfPane.read.private ? "private: this PDF is never given to the agent" : "this PDF has no words for the agent to read")
+      if (!root.paper.askable) root.showHint(root.paper.unaskable)
       else root.openRoom("", true)
     } else if (root.centerView === "note" && !root.pdfShown) root.chatAboutBlock()
     else root.showHint("nothing here has a chat of its own")
@@ -6513,6 +6517,40 @@ Item {
   // Settings: one sheet, one section so far. Opening it reads the
   // timetable's state (no fetch); Enter in the field saves an address and
   // fetches at once, so whether it worked is seen, not hoped for.
+  // Zotero, as `longhand-read zotero` finds it (agent/zotero.py,
+  // 2026-12-06): read each time Settings opens, and again by Enter on its
+  // row. Nothing in Zotero is changed from here.
+  property var zoteroState: null
+  function readZotero() {
+    if (zoteroProc.running || !svc.configured) return
+    zoteroProc.command = [svc.readBin, "zotero"]
+    zoteroProc.running = true
+  }
+  // What its row says: whether Zotero answers, what it holds, which
+  // collection feeds which project.
+  function sayZotero() {
+    var z = root.zoteroState
+    if (zoteroProc.running && !z) return "Looking for Zotero…"
+    if (!z) return "Not looked for yet."
+    if (z.state === "off") return "Turned off (\"zotero\": {\"enabled\": false} in config.json)."
+    var linked = (z.collections || []).filter(function (c) { return c.projects.length > 0 })
+    var held = z.items + (z.items === 1 ? " item, " : " items, ") + z.pdfs + (z.pdfs === 1 ? " PDF" : " PDFs")
+      + (z.here !== undefined && z.here < z.pdfs ? " (" + z.here + " on this computer: Zotero downloads the rest when you open them there)" : "")
+    var feeds = linked.length === 0 ? " No collection feeds a project yet: add a line “- Zotero: <collection>” to a project's file, or name a collection as the project."
+      : " " + linked.map(function (c) { return c.name + " → " + c.projects.map(function (t) { return "#" + t }).join(", ") }).join(" · ") + "."
+    if (z.state === "on") return "Read from Zotero: " + held + "." + feeds
+    var kept = z.items > 0 ? " Its papers as last read: " + held + "." + feeds : ""
+    if (z.state === "closed") return "Zotero is not running." + kept
+    if (z.state === "api-off") return "Zotero runs, but lets no app read it: in Zotero, Settings → Advanced, allow other applications on this computer to communicate with Zotero." + kept
+    return "Zotero could not be read (" + z.state + ")." + kept
+  }
+  Process {
+    id: zoteroProc
+    stdout: StdioCollector {
+      id: zoteroOut
+      onStreamFinished: { try { root.zoteroState = JSON.parse(zoteroOut.text) } catch (e) { /* kept as it was */ } }
+    }
+  }
   function toggleSettings(quiet) {
     // Under the keys sheet: shown again, not closed unseen.
     if (root.settingsOpen && root.keysOpen) { root.toggleKeys(); return }
@@ -6550,6 +6588,7 @@ Item {
       // is looked at (settingsReadAgent).
       root.runTimetable([])
       root.settingsReadAgent()
+      root.readZotero()
       Qt.callLater(settingsSheet.focusActive)
     } else {
       root.giveBack("settings", was, "center")
@@ -6585,7 +6624,7 @@ Item {
     { id: "general", title: "General", about: "How the page sounds and moves." },
     // How it looks (2026-12-05): the theme, and the text's size and faces.
     { id: "appearance", title: "Appearance", about: "How the page looks: its theme, the text's size and its faces." },
-    { id: "notes", title: "Notes", about: "Where your notes live, and what goes in and out of them: papers filed from a folder, PDFs exported." },
+    { id: "notes", title: "Notes", about: "Where your notes live, and what goes in and out of them: papers filed from a folder, your Zotero library, PDFs exported." },
     { id: "calendars", title: "Calendars", about: "Classes are matched to your projects by their course code, for the sidebar's next session. Each calendar is fetched when the page or the sidebar opens, at most once an hour; the addresses stay on this machine." },
     { id: "agent", title: "The agent", about: "Who answers when you ask, and what it knows, may do and may search. Nothing here is done for you unasked." },
     { id: "keys", title: "Keys", about: "Every key the page answers to, each one yours to move." },
@@ -6604,6 +6643,7 @@ Item {
     notes: { sec: "notes", label: "Notes folder", words: "vault folder obsidian daily notes path where" },
     inbox: { sec: "notes", label: "File papers from a folder", words: "inbox downloads papers pdf file filing documents" },
     inboxDir: { sec: "notes", label: "Papers' folder", words: "inbox downloads papers pdf folder filing" },
+    zotero: { sec: "notes", label: "Zotero", words: "zotero library references papers citations collections bibliography" },
     exportAuthor: { sec: "notes", label: "Your name on exports", words: "export pdf author name byline" },
     exportLook: { sec: "notes", label: "Exports look", words: "export pdf look theme style minimal colours colors" },
     exportDir: { sec: "notes", label: "Exports go to", words: "export pdf folder downloads save" },
@@ -6625,7 +6665,7 @@ Item {
     files: { sec: "advanced", label: "The files behind these", words: "config json settings file edit advanced folder" }
   })
   readonly property var settingsKinds: ["sound", "pointer", "weekStart", "theme", "zoom", "font", "codeFont",
-    "notes", "inbox", "inboxDir", "exportAuthor", "exportLook", "exportDir", "field",
+    "notes", "inbox", "inboxDir", "zotero", "exportAuthor", "exportLook", "exportDir", "field",
     "model", "effort", "fallback", "notebook", "autonomy", "search", "checkin", "review", "keys",
     "version", "updateCheck", "history", "languages", "shareProposals", "files"]
   // The rows that type: the keys go to their field while one is picked.
@@ -6825,6 +6865,7 @@ Item {
     else if (kind === "zoom") root.setZoom(1)
     else if (kind === "font" || kind === "codeFont") root.openFontPick(kind)
     else if (kind === "inbox") root.toggleInbox()
+    else if (kind === "zotero") root.readZotero()
     else if (kind === "inboxDir" || kind === "exportDir") root.pickFolder(kind)
     else if (kind === "exportLook") root.stepExportLook(1, true)
     else if (kind === "effort") root.stepEffort(1, true)
@@ -8816,7 +8857,7 @@ Item {
     root.docFocus = -1
     root.projectPaperFocus = -1
     root.projectRowKey = ""
-    root.projectFolds = ({ shelf: false, files: false, open: false, earlier: false })
+    root.projectFolds = ({ shelf: false, files: false, open: false, earlier: false, get: false, refs: false })
     root.projectPapers = []
     if (!root.sidebarOpen) root.ensureRoomFor("left")
     root.sidebarOpen = true
@@ -9753,6 +9794,37 @@ Item {
     Qt.openUrlExternally(Links.fileUrl(d.path))
   }
 
+  // A Zotero paper with no PDF here, picked in the project's list with the
+  // keys there: its card over the middle says what it has (2026-12-06).
+  readonly property var zoteroCardPaper: root.projectOpen && root.here === "left" && !root.cardOpen && !root.whatsNewOpen
+    && !root.keysOpen && !root.settingsOpen && root.projectRow && root.projectRow.away ? root.projectRow.paper : null
+  // Enter's words on the card, by what Zotero has for it.
+  function zoteroBest(state) {
+    return state === "elsewhere" ? "Download it in Zotero"
+      : state === "lost" ? "Open where it was saved from"
+      : state === "doi" ? "Open at doi.org"
+      : state === "page" ? "Open the saved page"
+      : state === "link" ? "Open the link"
+      : "Show in Zotero"
+  }
+  function showInZotero(p) {
+    if (!p || !p.zotero) return
+    root.used("project-paper", "zotero-show")
+    Qt.openUrlExternally(p.zotero.select || ("zotero://select/library/items/" + p.zotero.item))
+    root.showHint("shown in Zotero")
+  }
+  // Its citation, as a note cites it ([@key]; docs/zotero.md).
+  function copyCite(p) {
+    if (!p || !p.zotero || !p.zotero.citekey) return
+    var t = "[@" + p.zotero.citekey + "]"
+    citeClip.text = t
+    citeClip.selectAll()
+    citeClip.copy()
+    citeClip.text = ""
+    root.used("project-paper", "zotero-cite")
+    root.showHint("copied " + t)
+  }
+
   // Enter in a project, by what the row is: the project's or the week's
   // page opens; a fold opens or closes; a section or an open box goes to
   // the note; a paper opens where it was left, a waiting question opens it
@@ -9775,6 +9847,15 @@ Item {
     if (r.kind === "doc") {
       if (r.doc) root.openDocument(r.doc)
       else { root.remember(); root.openPdf(r.pdf) }
+      return
+    }
+    // A Zotero paper with no PDF here: where it can be read, outside the
+    // page (Zotero fetches a PDF it has not downloaded; a DOI, doi.org).
+    if (r.paper && r.away) {
+      root.used("project-paper", "zotero-" + r.paper.zotero.state)
+      Qt.openUrlExternally(r.paper.zotero.open)
+      root.showHint(r.paper.zotero.state === "elsewhere" ? "opened in Zotero, which downloads its PDF: it is on the shelf the next time the project opens"
+        : "opened outside Longhand")
       return
     }
     if (r.paper) {
@@ -14764,6 +14845,11 @@ Item {
     // What's new, and the update: a card over the middle, as the switcher
     // is; a press outside it closes it. (WhatsNewSheet.qml)
     Loader { id: whatsNewLoader; active: root.whatsNewOpen; sourceComponent: Component { WhatsNewSheet { parent: content; page: root } } }
+
+    TextEdit { id: citeClip; visible: false; textFormat: TextEdit.PlainText }
+    // A Zotero paper's card, while one with no PDF here is picked in the
+    // project's list (ZoteroCard.qml): quiet, the keys stay in the list.
+    Loader { id: zoteroCardLoader; active: root.zoteroCardPaper !== null; sourceComponent: Component { ZoteroCard { parent: content; page: root } } }
 
     // A task's card: one window over the darkened page (TaskCard.qml).
     Loader { id: taskCardLoader; active: root.cardOpen; sourceComponent: Component { TaskCard { parent: content; page: root } } }

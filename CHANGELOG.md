@@ -54,10 +54,24 @@ A clearer way to update
   `Del` on an archived one.
 - **Quiet projects.** A project with nothing written under it for 60 days
   and nothing ahead says so on its row. It is never archived for you.
+- **Your Zotero library in your projects.** A project shows the papers of
+  the Zotero collection named like it (or those its file names on a
+  `- Zotero:` line) on its Shelf. Highlights, questions and comments on
+  them go to a reading note in your notes, with the paper's citation key;
+  Zotero itself is never changed. Settings → Notes → Zotero says what it
+  found.
+- **Every paper of the collection, by what you can do with it.** The
+  project says how many papers it has, how many you can read here, how
+  many have a PDF to get and how many are references, with a bar. Papers
+  with no PDF here fold apart into To get and References, a paper Zotero
+  has twice is shown once, and picking one shows its card: what it has,
+  where it came from, and buttons for the next step.
 
 ### Keys
 - **`Del` on a project archives it,** asking first; on an archived one it
   brings it back.
+- `Alt+O` on a Zotero paper in a project shows it in Zotero; `Alt+C`
+  copies its citation, `[@key]`.
 
 ## v0.7.0 — 2026-12-05
 
