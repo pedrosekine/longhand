@@ -257,8 +257,11 @@ ShellRoot {
     function chatHasKeys(): bool { return !!(page.marginItem && page.marginItem.chatFieldRef.activeFocus) }
     function agentOn(): bool { return page.agentOn }
     // `@` calling a project
-    function mention(): string { return JSON.stringify(page.mention ? page.mention.items.map(function (p) { return (p.make ? "+" : "") + p.tag }) : null) }
+    // `@`'s one list: a project by its tag (+tag to make one), a paper as
+    // @key, a note as [[name.
+    function mention(): string { return JSON.stringify(page.mention ? page.mention.items.map(function (p) { return p.paper ? "@" + p.paper.key : p.note ? "[[" + p.name : (p.make ? "+" : "") + p.tag }) : null) }
     function mentionFocus(): int { return page.mentionFocus }
+    function mentionWhy(): string { return JSON.stringify(page.mention ? page.mention.items.map(function (p) { return p.why || "" }) : null) }
     // Making a project: the note's "name?", and the sidebar's field.
     function askingName(): string { return JSON.stringify(page.newProject) }
     function projectName(s: string): void { page.projectNameInput.text = s; page.submitProjectName() }
@@ -293,6 +296,16 @@ ShellRoot {
       return JSON.stringify({ row: e.focusedRow, at: e.cursorPosition, active: !!it && it.field.activeFocus })
     }
     function mentionPick(i: int, shift: bool): void { page.mentionFocus = i; page.acceptMention(shift) }
+    // Citing (`[@`): the papers listed, and what the cursor's citation names.
+    function cites(): string {
+      var m = page.mention
+      return JSON.stringify(m && m.cite ? { keys: m.items.map(function (x) { return x.paper.key }), mine: m.items.map(function (x) { return x.mine }),
+                                            focus: page.mentionFocus, query: m.query, loaded: page.cites !== null } : null)
+    }
+    function citeHere(): string { var c = page.citeHere; return JSON.stringify(c ? { key: c.key, label: c.paper ? c.paper.label : "" } : null) }
+    function citeKnown(k: string): bool { return page.citeKnown(k) }
+    function pdfOpen(): string { return page.pdfRel }
+    function citeViews(line: int): string { var it = page.editorItem.rowItem(line); return JSON.stringify(it ? it.citeViews.map(function (v) { return v.html }) : null) }
     function hint(): string { return page.hint }
     function sayError(e: string): string { return page.sayPlanError(e) }
     // The shell's Reduce Motion (Omarchy's: Hyprland's animations off, as on the test's own desktop).

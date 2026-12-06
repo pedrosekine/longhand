@@ -41,6 +41,7 @@ var places = {
   any: "everywhere",
   note: "in the note",
   mention: "while @ or # lists tags, or @ blocks, tasks, notes and papers in the day's box",
+  cite: "while [@ lists the library's papers",
   cue: "while a box's date lights up as it is typed",
   search: "in find (the note's, or a PDF's)",
   switcher: "in the switcher (" + (onMac ? "Cmd" : "Ctrl") + "+O)",
@@ -69,7 +70,7 @@ var places = {
 // Settings is not one of them since it became a list (2026-10-28): its
 // field types only while its own row is picked, and the list's keys wait
 // until then (Page.qml, settingsKey).
-var typing = { note: true, mention: true, cue: true, search: true, chat: true, switcher: true, setup: true }
+var typing = { note: true, mention: true, cite: true, cue: true, search: true, chat: true, switcher: true, setup: true }
 
 var groups = [
   { id: "page", title: "The page" },
@@ -77,6 +78,7 @@ var groups = [
   { id: "move", title: "Moving through the note" },
   { id: "agent", title: "The agent" },
   { id: "mention", title: "@ a project" },
+  { id: "cite", title: "[@ a paper" },
   { id: "find", title: "Find" },
   { id: "switcher", title: "The switcher" },
   { id: "dash", title: "Dashboard" },
@@ -228,7 +230,7 @@ var actions = [
   // follows the one the cursor is in (a click does too), and the way back
   // and on again are its navigation keys. Back and on are global: they are
   // about where you are, not about the line you are on.
-  { id: "followLink", group: "move", places: ["note"], does: "Follow the link the cursor is in", keys: ["Alt+Enter"] },
+  { id: "followLink", group: "move", places: ["note"], does: "Follow the link the cursor is in; on a citation, open its paper", keys: ["Alt+Enter"] },
   // One history for whatever the middle shows (2026-10-27): a link
   // followed, the note ↔ the dashboard, a day before or after, a file
   // opened. Ctrl+[ ] are Notion's and Craft's back and forward, free since
@@ -267,6 +269,13 @@ var actions = [
   { id: "mentionPick", group: "mention", places: ["mention"], does: "Write its #tag", keys: ["Enter", "Tab"] },
   { id: "mentionClass", group: "mention", places: ["mention"], does: "New section (# Name #tag)", keys: ["Shift+Enter"] },
   { id: "mentionClose", group: "mention", places: ["mention"], does: "Close the list", keys: ["Esc"] },
+  // Citing a paper (docs/zotero.md, "Citing", 2026-12-06): `[@` lists the
+  // library; Alt+Enter (followLink) on a citation opens its paper.
+  { id: "citeUp", group: "cite", places: ["cite"], does: "Previous paper", keys: ["Up"] },
+  { id: "citeDown", group: "cite", places: ["cite"], does: "Next paper", keys: ["Down"] },
+  { id: "citePick", group: "cite", places: ["cite"], does: "Cite it, [@key]", keys: ["Enter"] },
+  { id: "citePage", group: "cite", places: ["cite"], does: "Cite it and write its page, [@key, p. ]", keys: ["Tab"] },
+  { id: "citeClose", group: "cite", places: ["cite"], does: "Close the list", keys: ["Esc"] },
 
 
   // F3 as in every Windows program, and the arrows as a PDF's find had
@@ -544,7 +553,7 @@ var fixed = [
   // A chip says what the next message is about (Page.chipKey, 2026-11-30).
   { group: "typing", places: ["chat"], does: "At the box's start: let go of the last chip (with words after the cursor, the first press marks it)", show: ["Backspace"], keys: ["Backspace"] },
   { group: "typing", places: ["note"], does: "Nest or un-nest the line (or every line selected)", show: ["Tab", "Shift+Tab"], keys: ["Tab", "Shift+Tab"] },
-  { group: "typing", places: ["note", "search", "chat", "switcher", "mention", "cue"],
+  { group: "typing", places: ["note", "search", "chat", "switcher", "mention", "cite", "cue"],
     does: onMac ? "Move; by word with Opt, to the line's ends with Cmd" : "Move; by word with Ctrl",
     show: onMac ? ["Left", "Right", "Up", "Down", "Alt+Left", "Alt+Right", "Ctrl+Left", "Ctrl+Right"] : ["Left", "Right", "Up", "Down", "Ctrl+Left", "Ctrl+Right"],
     keys: onMac ? ["Left", "Right", "Alt+Left", "Alt+Right", "Ctrl+Left", "Ctrl+Right", "Home", "End"] : ["Left", "Right", "Ctrl+Left", "Ctrl+Right", "Home", "End"] },
@@ -564,7 +573,7 @@ var fixed = [
   { group: "typing", places: ["search", "chat", "switcher"], does: "Select all", show: ["Ctrl+A"], keys: ["Ctrl+A"] },
   { group: "typing", places: ["note"], does: "Let go of a selection (Esc again: close the overlay)", show: ["Esc"], keys: [] },
   { group: "typing", places: ["note", "search", "chat", "switcher"], does: "Copy, cut, paste", show: ["Ctrl+C", "Ctrl+X", "Ctrl+V"], keys: ["Ctrl+C", "Ctrl+X", "Ctrl+V"] },
-  { group: "typing", places: ["note", "search", "chat", "switcher", "strip", "mention", "cue"],
+  { group: "typing", places: ["note", "search", "chat", "switcher", "strip", "mention", "cite", "cue"],
     does: onMac ? "Delete a letter; a word with Opt, to the line's start with Cmd" : "Delete a letter; a word with Ctrl",
     show: onMac ? ["Backspace", "Del", "Alt+Backspace", "Ctrl+Backspace"] : ["Backspace", "Del", "Ctrl+Backspace"],
     keys: ["Backspace", "Del", "Ctrl+Backspace", "Ctrl+Del"].concat(onMac ? ["Alt+Backspace", "Alt+Del"] : []) },

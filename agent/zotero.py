@@ -39,7 +39,7 @@ API = "http://localhost:23119/api"
 KEY = re.compile(r"^[A-Z0-9]{8}$")
 LIMIT = 100
 # The kept library's shape: one kept in another is read again.
-SHAPE = 4
+SHAPE = 5
 TIMEOUT = 4
 # Words a citation key's title part skips (as Google Scholar's do).
 STOP = {"a", "an", "the", "on", "of", "in", "for", "to", "and", "or", "with", "at", "by", "from", "as",
@@ -157,15 +157,28 @@ def made_key(item: dict) -> str:
     return f"{first}{item.get('year', '')}{word}"
 
 
-def keys_given(items: dict) -> None:
-    """Each item's `citekey`: Zotero's own, else made, the same made twice
-    told apart by a letter (in the order of the items' keys, so it holds
-    from one reading to the next)."""
-    taken = {it["citekey"].lower() for it in items.values() if it["citekey"]}
+def keys_given(items: dict, pins: dict | None = None) -> None:
+    """Each item's `citekey`: Zotero's own (`given`), else the key pinned
+    to it in the vault's ledger (`pinned`), else made, the same made twice
+    told apart by a letter (in the order of the items' keys). A key once
+    pinned is never made for another paper, so a paper added later, or a
+    title fixed in Zotero, never moves a citation already written."""
+    pins = pins or {}
+    for it in items.values():
+        it["given"] = it["given"] if "given" in it else it.get("citekey", "")
+    given = {it["given"].lower() for it in items.values() if it["given"]}
+    held: dict[str, str] = {}
+    for ck, ik in sorted(pins.items()):
+        if ik in items and ik not in held and ck.lower() not in given:
+            held[ik] = ck
+    taken = given | {ck.lower() for ck in pins}
     by: dict[str, list[str]] = {}
     for k in sorted(items):
-        if not items[k]["citekey"]:
-            by.setdefault(made_key(items[k]), []).append(k)
+        it = items[k]
+        it["made"] = not it["given"]
+        it["citekey"] = it["given"] or held.get(k, "")
+        if not it["citekey"]:
+            by.setdefault(made_key(it), []).append(k)
     for made, ks in by.items():
         n = 0
         for k in ks:
@@ -176,7 +189,6 @@ def keys_given(items: dict) -> None:
                     break
             taken.add(cand.lower())
             items[k]["citekey"] = cand
-            items[k]["made"] = True
 
 
 def doi_of(d: dict) -> str:
@@ -240,7 +252,7 @@ def read_library(cfg: dict, version: str = "") -> dict:
         items[k] = {"key": k, "type": d.get("itemType", ""), "title": str(d.get("title") or "").strip(),
                     "authors": creators_label(d.get("creators") or []), "year": year_of(d, meta),
                     "doi": doi_of(d), "url": str(d.get("url") or ""), "venue": venue_of(d), "collections": list(d.get("collections") or []),
-                    "citekey": given_key(d), "pdfs": [], "pages": [], "links": []}
+                    "given": given_key(d), "citekey": given_key(d), "pdfs": [], "pages": [], "links": []}
     pdfs: dict[str, dict] = {}
     for att in atts:
         d = att.get("data") or {}
@@ -326,7 +338,91 @@ def library(cfg: dict) -> tuple[dict | None, str]:
         _LIB[k] = (kept, "api-off")
     except (urllib.error.HTTPError, ValueError) as e:
         _LIB[k] = (kept, f"error: {e}")
+    settle(cfg, _LIB[k][0])
     return _LIB[k]
+
+
+# ------------------------------------------------------ citation keys
+#
+# A citation key, once given, is the paper's for good (2026-12-06, agreed
+# with the export thread): `[@gero1996exploration]` written in a note must
+# still name the same paper after Zotero gains another Gero 1996 paper, or
+# its title is corrected. So every key Longhand gives is pinned in a ledger
+# in the vault, `.longhand/citekeys.json`, {"version": 1, "keys": {citekey:
+# Zotero item key}}: append-only, merged with what is on disk before each
+# write (the vault is shared by the person's computers, which all read the
+# same Zotero library), sorted so two computers' copies merge cleanly. A
+# made key is never made again for another paper; a paper whose details
+# changed keeps its pinned key; a key Zotero itself holds (its Citation Key
+# field, or Better BibTeX's line in Extra) always wins, and the paper still
+# answers to the keys pinned to it before.
+
+LEDGER = 1
+
+
+def ledger_file(cfg: dict) -> Path | None:
+    v = cfg.get("vault")
+    return Path(str(v)).expanduser() / ".longhand" / "citekeys.json" if v else None
+
+
+def pinned(cfg: dict) -> dict[str, str]:
+    """The ledger: {citekey: Zotero item key}, {} when there is none."""
+    f = ledger_file(cfg)
+    if not f:
+        return {}
+    try:
+        got = json.loads(f.read_text())
+    except (OSError, ValueError):
+        return {}
+    keys = got.get("keys") if isinstance(got, dict) else None
+    return {str(c): str(i) for c, i in keys.items() if c and i} if isinstance(keys, dict) else {}
+
+
+def pin(cfg: dict, new: dict[str, str]) -> None:
+    """Add keys to the ledger. One already there keeps its paper (the first
+    to be given it, on whichever computer)."""
+    f = ledger_file(cfg)
+    if not f or not new:
+        return
+    keys = pinned(cfg)
+    add = {c: i for c, i in new.items() if c not in keys}
+    if not add:
+        return
+    keys.update(add)
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=f.parent, prefix=".citekeys-")
+        with os.fdopen(fd, "w") as out:
+            json.dump({"version": LEDGER, "keys": dict(sorted(keys.items()))}, out, ensure_ascii=False, indent=1)
+            out.write("\n")
+        os.replace(tmp, f)
+    except OSError:
+        pass
+
+
+def settle(cfg: dict, lib: dict | None) -> None:
+    """Give the library's papers their keys by the ledger, and pin those
+    given for the first time."""
+    if not lib or not ledger_file(cfg):
+        return
+    pins = pinned(cfg)
+    keys_given(lib["items"], pins)
+    pin(cfg, {it["citekey"]: k for k, it in lib["items"].items() if it.get("citekey") and it["citekey"] not in pins})
+
+
+def cite_index(cfg: dict, lib: dict | None) -> dict[str, dict]:
+    """{citekey: item}: every paper by its key, and by each key pinned to it
+    before (so an old citation still finds its paper). The same paper
+    entered twice in Zotero answers to both entries' keys. Keys are as
+    Pandoc reads them: case counts."""
+    if not lib:
+        return {}
+    items = lib["items"]
+    out = {c: items[i] for c, i in pinned(cfg).items() if i in items}
+    for it in items.values():
+        if it.get("citekey"):
+            out[it["citekey"]] = it
+    return out
 
 
 def forget() -> None:

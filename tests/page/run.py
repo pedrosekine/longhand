@@ -1834,6 +1834,143 @@ def fonts_pass() -> None:
         p.close()
 
 
+def cite_pass() -> None:
+    """Citing a paper while writing (2026-12-06; docs/zotero.md, "Citing";
+    Cites.js): `[@` lists the library's papers, the note's project's first,
+    narrowing as it is typed; Enter writes `[@key]` and closes the bracket,
+    Tab writes `[@key, p. ]`; a citation is drawn letter for letter and its
+    line still reads back as written after typing beside it; a key no
+    paper has is not known; Alt+Enter opens a paper's PDF here, at its page.
+    The library is Zotero's as last read (Zotero closed), as on a train."""
+    ENTER, TAB, ESC, ALT = 0x01000004, 0x01000001, 0x01000000, 0x08000000
+    p = Page()
+    data = p.tmp / "Zotero"
+    paper = data / "storage" / "ATTAAAAA" / "Gero - 1996 - Design prototypes.pdf"
+    paper.parent.mkdir(parents=True)
+    paper.write_bytes(b"%PDF-1.4\n%%EOF\n")
+    cfg = json.loads(p.cfg_file.read_text())
+    cfg["zotero"] = {"url": "http://127.0.0.1:9/api", "dir": data.as_posix()}
+    p.cfg_file.write_text(json.dumps(cfg))
+
+    def it(key, title, authors, year, colls, cite, pdfs=()):
+        return {"key": key, "type": "journalArticle", "title": title, "authors": authors, "year": year, "doi": "", "url": "",
+                "venue": "", "collections": colls, "given": "", "citekey": cite, "pdfs": list(pdfs), "pages": [], "links": [],
+                "label": f"{authors} {year}"}
+    lib = {"shape": 5, "version": "3", "dir": str(data),
+           "collections": {"COLLAAAA": {"key": "COLLAAAA", "name": "Adaptable Design", "parent": ""}},
+           "items": {"ITEMAAAA": it("ITEMAAAA", "Design prototypes", "Gero", "1996", ["COLLAAAA"], "gero1996design", ["ATTAAAAA"]),
+                     "ITEMBBBB": it("ITEMBBBB", "Towards a theory of designing as situated acts", "Gero", "2002", [], ""),
+                     "ITEMCCCC": it("ITEMCCCC", "The core of design thinking", "Dorst", "2011", ["COLLAAAA"], "dorst2011core")},
+           "pdfs": {"ATTAAAAA": {"key": "ATTAAAAA", "item": "ITEMAAAA", "path": paper.as_posix(), "synced": True, "url": ""}}}
+    (p.state / "longhand" / "zotero.json").write_text(json.dumps(lib))
+    projs = p.vault / "agents" / "longhand" / "knowledge" / "projects"
+    projs.mkdir(parents=True, exist_ok=True)
+    (projs / "adaptable.md").write_text("# Adaptable Design\n\n- Tag: `#adaptable`\n")
+
+    def shot(name):
+        if SHOTS:
+            SHOTS.mkdir(parents=True, exist_ok=True)
+            time.sleep(0.5)
+            p.call("shot", str(SHOTS / f"cite-{name}.png"))
+            time.sleep(0.6)
+    try:
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Method #adaptable\n\nThe procedure is adapted\n")
+        p.open_fresh()
+        p.call("cursor", p.call("text").index("is adapted") + len("is adapted"))
+        p.call("type", " [@")
+        cites = lambda: json.loads(p.call("cites") or "null")  # noqa: E731
+        check(p.wait(lambda: (cites() or {}).get("loaded")), f"[@ lists the library's papers ({cites()})")
+        c = cites()
+        check(c and c["keys"][:2] == ["gero1996design", "dorst2011core"] and c["mine"][:2] == [True, True] and c["keys"][2] == "gero2002theory",
+              f"…the note's project's papers first, then the rest ({c})")
+        p.call("type", "ger")
+        check(p.wait(lambda: (cites() or {}).get("keys") == ["gero1996design", "gero2002theory"]), f"…narrowed as the key is typed ({cites()})")
+        shot("1-list")
+        check(p.call("pageKey", ENTER, 0) == "true", "Enter takes the paper")
+        line = lambda: next(l for l in p.lines() if l.startswith("The procedure"))  # noqa: E731
+        check(p.wait(lambda: line() == "The procedure is adapted [@gero1996design]"), f"…written as [@key], the bracket closed ({line()!r})")
+        check(cites() is None and p.call("cursorAt") == str(p.call("text").index("[@gero1996design]") + len("[@gero1996design]")),
+              "…the list gone, the cursor after the bracket")
+        i = p.lines().index(line())
+        d = json.loads(p.call("drawn", i))
+        shown = p.call("shown", i)
+        views = json.loads(p.call("citeViews", i))
+        check(d["rich"] and d["plain"] == line() and d["len"] == len(line()) and "letter-spacing:" in shown and views == ["(Gero 1996)"],
+              f"a citation reads as it will print, (Gero 1996), over its letters, which read back as written ({d}, {views}, {shown[-160:]!r})")
+        p.call("typeField", ". Then")
+        check(p.wait(lambda: line() == "The procedure is adapted [@gero1996design]. Then"),
+              f"…typing beside it keeps its square brackets on disk ({line()!r})")
+        # Tab: a page to write.
+        p.call("type", " [@dor")
+        p.wait(lambda: (cites() or {}).get("keys") == ["dorst2011core"])
+        check(p.call("pageKey", TAB, 0) == "true", "Tab takes the paper too")
+        p.call("type", "12")
+        check(p.wait(lambda: line().endswith("[@dorst2011core, p. 12]")), f"…and stands at its page ({line()!r})")
+        p.call("cursor", p.call("text").index("p. 12]") + len("p. 12]"))
+        check(p.call("citeKnown", "gero1996design") == "true" and p.call("citeKnown", "nobody2020") == "false",
+              "a key the library has is known; one it has not, not")
+        p.call("type", " [@")
+        p.wait(lambda: cites() is not None)
+        check(p.call("pageKey", ESC, 0) == "true" and cites() is None, "Esc closes the list, the words stay")
+        p.call("backspace", 3)
+        p.call("type", " Unknown [@nobody2020].")
+        p.call("cursor", 0)
+        i = p.lines().index(line())
+        views = json.loads(p.call("citeViews", i))
+        check(views[:2] == ["(Gero 1996)", "(Dorst 2011, p. 12)"] and "nobody2020" in views[2] and "color:" in views[2],
+              f"…a locator kept, a key no paper has shown as written, faint ({views})")
+        shot("2-drawn")
+        # The cursor in the first citation: what it names, and Alt+Enter.
+        at = p.call("text").index("[@gero1996design]") + 5
+        p.call("cursor", at)
+        here = lambda: json.loads(p.call("citeHere") or "null")  # noqa: E731
+        check(p.wait(lambda: (here() or {}).get("label") == "Gero 1996"), f"the cursor in a citation: the paper it names ({here()})")
+        shot("3-cursor-in")
+        p.call("pageKey", ENTER, ALT)
+        check(p.wait(lambda: p.call("pdfOpen") == paper.as_posix()),
+              f"Alt+Enter on it opens its PDF ({p.call('pdfOpen')})")
+
+        # One `@` for everything (2026-12-06, Pedro: "@, [@ and [[ … isn't
+        # that a really bad experience?"): `@` lists projects, then papers,
+        # then notes; Enter writes each the way the file keeps it.
+        (p.vault / "Gero reading notes.md").write_text("# Gero\n")
+        time.sleep(0.5)
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Method #adaptable\n\n")
+        p.open_fresh()
+        p.call("cursorEnd")
+        p.call("type", "As @ada")
+        mention = lambda: json.loads(p.call("mention") or "null")  # noqa: E731
+        check(p.wait(lambda: mention() == ["adaptable"]), f"@ still offers a project first ({mention()})")
+        p.call("backspace", 3)
+        p.call("type", "ger")
+        check(p.wait(lambda: mention() == ["@gero1996design", "@gero2002theory", "[[Gero reading notes", "+ger"]),
+              f"…and the papers and notes by that name, no [@ or [[ to remember; a new project last ({mention()})")
+        check(json.loads(p.call("mentionWhy"))[0] == "in #adaptable", f"…each row saying why it is high ({p.call('mentionWhy')})")
+        shot("4-one-at")
+        check(p.call("pageKey", ENTER, 0) == "true", "Enter on a paper cites it")
+        check(p.wait(lambda: p.lines()[-1] == "As [@gero1996design]"), f"…written [@key], as [@ would ({p.lines()[-1]!r})")
+        p.call("type", " argues, see @gero")
+        p.wait(lambda: "[[Gero reading notes" in (mention() or []))
+        p.call("mentionPick", mention().index("[[Gero reading notes"), "false")
+        check(p.wait(lambda: p.lines()[-1] == "As [@gero1996design] argues, see [[Gero reading notes]]"),
+              f"…and Enter on a note links it, [[note]] ({p.lines()[-1]!r})")
+        # `@` alone: what this moment points at (Mention.js): what the note
+        # cites and tags first, the rest of its project after.
+        p.call("type", " @")
+        check(p.wait(lambda: set((mention() or [])[:4]) >= {"@gero1996design", "[[Gero reading notes", "adaptable"}),
+              f"@ alone offers what the note already cites, links and its project ({mention()}, {p.call('mentionWhy')})")
+        check("cited above" in json.loads(p.call("mentionWhy")), f"…saying so ({p.call('mentionWhy')})")
+        shot("5-at-alone")
+        p.call("backspace", 2)
+        p.call("type", " @dor")
+        p.wait(lambda: mention() == ["@dorst2011core"])
+        check(p.call("pageKey", TAB, 0) == "true", "Tab on a paper cites it at a page")
+        p.call("type", "7")
+        check(p.wait(lambda: p.lines()[-1].endswith("[@dorst2011core, p. 7]")), f"…the page typed in place ({p.lines()[-1]!r})")
+    finally:
+        p.close()
+
+
 def checks() -> int:
     theme_switch()
     first_run()
@@ -1843,6 +1980,7 @@ def checks() -> int:
     one_state_pass()
     archive_pass()
     fonts_pass()
+    cite_pass()
     p = Page()
     try:
         # 0. The first open after the shell starts asks the note for the keys

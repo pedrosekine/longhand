@@ -1310,6 +1310,12 @@ Small, when passing by:
     user say never). *Watch:* is an hour the right
     gap; is the pane scrolled up past a sitting's rule; does the morning
     line crowd a clean sitting.
+29. **Zotero, what is left** (2026-12-06, the student: "write about this
+    … so we remember to tackle that later"; `docs/zotero.md`, "Next"):
+    in-text citations ("Gero (1996) shows…", Pandoc's bare `@key`, drawn
+    as the name in the sentence) and citation keys for PDFs in the vault
+    that Zotero does not have. Also there: one key for all of To get,
+    tidying hints, the agent and Zotero's PDFs, writing back.
 
 - ~~**Tag suggestions while typing**~~ *done 2026-10-18*: `#` and a letter
   offer the tags that exist — the projects', then those written in the

@@ -3,6 +3,7 @@ import "Rows.js" as Rows
 import "Blocks.js" as Blocks
 import "Emph.js" as Emph
 import "Links.js" as Links
+import "Cites.js" as Cites
 import "Shortcuts.js" as Sc
 import "Task.js" as Task
 import "Focus.js" as Focus
@@ -260,6 +261,15 @@ Item {
   // (`linkKnown(link)`, the page's; resolveVersion moves when it can tell).
   property color linkColor: accent
   property var linkKnown: null
+  // Citations (`[@key]`, Cites.js): their colour, apart from a link's, and
+  // whether the library has the paper a key names (`citeKnown(key)`).
+  property color citeColor: linkColor
+  property var citeKnown: null
+  // The paper a key names ({ label, year }), null when none: given, a
+  // citation reads as the paper will print it, "(Gero 1996, p. 3)", drawn
+  // over its hidden letters (Pedro's pick, 2026-12-06); without it, as its
+  // key in round brackets.
+  property var citePaper: null
   property bool linkHover: false
 
   // The link under a hit, unless it is drawn as written (being edited).
@@ -267,7 +277,12 @@ Item {
     var item = ed.rowItem(h.i)
     if (!item || item.links.length === 0) return null
     var l = Links.at(item.links, h.col)
-    return l && l.at !== item.revealLink ? l : null
+    if (!l || l.at === item.revealLink) return null
+    if (l.kind !== "cite") return l
+    // A citation knows which of its keys was hit.
+    var c = { col: h.col }
+    for (var k in l) c[k] = l[k]
+    return c
   }
   // The link the cursor is in, for the key that follows it.
   function linkAtCursor() {
@@ -1046,7 +1061,8 @@ Item {
       var ls = Emph.linksIn(r.body)
       for (var k = 0; k < ls.length; k++) {
         if (ls[k].at === reveal) continue
-        hide.push({ a: ls[k].at, b: ls[k].inner[0] }, { a: ls[k].inner[1], b: ls[k].end })
+        if (ls[k].kind === "cite") for (var ck = 0; ck < ls[k].keys.length; ck++) hide.push({ a: ls[k].keys[ck].mark, b: ls[k].keys[ck].at })
+        else hide.push({ a: ls[k].at, b: ls[k].inner[0] }, { a: ls[k].inner[1], b: ls[k].end })
       }
     }
     if (hide.length === 0) return null       // drawn as written
@@ -2603,7 +2619,29 @@ Item {
         }
         function linkStyle() {
           return { color: String(ed.linkColor), missing: String(ed.faint), source: String(ed.dim), reveal: row.revealLink,
-                   known: function (l) { return !ed.linkKnown || ed.linkKnown(l) } }
+                   known: function (l) { return !ed.linkKnown || ed.linkKnown(l) },
+                   cite: String(ed.citeColor), citeKnown: function (k) { return !ed.citeKnown || ed.citeKnown(k) },
+                   citeWidth: ed.citePaper ? function (l) {
+                     var hidden = fm1.advanceWidth(row.body.substring(l.at, l.end)) - 0.48 * (l.end - l.at - 1)
+                     return fm.advanceWidth(Cites.shownText(Cites.shown(row.body, l, ed.citePaper))) - Math.max(0, hidden)
+                   } : null }
+        }
+        // Each citation as it reads, to be drawn over its hidden letters:
+        // { at, html }. Not the one being edited, which shows as written.
+        readonly property var citeViews: {
+          var v = ed.resolveVersion
+          if (!ed.citePaper || row.links.length === 0 || !row.rich) return []
+          var out = []
+          for (var i = 0; i < row.links.length; i++) {
+            var l = row.links[i]
+            if (l.kind !== "cite" || l.at === row.revealLink) continue
+            var html = Cites.shown(row.body, l, ed.citePaper).map(function (x) {
+              var t = x.text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+              return x.faint ? "<span style=\"color:" + String(ed.faint) + "\">" + t + "</span>" : t
+            }).join("")
+            out.push({ at: l.at, html: html })
+          }
+          return out
         }
 
         // A picture: its source shown above it while the cursor is on the
@@ -2671,9 +2709,15 @@ Item {
         // A drawn arrow is its glyph over its first character (Emph.js):
         // read back, it is the characters that were typed.
         readonly property bool arrowed: rich && Emph.arrowsIn(body).length > 0
+        // A citation draws its brackets round (Emph.citeHtml): read back
+        // against what was drawn, letter for letter (Emph.readBack).
+        readonly property bool swapped: row.links.length > 0 && Emph.swaps(body)
+        property string drawn: ""
+        function fieldText() { return field.getText(0, field.length).replace(/[\u2028\u2029]/g, "\n") }
         function plain() {
           if (field.textFormat !== TextEdit.RichText) return field.text
-          var t = field.getText(0, field.length).replace(/[\u2028\u2029]/g, "\n")
+          var t = row.fieldText()
+          if (row.swapped && row.drawn !== "") return Emph.readBack(row.drawn, t, row.body)
           return row.arrowed ? Emph.unarrow(t) : t
         }
 
@@ -2687,6 +2731,7 @@ Item {
           field.textFormat = row.richText ? TextEdit.RichText : TextEdit.PlainText
           field.shown = want
           field.text = want
+          row.drawn = row.richText ? row.fieldText() : ""
           if (field.cursorPosition !== col) field.cursorPosition = Math.max(0, Math.min(col, field.length))
           row.rendering = false
         }
@@ -2695,6 +2740,10 @@ Item {
         Component.onCompleted: row.show()
 
         FontMetrics { id: fm; font: field.font }
+        // The letters drawn to nothing (Emph.HIDDEN: 1px, -0.48px apart)
+        // still advance a little: what a citation's take is given back, so
+        // what follows it starts where its reading ends.
+        FontMetrics { id: fm1; font.family: field.font.family; font.styleName: field.font.styleName; font.pixelSize: 1 }
 
         // The drawn table, clipped to the column: a table too wide for it
         // moves sideways under the clip, every row by the same shift.
@@ -2744,7 +2793,8 @@ Item {
                 activeFocusOnPress: false
                 selectByMouse: false
                 text: Emph.html(row.tcells[index] || "", ed.codeFamily, { color: String(ed.linkColor), missing: String(ed.faint),
-                                  source: String(ed.dim), reveal: -1, known: function (l) { return !ed.linkKnown || ed.linkKnown(l) } })
+                                  source: String(ed.dim), reveal: -1, known: function (l) { return !ed.linkKnown || ed.linkKnown(l) },
+                                  cite: String(ed.citeColor), citeKnown: function (k) { return !ed.citeKnown || ed.citeKnown(k) } })
                 horizontalAlignment: row.tinfo.align[index] === "right" ? TextEdit.AlignRight : row.tinfo.align[index] === "center" ? TextEdit.AlignHCenter : TextEdit.AlignLeft
                 color: ed.foreground
                 font.family: ed.fontFamily
@@ -3069,6 +3119,25 @@ Item {
                 opacity: 1
               }
             }
+          }
+        }
+
+        // Citations as they read (citeViews), over the letters drawn to
+        // nothing; on top of the line, taking no click (the line's own
+        // letters under it take it, and a click follows the citation).
+        Repeater {
+          model: row.citeViews
+          Text {
+            required property var modelData
+            readonly property rect at: { field.width; field.contentHeight; field.text; return field.positionToRectangle(modelData.at) }
+            x: field.x + at.x
+            y: field.y + at.y
+            z: 2
+            visible: field.opacity > 0
+            textFormat: Text.RichText
+            text: modelData.html
+            color: ed.citeColor
+            font: field.font
           }
         }
 

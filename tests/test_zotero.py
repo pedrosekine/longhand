@@ -323,6 +323,58 @@ def main() -> int:
     check("[[lit/Own.pdf#page=1|p. 1]]" in t and 'pdf-path: "lit/Own.pdf"' in t and not s["outside"] and s["zotero"] is None,
           "a PDF in the vault is marked as before")
 
+    # ------------------------------------------------- citation keys
+    ledger = vault / ".longhand" / "citekeys.json"
+    pins = json.loads(ledger.read_text())["keys"] if ledger.is_file() else {}
+    check(pins.get("gero1996exploration") == "ITEMDDDD" and pins.get("eckert2003can") == "ITEMAAAA" and pins.get("gero96on") == "ITEMEEEE",
+          f"every key given is pinned in the vault's ledger, Zotero's own too ({sorted(pins)})")
+    # Another Gero 1996 exploration paper arrives with a key that sorts
+    # first, and the first's title is corrected: the keys already written
+    # stay with their papers.
+    fake.tops.append(item("ITEMA000", "journalArticle", "Exploration in design", [au("Gero")], "1996", ["COLLAAAA"]))
+    fake.tops[3]["data"]["title"] = "Design Space Exploration"
+    fake.version = 9
+    zotero.forget()
+    lib, _ = zotero.library(cfg)
+    ks = {k: lib["items"][k]["citekey"] for k in ("ITEMDDDD", "ITEMA000")}
+    check(ks == {"ITEMDDDD": "gero1996exploration", "ITEMA000": "gero1996explorationa"},
+          f"a key once given never moves: not to a paper added later, nor when a title is corrected ({ks})")
+    check(json.loads(ledger.read_text())["keys"].get("gero1996explorationa") == "ITEMA000", "…the new paper's key pinned too")
+    # Zotero itself given a key for it later: that key wins, the old one
+    # still finds the paper.
+    fake.tops[3]["data"]["citationKey"] = "gero1996space"
+    fake.version = 10
+    zotero.forget()
+    lib, _ = zotero.library(cfg)
+    idx = zotero.cite_index(cfg, lib)
+    check(lib["items"]["ITEMDDDD"]["citekey"] == "gero1996space" and idx["gero1996exploration"]["key"] == "ITEMDDDD"
+          and idx["gero1996space"]["key"] == "ITEMDDDD", "Zotero's own key, given later, wins; the old key still finds the paper")
+    # Another computer pinned a key first: its paper keeps it.
+    other = json.loads(ledger.read_text())
+    other["keys"]["norman1988design"] = "ITEMBBBB"
+    other["keys"]["simon1969book"] = "ITEMFFFF"
+    ledger.write_text(json.dumps(other))
+    zotero.forget()
+    lib, _ = zotero.library(cfg)
+    check(lib["items"]["ITEMFFFF"]["citekey"] == "simon1969book", "a key pinned on another computer is the paper's here too")
+    two = {"Y1": {**dict(items["ITEMDDDD"]), "given": "", "citekey": ""}, "Y2": {**dict(items["ITEMDDDD"]), "given": "", "citekey": ""}}
+    zotero.keys_given(two, {"gero1996exploration": "Y2"})
+    check([two["Y1"]["citekey"], two["Y2"]["citekey"]] == ["gero1996explorationa", "gero1996exploration"],
+          f"…a pinned key is never made for another paper ({two['Y1']['citekey']}, {two['Y2']['citekey']})")
+
+    c = run("cites")
+    rows = {r["key"]: r for r in c["papers"]}
+    check(c["state"] == "on" and "gero1996space" in rows and "gero1996exploration" in rows["gero1996space"]["aliases"],
+          f"`cites`: one row a paper by its key, answering to its old keys ({sorted(rows)})")
+    r = rows["norman1988design"]
+    check(r["label"] == "Norman et al. 1988" and r["state"] == "here" and r["path"].endswith(".pdf") and rows["eckert2003can"]["projects"] == ["adaptable"],
+          f"…how it is cited, its PDF here, the projects it is in ({r})")
+    check(rows["norman1988design"]["projects"] == ["adaptable", "thesis"] and rows["gero1996design"]["projects"] == [],
+          "…a paper in a collection inside another is in both projects; one in no project's collection is in none")
+    check(rows["dorst2011known"]["state"] == "doi" and rows["dorst2011known"]["open"].startswith("https://doi.org/"),
+          "…a paper with no PDF can be cited, and says where it opens")
+    check([r["label"] for r in c["papers"]] == sorted((r["label"] for r in c["papers"]), key=str.casefold), "…in the order of how they are cited")
+
     srv.shutdown()
     print(f"\n{failures} failure(s)" if failures else "\nall ok")
     return 1 if failures else 0
