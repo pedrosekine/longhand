@@ -1968,8 +1968,9 @@ def cite_pass() -> None:
         check(p.wait(lambda: (peeked() or {}).get("kind") == "paper") and p.call("pdfOpen") == "",
               f"Alt+Enter on it peeks first: the paper's card, nothing opened ({peeked()})")
         p.call("pageKey", ENTER, ALT)
-        check(p.wait(lambda: p.call("pdfOpen") == paper.as_posix()),
-              f"…Alt+Enter again opens its PDF ({p.call('pdfOpen')})")
+        check(p.wait(lambda: (json.loads(p.call("beside") or "null") or {}).get("rel") == paper.as_posix()),
+              f"…Alt+Enter again opens its PDF, as a tab ({p.call('beside')})")
+        p.call("closeBeside")
 
         # One `@` for everything (2026-12-06, Pedro: "@, [@ and [[ … isn't
         # that a really bad experience?"): `@` lists projects, then papers,
@@ -2022,6 +2023,28 @@ def cite_pass() -> None:
               and nxt["y"] >= b["y"] + b["line"] - 1,
               f"a line that is only a citation is a line high, the cursor after it too, the next line below it ({b}, {nxt})")
         shot("6-cite-alone")
+        # One piece (2026-12-06, Pedro: the arrows go to its other side,
+        # Backspace deletes the whole reference, never the inside shown).
+        LEFT, RIGHT, BKSP, DEL = 0x01000012, 0x01000014, 0x01000003, 0x01000007
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Method #adaptable\n\nAs [@gero1996design] argues\n")
+        p.open_fresh()
+        time.sleep(1.0)
+        t0 = p.call("text")
+        a0, b0 = t0.index("[@gero1996design]"), t0.index("[@gero1996design]") + len("[@gero1996design]")
+        p.call("cursor", b0)
+        p.call("noteKey", LEFT, 0)
+        check(p.call("cursorAt") == str(a0), f"← after a citation: before it, over it whole ({p.call('cursorAt')} vs {a0})")
+        p.call("noteKey", RIGHT, 0)
+        check(p.call("cursorAt") == str(b0), f"→ before it: after it ({p.call('cursorAt')} vs {b0})")
+        i = next(k for k, l in enumerate(p.lines()) if l.startswith("As "))
+        check(json.loads(p.call("citeViews", i)) == ["(Gero 1996)"], f"…never opened to its key as the cursor passes ({p.call('citeViews', i)})")
+        p.call("noteKey", BKSP, 0)
+        check(p.wait(lambda: p.lines()[i] == "As  argues"), f"Backspace after it deletes it whole ({p.lines()[i]!r})")
+        p.call("noteKey", 0x5a, 0x04000000)            # Ctrl+Z
+        check(p.wait(lambda: p.lines()[i] == "As [@gero1996design] argues"), f"…Ctrl+Z brings it back ({p.lines()[i]!r})")
+        p.call("cursor", a0)
+        p.call("noteKey", DEL, 0)
+        check(p.wait(lambda: p.lines()[i] == "As  argues"), f"Delete before it deletes it whole ({p.lines()[i]!r})")
     finally:
         p.close()
 
@@ -2109,11 +2132,27 @@ def peek_pass() -> None:
         p.call("besideKey", ESC, 0)
         check(p.wait(lambda: beside() is None and panes()["here"] == "center"), f"…Esc on the last closes it, the keys back in the note ({panes()})")
         # Alt+Enter twice: here. Then the header says the way back.
+        # A paper opens one way, as a tab (2026-12-06, Pedro: "open here
+        # seems unnecessary"): Alt+Enter twice, Enter in its card, Ctrl and a click.
         p.call("cursor", cite_at)
         p.call("pageKey", ENTER, ALT)
         p.wait(lambda: peeked() is not None)
         p.call("pageKey", ENTER, ALT)
-        check(p.wait(lambda: p.call("pdfOpen") == paper.as_posix()), f"Alt+Enter twice opens it here ({p.call('pdfOpen')})")
+        check(p.wait(lambda: (beside() or {}).get("kind") == "pdf") and p.call("pdfOpen") == "",
+              f"Alt+Enter twice on a citation opens its paper as a tab, the note kept ({beside()}, {p.call('pdfOpen')!r})")
+        p.call("closeBeside")
+        p.wait(lambda: beside() is None)
+        p.call("clickLink", cite_at, True)
+        check(p.wait(lambda: (beside() or {}).get("kind") == "pdf") and peeked() is None and p.call("pdfOpen") == "",
+              f"Ctrl and a click: its tab straight away ({beside()})")
+        p.call("closeBeside")
+        p.wait(lambda: beside() is None)
+        # A note's link still opens here, and the header says the way back.
+        p.call("cursor", link_at)
+        p.call("pageKey", ENTER, ALT)
+        p.wait(lambda: peeked() is not None)
+        p.call("pageKey", ENTER, ALT)
+        check(p.wait(lambda: "Method chapter notes" in p.call("noteRel")), f"Alt+Enter twice on a note's link opens it here ({p.call('noteRel')!r})")
         chip = json.loads(p.call("backChip"))
         check(chip["shown"] and chip["label"] != "", f"…and the header says the way back ({chip})")
         check("goes back to" in p.call("hint"), f"…and the first jumps say its key ({p.call('hint')!r})")
@@ -2121,12 +2160,9 @@ def peek_pass() -> None:
         p.wait(lambda: p.call("hint") == "", 10)
         shot("7-back-chip")
         p.call("pageKey", BRACKET, CTRL)
-        check(p.wait(lambda: p.call("pdfOpen") == ""), "Ctrl+[ goes back to the note")
-        # Ctrl and a click: straight away.
-        p.call("clickLink", cite_at, True)
-        check(p.wait(lambda: p.call("pdfOpen") == paper.as_posix()) and peeked() is None, "Ctrl and a click opens it straight away")
-        p.call("pageKey", BRACKET, CTRL)
-        p.wait(lambda: p.call("pdfOpen") == "")
+        check(p.wait(lambda: "Method chapter notes" not in p.call("noteRel")), "Ctrl+[ goes back to the note")
+        time.sleep(1.0)
+        p.call("focusCenter")
         # A thesis's own bibliography (2026-12-06, Pedro: "I am mentioning
         # notes, not the paper, but I cannot find the paper"): its papers
         # are offered by `@` as papers, ahead of their reading notes and of

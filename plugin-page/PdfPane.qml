@@ -1509,8 +1509,6 @@ Item {
     // Back from a definition gone to, before the page's own back.
     if (pane.jumpBack && Sc.hit(event, "linkBack")) { pane.jumpReturn(); return true }
     if (page.anywhereKey(event)) return true
-    // Beside the note (2026-12-06, 2A): into the note's place, or closed.
-    if (pane.beside && Sc.hit(event, "besideHere")) { page.besideHere(); return true }
     if (page.chatSelectionKey(event, !!(pane.view && pane.view.selectedText !== ""))) return true
     // Ctrl+C: the words selected, as one line, a word a line broke joined
     // again (2026-11-27: nothing was copied; the chat's key let it by).

@@ -94,7 +94,7 @@ BorderSurface {
     anchors.right: parent.right
     anchors.leftMargin: page.sp(16)
     anchors.rightMargin: page.sp(16)
-    height: Math.max(nameText.implicitHeight, hereBtn.height) + page.sp(10)
+    height: Math.max(nameText.implicitHeight, closeBtn.height) + page.sp(10)
 
     Text {
       id: nameText
@@ -125,15 +125,10 @@ BorderSurface {
         key: bs.page.keyName("paneLeft")
         onClicked: bs.page.focusCenter()
       }
+      // No "open here" (2026-12-06, Pedro: it "seems unnecessary"): with
+      // tabs, a paper alone is its tab with the chat closed.
       PageButton {
-        id: hereBtn
-        page: bs.page
-        small: true
-        text: "open here"
-        key: bs.page.keyName("besideHere")
-        onClicked: bs.page.besideHere()
-      }
-      PageButton {
+        id: closeBtn
         page: bs.page
         small: true
         text: "close"
@@ -208,7 +203,6 @@ BorderSurface {
     var step = page.sp(60), screen = Math.max(step, noteFlick.height - page.sp(60))
       var most = Math.max(0, noteFlick.contentHeight - noteFlick.height)
     if (Sc.hit(event, "besideClose")) bs.page.closeBeside()
-    else if (Sc.hit(event, "besideHere")) bs.page.besideHere()
     else if (Sc.hit(event, "besideDown")) noteFlick.contentY = Math.min(most, noteFlick.contentY + step)
     else if (Sc.hit(event, "besideUp")) noteFlick.contentY = Math.max(0, noteFlick.contentY - step)
     else if (Sc.hit(event, "besidePageDown")) noteFlick.contentY = Math.min(most, noteFlick.contentY + screen)

@@ -282,6 +282,14 @@ ShellRoot {
     function dayTasks(): string { return JSON.stringify({ open: page.dayTasksOpen, done: page.dayTasksDone, titles: page.dayTasks.map(function (t) { return t.title }), at: page.dayTaskAt }) }
     // Typing straight into a drawn line's field, as keys do: what it holds
     // is read back through `plain()`. Only for text with no html in it.
+    // A key as the note's line takes it (NoteEditor.key), before the field.
+    function noteKey(key: int, mods: int): bool {
+      var e = page.editorItem
+      var it = e.rowItem(e.focusedRow) || e.rowItem(page.lineIndexAt(e.cursorPosition))
+      var ev = { key: key, text: "", modifiers: mods, accepted: false }
+      e.key(ev, it)
+      return ev.accepted
+    }
     function typeField(s: string): void {
       var e = page.editorItem
       var it = e.rowItem(e.focusedRow) || e.rowItem(page.lineIndexAt(e.cursorPosition))
@@ -1266,6 +1274,7 @@ ShellRoot {
                               right: dp && dp.visible ? dp.x : null, rightEnd: dp && dp.visible ? dp.x + dp.width : null })
     }
     function focusPane(p: string): void { page.focusPane(p) }
+    function noteRel(): string { return page.noteRel }
     function closePanes(): void { if (page.sidebarOpen) page.toggleSidebar(); page.closeRight(); if (page.dashOpen) page.toggleDash() }
     // As the dashboard's own handler does: the global keys first.
     function dashKey(key: int, mods: int): bool { var e = { key: key, text: "", modifiers: mods }; return page.anywhereKey(e) || page.dashKey(e) }

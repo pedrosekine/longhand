@@ -6498,6 +6498,8 @@ Item {
     editor.replace(at, m.end, pick.paper.key + locator + close)
     var to = at + pick.paper.key.length + locator.length + (page || m.closed ? 0 : close.length)
     if (page && /^\s*,/.test(after)) to = at + pick.paper.key.length
+    // Its page to be written: the cursor may stand in it until it leaves.
+    if (page) editor.openCite = editor.text.lastIndexOf("[", at)
     editor.setCursor(to, true)
     root.used("cite", page ? "page" : "key")
     root.mentionUsed("@" + pick.paper.key)
@@ -6593,7 +6595,15 @@ Item {
   function peekOrFollow(l, how) {
     how = how || {}
     var line = root.lineIndexAt(editor.cursorPosition)
-    if (how.ctrl) { root.peek = null; root.followLink(l); return }
+    if (how.ctrl) {
+      root.peek = null
+      // A paper straight to its tab; anything else followed as ever.
+      var ct = l.kind === "cite" ? root.linkTarget(l) : null
+      if (ct && ct.wait) return
+      if (ct && ct.kind === "paper" && ct.rel !== "") { ct.link = l; root.openBeside(ct); return }
+      root.followLink(l)
+      return
+    }
     // The card already open on it: again opens it here.
     if (root.peek && root.peek.line === line && root.sameLink(root.peek.link, l)) { root.peekGo(false); return }
     var t = root.linkTarget(l)
@@ -6623,6 +6633,9 @@ Item {
     var t = root.peek
     if (!t) return
     root.peek = null
+    // A paper with its PDF here opens as a tab, always (2026-12-06, Pedro:
+    // "open here seems unnecessary").
+    if (t.kind === "paper" && t.rel !== "") beside = true
     root.used("peek", beside ? "beside" : "here")
     if (beside) root.openBeside(t)
     else {
@@ -7059,24 +7072,6 @@ Item {
     if (had && next) Qt.callLater(function () { if (root.besideSheetRef) root.besideSheetRef.takeKeys() })
     else if (had) Qt.callLater(root.focusCenter)
   }
-  // What is beside, into the note's place (Back returns to the note).
-  function besideHere() {
-    var b = root.beside
-    if (!b) return
-    root.dropBeside()
-    root.remember()
-    if (b.kind === "pdf") {
-      root.openPdf(b.rel)
-      if (b.page > 0) pdfPane.pageAfter = { page: b.page - 1, y: 0 }
-      return
-    }
-    root.pendingLink = { heading: b.heading.charAt(0) === "^" ? "" : b.heading, block: b.heading.charAt(0) === "^" ? b.heading.substring(1) : "" }
-    var daily = String(svc.config.daily.dir).replace(/^\/+|\/+$/g, "")
-    var stem = b.rel.replace(/^.*\//, "").replace(/\.md$/i, "")
-    if (b.rel === daily + "/" + stem + ".md" && Days.parse(stem, svc.dailyFormat())) root.openNote(stem)
-    else root.openFile(b.rel, svc.agentRoot !== "" && b.rel.indexOf(svc.agentRoot + "/") === 0)
-    root.showNote()
-  }
   FileView {
     id: besideFile
     path: root.beside && root.beside.kind === "note" && svc.configured ? svc.config.vault + "/" + root.beside.rel : ""
@@ -7129,6 +7124,7 @@ Item {
       editor.snapshot(true)
       var put = pr.paper ? "[@" + pr.paper.key + (page ? ", p. " : "") + "]" : root.noteLink(pr.rel)
       editor.replace(m.start, to, put)
+      if (pr.paper && page) editor.openCite = m.start
       editor.setCursor(m.start + put.length - (pr.paper && page ? 1 : 0), true)
       root.used("mention", pr.paper ? (page ? "cite-page" : "cite") : "note")
       root.mentionUsed(pr.paper ? "@" + pr.paper.key : pr.rel)

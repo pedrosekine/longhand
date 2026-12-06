@@ -243,8 +243,10 @@ Rectangle {
       spacing: page.sp(14)
       Repeater {
         model: {
-          var out = [{ act: "peekHere", words: "open here" }]
-          if (!card.t || card.t.kind !== "paper" || card.t.rel !== "") out.push({ act: "peekBeside", words: "open beside" })
+          // A paper opens one way, as a tab; a note here or beside.
+          var paperHere = !!card.t && card.t.kind === "paper" && card.t.rel !== ""
+          var out = [{ act: "peekHere", words: paperHere ? "open as a tab" : "open here" }]
+          if (!paperHere && (!card.t || card.t.kind !== "paper")) out.push({ act: "peekBeside", words: "open beside" })
           if (inner.implicitHeight > room.height + 2) out.push({ act: "scroll", words: "scroll" })
           out.push({ act: "peekClose", words: "close" })
           return out

@@ -285,12 +285,11 @@ var actions = [
   { id: "citeClose", group: "cite", places: ["cite"], does: "Close the list", keys: ["Esc"] },
   // The peek and the sheet beside (2026-12-06, 1A + 2A): Enter opens here,
   // Shift+Enter beside, as Ctrl+O's Enter and Shift+Enter open two ways.
-  { id: "peekHere", group: "peek", places: ["peek"], does: "Open it here, in the note's place (Back returns)", keys: ["Enter", "Alt+Enter"] },
+  { id: "peekHere", group: "peek", places: ["peek"], does: "Open it: a paper as a tab beside the note, a note here in the note's place (Back returns)", keys: ["Enter", "Alt+Enter"] },
   { id: "peekBeside", group: "peek", places: ["peek"], does: "Open it beside the note", keys: ["Shift+Enter", "Alt+Shift+Enter"] },
   { id: "peekUp", group: "peek", places: ["peek"], does: "Scroll the card up", keys: ["Up"] },
   { id: "peekDown", group: "peek", places: ["peek"], does: "Scroll the card down", keys: ["Down"] },
   { id: "peekClose", group: "peek", places: ["peek"], does: "Close the card, the cursor where it was (typing closes it too)", keys: ["Esc"] },
-  { id: "besideHere", group: "peek", places: ["beside"], does: "Open what is beside in the note's place", keys: ["Alt+Enter"] },
   { id: "besideClose", group: "peek", places: ["beside"], does: "Close the sheet beside, the keys back in the note", keys: ["Esc"] },
   { id: "besideUp", group: "peek", places: ["beside"], does: "Scroll up (a note beside)", keys: ["Up"] },
   { id: "besideDown", group: "peek", places: ["beside"], does: "Scroll down (a note beside)", keys: ["Down"] },

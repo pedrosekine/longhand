@@ -289,7 +289,15 @@ Item {
     var i = ed.focusedRow >= 0 ? ed.focusedRow : Rows.rowAt(ed.rows, ed.cursorPosition)
     var item = ed.rowItem(i), r = ed.rows[i]
     if (!item || !r || item.links.length === 0) return null
-    return Links.at(item.links, ed.cursorPosition - r.start - r.prefixLen)
+    var col = ed.cursorPosition - r.start - r.prefixLen
+    var l = Links.at(item.links, col)
+    if (l) return l
+    // A citation is one piece: the cursor never in it, so one just after
+    // it (else just before) is the one at the cursor.
+    var cites = item.links.filter(function (x) { return x.kind === "cite" })
+    for (var k = 0; k < cites.length; k++) if (cites[k].end === col) return cites[k]
+    for (k = 0; k < cites.length; k++) if (cites[k].at === col) return cites[k]
+    return null
   }
   property real roomHeight: 0
   property real roomTop: 0
@@ -1083,10 +1091,28 @@ Item {
     if (!r || r.kind === "code" || r.kind === "front" || r.kind === "image") return []
     return Emph.arrowsIn(r.body)
   }
+  // What the keys step over and delete whole: arrows, and citations (Emph.atomsIn).
+  function atomsIn(i) {
+    var r = ed.rows[i]
+    if (!r || r.kind === "code" || r.kind === "front" || r.kind === "image") return []
+    return Emph.arrowsIn(r.body).concat(Emph.atomsIn(r.body))
+  }
 
+  // A citation being written (its page, after Tab in the `[@` list): where
+  // it starts in the text, -1 none. The cursor may stand in that one until
+  // it leaves it.
+  property int openCite: -1
+  function openCiteIn(i) {
+    var r = ed.rows[i]
+    if (ed.openCite < 0 || !r) return null
+    var base = r.start + r.prefixLen
+    return Emph.atomsIn(r.body).filter(function (c) { return c.at === ed.openCite - base })[0] || null
+  }
   function restCol(i, col, dir) {
     var r = ed.rows[i]
     if (!r) return col
+    var oc = ed.openCiteIn(i)
+    if (oc && col > oc.at && col < oc.end) return col
     // The place Ctrl+B stepped to, out of an emphasis or into it, holds
     // until the cursor moves on (Emph.forbidden).
     if (ed.escapeAt >= 0 && r.start + r.prefixLen + col === ed.escapeAt) return col
@@ -1818,6 +1844,10 @@ Item {
   function fieldCursor(i, col) {
     var r = ed.rows[i]
     if (!r) return
+    if (ed.openCite >= 0) {
+      var oc = ed.openCiteIn(i)
+      if (!oc || col < oc.at || col > oc.end) ed.openCite = -1
+    }
     ed.cursorPosition = r.start + r.prefixLen + col
     ed.updateCursorRect()
   }
@@ -2149,7 +2179,8 @@ Item {
   function emphKey(event, item) {
     var i = item.index
     var runs = ed.hiddenIn(i)
-    var arrows = ed.arrowsIn(i)
+    var oc = ed.openCiteIn(i)
+    var arrows = ed.atomsIn(i).filter(function (w) { return !oc || w.at !== oc.at })
     var ctrl = event.modifiers & Qt.ControlModifier
     var shift = event.modifiers & Qt.ShiftModifier
     var alt = event.modifiers & Qt.AltModifier

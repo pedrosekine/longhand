@@ -363,9 +363,18 @@ function hidden(s) {
 // after it.
 function stops(s) {
   var raw = /[*_`~]/.test(s) ? runsIn(parseWithLinks(s), []) : []
-  var arrows = arrowsIn(s)
+  var arrows = arrowsIn(s).concat(atomsIn(s))
   for (var i = 0; i < arrows.length; i++) raw.push({ a: arrows[i].at, b: arrows[i].end, arrow: true })
   return merged(raw)
+}
+
+// A citation is one piece, as an arrow is one character (2026-12-06, Pedro:
+// "if we move the cursor with the arrow … it's just gonna go to the other
+// side … if I backspace it, I'm gonna delete the whole reference"): the
+// cursor stands before it or after it, never in its letters.
+function atomsIn(s) {
+  if (s.indexOf("[") < 0 || s.indexOf("@") < 0) return []
+  return linksIn(s).filter(function (l) { return l.kind === "cite" }).map(function (l) { return { at: l.at, end: l.end } })
 }
 
 // Runs that touch and face the same way are one; an arrow is always its own
