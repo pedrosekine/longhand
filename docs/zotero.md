@@ -148,6 +148,20 @@ agent. A paper Zotero has on another computer needs none of this: Enter
 opens it in Zotero, which downloads it, and the project is read again for
 two minutes so it moves to the Shelf.
 
+**Finding it by hand** (2026-12-06, Pedro: "facilitate people to get the
+article themselves if 'get the PDF' does not work"). A site that turns a
+program away says so ("europepmc.org turned Longhand away (it answered
+403)"), never a guessed sign-in. The browser then opens the article's own
+page (its DOI) rather than an address that just failed, and the card adds
+the ways to find it: Search Google Scholar (Alt+G), Copy title (Alt+T),
+Copy DOI (Alt+D), the article's page (Alt+B). A click on the title copies
+it, a click on the DOI or the saved address opens it. Whatever way the
+PDF is downloaded, Downloads is watched and it goes into Zotero. A paper
+in PubMed Central is also tried at Europe PMC's own PDF renderer and PMC's
+(Zotero had saved Europe PMC's `?pdf=render`, which failed in the browser
+too); PMC's own page puts a browser check before the file, which Longhand
+does not get around.
+
 ## Next
 
 1. One key for the whole of To get ("11 here, 3 need your browser"), and

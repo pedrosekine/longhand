@@ -78,8 +78,13 @@ def _get(url: str) -> tuple[bytes, str, str]:
             body = r.read(MAX + 1)
             return body, str(r.headers.get("Content-Type") or ""), r.geturl()
     except urllib.error.HTTPError as e:
-        if e.code in (401, 402, 403, 407, 451):
+        if e.code in (401, 407):
             raise Failed(f"the site wants a sign-in (it answered {e.code})", "browser", url) from None
+        # 403 is a site turning a program away as often as one wanting a
+        # sign-in (2026-12-06: Europe PMC), so neither is guessed.
+        if e.code in (402, 403, 451):
+            raise Failed(f"{urllib.parse.urlparse(url).hostname or 'the site'} turned Longhand away (it answered {e.code})",
+                         "browser", url) from None
         raise Failed(f"the site answered {e.code}", "browser" if e.code < 500 else "failed", url) from None
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise Failed(f"the site could not be reached ({getattr(e, 'reason', e)})", "failed", url) from None
@@ -291,6 +296,13 @@ def addresses(lib: dict, item: dict) -> list[str]:
     from, the item's own address, its DOI."""
     lost, saved = lost_of(lib, item)
     out = [saved, str(item.get("url") or "")]
+    # A paper in PubMed Central: its PDF from Europe PMC's own renderer, and
+    # PMC's (2026-12-06: Europe PMC's "?pdf=render" address, as Zotero saved
+    # it, answered 403 and then "Failed to retrieve PDF" in the browser).
+    pmc = next((m.group(1) for u in out for m in [re.search(r"\bpmc(\d{5,9})\b", u, re.I)] if m), "")
+    if pmc:
+        out += [f"https://europepmc.org/backend/ptpmcrender.fcgi?accid=PMC{pmc}&blobtype=pdf",
+                f"https://pmc.ncbi.nlm.nih.gov/articles/PMC{pmc}/pdf/"]
     if item.get("doi"):
         out.append("https://doi.org/" + str(item["doi"]))
     seen, ok = set(), []

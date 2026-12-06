@@ -64,8 +64,9 @@ A clearer way to update
 
 ### Keys
 - `Alt+O` on a Zotero paper in a project shows it in Zotero; `Alt+C`
-  copies its citation, `[@key]`; `Alt+B` opens its address in your
-  browser and takes the PDF from Downloads.
+  copies its citation, `[@key]`; `Alt+B` opens the article's page in your
+  browser and takes the PDF from Downloads; `Alt+G` searches Google
+  Scholar for it; `Alt+T` and `Alt+D` copy its title and DOI.
 
 ## v0.7.0 — 2026-12-05
 

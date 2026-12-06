@@ -9634,16 +9634,46 @@ Item {
     Qt.openUrlExternally(p.zotero.select || ("zotero://select/library/items/" + p.zotero.item))
     root.showHint("shown in Zotero")
   }
-  // Its citation, as a note cites it ([@key]; docs/zotero.md).
-  function copyCite(p) {
-    if (!p || !p.zotero || !p.zotero.citekey) return
-    var t = "[@" + p.zotero.citekey + "]"
+  function copyPlain(t, said) {
     citeClip.text = t
     citeClip.selectAll()
     citeClip.copy()
     citeClip.text = ""
+    root.showHint("copied " + said)
+  }
+  // Its citation, as a note cites it ([@key]; docs/zotero.md).
+  function copyCite(p) {
+    if (!p || !p.zotero || !p.zotero.citekey) return
     root.used("project-paper", "zotero-cite")
-    root.showHint("copied " + t)
+    root.copyPlain("[@" + p.zotero.citekey + "]", "[@" + p.zotero.citekey + "]")
+  }
+  // Finding it by hand, when Longhand could not get it (2026-12-06, Pedro:
+  // "the title of the article can be copied, the DOI as well, I can click
+  // on the DOI and go to the article"): its title, its DOI, the article's
+  // page, and a search for it, each a key.
+  function zoteroTitleOf(p) { return p ? String((p.cite && p.cite.title) || p.title || "") : "" }
+  function copyZoteroTitle(p) {
+    var t = root.zoteroTitleOf(p)
+    if (t === "") return
+    root.used("project-paper", "zotero-copy-title")
+    root.copyPlain(t, "its title")
+  }
+  function copyZoteroDoi(p) {
+    if (!p || !p.zotero || !p.zotero.doi) { root.showHint("Zotero has no DOI for it"); return }
+    root.used("project-paper", "zotero-copy-doi")
+    root.copyPlain(p.zotero.doi, "its DOI, " + p.zotero.doi)
+  }
+  function zoteroScholar(p) {
+    var t = root.zoteroTitleOf(p)
+    if (t === "") return
+    root.used("project-paper", "zotero-scholar")
+    Qt.openUrlExternally("https://scholar.google.com/scholar?q=" + encodeURIComponent("\"" + t + "\""))
+    root.zoteroWatch(p, "searched for in your browser: download it there, and Longhand takes it from Downloads")
+  }
+  function zoteroWatch(p, say) {
+    if (!p || !p.zotero || p.zotero.state === "elsewhere") return
+    root.setZoteroGet(p.zotero.item, { state: "waiting", since: Date.now() / 1000 - 5, say: say })
+    root.zoteroWaitAll()
   }
 
   // A paper's missing PDF, got and put into Zotero (2026-12-06, Pedro:
@@ -9706,11 +9736,15 @@ Item {
     if (r.state === "browser" || r.state === "no") {
       // Only the person can get it: their browser at its address, and
       // Downloads looked in until it comes.
+      // The article's own page (its DOI) before an address that failed: a
+      // person finds the PDF from there (2026-12-06: a saved Europe PMC
+      // address opened as an error in the browser).
       var p = root.zoteroPaperOf(item)
-      var url = r.url || (p ? p.zotero.open : "")
+      var url = p && p.zotero.doi ? "https://doi.org/" + p.zotero.doi : r.url || (p ? p.zotero.open : "")
       if (url !== "" && url.indexOf("zotero:") !== 0) Qt.openUrlExternally(url)
       root.setZoteroGet(item, { state: "waiting", url: url, since: Date.now() / 1000 - 5,
-                                say: (r.state === "no" ? "the PDF there is another paper's" : r.say) + ". Opened in your browser: download it there, and Longhand takes it from Downloads" })
+                                say: (r.state === "no" ? "the PDF there is another paper's" : r.say) + ". "
+                                     + (url.indexOf("https://doi.org/") === 0 ? "The article's page" : "Its address") + " opened in your browser: download it there, and Longhand takes it from Downloads" })
       root.zoteroWaitAll()
       return
     }
@@ -9746,14 +9780,10 @@ Item {
   }
   function zoteroBrowser(p) {
     if (!p || !p.zotero) return
-    var z = p.zotero, url = z.state === "elsewhere" || z.state === "none" ? "" : z.open
-    if (url === "" && z.doi) url = "https://doi.org/" + z.doi
+    var z = p.zotero, url = z.doi ? "https://doi.org/" + z.doi : z.state === "elsewhere" || z.state === "none" ? "" : z.open
     if (url === "") { root.showInZotero(p); return }
     Qt.openUrlExternally(url)
-    if (z.state !== "elsewhere")
-      root.setZoteroGet(z.item, { state: "waiting", url: url, since: Date.now() / 1000 - 5,
-                                  say: "opened in your browser: download it there, and Longhand takes it from Downloads" })
-    root.zoteroWaitAll()
+    root.zoteroWatch(p, "opened in your browser: download it there, and Longhand takes it from Downloads")
   }
   Timer {
     interval: 3000

@@ -241,7 +241,7 @@ def main() -> int:
 
     # ------------------------------------------------ a sign-in: the browser, then Downloads
     got = run("zotero-get", "--item", "ITEMWALL")
-    check(got["state"] == "browser" and got["url"].endswith("/web/wall") and "sign-in" in got["say"],
+    check(got["state"] == "browser" and got["url"].endswith("/web/wall") and "turned Longhand away (it answered 403)" in got["say"],
           f"a sign-in: the person's browser, at the address ({got})")
     got = run("zotero-get", "--item", "ITEMWRNG")
     check(got["state"] == "no" and not any("ITEMWRNG" in w for w in world.written), f"another paper's PDF: never filed ({got['state']})")

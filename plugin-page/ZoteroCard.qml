@@ -62,8 +62,11 @@ Rectangle {
   }
   readonly property var facts: [
     { label: "PDF", value: card.pdfSaid },
-    { label: card.zo.state === "lost" ? "Saved from" : "Address", value: card.zo.state === "none" || card.zo.state === "doi" ? "" : card.address },
-    { label: "DOI", value: card.zo.doi ? String(card.zo.doi) : "none" },
+    { label: card.zo.state === "lost" ? "Saved from" : "Address", value: card.zo.state === "none" || card.zo.state === "doi" ? "" : card.address,
+      url: card.zo.state === "none" || card.zo.state === "doi" ? "" : card.address, tip: "Open it in the browser" },
+    // The DOI a link to the article's page; copied with its key (Alt+D).
+    { label: "DOI", value: card.zo.doi ? String(card.zo.doi) : "none", url: card.zo.doi ? "https://doi.org/" + card.zo.doi : "",
+      tip: "Open the article's page" },
     { label: "Your reading", value: card.zo.group === "get" ? "not begun · it can be marked once its PDF is here" : "not begun · a reference: cite it with its key" }
   ].filter(function (f) { return f.value !== "" })
   // Getting its PDF (Page.zoteroGets): what is happening now, said under
@@ -102,14 +105,22 @@ Rectangle {
     var at = plan.indexOf(now)
     return plan.map(function (st, k) { return { step: st, words: k < at ? did[st] : words[st], mark: k < at ? "✓" : k === at ? "✱" : "○", now: k === at } })
   }
+  // Longhand could not get it, or the person is getting it themself: the
+  // ways to find it by hand are buttons too.
+  readonly property bool byHand: ["waiting", "failed", "no", "refused"].indexOf(card.gotState) >= 0
   // The buttons; the first is Enter's (Page.openInProject).
   readonly property var acts: [
     { act: "listOpen", words: card.enterSaid, primary: true, run: function () { page.openInProject() } },
     { act: "", words: "Look at it first", shown: card.gotState === "unsure",
       run: function () { page.openOutside(card.got.file) } },
-    { act: "listBrowser", words: "Open in the browser", shown: card.zo.state !== "elsewhere" && card.zo.state !== "none" && card.gotState !== "waiting",
+    { act: "listBrowser", words: card.zo.doi ? "Open the article's page" : "Open in the browser",
+      shown: card.zo.state !== "elsewhere" && (card.zo.state !== "none" || !!card.zo.doi),
       run: function () { page.zoteroBrowser(card.paper) } },
     { act: "", words: "Stop waiting", quiet: true, shown: card.gotState === "waiting", run: function () { page.stopZoteroWait(card.paper) } },
+    // Finding it by hand once Longhand could not (2026-12-06, Pedro).
+    { act: "listScholar", words: "Search Google Scholar", shown: card.byHand, run: function () { page.zoteroScholar(card.paper) } },
+    { act: "listCopyTitle", words: "Copy title", shown: card.byHand, run: function () { page.copyZoteroTitle(card.paper) } },
+    { act: "listCopyDoi", words: "Copy DOI", shown: card.byHand && !!card.zo.doi, run: function () { page.copyZoteroDoi(card.paper) } },
     { act: "listZotero", words: "Show in Zotero", shown: card.zo.state !== "none" || card.gotState === "", run: function () { page.showInZotero(card.paper) } },
     { act: "listCite", words: "Copy [@key]", shown: !!card.zo.citekey, run: function () { page.copyCite(card.paper) } }
   ].filter(function (a) { return a.shown !== false && !card.busy })
@@ -137,7 +148,15 @@ Rectangle {
       maximumLineCount: 3
       elide: Text.ElideRight
       text: card.title
-      color: page.foreground
+      color: titleArea.containsMouse ? page.accent : page.foreground
+      // A click copies it (Alt+T), to search for it anywhere.
+      MouseArea {
+        id: titleArea
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: page.copyZoteroTitle(card.paper)
+      }
       font.family: page.fontFamily
       font.styleName: page.fontStyle
       font.pixelSize: page.fs(Style.font.title)
@@ -176,10 +195,21 @@ Rectangle {
           maximumLineCount: 4
           elide: Text.ElideRight
           text: modelData.value
-          color: page.foreground
+          color: modelData.url && factArea.containsMouse ? page.accent : page.foreground
+          font.underline: !!modelData.url && factArea.containsMouse
           font.family: page.fontFamily
           font.styleName: page.fontStyle
           font.pixelSize: page.fs(Style.font.bodySmall)
+          // An address or a DOI opens with a click, and Downloads is
+          // watched for what comes of it.
+          MouseArea {
+            id: factArea
+            anchors.fill: parent
+            enabled: !!modelData.url
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: { Qt.openUrlExternally(modelData.url); page.zoteroWatch(card.paper, "opened in your browser: download it there, and Longhand takes it from Downloads") }
+          }
         }
       }
     }
@@ -238,7 +268,7 @@ Rectangle {
           required property var modelData
           page: card.page
           text: modelData.words
-          key: { card.page.keysVersion; return card.page.keyName(modelData.act) }
+          key: { card.page.keysVersion; return modelData.act ? card.page.keyName(modelData.act) : "" }
           primary: !!modelData.primary
           quiet: !!modelData.quiet
           onClicked: modelData.run()
