@@ -611,6 +611,8 @@ ShellRoot {
         rows: page.exportRows.map(function (r) { return { text: r.text.split("\n")[0], show: r.show, in: page.exportPicked(r), why: r.why, lost: r.lost || [] } }) })
     }
     function exportAuthor(s: string): void { page.setExportAuthor(s) }
+    // Settings → Notes → Zotero: what its row says (2026-12-06).
+    function zoteroSaid(): string { return page.sayZotero() }
     function exportPath(): string { return page.pathHere() }
     function exportKey(key: int, mods: int): bool { return page.exportKey({ key: key, text: "", modifiers: mods }) }
     function exportTitle(s: string): void { page.exportTitle = s }

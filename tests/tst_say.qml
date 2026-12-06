@@ -184,6 +184,10 @@ TestCase {
     compare(Say.sectionCounts({ open: 1, done: 2 }), "1 open · 2 done")
     compare(Say.sectionCounts({ open: 0, done: 0 }), "")
     compare(Say.projectSummary([]), "")
+    // A Zotero collection's papers with no PDF here (2026-12-06).
+    compare(Say.projectSummary([], [{ pdf: "a.pdf" }, { pdf: "", zotero: { group: "get" } },
+                                    { pdf: "", zotero: { group: "refs" } }, { pdf: "", zotero: { group: "refs" } }]),
+            "4 papers · 1 to read · 1 to get · 2 references")
     compare(Say.projectSummary([{ date: "a", open: 1 }]), "1 section · 1 open")
     compare(Say.projectSummary([{ date: "a", open: 1 }, { date: "a", open: 0 }, { date: "b", open: 2 }]),
             "3 sections on 2 days · 3 open")

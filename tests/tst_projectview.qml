@@ -90,6 +90,38 @@ TestCase {
             ["Earlier · 3 days · Bernd Meeting", "Shelf · 2 not begun", "Files · 2"])
   }
 
+  // A Zotero collection's papers with no PDF here (2026-12-06): folded
+  // after the shelf, the not-downloaded first, each saying what it has.
+  function test_zotero_papers_with_no_pdf_here_fold_apart() {
+    // 2026-12-06 (Pedro's pick A + C): by what can be done next. To get: a
+    // PDF Zotero has elsewhere or lost; References: no file at all.
+    function zp(item, authors, year, state, group, copies) {
+      return { pdf: "", title: "T " + item, kind: "paper", days: {}, questions: [],
+               cite: { authors: authors, year: year, title: "T " + item },
+               zotero: { item: item, state: state, group: group, say: "says " + state, copies: copies || 1 } }
+    }
+    var z = papers.concat([zp("ITEMIIII", "Dorst", "2011", "doi", "refs"),
+                           zp("ITEMHHHH", "Cross", "2001", "elsewhere", "get", 2),
+                           zp("ITEMLLLL", "Abel", "2019", "lost", "get"),
+                           zp("ITEMJJJJ", "Baer", "2015", "page", "refs"),
+                           zp("ITEMKKKK", "Ames", "2010", "doi", "refs")])
+    var r = PV.rows(sections, z, [], at)
+    compare(r.filter(function (x) { return x.fold === "get" })[0].text, "To get · 2 · 1 not downloaded, 1 lost, address kept")
+    compare(r.filter(function (x) { return x.fold === "refs" })[0].text, "References · 3 · 2 DOI, 1 web page")
+    verify(!r.some(function (x) { return x.away }))
+    compare(r.filter(function (x) { return x.fold === "shelf" })[0].text, "Shelf · 2 not begun")
+    r = PV.rows(sections, z, [], at2({ get: true, refs: true }))
+    var away = r.filter(function (x) { return x.away })
+    compare(away.map(function (x) { return x.label }), ["Cross 2001 · 2 in Zotero", "Abel 2019", "Baer 2015", "Ames 2010", "Dorst 2011"])
+    compare(away.map(function (x) { return x.key }), ["z:ITEMHHHH", "z:ITEMLLLL", "z:ITEMJJJJ", "z:ITEMKKKK", "z:ITEMIIII"])
+    compare(away[4].title, "says doi · T ITEMIIII")
+    // The folds in their order: to get before references.
+    var folds = r.filter(function (x) { return x.kind === "fold" }).map(function (x) { return x.fold })
+    verify(folds.indexOf("get") < folds.indexOf("refs"))
+    var c = PV.paperCounts(z)
+    compare([c.all, c.here, c.get, c.refs], [8, 3, 2, 3])
+  }
+
   function test_a_filed_document_in_the_folder_is_listed_once() {
     // 2026-12-03: the folder's PDFs and the filed documents both named the
     // papers filed into the project's docs/, and Files said 4 for 2.

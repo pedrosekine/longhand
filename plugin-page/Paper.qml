@@ -25,6 +25,11 @@ Item {
   // `^` in the box attaches a mark, as `@` points at a block.
   readonly property bool shown: page.pdfShown && page.pdfRel !== "" && !Links.isAbs(page.pdfRel)
   readonly property bool askable: pp.shown && !!page.pdfItem && page.pdfItem.read.text !== false && !page.pdfItem.read.private
+  // Why a PDF open is not the agent's to read, said where it is asked.
+  // One outside the vault (Zotero's, 2026-12-06) is read and marked here,
+  // never given to the agent: the vault is what it sees.
+  readonly property string unaskable: !page.pdfItem ? "" : page.pdfItem.read.private ? "a private PDF is never sent to the agent"
+    : Links.isAbs(page.pdfRel) ? "a PDF outside the vault is never sent to the agent" : "this PDF has no words to ask about"
   readonly property bool room: page.noteRoom && pp.shown && page.paneHeld === ""
   property var marks: []          // attached to the next message
   property bool listing: true        // the list, or the chat
@@ -119,7 +124,7 @@ Item {
   // paper's chat, as a guess. Asked because the person pressed for it, on
   // the acronym, never by hovering.
   function askAcronym(short) {
-    if (!pp.askable) { page.showHint(page.pdfItem && page.pdfItem.read.private ? "a private PDF is never sent to the agent" : "this PDF has no words to ask about"); return false }
+    if (!pp.askable) { page.showHint(pp.unaskable); return false }
     if (!pp.room) page.openRoom("", true)
     pp.marks = []
     pp.listing = false

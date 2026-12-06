@@ -17,6 +17,9 @@ from pathlib import Path
 TAG = re.compile(r"[\w/-]{1,40}")
 TAG_LINE = re.compile(r"Tag:\s*`?#([\w/-]+)")
 DOCS_LINE = re.compile(r"^\s*-?\s*Docs:.*$", re.M)     # its documents' folder (documents.py), the person's
+# The Zotero collections its papers come from (agent/zotero.py), the
+# person's too: `- Zotero: Adaptable Design; Thesis / Methods`.
+ZOTERO_LINE = re.compile(r"^\s*-?\s*Zotero:\s*(.*?)\s*$", re.M)
 NAME_MAX = 80
 
 
@@ -56,8 +59,15 @@ def read(folder: Path) -> list[dict]:
             text = f.read_text()
         except OSError:
             continue
-        out.append({"file": f.name, "name": name_of(text, f.stem), "tag": tag_of(text, f.stem)})
+        out.append({"file": f.name, "name": name_of(text, f.stem), "tag": tag_of(text, f.stem),
+                    "zotero": zotero_of(text)})
     return out
+
+
+def zotero_of(text: str) -> list[str]:
+    """The collections named on its `Zotero:` line, [] when it has none."""
+    m = ZOTERO_LINE.search(text or "")
+    return [c.strip().strip("`").strip() for c in m.group(1).split(";") if c.strip().strip("`").strip()] if m else []
 
 
 def name_of(text: str, stem: str) -> str:
@@ -95,10 +105,12 @@ def keep_identity(old: str, new: str, stem: str) -> str:
         lines[at] = TAG_LINE.sub(lambda m: m.group(0)[:m.start(1) - m.start(0)] + tag, lines[at], count=1)
     elif had_line:
         lines[h1 + 1:h1 + 1] = ["", f"- Tag: `#{tag}`"]
-    # Where its documents are filed is the person's line too.
-    docs = DOCS_LINE.search(old)
-    if docs:
-        lines = [l for l in lines if not DOCS_LINE.fullmatch(l)]
-        at = next((i for i, l in enumerate(lines) if TAG_LINE.search(l)), h1)
-        lines[at + 1:at + 1] = [docs.group(0)]
+    # Where its documents are filed is the person's line too, and so are
+    # the Zotero collections its papers come from.
+    for kept in (ZOTERO_LINE, DOCS_LINE):
+        m = kept.search(old)
+        if m:
+            lines = [l for l in lines if not kept.fullmatch(l)]
+            at = next((i for i, l in enumerate(lines) if TAG_LINE.search(l)), h1)
+            lines[at + 1:at + 1] = [m.group(0)]
     return "\n".join(lines)
