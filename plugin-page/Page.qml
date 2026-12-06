@@ -29,6 +29,7 @@ import "Focus.js" as Focus
 import "Layout.js" as Layout
 import "Links.js" as Links
 import "Cites.js" as Cites
+import "Mention.js" as Mention
 import "Outside.js" as Outside
 import "ProjectView.js" as PV
 
@@ -6223,19 +6224,24 @@ Item {
       if (make && items.length === 0 && !known.some(function (t) { return t.tag.toLowerCase() === q })) items = [make]
       if (items.length === 0) { root.mention = null; return }
     } else {
-      for (var i = 0; i < root.projects.length; i++) {
-        var pr = root.projects[i]
-        if (q === "" || pr.tag.toLowerCase().indexOf(q) >= 0 || String(pr.name || "").toLowerCase().indexOf(q) >= 0)
-          items.push(pr)
-      }
       // One `@` for everything (2026-12-06, Pedro: "@, [@ and [[ … isn't
-      // that a really bad experience?"): after the projects, the papers
-      // (written [@key]) and the notes (written [[note]]) by that name.
-      // The file keeps them apart; the hand types one key.
-      var projectsFound = items.length
-      items = items.concat(root.mentionPapers(m[3]), root.mentionNotes(m[3]))
+      // that a really bad experience?"; "I would have @ for everything but
+      // we need a very good way of … finding the right thing at the right
+      // time"): projects, papers (written [@key]) and notes (written
+      // [[note]]) in one list, ranked by Mention.js. The file keeps them
+      // apart; the hand types one key.
+      items = root.mentionRanked(m[3], 8)
+      // With nothing typed, after what this moment points at, the projects
+      // as the sidebar orders them (what `@` always offered).
+      if (q === "") {
+        for (var i = 0; i < root.projects.length && items.length < 8; i++) {
+          var pr = root.projects[i]
+          if (!items.some(function (x) { return !x.paper && !x.note && x.tag === pr.tag })) items.push(pr)
+        }
+      }
       // A new project is offered last, so Enter on a paper's name cites it.
-      if (make && projectsFound === 0) items.push(make)
+      if (make && !items.some(function (x) { return !x.paper && !x.note })) items.push(make)
+      if (items.length === 0) { root.mention = null; return }
     }
     var start = pos - m[3].length - 1
     var fresh = !root.mention || root.mention.start !== start
@@ -6246,29 +6252,64 @@ Item {
     else if (root.mentionFocus > items.length - 1) root.mentionFocus = waits ? Math.min(root.mentionFocus, 0) : Math.max(0, items.length - 1)
   }
 
-  // The papers and notes `@` offers beside the projects: papers once a
-  // letter is typed (the note's projects' first), notes once two are.
-  function mentionPapers(q) {
-    if (q === "") return []
-    if (root.cites === null || Date.now() - root.citesAt > 60000) root.loadCites()
-    return Cites.match(root.cites || [], q, root.noteTags(), 5)
+  // `@`'s candidates and what this moment points at (Mention.js): this
+  // note's tags, citations and links; when each was last picked.
+  property var mentionUses: ({})     // mentions-used.json: { "@key" | note rel: ms }
+  function mentionUsed(id) {
+    var now = Date.now(), next = {}
+    for (var k in root.mentionUses) if (now - root.mentionUses[k] < 28 * 86400000) next[k] = root.mentionUses[k]
+    next[id] = now
+    root.mentionUses = next
+    mentionUsesFile.setText(JSON.stringify(next) + "\n")
   }
-  function mentionNotes(q) {
-    if (q.length < 2) return []
-    root.freshIndex()   // a note made since the names were read is found
-    if (root.vaultIndex === null) return []
-    var lq = q.toLowerCase(), out = []
-    var paths = root.vaultIndex.paths
-    for (var i = 0; i < paths.length && out.length < 40; i++) {
-      var rel = paths[i]
-      // Not this note, and not a project's own file: its row is above.
-      if (!/\.md$/i.test(rel) || rel === root.noteRel || /(^|\/)knowledge\/projects\/[^\/]+$/.test(rel)) continue
-      var name = Links.baseOf(rel).replace(/\.md$/i, "")
-      var at = name.toLowerCase().indexOf(lq)
-      if (at >= 0) out.push({ note: true, rel: rel, name: name, score: at === 0 ? 0 : 1 })
+  function mentionContext() {
+    var text = editor.text
+    var here = {}, tags = root.noteTags()
+    tags.forEach(function (t) { here["#" + t] = true })
+    var lines = text.split("\n")
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].indexOf("[") < 0) continue
+      var cs = Cites.inLine(lines[i])
+      for (var c = 0; c < cs.length; c++) for (var k = 0; k < cs[c].keys.length; k++) {
+        var p = root.citePaper(cs[c].keys[k].key)
+        here["@" + (p && p.key ? p.key : cs[c].keys[k].key)] = true
+      }
     }
-    out.sort(function (a, b) { return a.score - b.score || a.name.length - b.name.length })
-    return out.slice(0, 3)
+    if (root.vaultIndex) {
+      var re = /\[\[([^\]|#\n]+)/g, w
+      while ((w = re.exec(text)) !== null) {
+        var rel = Links.resolve(root.vaultIndex, w[1].trim(), root.noteRel, true)
+        if (rel) here[rel] = true
+      }
+    }
+    var used = {}
+    for (var u in root.mentionUses) used[u] = root.mentionUses[u]
+    for (var tag in root.projectUses) {
+      var at = root.projectUses[tag]
+      var last = Array.isArray(at) ? Math.max.apply(null, at.concat([0])) : Number(at) || 0
+      if (last > 0) used["#" + tag.toLowerCase()] = last * 1000
+    }
+    return { here: here, tags: tags, used: used, folder: Links.folderOf(root.noteRel), now: Date.now() }
+  }
+  function mentionRanked(query, max, kind) {
+    if (root.cites === null || Date.now() - root.citesAt > 60000) root.loadCites()
+    root.freshIndex()   // a note made since the names were read is found
+    var cands = kind ? [] : root.allProjects.map(Mention.project)
+    ;(root.cites || []).forEach(function (p) { cands.push(Mention.paper(p)) })
+    var paths = root.vaultIndex && !kind ? root.vaultIndex.paths : []
+    var agent = svc.agentRoot
+    for (var i = 0; i < paths.length; i++) {
+      var rel = paths[i]
+      if (!/\.md$/i.test(rel) || rel === root.noteRel) continue
+      if (agent !== "" && (rel === agent || rel.indexOf(agent + "/") === 0)) continue
+      cands.push(Mention.note(rel))
+    }
+    return Mention.rank(cands, query, root.mentionContext(), max).map(function (r) {
+      var c = r.item
+      if (c.kind === "paper") return { paper: c.paper, mine: r.why !== "", why: r.why }
+      if (c.kind === "note") return { note: true, rel: c.rel, name: c.name, why: r.why }
+      return Object.assign({}, c.project, { why: r.why })
+    })
   }
   // A note as a link names it: its name, else its path when two notes
   // share the name (as the card's L writes it).
@@ -6346,7 +6387,14 @@ Item {
     // what it names (citeHere), and the list waits for a letter.
     if (!typed && !(root.mention && root.mention.cite)) { root.mention = null; return true }
     if (root.cites === null || Date.now() - root.citesAt > 60000) root.loadCites()
-    var items = Cites.match(root.cites || [], q.query, root.noteTags(), 8)
+    // Ranked as `@` ranks (Mention.js), papers only; with nothing typed,
+    // the rest of the library after what this moment points at.
+    var items = root.mentionRanked(q.query, 8, "paper")
+    if (q.query === "") {
+      var more = Cites.match(root.cites || [], "", root.noteTags(), 8)
+      for (var i = 0; i < more.length && items.length < 8; i++)
+        if (!items.some(function (x) { return x.paper.key === more[i].paper.key })) items.push({ paper: more[i].paper, mine: more[i].mine, why: "" })
+    }
     var fresh = !root.mention || !root.mention.cite || root.mention.start !== ls + q.mark
     root.mention = { cite: true, start: ls + q.mark, end: ls + q.end, closed: q.closed, query: q.query, items: items,
                      loading: root.cites === null, sign: "@" }
@@ -6383,6 +6431,7 @@ Item {
     if (page && /^\s*,/.test(after)) to = at + pick.paper.key.length
     editor.setCursor(to, true)
     root.used("cite", page ? "page" : "key")
+    root.mentionUsed("@" + pick.paper.key)
   }
   // A citation followed (Alt+Enter, or a click): the key the cursor or the
   // click is on, its PDF opened here at the page the citation names, else
@@ -6435,6 +6484,7 @@ Item {
       editor.replace(m.start, to, put)
       editor.setCursor(m.start + put.length - (pr.paper && page ? 1 : 0), true)
       root.used("mention", pr.paper ? (page ? "cite-page" : "cite") : "note")
+      root.mentionUsed(pr.paper ? "@" + pr.paper.key : pr.rel)
       return
     }
     if (pr.make) {
@@ -14388,6 +14438,18 @@ Item {
     }
   }
 
+  // mentions-used.json: when each paper and note was last picked with `@`
+  // or `[@` (Mention.js ranks by it), four weeks of it. The machine's state.
+  FileView {
+    id: mentionUsesFile
+    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/longhand/mentions-used.json"
+    atomicWrites: true
+    printErrors: false
+    onLoaded: {
+      try { var o = JSON.parse(text()); if (o && typeof o === "object") root.mentionUses = o } catch (e) { console.warn("longhand.page mentions-used.json: " + e) }
+    }
+  }
+
   // keys.json: the keys the student moved (Shortcuts.js). A choice, so
   // beside config.json rather than with the machine's state; written by the
   // keys sheet, and read again when edited by hand.
@@ -16660,8 +16722,9 @@ Item {
             // Papers in it (from `[@`, or `@` finding them): wide enough
             // for their titles.
             readonly property bool wide: cite || (!!root.mention && root.mention.items.some(function (x) { return !!x.paper || !!x.note }))
-            function kindOf(x) { return !x ? "" : x.paper ? "paper" : x.note ? "note" : x.make ? "make" : "project" }
-            readonly property bool mixed: !cite && !!root.mention && root.mention.items.some(function (x, i, all) { return i > 0 && mentionBox.kindOf(x) !== mentionBox.kindOf(all[i - 1]) })
+            // `@`'s one ranked list (sketch 2B, 2026-12-06): a small word
+            // says what Enter writes, the grey words why the row is high.
+            readonly property bool kinds: !cite && !!root.mention && root.mention.sign === "@"
             width: Math.min(editor.width, root.sp(wide ? 460 : 260))
             height: mentionCol.implicitHeight + root.sp(10)
             radius: Style.cornerRadius
@@ -16683,40 +16746,47 @@ Item {
                   required property var modelData
                   required property int index
                   width: mentionCol.width
-                  // A paper's list says where the note's projects' papers
-                  // end and the rest of the library begins.
-                  readonly property bool firstOfMine: mentionBox.cite && index === 0 && !!modelData.mine
-                  readonly property bool firstOfRest: mentionBox.cite && !modelData.mine && index > 0 && !!root.mention.items[index - 1].mine
-                  // `@`'s one list says where projects, papers and notes begin.
-                  readonly property string kind: mentionBox.kindOf(modelData)
-                  readonly property bool firstOfKind: mentionBox.mixed && (index === 0 || mentionBox.kindOf(root.mention.items[index - 1]) !== kind)
                   readonly property bool isPaper: !!modelData.paper
                   readonly property bool isNote: !!modelData.note
-                  Text {
-                    visible: mentionItem.firstOfMine || mentionItem.firstOfRest || mentionItem.firstOfKind
-                    width: parent.width
-                    leftPadding: root.sp(4)
-                    topPadding: mentionItem.firstOfRest || (mentionItem.firstOfKind && mentionItem.index > 0) ? root.sp(4) : 0
-                    textFormat: Text.PlainText
-                    text: mentionItem.firstOfKind
-                      ? ({ project: "Projects", paper: "Papers · cited", note: "Notes · linked", make: "New project" })[mentionItem.kind]
-                      : mentionItem.firstOfMine ? "In this note's projects" : "The rest of the library"
-                    color: root.faint
-                    font.family: root.fontFamily
-                    font.styleName: root.fontStyle
-                    font.pixelSize: root.fs(Style.font.caption)
-                  }
+                  readonly property string why: modelData.why || ""
                   Rectangle {
                     width: parent.width
                     height: Math.max(mentionRow.implicitHeight, citeRow.implicitHeight) + root.sp(4)
                     radius: Style.cornerRadius
                     color: root.mentionFocus === mentionItem.index ? root.selectedFill : mentionArea.containsMouse && root.handOn ? root.hoverFill : "transparent"
                     Text {
+                      id: mentionKind
+                      visible: mentionBox.kinds
+                      x: root.sp(4)
+                      width: visible ? root.sp(40) : 0
+                      anchors.verticalCenter: parent.verticalCenter
+                      textFormat: Text.PlainText
+                      text: mentionItem.isPaper ? "paper" : mentionItem.isNote ? "note" : modelData.make ? "new" : "project"
+                      elide: Text.ElideRight
+                      color: root.faint
+                      font.family: root.fontFamily
+                      font.styleName: root.fontStyle
+                      font.pixelSize: root.fs(Style.font.caption)
+                    }
+                    Text {
+                      id: mentionWhy
+                      visible: !mentionItem.isPaper && mentionItem.why !== ""
+                      anchors.right: parent.right
+                      anchors.rightMargin: root.sp(4)
+                      anchors.verticalCenter: parent.verticalCenter
+                      textFormat: Text.PlainText
+                      text: mentionItem.why
+                      color: root.dim
+                      font.family: root.fontFamily
+                      font.styleName: root.fontStyle
+                      font.pixelSize: root.fs(Style.font.caption)
+                    }
+                    Text {
                       id: mentionRow
                       visible: !mentionItem.isPaper
                       anchors.left: parent.left
-                      anchors.right: parent.right
-                      anchors.leftMargin: root.sp(4)
+                      anchors.right: mentionWhy.visible ? mentionWhy.left : parent.right
+                      anchors.leftMargin: root.sp(4) + mentionKind.width
                       anchors.verticalCenter: parent.verticalCenter
                       textFormat: Text.PlainText
                       elide: Text.ElideRight
@@ -16734,7 +16804,7 @@ Item {
                       visible: mentionItem.isPaper
                       anchors.left: parent.left
                       anchors.right: parent.right
-                      anchors.leftMargin: root.sp(4)
+                      anchors.leftMargin: root.sp(4) + mentionKind.width
                       anchors.rightMargin: root.sp(4)
                       anchors.verticalCenter: parent.verticalCenter
                       spacing: root.sp(8)
@@ -16764,9 +16834,10 @@ Item {
                       Text {
                         id: citeHas
                         textFormat: Text.PlainText
-                        text: !citeRow.paper ? "" : citeRow.paper.state === "here" ? "PDF here"
+                        // Why it is high, else what it has.
+                        text: !citeRow.paper ? "" : mentionItem.why !== "" ? mentionItem.why : citeRow.paper.state === "here" ? "PDF here"
                           : citeRow.paper.state === "elsewhere" || citeRow.paper.state === "lost" ? "PDF to get" : "reference"
-                        color: citeRow.paper && citeRow.paper.state === "here" ? root.dim : root.faint
+                        color: mentionItem.why !== "" || (citeRow.paper && citeRow.paper.state === "here") ? root.dim : root.faint
                         font.family: root.fontFamily
                         font.styleName: root.fontStyle
                         font.pixelSize: root.fs(Style.font.caption)

@@ -82,6 +82,10 @@ A clearer way to update
 - **One `@` for everything.** `@` in a note lists your projects, then
   papers, then notes by that name. `Enter` writes a project's `#tag`, a
   paper's `[@key]` or a note's `[[link]]`; `Tab` on a paper adds the page.
+- **`@` finds the right thing first.** What this note already cites or
+  links, its project's papers and what you picked lately come to the top,
+  each row saying why ("cited above", "in #thesis", "used 2h ago"); `@`
+  alone offers just those. Letters in order are enough: `@gero96`.
 
 ### Keys
 - **`Del` on a project archives it,** asking first; on an archived one it

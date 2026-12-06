@@ -117,8 +117,20 @@ readability (2026-12-06).
   way the file keeps it: `#tag`, `[@key]`, `[[note]]` (its path when two
   notes share the name); Tab on a paper writes `[@key, p. ]`. The file
   keeps the three apart, so the export and Obsidian read it as before;
-  `[@` and `[[` still work for those who type them. Next: ranking that
-  finds the right thing at the right time (recently used, cited nearby).
+  `[@` and `[[` still work for those who type them, and narrow the list.
+- **Ranked** (`Mention.js`; canvas "One @: finding the right thing",
+  sketch 2B, 2026-12-06): one list, best first, whatever the kind. A small
+  word says the kind (what Enter writes), grey words say why a row is
+  high. What lifts a row, strongest first: how well it matches (the start
+  of a key, tag or name; the start of a word such as an author or a title
+  word; letters inside a word; the letters in order, `@gero96`); already
+  in this note (cited, linked, tagged: "cited above"); this note's
+  projects ("in #tag": their papers, notes in their folder); lately (picked
+  with `@`/`[@`, kept in `mentions-used.json` beside `projects-used.json`,
+  fading over two weeks: "used 2h ago"); a note in this note's folder.
+  Archived projects sink; the agent's files are left out. `@` alone offers
+  only what this moment points at, then the projects. `[@` ranks the
+  papers the same way.
 - **Drawn** (Pedro's pick, sketch C, 2026-12-06), a citation reads as the
   paper will print it: "(Eckert and Clarkson 2003, p. 3)", "(see Gero
   1996; Dorst 2011)", the year alone for `-@`, in the citation colour (the

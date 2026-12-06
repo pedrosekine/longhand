@@ -1881,7 +1881,7 @@ def cite_pass() -> None:
         cites = lambda: json.loads(p.call("cites") or "null")  # noqa: E731
         check(p.wait(lambda: (cites() or {}).get("loaded")), f"[@ lists the library's papers ({cites()})")
         c = cites()
-        check(c and c["keys"][:2] == ["dorst2011core", "gero1996design"] and c["mine"][:2] == [True, True] and c["keys"][2] == "gero2002theory",
+        check(c and c["keys"][:2] == ["gero1996design", "dorst2011core"] and c["mine"][:2] == [True, True] and c["keys"][2] == "gero2002theory",
               f"…the note's project's papers first, then the rest ({c})")
         p.call("type", "ger")
         check(p.wait(lambda: (cites() or {}).get("keys") == ["gero1996design", "gero2002theory"]), f"…narrowed as the key is typed ({cites()})")
@@ -1945,6 +1945,7 @@ def cite_pass() -> None:
         p.call("type", "ger")
         check(p.wait(lambda: mention() == ["@gero1996design", "@gero2002theory", "[[Gero reading notes", "+ger"]),
               f"…and the papers and notes by that name, no [@ or [[ to remember; a new project last ({mention()})")
+        check(json.loads(p.call("mentionWhy"))[0] == "in #adaptable", f"…each row saying why it is high ({p.call('mentionWhy')})")
         shot("4-one-at")
         check(p.call("pageKey", ENTER, 0) == "true", "Enter on a paper cites it")
         check(p.wait(lambda: p.lines()[-1] == "As [@gero1996design]"), f"…written [@key], as [@ would ({p.lines()[-1]!r})")
@@ -1953,6 +1954,14 @@ def cite_pass() -> None:
         p.call("mentionPick", mention().index("[[Gero reading notes"), "false")
         check(p.wait(lambda: p.lines()[-1] == "As [@gero1996design] argues, see [[Gero reading notes]]"),
               f"…and Enter on a note links it, [[note]] ({p.lines()[-1]!r})")
+        # `@` alone: what this moment points at (Mention.js): what the note
+        # cites and tags first, the rest of its project after.
+        p.call("type", " @")
+        check(p.wait(lambda: set((mention() or [])[:4]) >= {"@gero1996design", "[[Gero reading notes", "adaptable"}),
+              f"@ alone offers what the note already cites, links and its project ({mention()}, {p.call('mentionWhy')})")
+        check("cited above" in json.loads(p.call("mentionWhy")), f"…saying so ({p.call('mentionWhy')})")
+        shot("5-at-alone")
+        p.call("backspace", 2)
         p.call("type", " @dor")
         p.wait(lambda: mention() == ["@dorst2011core"])
         check(p.call("pageKey", TAB, 0) == "true", "Tab on a paper cites it at a page")

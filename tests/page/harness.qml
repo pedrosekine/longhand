@@ -261,6 +261,7 @@ ShellRoot {
     // @key, a note as [[name.
     function mention(): string { return JSON.stringify(page.mention ? page.mention.items.map(function (p) { return p.paper ? "@" + p.paper.key : p.note ? "[[" + p.name : (p.make ? "+" : "") + p.tag }) : null) }
     function mentionFocus(): int { return page.mentionFocus }
+    function mentionWhy(): string { return JSON.stringify(page.mention ? page.mention.items.map(function (p) { return p.why || "" }) : null) }
     // Making a project: the note's "name?", and the sidebar's field.
     function askingName(): string { return JSON.stringify(page.newProject) }
     function projectName(s: string): void { page.projectNameInput.text = s; page.submitProjectName() }
