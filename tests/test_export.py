@@ -173,6 +173,12 @@ def units() -> None:
     typ = export.TEMPLATE.read_text()
     check("lh-bg" in typ and "fill: lh-bg" in typ and "highlight" in typ and "mix" in typ,
           "the template draws the ground, and a highlight in the accent sunk into it, not yellow under light text")
+    import re
+    lets = {m.group(1): m.start() for m in re.finditer(r"#let (lh-[a-z]+) =", typ)}
+    early = sorted({m.group(1) for m in re.finditer(r"(?<![$\w-])(lh-[a-z]+)(?![$\w-])", typ)
+                    if m.group(1) not in lets or m.start() < lets[m.group(1)]
+                    and not typ[typ.rfind("\n", 0, m.start()) + 1:m.start()].startswith("#let")})
+    check(not early, f"the template uses each colour after it is defined ({early}); Typst stops on one before")
     check('numbering: "1"' in typ and "counter(page)" in typ, "every page numbered at its foot, as xelatex's were")
     check("#show <refs>: set par(hanging-indent:" in typ,
           "the papers cited with a hanging indent (pandoc labels citeproc's list <refs>)")

@@ -8,10 +8,6 @@
 
 #set terms(hanging-indent: 1.5em)
 #set table(inset: 6pt, stroke: none)
-// A table between a rule above and below, and one under its header
-// (pandoc's table.hline), as xelatex's booktabs drew it.
-#show table: it => box(stroke: (top: 0.8pt + lh-fg, bottom: 0.8pt + lh-fg), it)
-#set table.hline(stroke: 0.5pt + lh-fg)
 #let horizontalrule = line(start: (25%, 0%), end: (75%, 0%))
 #let divider = if "divider" in std { divider } else { horizontalrule }
 
@@ -30,6 +26,11 @@ $endif$
 #let lh-accent = $if(lh-accent)$rgb("$lh-accent$")$else$black$endif$
 #let lh-dim = $if(lh-dim)$rgb("$lh-dim$")$else$black$endif$
 #let lh-link = $if(lh-link)$rgb("$lh-link$")$else$black$endif$
+
+// A table between a rule above and below, and one under its header
+// (pandoc's table.hline), as xelatex's booktabs drew it.
+#show table: it => box(stroke: (top: 0.8pt + lh-fg, bottom: 0.8pt + lh-fg), it)
+#set table.hline(stroke: 0.5pt + lh-fg)
 
 #set document(title: [$if(title)$$title$$endif$])
 #set text(size: 11pt, fill: lh-fg$if(mainfont)$, font: ("$mainfont$",)$endif$)
