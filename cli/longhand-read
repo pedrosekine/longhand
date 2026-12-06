@@ -81,6 +81,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "agent"))
 import names as namelib  # noqa: E402  (a paper's and a note's shown names)
 import projects as projlib  # noqa: E402  (a project's file: its Zotero line)
 import zotero as zot  # noqa: E402  (the person's Zotero library, read where it is)
+import getpdf  # noqa: E402  (a Zotero paper's missing PDF, got and put into Zotero)
 
 CONFIG_PATH = Path(os.environ.get("LONGHAND_CONFIG")
                    or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "longhand" / "config.json")
@@ -1695,6 +1696,16 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("days")
     sub.add_parser("zotero", help="Zotero's state and its collections, each with the projects it feeds")
+    # A paper's missing PDF, got and put into Zotero (agent/getpdf.py).
+    gp = sub.add_parser("zotero-get", help="get a Zotero paper's missing PDF and put it in Zotero")
+    gp.add_argument("--item", required=True, help="the paper's Zotero key")
+    gp.add_argument("--file", default="", help="a PDF already here (downloaded) instead of the web")
+    gp.add_argument("--sure", action="store_true", help="the person said it is this paper")
+    gp.add_argument("--move", action="store_true", help="the file goes from where it is (Downloads) once Zotero has it")
+    gp.add_argument("--progress", action="store_true", help="each step as it starts, a JSON line each, before the result")
+    wp = sub.add_parser("zotero-wait", help="a PDF of this paper downloaded since a time, in Downloads")
+    wp.add_argument("--item", required=True)
+    wp.add_argument("--since", type=float, required=True, help="seconds since the epoch")
     rp = sub.add_parser("reading")
     rp.add_argument("--days", type=int, default=7)
     pp = sub.add_parser("papers")
@@ -1732,6 +1743,17 @@ def main() -> int:
     cfg = load_config()
     if a.cmd == "zotero":
         print(json.dumps(cmd_zotero(cfg), ensure_ascii=False))
+        return 0
+    if a.cmd == "zotero-get":
+        if a.progress:
+            getpdf.progress = lambda step, **said: print(json.dumps({"step": step, **said}), flush=True)
+        print(json.dumps(getpdf.get(cfg, a.item, a.file, a.sure, a.move), ensure_ascii=False))
+        return 0
+    if a.cmd == "zotero-wait":
+        try:
+            print(json.dumps(getpdf.waiting(cfg, a.item, a.since), ensure_ascii=False))
+        except getpdf.Failed as e:
+            print(json.dumps({"state": e.state, "say": e.say}, ensure_ascii=False))
         return 0
     if a.cmd == "days":
         print(json.dumps(cmd_days(cfg), ensure_ascii=False))

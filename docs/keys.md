@@ -236,6 +236,10 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | The project's page: its papers, files, notes and deadlines in one scroll (on a project, or inside one) | `Alt+P` | in the sidebar's lists |
 | The project's week: what was done, written and read, what is coming, what to ask (on a project, or inside one) | `Alt+W` | in the sidebar's lists |
 | Inside a project, a Zotero paper: show it in Zotero | `Alt+O` | in the sidebar's lists |
+| Inside a project, a Zotero paper with no PDF here: open the article's page in the browser (its DOI), and take its PDF from Downloads | `Alt+B` | in the sidebar's lists |
+| Inside a project, a Zotero paper: search Google Scholar for its title, and take its PDF from Downloads | `Alt+G` | in the sidebar's lists |
+| Inside a project, a Zotero paper: copy its title | `Alt+T` | in the sidebar's lists |
+| Inside a project, a Zotero paper: copy its DOI | `Alt+D` | in the sidebar's lists |
 | Inside a project, a Zotero paper: copy its citation, [@key] | `Alt+C` | in the sidebar's lists |
 | A project: put its #tag at the cursor | `Ctrl+Enter` | in the sidebar's lists |
 | A project: archive it, asking first (on an archived one: back to current) | `Del` | in the sidebar's lists |

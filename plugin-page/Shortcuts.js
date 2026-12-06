@@ -437,6 +437,10 @@ var actions = [
   // A paper of the project's Zotero collection (2026-12-06; its card says
   // both): the item picked in Zotero, and its key for citing it.
   { id: "listZotero", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: show it in Zotero", keys: ["Alt+O"] },
+  { id: "listBrowser", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper with no PDF here: open the article's page in the browser (its DOI), and take its PDF from Downloads", keys: ["Alt+B"] },
+  { id: "listScholar", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: search Google Scholar for its title, and take its PDF from Downloads", keys: ["Alt+G"] },
+  { id: "listCopyTitle", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: copy its title", keys: ["Alt+T"] },
+  { id: "listCopyDoi", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: copy its DOI", keys: ["Alt+D"] },
   { id: "listCite", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: copy its citation, [@key]", keys: ["Alt+C"] },
   { id: "listTag", group: "lists", places: ["lists"], does: "A project: put its #tag at the cursor", keys: ["Ctrl+Enter"] },
   // Archived projects (2026-12-06, docs/explorations/archive): Del means
@@ -766,6 +770,10 @@ var macDefaults = {
   paneFlip: ["Ctrl+Alt+Z"],
   listZotero: ["Ctrl+Alt+O"],
   listCite: ["Ctrl+Alt+C"],
+  listBrowser: ["Ctrl+Alt+B"],
+  listScholar: ["Ctrl+Alt+G"],
+  listCopyTitle: ["Ctrl+Alt+T"],
+  listCopyDoi: ["Ctrl+Alt+I"],
   dayPrev: ["Ctrl+Alt+[", "Ctrl+PgUp"],
   dayNext: ["Ctrl+Alt+]", "Ctrl+PgDn"],
   dayHelpful: ["Ctrl+Alt+="],

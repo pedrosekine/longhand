@@ -11,8 +11,10 @@ import qs.Commons
 //
 // It is a quiet card over the middle while a paper with no PDF here is
 // picked in the project's list: the keys stay in the list (↑↓ walk the
-// papers and the card follows), Enter does its first button, Alt+O shows
-// it in Zotero, Alt+C copies its [@key]. A click on a button does the same.
+// papers and the card follows), Enter does its first button (gets its PDF
+// into Zotero, agent/getpdf.py, and says how that goes), Alt+B opens its
+// address in the browser and takes the PDF from Downloads, Alt+O shows it
+// in Zotero, Alt+C copies its [@key]. A click on a button does the same.
 // `page` is the page; `paper` the row's paper (cli/longhand-read zotero_row).
 Rectangle {
   id: card
@@ -60,16 +62,73 @@ Rectangle {
   }
   readonly property var facts: [
     { label: "PDF", value: card.pdfSaid },
-    { label: card.zo.state === "lost" ? "Saved from" : "Address", value: card.zo.state === "none" || card.zo.state === "doi" ? "" : card.address },
-    { label: "DOI", value: card.zo.doi ? String(card.zo.doi) : "none" },
+    { label: card.zo.state === "lost" ? "Saved from" : "Address", value: card.zo.state === "none" || card.zo.state === "doi" ? "" : card.address,
+      url: card.zo.state === "none" || card.zo.state === "doi" ? "" : card.address, tip: "Open it in the browser" },
+    // The DOI a link to the article's page; copied with its key (Alt+D).
+    { label: "DOI", value: card.zo.doi ? String(card.zo.doi) : "none", url: card.zo.doi ? "https://doi.org/" + card.zo.doi : "",
+      tip: "Open the article's page" },
     { label: "Your reading", value: card.zo.group === "get" ? "not begun · it can be marked once its PDF is here" : "not begun · a reference: cite it with its key" }
   ].filter(function (f) { return f.value !== "" })
+  // Getting its PDF (Page.zoteroGets): what is happening now, said under
+  // the facts, and Enter's button by it.
+  readonly property var got: { page.zoteroGets; return page.zoteroGetOf(card.paper) }
+  readonly property string gotState: card.got ? String(card.got.state || "") : ""
+  readonly property string gotSaid: !card.got || card.gotState === "getting" ? ""
+    : card.gotState === "waiting" ? "Waiting. " + card.cap(card.got.say)
+    : card.gotState === "unsure" ? "Is it this paper? " + card.cap(card.got.say)
+    : card.gotState === "refused" ? "Zotero was told not to let Longhand add it. Enter asks Zotero again; choose Always Allow."
+    : card.cap(card.got.say)
+  function cap(t) { t = String(t || ""); return t.charAt(0).toUpperCase() + t.slice(1) + (/[.?!]$/.test(t) || t === "" ? "" : ".") }
+  readonly property string enterSaid: card.zo.state === "elsewhere" ? "Download it in Zotero"
+    : card.gotState === "getting" ? "Getting…"
+    : card.gotState === "unsure" ? "Yes, it is this paper"
+    : card.gotState === "waiting" ? "Try getting it again"
+    : card.gotState !== "" ? "Try again"
+    : "Get the PDF"
+  // While it is being got, its steps, a line each, and nothing else to
+  // press (2026-12-06, Pedro: "as soon as it says getting, all the other
+  // buttons can disappear"): done ✓, now ✱, still to come ○. Zotero's
+  // question, when it asks, said loudest: it is answered in Zotero.
+  readonly property bool busy: card.gotState === "getting"
+  readonly property var stepRows: {
+    if (!card.busy) return []
+    var seen = (card.got.steps || []).map(function (s) { return s.step })
+    var host = ""
+    for (var i = 0; i < (card.got.steps || []).length; i++) if (card.got.steps[i].host) host = card.got.steps[i].host
+    var looked = seen.indexOf("find") >= 0
+    var plan = (card.got.file ? [] : ["fetch"]).concat(looked ? ["find"] : []).concat(["check"]).concat(seen.indexOf("ask") >= 0 ? ["ask"] : []).concat(["add", "open"])
+    var words = { fetch: "Getting it" + (host && !looked ? " from " + host : ""),
+                  find: "Looking for a free copy (OpenAlex, Europe PMC)" + (host && seen[seen.length - 1] === "fetch" ? ": trying " + host : ""),
+                  check: "Checking it is this paper",
+                  ask: "Zotero is asking whether Longhand may add files. Answer it in Zotero's window: choose Always Allow",
+                  add: "Adding it to this paper in Zotero", open: "Opening it here" }
+    var did = { fetch: looked ? "Not at its own addresses" : "Got it" + (host ? " from " + host : ""),
+                find: "Got a free copy" + (host ? " from " + host : ""), check: "It is this paper", ask: "Zotero let Longhand in",
+                add: "Added to this paper in Zotero", open: "Opened" }
+    var now = seen.length > 0 ? seen[seen.length - 1] : (card.got.file ? "check" : "fetch")
+    if (now === "fetch" && looked) now = "find"
+    var at = plan.indexOf(now)
+    return plan.map(function (st, k) { return { step: st, words: k < at ? did[st] : words[st], mark: k < at ? "✓" : k === at ? "✱" : "○", now: k === at } })
+  }
+  // Longhand could not get it, or the person is getting it themself: the
+  // ways to find it by hand are buttons too.
+  readonly property bool byHand: ["waiting", "failed", "no", "refused"].indexOf(card.gotState) >= 0
   // The buttons; the first is Enter's (Page.openInProject).
   readonly property var acts: [
-    { act: "listOpen", words: page.zoteroBest(card.zo.state), primary: true, run: function () { page.openInProject() } },
-    { act: "listZotero", words: "Show in Zotero", shown: card.zo.state !== "none", run: function () { page.showInZotero(card.paper) } },
+    { act: "listOpen", words: card.enterSaid, primary: true, run: function () { page.openInProject() } },
+    { act: "", words: "Look at it first", shown: card.gotState === "unsure",
+      run: function () { page.openOutside(card.got.file) } },
+    { act: "listBrowser", words: card.zo.doi ? "Open the article's page" : "Open in the browser",
+      shown: card.zo.state !== "elsewhere" && (card.zo.state !== "none" || !!card.zo.doi),
+      run: function () { page.zoteroBrowser(card.paper) } },
+    { act: "", words: "Stop waiting", quiet: true, shown: card.gotState === "waiting", run: function () { page.stopZoteroWait(card.paper) } },
+    // Finding it by hand once Longhand could not (2026-12-06, Pedro).
+    { act: "listScholar", words: "Search Google Scholar", shown: card.byHand, run: function () { page.zoteroScholar(card.paper) } },
+    { act: "listCopyTitle", words: "Copy title", shown: card.byHand, run: function () { page.copyZoteroTitle(card.paper) } },
+    { act: "listCopyDoi", words: "Copy DOI", shown: card.byHand && !!card.zo.doi, run: function () { page.copyZoteroDoi(card.paper) } },
+    { act: "listZotero", words: "Show in Zotero", shown: card.zo.state !== "none" || card.gotState === "", run: function () { page.showInZotero(card.paper) } },
     { act: "listCite", words: "Copy [@key]", shown: !!card.zo.citekey, run: function () { page.copyCite(card.paper) } }
-  ].filter(function (a) { return a.shown !== false })
+  ].filter(function (a) { return a.shown !== false && !card.busy })
 
   Column {
     id: col
@@ -94,7 +153,15 @@ Rectangle {
       maximumLineCount: 3
       elide: Text.ElideRight
       text: card.title
-      color: page.foreground
+      color: titleArea.containsMouse ? page.accent : page.foreground
+      // A click copies it (Alt+T), to search for it anywhere.
+      MouseArea {
+        id: titleArea
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: page.copyZoteroTitle(card.paper)
+      }
       font.family: page.fontFamily
       font.styleName: page.fontStyle
       font.pixelSize: page.fs(Style.font.title)
@@ -133,10 +200,66 @@ Rectangle {
           maximumLineCount: 4
           elide: Text.ElideRight
           text: modelData.value
-          color: page.foreground
+          color: modelData.url && factArea.containsMouse ? page.accent : page.foreground
+          font.underline: !!modelData.url && factArea.containsMouse
           font.family: page.fontFamily
           font.styleName: page.fontStyle
           font.pixelSize: page.fs(Style.font.bodySmall)
+          // An address or a DOI opens with a click, and Downloads is
+          // watched for what comes of it.
+          MouseArea {
+            id: factArea
+            anchors.fill: parent
+            enabled: !!modelData.url
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: { Qt.openUrlExternally(modelData.url); page.zoteroWatch(card.paper, "opened in your browser: download it there, and Longhand takes it from Downloads") }
+          }
+        }
+      }
+    }
+    Text {
+      width: parent.width
+      visible: card.gotSaid !== ""
+      topPadding: page.sp(8)
+      textFormat: Text.PlainText
+      wrapMode: Text.WordWrap
+      text: card.gotSaid
+      color: card.gotState === "failed" || card.gotState === "refused" || card.gotState === "no" ? page.urgent : page.accent
+      font.family: page.fontFamily
+      font.styleName: page.fontStyle
+      font.pixelSize: page.fs(Style.font.bodySmall)
+    }
+    Column {
+      width: parent.width
+      visible: card.busy
+      topPadding: page.sp(10)
+      spacing: page.sp(6)
+      Repeater {
+        model: card.stepRows
+        delegate: Row {
+          required property var modelData
+          width: col.width
+          spacing: page.sp(10)
+          Text {
+            width: page.sp(16)
+            textFormat: Text.PlainText
+            text: modelData.mark
+            color: modelData.mark === "○" ? page.faint : page.accent
+            font.family: page.fontFamily
+            font.pixelSize: page.fs(Style.font.bodySmall)
+          }
+          Text {
+            width: col.width - page.sp(26)
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            text: modelData.words + (modelData.now && modelData.step !== "ask" ? "…" : "")
+            color: modelData.step === "ask" && modelData.now ? page.urgent : modelData.now ? page.foreground : page.dim
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.weight: modelData.step === "ask" && modelData.now ? Font.DemiBold : Font.Normal
+            font.pixelSize: page.fs(modelData.step === "ask" && modelData.now ? Style.font.body : Style.font.bodySmall)
+          }
         }
       }
     }
@@ -150,8 +273,9 @@ Rectangle {
           required property var modelData
           page: card.page
           text: modelData.words
-          key: { card.page.keysVersion; return card.page.keyName(modelData.act) }
+          key: { card.page.keysVersion; return modelData.act ? card.page.keyName(modelData.act) : "" }
           primary: !!modelData.primary
+          quiet: !!modelData.quiet
           onClicked: modelData.run()
         }
       }

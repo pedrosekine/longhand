@@ -104,12 +104,74 @@ as it is each time (a hand-made list there went stale at once).
 Citing does not need the PDF: every state above can be cited by its key
 once `[@citekey]` lands. Reading and marking needs the file here.
 
+## Getting a PDF (2026-12-06)
+
+Pedro: "what happens after the person downloads it? We need to create the
+perfect interaction all the way." His rule (the decision card): **the PDF
+goes where the paper's record lives.** A paper Zotero has gets its PDF in
+Zotero, on its own item, so Zotero shows it at once, syncs it to his other
+computers and there is one copy; a paper with no Zotero item would get it
+in the vault. It is the Obsidian rule for reading (Longhand works with or
+without it), not for writing: Zotero is a database, so Longhand never
+copies a file into its storage or touches `zotero.sqlite`. It writes through
+Zotero 10's local API, which asks the person once in Zotero's own dialog
+("Always Allow"; the key is kept in the state folder, `zotero-key.json`).
+
+Enter on a paper of To get or References (agent/getpdf.py,
+`longhand-read zotero-get --item KEY`):
+
+1. **Get it**, with no browser: the address its lost PDF was saved from,
+   the item's own address, then a free copy found by its DOI (OpenAlex and
+   Europe PMC; Pedro: "absolutely yes"; only the DOI is sent, and
+   `"zotero": {"freeCopies": false}` sends nothing), then doi.org, the
+   publisher, which on a university's network or VPN gives a subscription
+   PDF too (Pedro's access is his university's VPN, not a proxy link, so the
+   card says to connect it and Try again). A landing page is read for the PDF
+   it names (`citation_pdf_url`).
+2. **Check it is this paper**: its DOI, or most of its title, on its first
+   two pages. Another paper's PDF, or a sign-in page saved as .pdf, is never
+   filed; a scan with no words is asked about ("Is it this paper?", with
+   "Look at it first").
+3. **Put it into Zotero**: on the attachment Zotero lost the file of (it is
+   filled in, no second one), else on a new attachment under the item,
+   named "Surname - Year - Title.pdf".
+4. **It opens at once** (Pedro: "ok"), and the paper is on the Shelf.
+
+While it is being got, the card shows only its steps, ✓ done, ✱ now, ○ to
+come, and nothing to press (Pedro, after the first real one: "as soon as it
+says getting, all the other buttons can disappear"). The first time, Zotero's
+own dialog asks whether Longhand may add files; it opens in Zotero's window,
+behind the page, so the card says so in red and Zotero is brought forward
+(`zotero-get --progress` prints each step as it starts, "ask" among them).
+
+Only the person can get it (a sign-in, a library's proxy): the card says
+so, the address opens in their own browser, and Longhand looks in Downloads
+every few seconds (`zotero-wait`, for 20 minutes) for a PDF that is this
+paper, which goes through 2–4 and is **moved out of Downloads, not copied**.
+Alt+B does that from the start. No password is ever given to Longhand or an
+agent. A paper Zotero has on another computer needs none of this: Enter
+opens it in Zotero, which downloads it, and the project is read again for
+two minutes so it moves to the Shelf.
+
+**Finding it by hand** (2026-12-06, Pedro: "facilitate people to get the
+article themselves if 'get the PDF' does not work"). A site that turns a
+program away says so ("europepmc.org turned Longhand away (it answered
+403)"), never a guessed sign-in. The browser then opens where a person
+gets it: PubMed Central's page for a paper there (free), else the article's
+own page (its DOI), never an address that just failed, and the card adds
+the ways to find it: Search Google Scholar (Alt+G), Copy title (Alt+T),
+Copy DOI (Alt+D), the article's page (Alt+B). A click on the title copies
+it, a click on the DOI or the saved address opens it. Whatever way the
+PDF is downloaded, Downloads is watched and it goes into Zotero. A paper
+in PubMed Central is also tried at Europe PMC's own PDF renderer and PMC's
+(Zotero had saved Europe PMC's `?pdf=render`, which failed in the browser
+too); PMC's own page puts a browser check before the file, which Longhand
+does not get around.
+
 ## Next
 
-1. One key to get every PDF of "To get" that can be fetched, once it is
-   decided where a fetched PDF goes (Zotero's storage, Zotero's own "Find
-   Available PDF", or the vault), and a lookup of free copies for papers
-   known only by their DOI.
+1. One key for the whole of To get ("11 here, 3 need your browser"). A
+   paper with no Zotero item getting its PDF in the vault.
 2. Pointing at what needs tidying in Zotero (the same paper twice, no
    author or year), without writing to it.
 3. `[@citekey]` citations while writing, distinct from `[[links]]` (a link
