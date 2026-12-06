@@ -1686,7 +1686,7 @@ def archive_pass() -> None:
               f"…one line in its file ({(pd / 'msc1.md').read_text()!r})")
         check(st()["at"] in ("thesis", "stats") and st()["fold"] == 3 and st()["undo"],
               f"…the keys on the next current row, the fold under the list, undo offered ({st()})")
-        check("archived" in p.call("hint") and "Ctrl+Z" in p.call("hint"), f"…and it says how to take it back ({p.call('hint')!r})")
+        check("archived" in p.call("hint") and ("Cmd+Z" if MAC_KEYS else "Ctrl+Z") in p.call("hint"), f"…and it says how to take it back ({p.call('hint')!r})")
         titles = json.loads(p.call("dashTitles"))
         check("an old note box" not in titles and "an old box with a day" in titles and "read Moser" in titles,
               f"its undated box leaves the dashboard, its dated one stays ({titles})")
