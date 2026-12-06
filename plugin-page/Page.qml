@@ -7080,6 +7080,11 @@ Item {
     return String(place.file || "").replace(/^.*\//, "").replace(/\.md$/i, "")
   }
   readonly property string backLabel: root.backStack.length > 0 ? root.placeLabel(root.backStack[root.backStack.length - 1]) : ""
+  // Back goes to today's note: the header's "today" would say it twice.
+  readonly property bool backIsToday: {
+    var t = root.backStack.length > 0 ? root.backStack[root.backStack.length - 1] : null
+    return !!t && !t.dash && !t.pdf && !t.file && t.stem !== "" && t.stem === svc.today
+  }
   property int backHints: 0            // this run: the hint under the page after a jump, the first few times
 
   // What the cursor's citation is, said under its line: the paper, or that
@@ -15999,6 +16004,7 @@ Item {
           // (docs/brand/README.md).
           LogoMark {
             id: seal
+            objectName: "seal"
             visible: !svc.needsSetup && !(setupSheet && setupSheet.visible)     // the sheet has its own, over its name
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: dateText.verticalCenter
@@ -16098,18 +16104,24 @@ Item {
               id: backRow
               anchors.centerIn: parent
               spacing: root.sp(7)
+              // Short of room before the seal (2026-12-07, Pedro: "elements
+              // on top of each other"), it gives way first, the date keeping
+              // its own.
               Text {
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, root.sp(220))
+                width: Math.min(implicitWidth, root.sp(220), Math.max(root.sp(40),
+                  seal.x - root.sp(18) - backChip.x - root.sp(14) - backRow.spacing - backKeys.width - root.sp(10)
+                  - Math.min(dateText.implicitWidth, root.sp(110)) - (backToday.visible ? root.sp(60) : 0)))
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
-                text: "‹ " + root.backLabel
+                text: "‹ " + (root.backIsToday ? "today" : root.backLabel)
                 color: backArea.containsMouse && root.handOn ? root.accent : root.dim
                 font.family: root.fontFamily
                 font.styleName: root.fontStyle
                 font.pixelSize: root.fs(Style.font.bodySmall)
               }
               KeyCaps {
+                id: backKeys
                 anchors.verticalCenter: parent.verticalCenter
                 page: root
                 key: root.keyName("linkBack")
@@ -16181,6 +16193,7 @@ Item {
           }
           Text {
             id: dateText
+            objectName: "dateText"
             // The status line takes the date's place while it speaks; under
             // the tabs, which name the note, it is not said twice.
             opacity: root.status === "" && !root.tabsBar ? 1 : 0
@@ -16188,7 +16201,7 @@ Item {
             anchors.leftMargin: backChip.visible || sideDoor.visible ? root.sp(10) : 0
             // A file's name can be long: it stops short of the seal, leaving
             // room for the way back (2026-10-27).
-            width: Math.min(implicitWidth, Math.max(root.sp(80),
+            width: Math.min(implicitWidth, Math.max(Math.min(root.sp(80), seal.x - x - root.sp(18)),
               seal.x - x - root.sp(36) - (backToday.visible ? backToday.implicitWidth : 0)))
             elide: Text.ElideRight
             textFormat: Text.PlainText
@@ -16230,7 +16243,9 @@ Item {
           // On another day: the way back to today.
           Text {
             id: backToday
+            objectName: "backToday"
             visible: (root.pdfShown || !svc.isToday && (svc.noteDate !== "" || svc.filePath !== "")) && root.status === ""
+              && !(backChip.visible && root.backIsToday)
             anchors.left: dateText.right
             anchors.leftMargin: root.sp(12)
             anchors.verticalCenter: dateText.verticalCenter

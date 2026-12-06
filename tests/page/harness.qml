@@ -344,11 +344,27 @@ ShellRoot {
                                                           leftOff: page.carouselLeftOff, rightOff: page.carouselRightOff, leftId: page.carouselLeftId, rightId: page.carouselRightId, sideX: page.carouselSideX, width: page.contentItem.width }) }
     function focusCenter(): void { page.focusCenter() }
     function besideKey(key: int, mods: int): bool { return page.besideSheetRef.key({ key: key, text: "", modifiers: mods }) }
+    function pushBack(): void { page.backStack = page.backStack.concat([page.placeNow()]) }
+    // The header's left group and the seal, where they are drawn (x, width; shown).
+    function headerBoxes(): string {
+      var out = {}
+      ;["backChip", "dateText", "backToday", "seal"].forEach(function (n) {
+        var it = named(page.contentItem, n)
+        if (it && it.opacity > 0) { var q = it.mapToItem(null, 0, 0); out[n] = { x: Math.round(q.x), w: Math.round(it.width) } }
+      })
+      return JSON.stringify(out)
+    }
     function backChip(): string { return JSON.stringify({ shown: page.backStack.length > 0, label: page.backLabel }) }
     function notePlace(): string { return JSON.stringify(page.notePlace) }
     function pdfOpen(): string { return page.pdfRel }
     function rowBox(line: int): string { var e = page.editorItem, it = e.rowItem(line)
       return JSON.stringify(it ? { h: it.height, field: it.field.height, line: e.lineHeight, caret: it.field.cursorRectangle.height, y: it.y } : null) }
+    // Where in the window a position of the note is drawn (its middle, half a line down).
+    function windowAt(pos: int): string { var e = page.editorItem, i = page.lineIndexAt(pos), it = e.rowItem(i), r = e.rows[i]
+      if (!it) return "null"
+      var c = it.field.positionToRectangle(pos - r.start - r.prefixLen), q = it.field.mapToItem(null, c.x, c.y + c.height / 2)
+      return JSON.stringify({ x: q.x, y: q.y }) }
+    function linkHover(): string { var h = page.editorItem.hoverLink; return JSON.stringify(h ? { kind: h.link.kind, at: h.link.at } : null) }
     function citeGaps(line: int): string { var it = page.editorItem.rowItem(line); return JSON.stringify(it ? it.citeGaps() : null) }
     function citeViews(line: int): string { var it = page.editorItem.rowItem(line); return JSON.stringify(it ? it.citeViews.map(function (v) { return v.html }) : null) }
     function hint(): string { return page.hint }

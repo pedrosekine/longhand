@@ -276,11 +276,12 @@ Item {
   function linkAtHit(h) {
     var item = ed.rowItem(h.i)
     if (!item || item.links.length === 0) return null
-    var l = Links.at(item.links, h.col)
+    var col = h.raw !== undefined ? h.raw : h.col
+    var l = Links.at(item.links, col)
     if (!l || l.at === item.revealLink) return null
     if (l.kind !== "cite") return l
     // A citation knows which of its keys was hit.
-    var c = { col: h.col }
+    var c = { col: col }
     for (var k in l) c[k] = l[k]
     return c
   }
@@ -1735,7 +1736,9 @@ Item {
     var pill = (r.deadline > 0 || r.doDay !== "") && pl.visible && !ed.readOnly && x >= pl.x - pad && x <= pl.x + pl.width + pad && ly >= pl.y - pad && ly <= pl.y + pl.height + pad
     var f = item.field
     var col = item.tableDrawn ? item.tableCol(x, ly) : f.positionAt(x - f.x, ly - f.y)
-    return { i: i, col: ed.restCol(i, col, 0), box: box, pill: pill }
+    // `raw`: where the mouse is, for a link under it (a citation is one
+    // piece, so `col`, where the cursor rests, is never inside one).
+    return { i: i, col: ed.restCol(i, col, 0), raw: col, box: box, pill: pill }
   }
 
   function updateCursorRect() {

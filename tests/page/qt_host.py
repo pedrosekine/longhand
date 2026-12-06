@@ -193,6 +193,22 @@ def main(argv: list[str]) -> int:
                     app.processEvents()
                     return True, ""
             return False, "no page window"
+        # The mouse, for real, at (x, y) of the page's window: "move" (a
+        # hover), "click" (press and release), with Ctrl when asked.
+        if fn == "__mouse":
+            from PySide6.QtCore import QPoint, Qt as _Qt
+            from PySide6.QtTest import QTest
+            what, x, y = args[0], int(float(args[1])), int(float(args[2]))
+            mods = _Qt.ControlModifier if len(args) > 3 and args[3] == "ctrl" else _Qt.NoModifier
+            for w in app.allWindows():
+                if w.title() == "Page scratch":
+                    QTest.mouseMove(w, QPoint(x, y))
+                    app.processEvents()
+                    if what == "click":
+                        QTest.mouseClick(w, _Qt.LeftButton, mods, QPoint(x, y))
+                        app.processEvents()
+                    return True, ""
+            return False, "no page window"
         # A picture of the page's window as it is on screen: the harness's
         # own (an item's grab) leaves out the window's colour, the paper
         # round the sheet, which a PNG then shows as black margins

@@ -2023,7 +2023,18 @@ def cite_pass() -> None:
               and nxt["y"] >= b["y"] + b["line"] - 1,
               f"a line that is only a citation is a line high, the cursor after it too, the next line below it ({b}, {nxt})")
         shot("6-cite-alone")
-        # The cursor after it at its reading's end, not a space further
+        # The mouse on it (2026-12-06, Pedro: "my mouse on top of @ for
+        # notes work, not for papers"): its tip, and a click opens its card.
+        if HOST == "qt":
+            t6 = p.call("text")
+            mid = json.loads(p.call("windowAt", t6.index("[@gero1996design]") + 5))
+            p.call("__mouse", "move", mid["x"], mid["y"])
+            check(p.wait(lambda: (json.loads(p.call("linkHover")) or {}).get("kind") == "cite", 2),
+                  f"the mouse over a citation finds it ({p.call('linkHover')})")
+            p.call("__mouse", "click", mid["x"], mid["y"])
+            check(p.wait(lambda: p.call("peek") != "null", 3), f"…a click opens its card ({p.call('peek')[:120]})")
+            p.call("pageKey", 0x01000000, 0)
+
         # (2026-12-06, Pedro's video): the hidden letters' width measured.
         check(p.wait(lambda: all(abs(g) <= 1 for g in json.loads(p.call("citeGaps", i)) or [9]), 3),
               f"…the cursor after it where its reading ends ({p.call('citeGaps', i)})")
@@ -2420,6 +2431,28 @@ def laptop_pass() -> None:
         shot("9-paper-chat")
         p.call("sidebar")
         shot("10-paper-chat-sidebar")
+        # The header on another day, Back going to today (2026-12-07, Pedro:
+        # "elements on top of each other"): one way to today, nothing under
+        # the seal, at the laptop's width and a narrow one.
+        p.call("closePanes")
+        while json.loads(p.call("besides"))["list"]:
+            p.call("closeBeside")
+            time.sleep(0.3)
+        (p.daily / f"{YDAY}.md").write_text(header(YDAY) + "Yesterday's thought.\n")
+        p.call("focusCenter")
+        p.call("openDay", YDAY)
+        check(p.wait(lambda: "Yesterday's thought." in p.call("text"), 6), f"yesterday's note open ({p.call('noteRel')})")
+        for ww in (W, 760):
+            p.resize(ww, H)
+            time.sleep(1.0)
+            p.wait(lambda: "backChip" in json.loads(p.call("headerBoxes")), 10)   # once the first-jump hint has gone
+            hb = json.loads(p.call("headerBoxes"))
+            seal = hb.get("seal", {}).get("x", 10 ** 6)
+            left = [k for k in ("backChip", "dateText", "backToday") if k in hb]
+            check("backChip" in hb and "backToday" not in hb and all(hb[k]["x"] + hb[k]["w"] <= seal - 4 for k in left),
+                  f"…another day, Back to today: the chip alone says it, nothing under the seal at {ww} px ({hb})")
+            shot(f"11-header-back-{ww}")
+        p.resize(W, H)
         check(True, "the laptop's pictures taken")
     finally:
         p.close()
