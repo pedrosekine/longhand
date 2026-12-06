@@ -85,6 +85,16 @@ Item {
       compare(r[0].why === "cited above" || r[0].why === "this note's project", true)
     }
 
+    function test_nothing_typed_leaves_projects_to_the_sidebars_order() {
+      // A project only reached lately is not lifted with nothing typed: the
+      // page lists the projects after, as the sidebar orders them.
+      var r = Mention.rank(cands(), "", { here: {}, tags: [], used: { "#adaptable": now - 60000 }, now: now }, 8)
+      compare(r.length, 0)
+      var typed = Mention.rank(cands(), "a", { here: {}, tags: [], used: { "#adaptable": now - 60000 }, now: now }, 8)
+      compare(typed[0].item.id, "#adaptable")
+      compare(typed[0].why, "reached just now")
+    }
+
     function test_accents_and_case_aside() {
       var c = [Mention.note("Über Entwurf.md")]
       compare(Mention.rank(c, "uber", { now: now }, 8).length, 1)

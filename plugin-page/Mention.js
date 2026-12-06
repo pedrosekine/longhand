@@ -88,7 +88,10 @@ function rank(cands, query, ctx, max) {
     }
     var at = used[c.id]
     if (at && now - at < FADE) {
-      score -= 4 * (1 - (now - at) / FADE); lifted = true
+      // A project reached lately is lifted among matches, but with nothing
+      // typed the projects keep the sidebar's order (Tags.byUse already
+      // weighs use), so `@` alone lists them as the sidebar does.
+      score -= 4 * (1 - (now - at) / FADE); if (c.kind !== "project") lifted = true
       if (why === "") why = (c.kind === "project" ? "reached " : "used ") + ago(now - at)
     }
     if (c.kind === "note" && ctx.folder !== undefined && c.dir === ctx.folder) score -= 1
