@@ -7308,9 +7308,13 @@ def checks() -> int:
         check(img()["width"] == 2, f"…and never drawn larger than it is ({img()})")
         at = p.call("text").index("how themes")
         p.call("cursor", at)
+        # Alt+Enter peeks first (1A, 2026-12-06); again opens it here.
         p.call("pageKey", KEY_RETURN, 0x08000000)          # Alt+Enter
+        check(p.wait(lambda: (json.loads(p.call("peek") or "null") or {}).get("name") == "Themes"),
+              f"Alt+Enter peeks at the link's note ({p.call('peek')})")
+        p.call("pageKey", KEY_RETURN, 0x08000000)          # Alt+Enter again
         check(p.wait(lambda: fs()["filePath"] == "Studies/Course A/Themes.md" and p.call("cursorLine") == "2"),
-              f"Alt+Enter follows the link, to its heading ({fs()['filePath']}, line {p.call('cursorLine')})")
+              f"…again follows the link, to its heading ({fs()['filePath']}, line {p.call('cursorLine')})")
         p.call("pageKey", 0x01000012, CTRL | 0x08000000)    # Ctrl+Alt+Left
         check(p.wait(lambda: fs()["filePath"] == "Studies/Course A/Links.md" and p.call("cursorAt") == str(at)),
               f"Ctrl+Alt+←: back where the link was, the cursor at it ({fs()['filePath']}, {p.call('cursorAt')})")
