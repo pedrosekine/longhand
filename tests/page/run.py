@@ -5819,8 +5819,12 @@ def checks() -> int:
         # The switcher (Ctrl+O): from the middle, "#" and letters, Enter.
         p.call("pageKey", KEY_2, CTRL)
         sw = lambda: json.loads(p.call("switcher"))
-        check(p.call("pageKey", 0x4f, CTRL) == "true" and sw()["open"] and sw()["matches"] == walk()["order"],
-              f"Ctrl+O opens the switcher on every project ({sw()})")
+        # Both read the one list; read one after the other, a re-read of the
+        # projects landing between them (the order by use, after Alt+2) can
+        # part them for a moment (Windows CI, 2026-12-06).
+        check(p.call("pageKey", 0x4f, CTRL) == "true" and sw()["open"]
+              and p.wait(lambda: sw()["matches"] == walk()["order"]),
+              f"Ctrl+O opens the switcher on every project ({sw()}, {walk()['order']})")
         p.call("switcherType", "#" + second[:2])
         check(sw()["matches"][0] == second, f"…typing narrows it ({sw()})")
         check(p.call("switcherKey", KEY_ESC, 0) == "true" and not sw()["open"] and panes()["here"] == "center",
