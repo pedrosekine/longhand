@@ -303,6 +303,7 @@ ShellRoot {
                                             focus: page.mentionFocus, query: m.query, loaded: page.cites !== null } : null)
     }
     function citeHere(): string { var c = page.citeHere; return JSON.stringify(c ? { key: c.key, label: c.paper ? c.paper.label : "" } : null) }
+    function loadCites(force: string): void { page.loadCites(force === "true") }
     function citeKnown(k: string): bool { return page.citeKnown(k) }
     // Peek, beside and back (2026-12-06, 1A + 2A + 3A).
     function peek(): string { var t = page.peek; return JSON.stringify(t ? { kind: t.kind, name: t.name, rel: t.rel || "", line: t.line } : null) }

@@ -2102,6 +2102,46 @@ def peek_pass() -> None:
         # Ctrl and a click: straight away.
         p.call("clickLink", cite_at, True)
         check(p.wait(lambda: p.call("pdfOpen") == paper.as_posix()) and peeked() is None, "Ctrl and a click opens it straight away")
+        p.call("pageKey", BRACKET, CTRL)
+        p.wait(lambda: p.call("pdfOpen") == "")
+        # A thesis's own bibliography (2026-12-06, Pedro: "I am mentioning
+        # notes, not the paper, but I cannot find the paper"): its papers
+        # are offered by `@` as papers, ahead of their reading notes and of
+        # letters merely in order; a link to the reading notes peeks as the
+        # paper.
+        lit = p.vault / "projects" / "thesis"
+        (lit / "pdf").mkdir(parents=True, exist_ok=True)
+        (lit / "references.bib").write_text(
+            "@article{moser2023individual,\n  author = {Moser, Martin and Resch, Bernd and Ehrhart, Max},\n"
+            "  title = {An Individual-Oriented Algorithm},\n  journal = {Sensors},\n  year = {2023},\n}\n")
+        text_pdf(lit / "pdf" / "moser2023individual.pdf", "An Individual-Oriented Algorithm")
+        (p.vault / "Readings").mkdir(exist_ok=True)
+        (p.vault / "Readings" / "moser2023individual.md").write_text(
+            '---\npdf: "[[projects/thesis/pdf/moser2023individual.pdf]]"\n---\n#thesis\n\n'
+            "> ten acoustic stressors — [[projects/thesis/pdf/moser2023individual.pdf#page=5|p. 5]] · 2026-11-22 ^h1\n")
+        (p.vault / "Motivation letter summer school.md").write_text("# Motivation\n")
+        p.call("loadCites", "true")
+        p.call("cursorEnd")
+        p.call("type", "\n\n")
+        p.call("cursorEnd")
+        p.call("type", "As @moser")
+        mention = lambda: json.loads(p.call("mention") or "null") or []  # noqa: E731
+        check(p.wait(lambda: mention()[:1] == ["@moser2023individual"], 8)
+              and "[[moser2023individual" not in mention() and not any("Motivation" in m for m in mention()),
+              f"@moser offers the bibliography's paper, not its reading notes nor letters merely in order ({mention()})")
+        p.call("pageKey", ENTER, 0)
+        check(p.wait(lambda: "As [@moser2023individual]" in text()), f"…Enter cites it ({text()[-60:]!r})")
+        p.call("cursor", text().index("[@moser2023individual]") + 4)
+        check(p.wait(lambda: (json.loads(p.call("citeHere") or "null") or {}).get("label") == "Moser et al. 2023"),
+              f"…drawn as its authors and year ({p.call('citeHere')})")
+        p.call("cursorEnd")
+        p.call("type", " and [[moser2023individual]]")
+        link = text().index("[[moser2023individual]]") + 4
+        p.call("clickLink", link, False)
+        check(p.wait(lambda: (peeked() or {}).get("kind") == "paper" and peeked()["name"] == "Moser et al. 2023"),
+              f"a link to its reading notes peeks as the paper ({peeked()})")
+        shot("8-bib-paper")
+        p.call("pageKey", ESC, 0)
     finally:
         p.close()
 

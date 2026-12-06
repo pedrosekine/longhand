@@ -7,7 +7,8 @@
 // What lifts a row, strongest first:
 //   1. how well it matches: the start of a key, tag or name; the start of
 //      a word (an author, a title word); letters inside a word; the letters
-//      in order ("gero96" finds gero1996design);
+//      in order ("gero96" finds gero1996design), only when nothing matches
+//      better;
 //   2. already in this note: cited, linked or tagged here;
 //   3. this note's projects: their papers, the notes in their folder;
 //   4. lately: what was picked with @ (or a project reached), fading over
@@ -98,8 +99,12 @@ function rank(cands, query, ctx, max) {
     if (c.archived) { score += 20; if (why === "") why = "archived" }
     // Nothing typed: only what this moment points at.
     if (q === "" && !lifted) continue
-    out.push({ item: c, why: why, score: score })
+    out.push({ item: c, why: why, score: score, m: m })
   }
+  // Letters in order are a last resort (2026-12-06, Pedro, `@moser`
+  // offering "Motivation Letter…" and "non-microsoft-benchmark"): only
+  // when nothing matches better.
+  if (out.some(function (r) { return r.m < 3 })) out = out.filter(function (r) { return r.m < 3 })
   out.sort(function (a, b) {
     return a.score - b.score || a.item.name.length - b.item.name.length || (a.item.name < b.item.name ? -1 : a.item.name > b.item.name ? 1 : 0)
   })

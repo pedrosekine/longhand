@@ -122,7 +122,12 @@ Rectangle {
             var out = [[p.authors, p.year, p.venue].filter(function (x) { return !!x }).join(" · ")]
             if ((p.projects || []).length) out.push("in " + p.projects.map(function (x) { return "#" + x }).join(" "))
             out.push(p.state === "here" ? "PDF here" + (card.t.page > 0 ? " · opens at p. " + card.t.page : "")
-                                        : (p.say || "a reference only") + " · opening it shows it in Zotero")
+                     : !p.select ? (p.say || "no PDF here")
+                     : (p.say || "a reference only") + " · opening it shows it in Zotero")
+            // What is marked in it (its reading notes).
+            if (p.h > 0 || p.q > 0)
+              out.push("your notes: " + [p.h > 0 ? p.h + (p.h === 1 ? " highlight" : " highlights") : "",
+                                         p.q > 0 ? p.q + (p.q === 1 ? " question" : " questions") : ""].filter(function (x) { return x }).join(" · "))
             var n = page.citedHere(p.key)
             if (n > 0) out.push("cited " + (n === 1 ? "once" : n + " times") + " in this note")
             return out

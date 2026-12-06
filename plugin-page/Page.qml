@@ -6347,9 +6347,13 @@ Item {
     ;(root.cites || []).forEach(function (p) { cands.push(Mention.paper(p)) })
     var paths = root.vaultIndex && !kind ? root.vaultIndex.paths : []
     var agent = svc.agentRoot
+    // A paper's reading notes are offered as the paper (2026-12-06, Pedro:
+    // "I am mentioning notes, not the paper"): picking it cites it.
+    var read = {}
+    ;(root.cites || []).forEach(function (p) { if (p.note) read[p.note] = true })
     for (var i = 0; i < paths.length; i++) {
       var rel = paths[i]
-      if (!/\.md$/i.test(rel) || rel === root.noteRel) continue
+      if (!/\.md$/i.test(rel) || rel === root.noteRel || read[rel]) continue
       if (agent !== "" && (rel === agent || rel.indexOf(agent + "/") === 0)) continue
       cands.push(Mention.note(rel))
     }
@@ -6500,6 +6504,13 @@ Item {
       root.used("cite", "open")
       return
     }
+    // A bibliography's paper with no PDF here (no Zotero item): its
+    // reading notes if it has some, else only said.
+    if (!p.select) {
+      if (p.note) { root.remember(); root.openFile(p.note, false); return }
+      root.showHint((p.label || p.key) + " · " + (p.say || "no PDF here"))
+      return
+    }
     Qt.openUrlExternally(p.select)
     root.showHint((p.label || p.key) + " · " + (p.say || "shown in Zotero") + " · shown in Zotero")
     root.used("cite", "zotero")
@@ -6534,11 +6545,28 @@ Item {
     if (l.url || l.target === "" || root.vaultIndex === null) return null
     var rel = Links.resolve(root.vaultIndex, l.target, root.noteRel, l.kind !== "md")
     if (rel === "") return null
+    // A paper's PDF or its reading notes peek as the paper (2026-12-06,
+    // Pedro, a [[reading note]] peeked as its raw marks).
+    var pp = root.paperOfRel(rel)
     if (/\.pdf$/i.test(rel)) {
       var pm = /^page=(\d+)$/.exec(l.heading)
+      if (pp) return { kind: "paper", paper: pp, key: pp.key, rel: rel, page: pm ? parseInt(pm[1]) : 0, name: pp.label || pp.key }
       return { kind: "pdf", rel: rel, page: pm ? parseInt(pm[1]) : 0, name: Links.baseOf(rel).replace(/\.pdf$/i, "") }
     }
-    if (/\.md$/i.test(rel)) return { kind: "note", rel: rel, heading: l.heading || "", name: Links.baseOf(rel).replace(/\.md$/i, "") }
+    if (/\.md$/i.test(rel)) {
+      if (pp) return { kind: "paper", paper: pp, key: pp.key, rel: pp.state === "here" && pp.path ? pp.path : "", page: 0,
+                       name: pp.label || pp.key, note: rel }
+      return { kind: "note", rel: rel, heading: l.heading || "", name: Links.baseOf(rel).replace(/\.md$/i, "") }
+    }
+    return null
+  }
+  // The paper whose PDF (here, in the vault) or reading note this is.
+  function paperOfRel(rel) {
+    if (root.cites === null) { root.loadCites(); return null }
+    for (var i = 0; i < root.cites.length; i++) {
+      var p = root.cites[i]
+      if ((p.note && p.note === rel) || (p.path && p.path === rel)) return p
+    }
     return null
   }
   function absPath(rel) { return !rel ? "" : Links.isAbs(rel) || !svc.configured ? rel : svc.config.vault + "/" + rel }
@@ -6609,7 +6637,16 @@ Item {
     path: root.peek && root.peek.kind === "note" && svc.configured ? svc.config.vault + "/" + root.peek.rel : ""
     printErrors: false
     // Its own name as its first heading says nothing the card does not.
-    onLoaded: root.peekText = root.firstLines(text(), 40).replace(new RegExp("^#\\s+" + root.peek.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*\\n+", "i"), "")
+    onLoaded: root.peekText = root.peekClean(root.firstLines(text(), 40)).replace(new RegExp("^#\\s+" + root.peek.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*\\n+", "i"), "")
+  }
+  // A note's words as the card shows them (2026-12-06, Pedro: the card
+  // showed raw [[path|p. 5]] links and ^ids): a link as its words, an
+  // embed and a block's id left out.
+  function peekClean(t) {
+    return t.replace(/!\[\[[^\]\n]*\]\]/g, "")
+            .replace(/\[\[([^\]|\n]*)\|([^\]\n]*)\]\]/g, "$2")
+            .replace(/\[\[([^\]#\n]*)(#[^\]\n]*)?\]\]/g, function (m, a) { return Links.baseOf(a.trim()).replace(/\.md$/i, "") })
+            .replace(/[ \t]+\^[A-Za-z0-9-]+[ \t]*$/gm, "")
   }
   // A note's words without its front matter, the first `n` lines.
   function firstLines(t, n) {
