@@ -70,8 +70,7 @@ Rectangle {
   // the facts, and Enter's button by it.
   readonly property var got: { page.zoteroGets; return page.zoteroGetOf(card.paper) }
   readonly property string gotState: card.got ? String(card.got.state || "") : ""
-  readonly property string gotSaid: !card.got ? ""
-    : card.gotState === "getting" ? String(card.got.say || "getting its PDF…")
+  readonly property string gotSaid: !card.got || card.gotState === "getting" ? ""
     : card.gotState === "waiting" ? "Waiting. " + card.cap(card.got.say)
     : card.gotState === "unsure" ? "Is it this paper? " + card.cap(card.got.say)
     : card.gotState === "refused" ? "Zotero was told not to let Longhand add it. Enter asks Zotero again; choose Always Allow."
@@ -83,6 +82,26 @@ Rectangle {
     : card.gotState === "waiting" ? "Try getting it again"
     : card.gotState !== "" ? "Try again"
     : "Get the PDF"
+  // While it is being got, its steps, a line each, and nothing else to
+  // press (2026-12-06, Pedro: "as soon as it says getting, all the other
+  // buttons can disappear"): done ✓, now ✱, still to come ○. Zotero's
+  // question, when it asks, said loudest: it is answered in Zotero.
+  readonly property bool busy: card.gotState === "getting"
+  readonly property var stepRows: {
+    if (!card.busy) return []
+    var seen = (card.got.steps || []).map(function (s) { return s.step })
+    var host = ""
+    for (var i = 0; i < (card.got.steps || []).length; i++) if (card.got.steps[i].host) host = card.got.steps[i].host
+    var plan = (card.got.file ? [] : ["fetch"]).concat(["check"]).concat(seen.indexOf("ask") >= 0 ? ["ask"] : []).concat(["add", "open"])
+    var words = { fetch: "Getting it" + (host ? " from " + host : ""), check: "Checking it is this paper",
+                  ask: "Zotero is asking whether Longhand may add files. Answer it in Zotero's window: choose Always Allow",
+                  add: "Adding it to this paper in Zotero", open: "Opening it here" }
+    var did = { fetch: "Got it" + (host ? " from " + host : ""), check: "It is this paper", ask: "Zotero let Longhand in",
+                add: "Added to this paper in Zotero", open: "Opened" }
+    var now = seen.length > 0 ? seen[seen.length - 1] : (card.got.file ? "check" : "fetch")
+    var at = plan.indexOf(now)
+    return plan.map(function (st, k) { return { step: st, words: k < at ? did[st] : words[st], mark: k < at ? "✓" : k === at ? "✱" : "○", now: k === at } })
+  }
   // The buttons; the first is Enter's (Page.openInProject).
   readonly property var acts: [
     { act: "listOpen", words: card.enterSaid, primary: true, run: function () { page.openInProject() } },
@@ -93,7 +112,7 @@ Rectangle {
     { act: "", words: "Stop waiting", quiet: true, shown: card.gotState === "waiting", run: function () { page.stopZoteroWait(card.paper) } },
     { act: "listZotero", words: "Show in Zotero", shown: card.zo.state !== "none" || card.gotState === "", run: function () { page.showInZotero(card.paper) } },
     { act: "listCite", words: "Copy [@key]", shown: !!card.zo.citekey, run: function () { page.copyCite(card.paper) } }
-  ].filter(function (a) { return a.shown !== false })
+  ].filter(function (a) { return a.shown !== false && !card.busy })
 
   Column {
     id: col
@@ -175,6 +194,39 @@ Rectangle {
       font.family: page.fontFamily
       font.styleName: page.fontStyle
       font.pixelSize: page.fs(Style.font.bodySmall)
+    }
+    Column {
+      width: parent.width
+      visible: card.busy
+      topPadding: page.sp(10)
+      spacing: page.sp(6)
+      Repeater {
+        model: card.stepRows
+        delegate: Row {
+          required property var modelData
+          width: col.width
+          spacing: page.sp(10)
+          Text {
+            width: page.sp(16)
+            textFormat: Text.PlainText
+            text: modelData.mark
+            color: modelData.mark === "○" ? page.faint : page.accent
+            font.family: page.fontFamily
+            font.pixelSize: page.fs(Style.font.bodySmall)
+          }
+          Text {
+            width: col.width - page.sp(26)
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            text: modelData.words + (modelData.now && modelData.step !== "ask" ? "…" : "")
+            color: modelData.step === "ask" && modelData.now ? page.urgent : modelData.now ? page.foreground : page.dim
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.weight: modelData.step === "ask" && modelData.now ? Font.DemiBold : Font.Normal
+            font.pixelSize: page.fs(modelData.step === "ask" && modelData.now ? Style.font.body : Style.font.bodySmall)
+          }
+        }
+      }
     }
     Item { width: 1; height: page.sp(10) }
     Flow {

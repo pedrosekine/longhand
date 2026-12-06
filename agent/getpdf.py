@@ -48,6 +48,16 @@ ASK_TIMEOUT = 180
 AGENT = "Mozilla/5.0 (X11; Linux x86_64) Longhand (a notes app getting a paper's PDF)"
 
 
+def _quiet(step: str, **said) -> None:
+    pass
+
+
+# Each step as it starts, for the card to say (`zotero-get --progress`
+# prints them a line each): "fetch" (host), "check", "ask" (Zotero's own
+# dialog is up: the person has to answer it there), "add".
+progress = _quiet
+
+
 class Failed(Exception):
     """It could not be done: `say` says why, in the card's words."""
     def __init__(self, say: str, state: str = "failed", url: str = ""):
@@ -169,6 +179,7 @@ def authorize(cfg: dict, sid: str) -> str:
             return str(kept["key"])
     except (OSError, ValueError):
         pass
+    progress("ask")
     code, body, _ = _call(cfg, "POST", zot.base(cfg) + "/local/authorize", json.dumps({"appName": APP}).encode(),
                           {"Content-Type": "application/json", "Zotero-Server-ID": sid}, timeout=ASK_TIMEOUT)
     if code == 403:
@@ -210,6 +221,7 @@ def attach(cfg: dict, item: dict, lost: str, path: Path, url: str) -> str:
     file for (`lost`), else on a new one under the item: its key."""
     sid = server_id(cfg)
     key = authorize(cfg, sid)
+    progress("add")
     name = file_name(item, path)
     att = lost
     if not att:
@@ -314,6 +326,7 @@ def get(cfg: dict, item_key: str, file: str = "", sure: bool = False, move: bool
         else:
             tried, path = [], None
             for u in addresses(lib, item):
+                progress("fetch", host=urllib.parse.urlparse(u).hostname or "")
                 try:
                     path = fetch(u, tmp / "paper.pdf")
                     url = u
@@ -327,6 +340,7 @@ def get(cfg: dict, item_key: str, file: str = "", sure: bool = False, move: bool
                 if not tried:
                     return {"state": "browser", "say": "Zotero has no address for it: find it in your browser", "url": ""}
                 return {"state": "failed", "say": tried[0].say, "url": tried[0].url}
+        progress("check")
         said = matches(first_pages(path), item)
         if said == "no":
             return {"state": "no", "say": "the PDF there is another paper's", "file": file, "url": url}

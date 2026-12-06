@@ -9685,8 +9685,8 @@ Item {
     if (zoteroGetProc.running) { root.showHint("one PDF at a time: the one being got first"); return }
     root.used("project-paper", file ? "zotero-file" : "zotero-get")
     root.zoteroGetting = item
-    root.setZoteroGet(item, { state: "getting", say: file ? "putting it into Zotero…" : "getting its PDF…" })
-    zoteroGetProc.command = [svc.readBin, "zotero-get", "--item", item].concat(file ? ["--file", file] : [])
+    root.setZoteroGet(item, { state: "getting", file: !!file, steps: [] })
+    zoteroGetProc.command = [svc.readBin, "zotero-get", "--progress", "--item", item].concat(file ? ["--file", file] : [])
       .concat(sure ? ["--sure"] : []).concat(move ? ["--move"] : [])
     zoteroGetProc.running = true
   }
@@ -9767,17 +9767,36 @@ Item {
     interval: 5000
     onTriggered: { root.refreshProjectPapers(); zoteroLook.left -= 1; if (zoteroLook.left > 0) zoteroLook.restart() }
   }
+  // Each step as it starts, a line each (`--progress`), then the result.
+  // Zotero's own dialog (the first time: may Longhand add files?) opens in
+  // Zotero, behind the page: Zotero is brought forward to answer it
+  // (2026-12-06, Pedro stared at "Getting…" not knowing it was there).
+  function zoteroStep(item, st) {
+    var g = root.zoteroGets[item]
+    if (!g || g.state !== "getting") return
+    root.setZoteroGet(item, Object.assign({}, g, { steps: (g.steps || []).concat([st]) }))
+    if (st.step === "ask") {
+      Qt.openUrlExternally("zotero://select/library/items/" + item)
+      root.showHint("Zotero is asking whether Longhand may add files: answer it in Zotero (Always Allow)")
+    }
+  }
   Process {
     id: zoteroGetProc
-    stdout: StdioCollector {
-      id: zoteroGetOut
-      onStreamFinished: {
+    property bool ended: false
+    onStarted: ended = false
+    stdout: SplitParser {
+      onRead: function (line) {
         var r = null
-        try { r = JSON.parse(zoteroGetOut.text) } catch (e) { r = null }
+        try { r = JSON.parse(line) } catch (e) { return }
+        if (r && r.step) { root.zoteroStep(root.zoteroGetting, r); return }
+        zoteroGetProc.ended = true
         root.zoteroGot(root.zoteroGetting, r)
       }
     }
+    // Its last line may come after it ends: a moment's grace.
+    onExited: zoteroGetEnd.restart()
   }
+  Timer { id: zoteroGetEnd; interval: 500; onTriggered: if (!zoteroGetProc.ended && !zoteroGetProc.running) root.zoteroGot(root.zoteroGetting, null) }
   Process {
     id: zoteroWaitProc
     property string item: ""

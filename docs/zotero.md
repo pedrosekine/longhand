@@ -132,6 +132,13 @@ Enter on a paper of To get or References (agent/getpdf.py,
    named "Surname - Year - Title.pdf".
 4. **It opens at once** (Pedro: "ok"), and the paper is on the Shelf.
 
+While it is being got, the card shows only its steps, ✓ done, ✱ now, ○ to
+come, and nothing to press (Pedro, after the first real one: "as soon as it
+says getting, all the other buttons can disappear"). The first time, Zotero's
+own dialog asks whether Longhand may add files; it opens in Zotero's window,
+behind the page, so the card says so in red and Zotero is brought forward
+(`zotero-get --progress` prints each step as it starts, "ask" among them).
+
 Only the person can get it (a sign-in, a library's proxy): the card says
 so, the address opens in their own browser, and Longhand looks in Downloads
 every few seconds (`zotero-wait`, for 20 minutes) for a PDF that is this

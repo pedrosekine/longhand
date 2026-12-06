@@ -267,8 +267,13 @@ def main() -> int:
     world.deny = True
     world.tops.append(item("ITEMDENY", "Denied", url=base + "/web/deny.pdf"))
     world.version += 1
-    got = run("zotero-get", "--item", "ITEMDENY")
+    r = subprocess.run([sys.executable, str(READ), "zotero-get", "--progress", "--item", "ITEMDENY"],
+                       capture_output=True, text=True, env=env, timeout=120)
+    lines = [json.loads(x) for x in r.stdout.splitlines() if x.strip()]
+    got = lines[-1]
     check(got["state"] == "refused" and "not to let Longhand" in got["say"], f"Zotero's Deny: said, nothing written ({got})")
+    check([x.get("step") for x in lines[:-1]] == ["fetch", "check", "ask"] and lines[0]["host"] == "127.0.0.1",
+          f"…each step said as it starts, Zotero's question among them, for the card ({lines[:-1]})")
 
     print("\nall ok" if not failures else f"\n{failures} FAILED")
     return 1 if failures else 0
