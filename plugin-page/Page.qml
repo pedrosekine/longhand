@@ -6519,6 +6519,7 @@ Item {
     if (z.state === "off") return "Turned off (\"zotero\": {\"enabled\": false} in config.json)."
     var linked = (z.collections || []).filter(function (c) { return c.projects.length > 0 })
     var held = z.items + (z.items === 1 ? " item, " : " items, ") + z.pdfs + (z.pdfs === 1 ? " PDF" : " PDFs")
+      + (z.here !== undefined && z.here < z.pdfs ? " (" + z.here + " on this computer: Zotero downloads the rest when you open them there)" : "")
     var feeds = linked.length === 0 ? " No collection feeds a project yet: add a line “- Zotero: <collection>” to a project's file, or name a collection as the project."
       : " " + linked.map(function (c) { return c.name + " → " + c.projects.map(function (t) { return "#" + t }).join(", ") }).join(" · ") + "."
     if (z.state === "on") return "Read from Zotero: " + held + "." + feeds

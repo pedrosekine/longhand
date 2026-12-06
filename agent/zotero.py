@@ -419,8 +419,14 @@ def status(cfg: dict, projects: list[dict] | None = None) -> dict:
     answers, how much it holds, each collection with the projects it is
     linked to."""
     lib, state = library(cfg)
+    pdfs = (lib or {}).get("pdfs", {})
+    # A PDF Zotero knows of but has not downloaded here (synced from
+    # another machine, "download files as needed"): it never opens, and
+    # the Shelf leaves it out, so it is counted apart (2026-12-06: 20 of
+    # 28 on xmg).
+    here = {k for k, p in pdfs.items() if Path(p["path"]).is_file()}
     out = {"state": state, "dir": str(data_dir(cfg)), "url": base(cfg), "version": (lib or {}).get("version", ""),
-           "items": len((lib or {}).get("items", {})), "pdfs": len((lib or {}).get("pdfs", {})), "collections": []}
+           "items": len((lib or {}).get("items", {})), "pdfs": len(pdfs), "here": len(here), "collections": []}
     if not lib:
         return out
     links: dict[str, list[str]] = {}
@@ -428,6 +434,7 @@ def status(cfg: dict, projects: list[dict] | None = None) -> dict:
         for k in linked(lib, p.get("zotero") or [], p.get("name", ""), p.get("tag", "")):
             links.setdefault(k, []).append(p["tag"])
     for k in sorted(lib["collections"], key=lambda k: coll_path(lib, k).casefold()):
-        out["collections"].append({"key": k, "name": coll_path(lib, k), "papers": len(papers_in(lib, [k])),
-                                   "projects": links.get(k, [])})
+        papers = papers_in(lib, [k])
+        out["collections"].append({"key": k, "name": coll_path(lib, k), "papers": len(papers),
+                                   "here": sum(1 for p in papers if p["pdf"] in here), "projects": links.get(k, [])})
     return out
