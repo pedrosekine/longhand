@@ -61,13 +61,33 @@ plan are in the "Longhand vs Zotero" doc).
 - **Config.** `"zotero": {"enabled": false}` never asks; `"dir"` names a data
   folder other than `~/Zotero`; `"url"` another API address.
 
+## What a real library holds (seen 2026-12-06)
+
+Pedro's library on xmg: 164 items, 77 attachments, of which 28 are PDFs,
+48 web-page snapshots (HTML), 1 image and 5 bare links; only 8 of the 28
+PDFs are on that computer. A paper in Zotero is in one of these states,
+and slice 1 handles only the first:
+
+| State | What Zotero has | Slice 1 | Wanted |
+|---|---|---|---|
+| PDF here | a PDF attachment, its file in `storage/<KEY>/` | on the Shelf, opens, takes marks | — |
+| PDF not downloaded | a PDF attachment, the file still on zotero.org or another machine (synced metadata, "download files as needed") | left off the Shelf; counted apart in Settings | on the Shelf, faded, "open in Zotero to download" (`zotero://open-pdf/…` makes Zotero fetch it), then read |
+| Snapshot only | a saved web page (HTML) | left out | listed as a source, opens in the browser or Zotero |
+| Link only | a URL attachment (`linked_url`) | left out | listed, opens the link |
+| Metadata only | no attachment, often a DOI | left out | listed and citable: a DOI is enough to cite; "find the PDF" via the DOI or Unpaywall later |
+
+Citing does not need the PDF: every state above can be cited by its key
+once `[@citekey]` lands. Reading and marking needs the file here.
+
 ## Next
 
-1. `[@citekey]` citations while writing, distinct from `[[links]]` (a link
+1. Every paper of a linked collection on the Shelf, whatever it has (the
+   table above), the ones without a PDF here faded and saying why.
+2. `[@citekey]` citations while writing, distinct from `[[links]]` (a link
    is a file, a citation is a paper), offered from the library.
-2. A bibliography on export, `pandoc --citeproc` with a `.bib` written from
+3. A bibliography on export, `pandoc --citeproc` with a `.bib` written from
    the library and a CSL style; a `.tex` mode where every citation is
    `\cite`.
-3. Whether the agent may read Zotero's PDFs, and Zotero's own annotations
+4. Whether the agent may read Zotero's PDFs, and Zotero's own annotations
    shown beside Longhand's marks.
-4. Writing back (notes or tags into Zotero), only if it earns its place.
+5. Writing back (notes or tags into Zotero), only if it earns its place.
