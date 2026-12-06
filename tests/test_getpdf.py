@@ -300,10 +300,10 @@ def main() -> int:
     os.environ.update(LONGHAND_OPENALEX_URL=base + "/openalex", LONGHAND_EUROPEPMC_URL=base + "/epmc",
                       no_proxy="127.0.0.1,localhost", NO_PROXY="127.0.0.1,localhost")
     free = getpdf.free_copies({}, "10.1234/free.2020")
-    check(free == {"pdfs": [base + "/web/free.pdf"], "pmc": "PMC1234567"},
+    check(free == {"pdfs": [base + "/web/free.pdf"], "pmc": "PMC1234567", "page": ""},
           f"…OpenAlex's PDF, Europe PMC's PubMed Central id, never a paid or HTML copy ({free})")
     n = len(world.asked_free)
-    check(getpdf.free_copies({"zotero": {"freeCopies": False}}, "10.1234/free.2020") == {"pdfs": [], "pmc": ""} and len(world.asked_free) == n,
+    check(getpdf.free_copies({"zotero": {"freeCopies": False}}, "10.1234/free.2020") == {"pdfs": [], "pmc": "", "page": ""} and len(world.asked_free) == n,
           "…turned off: no DOI sent anywhere")
 
     # ------------------------------------------------ Zotero says no

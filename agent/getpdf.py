@@ -330,11 +330,12 @@ def free_copies(cfg: dict, doi: str) -> dict:
     in PubMed Central}. Only the DOI is sent, to OpenAlex and Europe PMC;
     `"zotero": {"freeCopies": false}` sends nothing."""
     if not doi or zot.settings(cfg).get("freeCopies") is False:
-        return {"pdfs": [], "pmc": ""}
+        return {"pdfs": [], "pmc": "", "page": ""}
     q = urllib.parse.quote(doi, safe="/")
     pdfs: list[str] = []
     oa = _json(f"{os.environ.get('LONGHAND_OPENALEX_URL') or OPENALEX}/works/doi:{q}")
-    for loc in [oa.get("best_oa_location") or {}] + list(oa.get("oa_locations") or []):
+    best = oa.get("best_oa_location") if isinstance(oa.get("best_oa_location"), dict) else {}
+    for loc in [best] + list(oa.get("oa_locations") or []):
         if isinstance(loc, dict) and loc.get("pdf_url"):
             pdfs.append(str(loc["pdf_url"]))
     ep = _json(f"{os.environ.get('LONGHAND_EUROPEPMC_URL') or EUROPEPMC}/search?"
@@ -345,7 +346,10 @@ def free_copies(cfg: dict, doi: str) -> dict:
         if f.get("documentStyle") == "pdf" and f.get("availabilityCode") in ("OA", "F", "Free") and f.get("url"):
             pdfs.append(str(f["url"]))
     seen: set[str] = set()
-    return {"pdfs": [u for u in pdfs if not (u in seen or seen.add(u))], "pmc": str(hit.get("pmcid") or "")}
+    # Where a person reads the free copy, for when only a browser gets it
+    # (2026-12-06: MDPI and ScienceDirect turn programs away).
+    return {"pdfs": [u for u in pdfs if not (u in seen or seen.add(u))], "pmc": str(hit.get("pmcid") or ""),
+            "page": str(best.get("landing_page_url") or "")}
 
 
 def addresses(lib: dict, item: dict) -> list[str]:
@@ -394,6 +398,8 @@ def get(cfg: dict, item_key: str, file: str = "", sure: bool = False, move: bool
                 return {"state": "no", "say": "that file is not a PDF", "file": file}
         else:
             tried, path, page = [], None, page_of(lib, item)
+            # What that page is, for the card: "pmc", "free", "doi", "saved".
+            kind = "pmc" if "pmc.ncbi" in page else "doi" if page.startswith("https://doi.org/") else "saved"
             # Its own addresses first, then free copies found by its DOI,
             # then the publisher's (doi.org: on a university's network or
             # VPN, a subscription PDF comes too).
@@ -409,7 +415,9 @@ def get(cfg: dict, item_key: str, file: str = "", sure: bool = False, move: bool
                     free = free_copies(cfg, str(item["doi"]))
                     todo = [u for u in free["pdfs"] if u not in todo] + todo
                     if free["pmc"]:
-                        page = f"https://pmc.ncbi.nlm.nih.gov/articles/{free['pmc']}/"
+                        page, kind = f"https://pmc.ncbi.nlm.nih.gov/articles/{free['pmc']}/", "pmc"
+                    elif free["page"] or free["pdfs"]:
+                        page, kind = free["page"] or free["pdfs"][0], "free"
                     continue
                 progress("fetch", host=urllib.parse.urlparse(u).hostname or "")
                 try:
@@ -425,8 +433,8 @@ def get(cfg: dict, item_key: str, file: str = "", sure: bool = False, move: bool
                 if vpn:
                     said += "; no free copy was found, and the publisher wants a subscription: on your university's network or VPN, Try again gets it if your library has it"
                 if go or not tried or vpn:
-                    return {"state": "browser", "say": said, "url": go.url if go else "", "page": page}
-                return {"state": "failed", "say": said, "url": tried[0].url, "page": page}
+                    return {"state": "browser", "say": said, "url": go.url if go else "", "page": page, "pageKind": kind}
+                return {"state": "failed", "say": said, "url": tried[0].url, "page": page, "pageKind": kind}
         progress("check")
         said = matches(first_pages(path), item)
         if said == "no":
