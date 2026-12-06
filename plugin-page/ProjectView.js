@@ -239,7 +239,7 @@ function rows(sections, papers, docs, opts) {
                    label: citeLabel(shelf[c]), title: citeTitle(shelf[c]) })
   }
   if (away.length > 0) {
-    var order = { elsewhere: 0, page: 1, link: 2, doi: 3, none: 4 }
+    var order = { elsewhere: 0, lost: 1, page: 2, link: 3, doi: 4, none: 5 }
     away.sort(function (x, y) {
       var a = order[x.zotero.state] || 0, b = order[y.zotero.state] || 0
       if (a !== b) return a - b

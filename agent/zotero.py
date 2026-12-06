@@ -39,7 +39,7 @@ API = "http://localhost:23119/api"
 KEY = re.compile(r"^[A-Z0-9]{8}$")
 LIMIT = 100
 # The kept library's shape: one kept in another is read again.
-SHAPE = 2
+SHAPE = 3
 TIMEOUT = 4
 # Words a citation key's title part skips (as Google Scholar's do).
 STOP = {"a", "an", "the", "on", "of", "in", "for", "to", "and", "or", "with", "at", "by", "from", "as",
@@ -246,7 +246,10 @@ def read_library(cfg: dict, version: str = "") -> dict:
             continue
         # With `/` on every system, as the page names files (C:/Users/…).
         path = Path(path).as_posix()
-        pdfs[k] = {"key": k, "item": parent, "path": path}
+        # `md5`: Zotero has the file's contents somewhere (synced), so it can
+        # download it; none, and the file never left the computer that saved
+        # it (2026-12-06: all 20 missing on xmg) — only its address is left.
+        pdfs[k] = {"key": k, "item": parent, "path": path, "synced": bool(d.get("md5")), "url": str(d.get("url") or "")}
         items[parent]["pdfs"].append(k)
     keys_given(items)
     for it in items.values():
@@ -422,7 +425,7 @@ def under(lib: dict, keys: list[str]) -> set[str]:
 # What a paper has, in Zotero and on this computer (2026-12-06: of 113
 # papers in a real collection, 8 had their PDF here). Each says so on the
 # project's list, and Enter takes it where it can be read.
-SAY = {"here": "", "elsewhere": "PDF in Zotero, not on this computer", "page": "a saved web page",
+SAY = {"here": "", "elsewhere": "PDF in Zotero, not on this computer", "lost": "PDF lost, its address kept", "page": "a saved web page",
        "link": "a link", "doi": "DOI only", "none": "no file"}
 
 
@@ -438,9 +441,13 @@ def where(lib: dict, it: dict) -> dict:
     doi = f"https://doi.org/{it['doi']}" if it.get("doi") else ""
     if here:
         out = {"state": "here", "pdf": here["key"], "path": here["path"], "open": ""}
+    elif any(p.get("synced") for p in pdfs):
+        p = next(p for p in pdfs if p.get("synced"))
+        out = {"state": "elsewhere", "pdf": p["key"], "path": "", "open": f"zotero://open-pdf/library/items/{p['key']}"}
     elif pdfs:
-        out = {"state": "elsewhere", "pdf": pdfs[0]["key"], "path": "",
-               "open": f"zotero://open-pdf/library/items/{pdfs[0]['key']}"}
+        # Zotero cannot download what it never had: where it was saved from.
+        p = next((p for p in pdfs if p.get("url")), pdfs[0])
+        out = {"state": "lost", "pdf": p["key"], "path": "", "open": p.get("url") or doi or select}
     elif it.get("pages"):
         pg = it["pages"][0]
         out = {"state": "page", "pdf": "", "path": "", "open": pg["url"] or doi or select}

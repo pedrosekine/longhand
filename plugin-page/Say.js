@@ -366,6 +366,7 @@ function sayWithheld(w) {
 // Zotero has for it (agent/zotero.py, `where`).
 function zoteroOpen(state) {
   return state === "elsewhere" ? "Open it in Zotero, which downloads its PDF"
+    : state === "lost" ? "Open where its PDF was saved from"
     : state === "doi" ? "Open its DOI in the browser"
     : state === "page" || state === "link" ? "Open it in the browser"
     : "Show it in Zotero"

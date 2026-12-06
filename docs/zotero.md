@@ -74,6 +74,7 @@ it, "In Zotero · N with no PDF here", each saying what it has:
 |---|---|---|---|
 | PDF here | a PDF attachment, its file in `storage/<KEY>/` | Shelf | opens in Longhand, takes marks |
 | PDF not downloaded | a PDF attachment, the file still on zotero.org or another machine (synced metadata, "download files as needed") | the fold, first | `zotero://open-pdf/…`: Zotero fetches it; it is on the Shelf the next time the project opens |
+| PDF lost | a PDF attachment with no file anywhere (no `md5`: never uploaded by the computer that saved it; all 20 missing on xmg were this) | the fold | where it was saved from: Zotero cannot download what it never had |
 | Saved web page | an HTML snapshot | the fold | where it was saved from |
 | Link | a URL attachment (`linked_url`) | the fold | the link |
 | DOI only | no attachment, a DOI (its field, Extra or URL) | the fold | doi.org |
@@ -88,13 +89,17 @@ once `[@citekey]` lands. Reading and marking needs the file here.
 
 ## Next
 
-1. Pointing at what needs tidying in Zotero (the same paper twice, no
+1. The layout from the design canvas (2026-12-06): the papers grouped by
+   what can be done next (Shelf, To get, References), counts and one bar,
+   duplicates as one paper, a card in the middle for the paper picked,
+   and one key to get every PDF that can be fetched.
+2. Pointing at what needs tidying in Zotero (the same paper twice, no
    author or year), without writing to it.
-2. `[@citekey]` citations while writing, distinct from `[[links]]` (a link
+3. `[@citekey]` citations while writing, distinct from `[[links]]` (a link
    is a file, a citation is a paper), offered from the library.
-3. A bibliography on export, `pandoc --citeproc` with a `.bib` written from
+4. A bibliography on export, `pandoc --citeproc` with a `.bib` written from
    the library and a CSL style; a `.tex` mode where every citation is
    `\cite`.
-4. Whether the agent may read Zotero's PDFs, and Zotero's own annotations
+5. Whether the agent may read Zotero's PDFs, and Zotero's own annotations
    shown beside Longhand's marks.
-5. Writing back (notes or tags into Zotero), only if it earns its place.
+6. Writing back (notes or tags into Zotero), only if it earns its place.
