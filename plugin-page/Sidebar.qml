@@ -748,7 +748,7 @@ BorderSurface {
           // Del asked about it (2026-12-06): the row holds the question.
           readonly property bool asking: page.archiveAsking === modelData.tag
           readonly property bool quiet: !asking && page.quietHere(modelData)
-          // The mouse's way to archive it: an archive box on the row's right while hovered.
+          // The mouse's way to archive it: "Archive Del" on the row's right while hovered.
           readonly property bool offer: (projArea.containsMouse || archAct.hovered) && page.handOn && !asking && !page.ctrlShown
           // While letters are typed the box they show in stays in sight, its
           // matches under it (sidebar.revealFind).
@@ -772,10 +772,9 @@ BorderSurface {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.leftMargin: page.sp(4)
-            // Clear of its project key (Alt+digit), drawn over the row's corner while Ctrl is held,
-            // and of the archive box while the pointer is on the row.
-            anchors.rightMargin: projCell.asking ? page.sp(6) : page.ctrlShown && projCell.index < 9 ? page.sp(44)
-              : projCell.offer ? archAct.width + page.sp(8) : page.sp(8)
+            // Clear of its project key (Alt+digit), drawn over the row's corner while Ctrl is held.
+            // (Archive, on hover, lies over its end, which fades: the words never jump.)
+            anchors.rightMargin: projCell.asking ? page.sp(6) : page.ctrlShown && projCell.index < 9 ? page.sp(44) : page.sp(8)
             anchors.verticalCenter: parent.verticalCenter
             Text {
               id: projName
@@ -817,14 +816,14 @@ BorderSurface {
               }
               KeyCaps {
                 anchors.verticalCenter: parent.verticalCenter
-                visible: projCell.lit
+                visible: projCell.lit && !projCell.offer
                 page: sidebar.page
                 key: page.keyName("listArchive")
                 size: Math.round(page.fs(Style.font.caption) * 0.92)
               }
               Text {
                 anchors.verticalCenter: parent.verticalCenter
-                visible: projCell.lit
+                visible: projCell.lit && !projCell.offer
                 textFormat: Text.PlainText
                 text: "archives"
                 color: page.dim
@@ -912,11 +911,12 @@ BorderSurface {
             objectName: "rowAction"
             page: sidebar.page
             visible: projCell.offer
-            side: Math.round(projName.implicitHeight + page.sp(2))
             anchors.right: parent.right
-            anchors.rightMargin: page.sp(2)
-            anchors.verticalCenter: parent.verticalCenter
-            mode: "away"
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            fill: projCell.color
+            base: sidebar.color
+            text: "Archive"
             tip: "Archive it, asked first"
             key: "listArchive"
             onClicked: { page.projFocus = projCell.index; page.askArchive(projCell.modelData); page.focusPane("left") }
@@ -1003,58 +1003,39 @@ BorderSurface {
         }
       }
 
-      // The archived (2026-12-06, docs/explorations/archive): one row that
-      // folds them away, Enter or a click to open it; while letters are
-      // typed, the archived that match, under it. Set off from the list by
-      // a little air, its archive box before the word.
+      // The archived (2026-12-06, docs/explorations/archive): a heading as
+      // the sidebar's others are (OPEN · 2), on the names' line, that folds
+      // them away, Enter or a click to open it; while letters are typed,
+      // the archived that match, under it.
       Item { visible: foldCell.visible; width: 1; height: page.sp(3) }
       Rectangle {
         id: foldCell
         objectName: "fold"
         visible: page.archivedProjects.length > 0
         readonly property bool lit: sidebarKeys.activeFocus && page.projFocus === page.foldRow && page.foldRow >= 0
-        readonly property bool hot: (foldArea.containsMouse || undoButton.hot) && page.handOn
-        readonly property color ink: foldArea.containsMouse && page.handOn ? page.accent : page.dim
+        readonly property bool hot: foldArea.containsMouse && page.handOn
+        readonly property color ink: hot ? page.accent : page.dim
         onLitChanged: { page.selected(foldCell, "left", lit); if (lit) sidebar.reveal(foldCell, timeFlick, calendar) }
         width: calendar.width
-        // As tall as the undo button needs, whether it shows or not, so
-        // the list under it does not jump when it comes and goes.
-        height: Math.max(foldLabel.implicitHeight + page.sp(10), undoButton.implicitHeight + page.sp(6))
+        height: foldLabel.implicitHeight + page.sp(10)
         radius: Style.cornerRadius
-        color: lit ? page.selectedFill : hot ? page.hoverFill : "transparent"
+        color: lit ? page.selectedFill : hot || undoAct.hot ? page.hoverFill : "transparent"
         readonly property bool typing: page.sideTyping && page.sideTyped !== ""
         Row {
-          id: foldRowItems
           anchors.left: parent.left
           anchors.leftMargin: page.sp(4)
           anchors.verticalCenter: parent.verticalCenter
-          spacing: page.sp(7)
-          ArchiveIcon {
-            id: foldIcon
-            anchors.verticalCenter: parent.verticalCenter
-            page: sidebar.page
-            size: page.fs(Style.font.caption)
-            ink: foldCell.ink
-          }
+          spacing: page.sp(6)
           Text {
             id: foldLabel
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
-            text: foldCell.typing ? "ARCHIVED" : "Archived"
+            text: "ARCHIVED · " + (foldCell.typing ? page.sideMatchesAway.length + " of " + page.archivedProjects.length : page.archivedProjects.length)
             color: foldCell.ink
             font.family: page.fontFamily
             font.styleName: page.fontStyle
             font.pixelSize: page.fs(Style.font.caption)
-            font.letterSpacing: foldCell.typing ? 1 : 0
-          }
-          Text {
-            anchors.verticalCenter: parent.verticalCenter
-            textFormat: Text.PlainText
-            text: foldCell.typing ? page.sideMatchesAway.length + " of " + page.archivedProjects.length : String(page.archivedProjects.length)
-            color: page.faint
-            font.family: page.fontFamily
-            font.styleName: page.fontStyle
-            font.pixelSize: page.fs(Style.font.caption)
+            font.letterSpacing: 1
           }
           // Its fold: a chevron, pointing down while open.
           Item {
@@ -1070,7 +1051,7 @@ BorderSurface {
               Behavior on rotation { NumberAnimation { duration: 120 } }
               preferredRendererType: Shape.CurveRenderer
               ShapePath {
-                strokeColor: foldCell.ink
+                strokeColor: foldCell.hot ? page.accent : page.faint
                 strokeWidth: 1.2
                 fillColor: "transparent"
                 capStyle: ShapePath.RoundCap
@@ -1089,19 +1070,21 @@ BorderSurface {
           enabled: !foldCell.typing
           cursorShape: Qt.PointingHandCursor
           onClicked: { page.projFocus = page.foldRow; page.toggleArchiveFold(); page.focusPane("left") }
-          Tip { host: page; shown: parent.containsMouse && !undoButton.hot; text: page.tip(page.archiveOpen ? "Fold the archived away" : "The archived projects", "listOpen") }
+          Tip { host: page; shown: parent.containsMouse && !undoAct.hovered; text: page.tip(page.archiveOpen ? "Fold the archived away" : "The archived projects", "listOpen") }
         }
         // Just archived, from either hand: the way back while the hint says so.
-        PageButton {
-          id: undoButton
+        RowAction {
+          id: undoAct
+          objectName: "rowAction"
           page: sidebar.page
-          small: true
           visible: page.archiveUndoShown
           anchors.right: parent.right
-          anchors.rightMargin: page.sp(3)
-          anchors.verticalCenter: parent.verticalCenter
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          fill: foldCell.color
+          base: sidebar.color
           text: "Undo"
-          key: page.keyName("dashUndo")
+          key: "dashUndo"
           tip: "Take the archiving back"
           onClicked: page.untickLast()
         }
@@ -1125,9 +1108,8 @@ BorderSurface {
             id: awayCol
             anchors.left: parent.left
             anchors.right: parent.right
-            // Under the fold's word, past its box: they are the fold's.
-            anchors.leftMargin: page.sp(4) + foldIcon.width + foldRowItems.spacing
-            anchors.rightMargin: awayCell.offer ? backAct.width + page.sp(8) : page.sp(8)
+            anchors.leftMargin: page.sp(4)
+            anchors.rightMargin: page.sp(8)
             anchors.verticalCenter: parent.verticalCenter
             Text {
               id: awayName
@@ -1164,11 +1146,12 @@ BorderSurface {
             objectName: "rowAction"
             page: sidebar.page
             visible: awayCell.offer
-            side: Math.round(awayName.implicitHeight + page.sp(2))
             anchors.right: parent.right
-            anchors.rightMargin: page.sp(2)
-            anchors.verticalCenter: parent.verticalCenter
-            mode: "back"
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            fill: awayCell.color
+            base: sidebar.color
+            text: "Restore"
             tip: "Back to current projects"
             key: "listArchive"
             onClicked: page.setArchived(awayCell.modelData, "")
@@ -1496,12 +1479,6 @@ BorderSurface {
               anchors.left: parent.left
               anchors.verticalCenter: parent.verticalCenter
               spacing: page.sp(6)
-              ArchiveIcon {
-                anchors.verticalCenter: parent.verticalCenter
-                page: sidebar.page
-                size: page.fs(Style.font.caption)
-                ink: page.dim
-              }
               Text {
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText

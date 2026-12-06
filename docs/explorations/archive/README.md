@@ -34,13 +34,17 @@ What archiving is:
 The keys: `Del` on a project asks on its row (what leaves the dashboard,
 what stays), `Enter` archives, `Esc` or any other key keeps it; `Del` on an
 archived one, or inside one, brings it back at once; `Ctrl+Z` takes either
-back. The mouse: an archive box (ArchiveIcon.qml, drawn) on a hovered row,
-"Keep Esc" / "Archive Enter" buttons on the question (PageButton, small,
-caps for their keys), "Undo Ctrl Z" on the fold while the hint shows, a
-restore box (the open box, an arrow out) on a hovered archived row, and
-"Restore Del" in an archived project's header. Polished 2026-12-06 after
-Pedro's first try: a row's action fits inside the row's highlight, and
-every button names its key as the rest of the page does.
+back. The mouse: "Archive Del" on a hovered row (RowAction.qml: the word and
+its key, the row's words fading under it, never narrowed), "Keep Esc" /
+"Archive Enter" buttons on the question (PageButton, small), "Undo Ctrl Z"
+beside the ARCHIVED heading while the hint shows, "Restore Del" on a hovered
+archived row and in an archived project's header.
+
+Polished twice on 2026-12-06 after Pedro tried it: first a drawn archive
+icon, which pushed "Archived" and the archived rows off the names' line and
+sat 2 px from the row's end; then sketch A of `archive-options.png` (A: a
+heading as OPEN · 2 is, words and keys; B: a quiet row, icons), built as recommended.
+Everything starts on the names' line; actions sit 8 px in from the end.
 
 Quiet: the runner says a project is quiet when nothing was written under
 its tag for 60 days, it has no session ahead and its file is as old; the

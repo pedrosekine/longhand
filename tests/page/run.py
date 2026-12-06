@@ -1736,7 +1736,7 @@ def archive_pass() -> None:
         check(p.wait(lambda: f"- Archived: {today}" in (pd / "thesis.md").read_text()), "…its line written")
         shot("7-undo")
         time.sleep(0.6)
-        check(p.call("sideButton", "fold", "Undo") == "true" and p.wait(lambda: "thesis" in st()["current"]),
+        check(p.call("sideAction", "fold") == "true" and p.wait(lambda: "thesis" in st()["current"]),
               f"Undo on the fold brings it back ({st()})")
         check(p.wait(lambda: "Archived" not in (pd / "thesis.md").read_text()), "…its line taken out")
         time.sleep(0.6)
