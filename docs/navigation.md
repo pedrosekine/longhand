@@ -177,11 +177,10 @@ longer only what the note leaves:
 - **The chat's most** is what it can use: its measure (580 px) and, beside
   a paper, the rail of quoted words. Past it the room stays with the
   middle; answers never run wider than the measure.
-- **One at a time.** When the middle's least and the pane's 300 px do not
-  fit side by side (a paper on half the laptop's screen), the side shown
-  follows the keys: in the pane, the chat over the middle, the middle's name
-  and Alt+Z in a strip at its left; elsewhere, the middle, the chat in a
-  strip at the window's edge, a dot on it once an answer came.
+- **The carousel** (2026-12-06, replacing *one at a time*; see below).
+  When the middle's least and the pane's 300 px do not fit side by side,
+  or a sheet beside the note would squeeze the three past reading, they
+  stand on a strip instead.
 - **Kept per screen width** (`pane-widths.json` in the state folder), and
   beside a paper apart from beside a note, so the laptop and the big screen
   each keep their own.
@@ -192,6 +191,42 @@ longer only what the note leaves:
   split would put the edge, the part that would change hands lightly
   tinted; a click flips, hovering names the three ways, the hint under the
   box names Alt+Z. Beside the dashboard the pane keeps its own width.
+
+### The carousel (2026-12-06)
+
+On the laptop a note, a paper beside it and the chat did not fit (Pedro:
+"the laptop screen is way too small for that"). Four ways were built and
+tried in the real app (two at a time, the chat over the paper, the paper
+with its marks, a carousel); Pedro chose the carousel, after Omarchy's
+scrolling layout ("I love the carousel, that is the design we are going
+to go for").
+
+- **When.** The agent's pane is open and either the middle and the pane do
+  not fit side by side (what was *one at a time*), or a sheet is beside the
+  note and the note or the paper would go under reading (520 / 600 px).
+  Where everything fits, nothing changes: the panes stand as above.
+- **What.** The middle, the sheet beside it and the chat stand on one strip
+  (`Page.carouselCols`), each a column; the window shows the part the keys
+  are in. Nothing folds, floats or narrows.
+- **Whole columns.** Three columns are sized so that every view is two
+  whole ones: note + paper, or paper + chat (the chat as wide as the note);
+  two columns (the middle and the chat), one whole. An 8 px gutter between
+  columns, as Omarchy's gaps.
+- **The edge.** The column off at an edge is the pane strip at that edge,
+  named with its key: THE CHAT · Ctrl+3 at the right, THE NOTE (or PAPER)
+  · Alt+← at the left; a click goes there; the chat's carries a dot once an
+  answer came while it was out of view.
+- **Moving.** Alt+← / → move the keys along it, Ctrl+3 goes to the chat.
+  The strip scrolls only when the column reached is not wholly in view
+  (Hyprland's `focus_fit_method` fit): the first column and the last have
+  one place each, the paper between them is whole in both and the strip
+  stays. It glides at Omarchy's pace for a window (easeOutQuint, 300 ms),
+  only when the keys move; a window resized or the sidebar opened snaps it.
+- **Alt+Z** is the split's alone: on the strip there is none, and it says
+  the strip's keys. The drag edge and the split's word are not shown there.
+- **The sidebar** stays beside the strip, which starts after it.
+- **Not yet:** the sidebar as a column; resizing a column with keys; a
+  two-finger swipe to scroll; columns sliding in and out as they open.
 
 ## Esc: let go, then close
 

@@ -55,7 +55,8 @@ BorderSurface {
   color: b && b.kind === "pdf" ? page.sunk : page.sheetColor
   borderSpec: page.cardSpec
   padding: page.sp(18)
-  Behavior on x { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+  // On the strip (the carousel) the strip's own glide moves it, alone.
+  Behavior on x { enabled: !(bs.place && bs.place.carousel); NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
 
   // A click anywhere on it is the keys into it.
   MouseArea {

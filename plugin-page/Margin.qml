@@ -90,11 +90,9 @@ BorderSurface {
   readonly property bool inCard: page.cardOpen
   readonly property rect cardRect: page.taskCardItem ? page.taskCardItem.chatRect : Qt.rect(0, 0, 0, 0)
   visible: talk || (page.marginWidth > 0 && page.problem === "" && page.marginOpen && !page.wideOpen)
-  // Over the paper, as a card (Small screens: drawer), while the keys are
-  // in it; past the window's edge, its strip showing, while they are not.
-  readonly property bool drawer: page.chatDrawer && !inCard && !talk
+  // On the strip with the middle (and a sheet beside it): the carousel.
   readonly property bool carousel: page.chatCarousel && !inCard && !talk
-  z: inCard ? 97 : drawer ? 90 : 0
+  z: inCard ? 97 : 0
   // A document read in the card takes the conversation's place for a while.
   opacity: inCard && (page.cardDoc || page.cardPicking) ? 0 : 1
   enabled: !(inCard && (page.cardDoc || page.cardPicking))
@@ -102,14 +100,13 @@ BorderSurface {
   // past it while one at a time the middle is shown (Page.paneTucked).
   x: inCard ? cardRect.x
     : carousel ? page.carouselChatX
-    : drawer ? (page.drawerOut ? page.contentItem.width - page.edge - width - page.sp(12) : page.contentItem.width + page.sp(40))
     : page.paneAlone && page.paneTucked && !talk ? page.contentItem.width + page.sp(40) : page.contentItem.width - page.edge - width
-  y: inCard ? cardRect.y : talk ? (page.alongside ? 0 : page.sheetMargin) : drawer ? sheet.y + page.sp(12) : sheet.y
-  height: inCard ? cardRect.height : drawer ? sheet.height - page.sp(24)
+  y: inCard ? cardRect.y : talk ? (page.alongside ? 0 : page.sheetMargin) : sheet.y
+  height: inCard ? cardRect.height
     : talk ? (page.alongside ? page.contentItem.height : page.contentItem.height - page.sheetMargin * 2) : sheet.height
-  width: inCard ? cardRect.width : talk ? page.talkWidth : drawer || carousel ? page.drawerWidth : page.marginWidth
-  radius: inCard || drawer ? Style.cornerRadius : page.alongside ? 0 : page.overlayRadius
-  color: inCard || drawer ? Qt.tint(page.background, Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.035)) : page.background
+  width: inCard ? cardRect.width : talk ? page.talkWidth : carousel ? page.carouselChatW : page.marginWidth
+  radius: inCard ? Style.cornerRadius : page.alongside ? 0 : page.overlayRadius
+  color: inCard ? Qt.tint(page.background, Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.035)) : page.background
   borderSpec: page.cardSpec
   padding: inCard ? page.sp(12) : page.sp(22)
 
@@ -117,7 +114,7 @@ BorderSurface {
   MouseArea { anchors.fill: parent; onClicked: page.focusPane("right") }
 
   // Its edge, dragged, and which split it is in (PaneEdge, PaneSplit).
-  PaneEdge { page: margin.page; visible: on && !margin.inCard && !margin.drawer && !margin.carousel }
+  PaneEdge { page: margin.page; visible: on && !margin.inCard && !margin.carousel }
 
   // The header's line, as the day's pane has it (2026-11-28): what this
   // chat is about, and the split's word at its right. It scrolled away with
@@ -159,7 +156,7 @@ BorderSurface {
   PaneSplit {
     id: paneSplit
     page: margin.page
-    visible: shown && !margin.talk && !margin.drawer && !margin.carousel
+    visible: shown && !margin.talk && !margin.carousel
     anchors.verticalCenter: titleRow.verticalCenter
     anchors.right: parent.right
     anchors.rightMargin: margin.contentRightInset
@@ -168,7 +165,7 @@ BorderSurface {
   // In the window the pane sits on the same ground as the note; a
   // hairline keeps them apart, as the sidebar's does on its side.
   Rectangle {
-    visible: page.alongside && !margin.inCard && !margin.drawer
+    visible: page.alongside && !margin.inCard
     // On the pane's own edge, where the focus frame is drawn too.
     anchors.left: parent.left
     width: 1

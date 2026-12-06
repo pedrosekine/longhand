@@ -138,11 +138,9 @@ BorderSurface {
 
   readonly property bool besideDash: page.dayBesideDash
   // The flip, named under the box (2026-11-22): where Alt+Z goes from here.
-  // Over the paper (drawer) the chat has no split: Ctrl+3 puts it away.
-  // One at a time, Alt+← is the way to the middle.
+  // On the strip (the carousel) the chat has no split: Alt+← is the way
+  // along it, said on the strip at its edge.
   readonly property string flipHint: !page.paneSizable || besideDash || dayPane.carousel ? ""
-    : dayPane.drawer ? page.keyName("pane3") + " puts it away · "
-    : page.paneAlone ? page.keyName("paneLeft") + " " + (page.paneKind === "paper" ? "the paper" : "the note") + " · "
     : page.keyName("paneFlip") + " " + (page.paneSplit === "reading" ? "discussing" : "reading") + " · "
   // The rail of quoted words, beside a paper's answers when the pane is wide
   // enough for the measure (at least about 53 characters) and a rail of
@@ -158,20 +156,15 @@ BorderSurface {
   visible: page.dayShown && (besideDash || (page.marginWidth > 0 && page.problem === ""))
   // Against the window's right edge, beside the note or the dashboard;
   // past it while one at a time the middle is shown (Page.paneTucked).
-  // Over the paper, as a card (Small screens: drawer), while the keys are
-  // in it; past the window's edge, its strip showing, while they are not.
-  readonly property bool drawer: page.chatDrawer && !besideDash
-  // On the strip with the note and the paper (Small screens: carousel).
+  // On the strip with the middle (and a sheet beside it): the carousel.
   readonly property bool carousel: page.chatCarousel && !besideDash
-  z: drawer ? 90 : 0
-  x: carousel ? page.carouselChatX : drawer ? (page.drawerOut ? page.contentItem.width - page.edge - width - page.sp(12) : page.contentItem.width + page.sp(40))
+  x: carousel ? page.carouselChatX
     : page.paneAlone && page.paneTucked && !besideDash ? page.contentItem.width + page.sp(40) : page.contentItem.width - page.edge - width
-  y: besideDash ? (page.alongside ? 0 : page.sheetMargin) : drawer ? sheet.y + page.sp(12) : sheet.y
-  height: besideDash ? (page.alongside ? page.contentItem.height : page.contentItem.height - page.sheetMargin * 2)
-    : drawer ? sheet.height - page.sp(24) : sheet.height
-  width: besideDash ? page.talkWidth : drawer || carousel ? page.drawerWidth : page.marginWidth
-  radius: drawer ? Style.cornerRadius : page.alongside ? 0 : page.overlayRadius
-  color: drawer ? Qt.tint(page.background, Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.035)) : page.background
+  y: besideDash ? (page.alongside ? 0 : page.sheetMargin) : sheet.y
+  height: besideDash ? (page.alongside ? page.contentItem.height : page.contentItem.height - page.sheetMargin * 2) : sheet.height
+  width: besideDash ? page.talkWidth : carousel ? page.carouselChatW : page.marginWidth
+  radius: page.alongside ? 0 : page.overlayRadius
+  color: page.background
   borderSpec: page.cardSpec
   padding: page.sp(22)
 
@@ -181,12 +174,12 @@ BorderSurface {
   Component.onCompleted: if (visible) Qt.callLater(dayPane.atRest)
 
   // Its edge, dragged (PaneEdge.qml).
-  PaneEdge { page: dayPane.page; visible: on && !dayPane.drawer && !dayPane.carousel }
+  PaneEdge { page: dayPane.page; visible: on && !dayPane.carousel }
 
   // In the window the pane sits on the same ground as the note; a
   // hairline keeps them apart, as the sidebar's does on its side.
   Rectangle {
-    visible: page.alongside && !dayPane.drawer
+    visible: page.alongside
     // On the pane's own edge, where the focus frame is drawn too.
     anchors.left: parent.left
     width: 1
@@ -230,7 +223,7 @@ BorderSurface {
   PaneSplit {
     id: paneSplit
     page: dayPane.page
-    visible: shown && !dayPane.besideDash && !dayPane.drawer && !dayPane.carousel
+    visible: shown && !dayPane.besideDash && !dayPane.carousel
     anchors.verticalCenter: titleRow.verticalCenter
     anchors.right: parent.right
     anchors.rightMargin: dayPane.contentRightInset
@@ -1203,7 +1196,7 @@ BorderSurface {
       elide: Text.ElideRight
       readonly property var chip: page.chipMarked === "day" ? ["Backspace again lets it go", ""]
         : dayBox.chipAtHand ? ["Backspace " + (dayField.text === "" ? "lets go of the chip" : "marks the chip"), "chipDrop"] : null
-      readonly property var flip: dayPane.flipHint === "" ? null : [dayPane.flipHint.replace(/ · $/, ""), dayPane.drawer ? "pane3" : page.paneAlone ? "paneLeft" : "paneFlip"]
+      readonly property var flip: dayPane.flipHint === "" ? null : [dayPane.flipHint.replace(/ · $/, ""), "paneFlip"]
       text: page.footKeys(page.dayReplying ? [[page.keyName("chatSend") + " attaches reply", "chatSend"], [page.keyName("marginBack") + " cancels", "marginBack"], [page.keyName("keys") + " keys", "keys"]]
         : page.dayReplies.length > 0 ? [[page.dayReplies.length + (page.dayReplies.length === 1 ? " reply" : " replies"), ""],
             [page.keyName("chatSend") + " sends", "chatSend"], [page.keyName("chatAnswer") + " more", "chatAnswer"], [page.keyName("keys") + " keys", "keys"]]

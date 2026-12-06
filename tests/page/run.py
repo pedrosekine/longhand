@@ -2200,135 +2200,70 @@ def laptop_pass() -> None:
         p.wait(lambda: p.call("beside") != "null", 6)
         time.sleep(1.5)
         shot("2-note-paper-beside")
-        p.call("pageKey", 0x7c, CTRL)                  # Ctrl+|: the agent's pane
-        p.wait(lambda: p.call("dayShown") == "true", 6)
-        shot("3-note-paper-chat")
-        p.call("movePane", -1)                         # Alt+←: into the paper, the note folded
-        time.sleep(1.5)
-        shot("3b-paper-chat")
-        b = json.loads(p.call("beside") or "null") or {}
-        if W < 1700:
-            check(b.get("place", {}).get("alone") and b.get("shown"),
-                  f"two at a time: with the chat open, Alt+← shows the paper in the note's stead ({b})")
-        p.call("movePane", -1)                         # Alt+← again: the note, the paper folded
-        time.sleep(1.0)
-        shot("3c-note-chat")
-        b = json.loads(p.call("beside") or "null") or {}
-        if W < 1700:
-            check(not b.get("shown") and json.loads(p.call("panes"))["here"] == "center",
-                  f"…and Alt+← again the note, the paper folded ({b})")
-        p.call("closePanes")
-        p.call("closeBeside")
-        p.call("pageKey", 0x01000000, 0)
-
-        # The other two ways (Settings > Appearance > Small screens).
-        def note_paper_chat():
-            p.call("focusCenter")
-            p.call("cursor", at)
-            p.call("pageKey", 0x7c, CTRL)              # the chat first, then the paper beside
-            p.wait(lambda: p.call("dayShown") == "true", 6)
-            p.call("focusCenter")
-            p.call("cursor", at)
-            p.call("pageKey", ENTER, ALT)
-            p.wait(lambda: p.call("peek") != "null", 6)
-            p.call("pageKey", ENTER, SHIFT)
-            time.sleep(1.5)
-        # B: the note and the paper keep the width; the chat over the paper.
-        check(p.call("smallScreen", "drawer") == "drawer" or p.wait(lambda: p.call("smallScreen", "") == "drawer", 4),
-              "Small screens: chat over the paper, set")
-        note_paper_chat()
-        d = json.loads(p.call("drawer"))
-        b = json.loads(p.call("beside") or "null") or {}
-        if W < 1700:
-            check(d["drawer"] and not d["out"] and not b.get("place", {}).get("alone"),
-                  f"chat over the paper: the note and the paper side by side, the chat in its strip ({d}, {b})")
-        shot("7-drawer-note-paper")
+        car = lambda: json.loads(p.call("carousel"))  # noqa: E731
+        check(not car()["on"], f"a note and a paper beside it, no chat: side by side as ever ({car()})")
         KEY_3 = 0x33
-        p.call("pageKey", KEY_3, CTRL)                 # Ctrl+3: the chat comes over the paper
+        p.call("pageKey", KEY_3, CTRL)                 # Ctrl+3: the chat, the strip scrolled to it
+        p.wait(lambda: p.call("dayShown") == "true", 6)
         time.sleep(1.2)
-        d = json.loads(p.call("drawer"))
-        if W < 1700:
-            check(d["out"] and d["here"] == "right", f"…Ctrl+3 brings the chat over the paper, the keys in it ({d})")
-        shot("8-drawer-chat-out")
-        p.call("focusCenter")                          # into the note: the chat stays where it is
-        time.sleep(0.6)
-        d = json.loads(p.call("drawer"))
-        if W < 1700:
-            check(d["out"] and d["here"] == "center", f"…the keys in the note, the chat stays out: only Ctrl+3 moves it ({d})")
-        p.call("paneFlip")                             # Alt+Z: the split's, none here
-        time.sleep(0.4)
-        if W < 1700:
-            check(json.loads(p.call("drawer"))["out"] and "Ctrl+3" in p.call("hint"),
-                  f"…Alt+Z leaves it, and says the chat is Ctrl+3 ({p.call('hint')!r})")
-        p.call("pageKey", KEY_3, CTRL)                 # Ctrl+3 from the note: the keys into it
-        time.sleep(0.6)
-        p.call("pageKey", KEY_3, CTRL)                 # Ctrl+3 in it: back to its strip, the keys to the note
-        time.sleep(0.8)
-        d = json.loads(p.call("drawer"))
-        if W < 1700:
-            check(not d["out"] and d["here"] == "center", f"…and Ctrl+3 in it puts it back in its strip, the keys where they were ({d})")
-        p.call("closePanes")
-        p.call("closeBeside")
-        p.call("pageKey", 0x01000000, 0)
-        # C: the paper moves in, its marks in the pane; Back to the note.
-        p.call("smallScreen", "reading")
-        p.wait(lambda: p.call("smallScreen", "") == "reading", 4)
-        note_paper_chat()
-        if W < 1700:
-            check(p.wait(lambda: p.call("pdfOpen") != "", 6) and json.loads(p.call("backChip"))["shown"],
-                  f"paper with its marks: the paper moves in, Back to the note ({p.call('pdfOpen')!r}, {p.call('hint')!r})")
-        time.sleep(1.2)
-        shot("9-reading-paper-marks")
-        p.call("pageKey", 0x5b, CTRL)                  # Ctrl+[: back to the note
-        time.sleep(1.2)
-        shot("10-reading-back-to-note")
-        # D: a carousel, as Hyprland's scrolling layout: the three at their
-        # own widths on a strip, scrolled to the one with the keys.
-        p.call("closePanes")
-        p.call("closeBeside")
-        p.call("pageKey", 0x01000000, 0)
-        p.call("focusCenter")
-        p.call("smallScreen", "carousel")
-        p.wait(lambda: p.call("smallScreen", "") == "carousel", 4)
-        note_paper_chat()
-        p.call("focusCenter")
+        p.wait(lambda: abs(car()["offset"] - car()["at"]) < 1, 3)
+        c = car()
+        small = W < 1700
+        if small:
+            cols = c["cols"]["cols"] if c["cols"] else []
+            check(c["on"] and len(cols) == 3 and c["here"] == "right" and c["at"] == c["cols"]["total"] - c["cols"]["view"],
+                  f"the carousel: note, paper and chat on a strip, scrolled to the chat ({c})")
+            # Every view whole columns: the paper and the chat fill the window
+            # but for the strip at the left edge, the note off there.
+            check(abs(c["beside"]["x"] - int(p.call("paneStrip"))) <= 1 and abs(c["chatX"] + c["chatW"] - c["width"]) <= 1
+                  and c["leftOff"] and not c["rightOff"],
+                  f"…the paper and the chat whole, the note's strip at the left ({c})")
+            check(cols[2]["w"] == cols[0]["w"], f"…the chat as wide as the note ({cols})")
+        shot("3-carousel-paper-chat")
+        p.call("paneFlip")                             # Alt+Z: no split on the strip
+        time.sleep(0.3)
+        if small:
+            check("moves along the strip" in p.call("hint") and car()["here"] == "right", f"…Alt+Z says the strip's keys, nothing moves ({p.call('hint')!r})")
+        p.call("movePane", -1)                         # Alt+←: the paper, whole already: the strip stays
         time.sleep(1.0)
-        c = json.loads(p.call("carousel"))
-        if W < 1700:
-            check(c["on"] and c["offset"] == 0, f"carousel: the note at its own width, the strip at its start ({c})")
-        shot("11-carousel-note")
-        p.call("movePane", 1)                          # Alt+→: the paper
-        time.sleep(1.2)
-        c = json.loads(p.call("carousel"))
-        if W < 1700:
-            col = c["cols"]["paper"]
-            check(c["here"] == "beside" and col[0] >= c["offset"] - 1 and col[1] <= c["offset"] + c["cols"]["view"] + 1,
-                  f"…Alt+→ to the paper scrolls it wholly into view ({c})")
-        shot("12-carousel-paper")
-        p.call("movePane", 1)                          # Alt+→: the chat
-        time.sleep(1.2)
-        c = json.loads(p.call("carousel"))
-        if W < 1700:
-            check(c["here"] == "right" and abs(c["chatX"] + c["cols"]["chat"][1] - c["cols"]["chat"][0] - c["width"]) <= 2,
-                  f"…Alt+→ again to the chat, at the window's right edge ({c})")
-        shot("13-carousel-chat")
-        p.call("smallScreen", "two")
+        c2 = car()
+        if small:
+            check(c2["here"] == "beside" and c2["at"] == c["at"], f"…Alt+← to the paper, whole in view: the strip stays ({c2})")
+        p.call("movePane", -1)                         # Alt+←: the note, the strip at its start
+        time.sleep(1.0)
+        c3 = car()
+        if small:
+            check(c3["here"] == "center" and c3["at"] == 0 and c3["rightOff"] and not c3["leftOff"]
+                  and c3["note"]["x"] == 0 and abs(c3["beside"]["x"] + c3["beside"]["width"] + int(p.call("paneStrip")) - c3["width"]) <= 1,
+                  f"…Alt+← to the note: note and paper whole, the chat's strip at the right ({c3})")
+        shot("4-carousel-note-paper")
+        p.call("sidebar")
+        time.sleep(1.0)
+        c4 = car()
+        if small:
+            check(c4["on"] and c4["note"]["x"] >= c4["cols"]["left"], f"…the sidebar open: the strip starts after it ({c4})")
+        shot("5-carousel-sidebar")
+        p.call("sidebar")
         p.call("closePanes")
         p.call("closeBeside")
         p.call("pageKey", 0x01000000, 0)
-
+        time.sleep(0.6)
+        check(not car()["on"], f"…the chat and the paper closed: no strip ({car()})")
+        # A paper in the note's place and the chat: side by side when they
+        # fit (the laptop), on a strip of two when they do not.
         p.call("cursor", at)
         p.call("pageKey", ENTER, ALT)
         p.wait(lambda: p.call("peek") != "null", 6)
         p.call("pageKey", ENTER, ALT)
         p.wait(lambda: p.call("pdfOpen") != "", 6)
         time.sleep(1.5)
-        shot("4-paper-here")
+        shot("6-paper-here")
         p.call("pageKey", 0x7c, CTRL)
         p.wait(lambda: p.call("dayShown") == "true", 6)
-        shot("5-paper-chat")
+        time.sleep(1.0)
+        shot("7-paper-chat")
         p.call("sidebar")
-        shot("6-paper-chat-sidebar")
+        shot("8-paper-chat-sidebar")
         check(True, "the laptop's pictures taken")
     finally:
         p.close()
@@ -4595,8 +4530,6 @@ def checks() -> int:
         p.call("settingsKey", KEY_LEFT, 0)
         check(p.wait(lambda: p.call("firstDow") == before), "…← back")
         p.call("settingsPick", "codeFont")
-        check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "smallScreen",
-              "↓ past the code font is Small screens, Appearance's last row")
         check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "notes" and p.call("settingsSection") == "notes",
               "↓ past Appearance's last row is Notes' first, Notes drawn")
         check(p.call("settingsKey", KEY_TAB, 0) == "true" and p.call("settingsSection") == "calendars",
@@ -7661,20 +7594,29 @@ def checks() -> int:
         p.call("splitPeek", "false")
         p.call("pageKey", KEY_Z, ALT)
         check(p.wait(lambda: ps()["split"] == "reading" and abs(pv()["now"] - back["at"]) <= 1), f"…and back ({pv()})")
-        # One at a time: too narrow for the paper's floor and the pane's least.
+        # Too narrow for the paper's floor and the pane's least (2026-12-06,
+        # the carousel): the two on a strip, the window one of them whole
+        # and the other's strip at the edge, Alt+←/→ along it.
+        car = lambda: json.loads(p.call("carousel"))  # noqa: E731
         p.resize(701, 850)
         p.call("openFile", reading_rel, "false")
         p.wait(lambda: json.loads(p.call("pdf"))["settled"], 10)
         p.call("pageKey", KEY_3, CTRL)
-        check(p.wait(lambda: ps()["alone"] and ps()["right"] == "day" and not ps()["tucked"]),
-              f"a narrow window beside a paper: the chat alone, over it ({ps()})")
+        check(p.wait(lambda: ps()["alone"] and ps()["right"] == "day" and car()["on"] and len(car()["cols"]["cols"]) == 2
+                     and car()["here"] == "right" and car()["leftOff"] and not car()["rightOff"]),
+              f"a narrow window beside a paper: paper and chat on a strip, the chat in view, the paper's strip at the left ({car()})")
+        p.wait(lambda: abs(car()["offset"] - car()["at"]) < 1, 3)      # the glide done
+        c = car()
+        check(abs(c["chatX"] + c["chatW"] - c["width"]) <= 1, f"…the chat whole, against the window's edge ({c})")
         p.call("splitPeek", "true")
-        check(not json.loads(p.call("splitPreview"))["on"], "…its word pointed at draws no edge: a flip swaps the sides")
+        check(not json.loads(p.call("splitPreview"))["on"], "…its word pointed at draws no edge: there is no split on the strip")
         p.call("splitPeek", "false")
-        check(p.call("pageKey", KEY_Z, ALT) == "true" and p.wait(lambda: ps()["tucked"] and panes()["here"] == "center"),
-              f"Alt+Z: the paper, the chat waiting in its strip ({ps()})")
-        check(p.call("pageKey", KEY_Z, ALT) == "true" and p.wait(lambda: not ps()["tucked"] and panes()["here"] == "right"),
-              f"…and again: the chat ({ps()})")
+        check(p.call("pageKey", KEY_Z, ALT) == "true" and car()["here"] == "right" and "along the strip" in p.call("hint"),
+              f"Alt+Z: nothing moves, the strip's keys said ({p.call('hint')!r})")
+        check(p.call("pageKey", KEY_LEFT, ALT) == "true" and p.wait(lambda: car()["here"] == "center" and car()["at"] == 0 and car()["rightOff"]),
+              f"Alt+←: the paper, the chat's strip at the right ({car()})")
+        check(p.call("pageKey", KEY_3, CTRL) == "true" and p.wait(lambda: car()["here"] == "right" and car()["at"] > 0),
+              f"…and Ctrl+3: the chat again ({car()})")
         p.call("closePanes")
         p.open_fresh()
 

@@ -478,27 +478,6 @@ BorderSurface {
               below: FontPick { id: codePick; page: settingsSheet.page; kind: "codeFont" }
             }
 
-            // What gives when the chat is open beside a note and a paper
-            // and the window is too narrow for the three (2026-12-06, the
-            // laptop): three ways to try (Page.smallScreen).
-            SettingRow {
-              page: settingsSheet.page
-              kind: "smallScreen"
-              hint: page.smallScreen === "drawer" ? "The note and the paper keep the width; the chat waits at the edge, and " + page.keyName("pane3") + " brings it over the paper or puts it away."
-                : page.smallScreen === "carousel" ? "All three at their own widths on a strip; " + page.keyName("paneLeft") + " / " + page.keyName("paneRight") + " scroll to the one you go to."
-                : page.smallScreen === "reading" ? "The paper moves in with its marks beside it; Back returns to the note."
-                : "Two at a time; the third waits a key away."
-              onChosen: settingsSheet.focusActive()
-              onFocused: function (it) { settingsSheet.rowFocused(it) }
-              SettingChoice {
-                page: settingsSheet.page
-                options: [{ value: "two", text: "two at a time" }, { value: "drawer", text: "chat over the paper" }, { value: "reading", text: "paper with its marks" }, { value: "carousel", text: "carousel" }]
-                current: page.smallScreen
-                tip: "When a note, a paper and the chat do not fit (←→ on its row)"
-                onPicked: function (v) { page.settingsFocus = page.settingsAt("smallScreen"); page.setSmallScreen(v); settingsSheet.focusActive() }
-              }
-            }
-
             // ================= Notes
             SectionHead { page: settingsSheet.page; sec: "notes" }
 
@@ -1121,7 +1100,7 @@ BorderSurface {
             : kind === "theme" ? "↑↓ · " + page.keyName("settingsChange") + " the themes" + around
             : kind === "zoom" ? "↑↓ · ←→ smaller or larger · " + page.keyName("settingsChange") + " back to 100%" + around
             : kind === "font" || kind === "codeFont" ? "↑↓ · " + page.keyName("settingsChange") + " chooses another · " + page.keyName("settingsForget") + (kind === "codeFont" && page.noteService.pageCodeFont === "" ? " back to System" : " the page's own") + around
-            : ["pointer", "weekStart", "smallScreen", "exportLook", "effort"].indexOf(kind) >= 0 ? "↑↓ · ←→ or " + page.keyName("settingsChange") + " changes it" + around
+            : ["pointer", "weekStart", "exportLook", "effort"].indexOf(kind) >= 0 ? "↑↓ · ←→ or " + page.keyName("settingsChange") + " changes it" + around
             : ["sound", "inbox", "shareProposals"].indexOf(kind) >= 0 ? "↑↓ · " + page.keyName("settingsChange") + " turns it on or off" + around
             : "↑↓ · " + page.keyName("settingsChange") + (kind === "review" ? " reads it" : " opens it") + around
         }

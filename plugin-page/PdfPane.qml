@@ -2334,6 +2334,10 @@ Item {
     anchors.bottom: parent.bottom
     anchors.left: parent.left
     anchors.right: parent.right
+    // Beside the note the pane runs to its sheet's edges: the foot keeps
+    // the header's inset (2026-12-06, it sat flush and its end was cut).
+    anchors.leftMargin: pane.beside ? page.sp(16) : 0
+    anchors.rightMargin: pane.beside ? page.sp(16) : 0
     height: Math.max(footStatus.implicitHeight, footRight.implicitHeight) + page.sp(2)
     readonly property int count: (pane.read.marks || []).length
     readonly property bool fullStatus: pane.error !== "" || !pane.ready || pane.readError !== "" || pane.footSaid !== ""

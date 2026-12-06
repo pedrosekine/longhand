@@ -321,11 +321,12 @@ ShellRoot {
                                   shown: !!page.besideSheetRef && page.besideSheetRef.visible, text: page.besideText.length } : null)
     }
     function movePane(d: int): void { page.movePane(d) }
-    // Small screens (Settings): the way, set; what the chat does over the paper.
-    function smallScreen(v: string): string { if (v !== "") page.setSmallScreen(v); return page.smallScreen }
-    function drawer(): string { return JSON.stringify({ drawer: page.chatDrawer, out: page.drawerOut, here: page.here, width: page.drawerWidth }) }
+    // The carousel: on the strip or not, where it is, its columns.
     function closeBeside(): void { page.closeBeside() }
-    function carousel(): string { return JSON.stringify({ on: page.chatCarousel, offset: page.carouselOffset, cols: page.carouselCols, here: page.here, chatX: page.carouselChatX, width: page.contentItem.width }) }
+    function paneStrip(): int { return page.paneStrip }
+    function carousel(): string { return JSON.stringify({ on: page.chatCarousel, at: page.carouselAt, offset: page.carouselOffset, cols: page.carouselCols, here: page.here,
+                                                          chatX: page.carouselChatX, chatW: page.carouselChatW, note: page.notePlace, beside: page.besidePlace,
+                                                          leftOff: page.carouselLeftOff, rightOff: page.carouselRightOff, width: page.contentItem.width }) }
     function focusCenter(): void { page.focusCenter() }
     function besideKey(key: int, mods: int): bool { return page.besideSheetRef.key({ key: key, text: "", modifiers: mods }) }
     function backChip(): string { return JSON.stringify({ shown: page.backStack.length > 0, label: page.backLabel }) }
