@@ -64,12 +64,15 @@ class World:
         self.authorized = 0
         self.uploads: dict[str, dict] = {}
         self.written: list[str] = []
+        self.free: dict[str, str] = {}
+        self.asked_free: list[str] = []
         self.tops = [item("ITEMLOST", "Modularity in adaptable machines"),
                      item("ITEMLAND", "Landing pages and their papers", url="WEB/landing"),
                      item("ITEMWALL", "Behind a sign in wall"),
                      item("ITEMWRNG", "The paper we wanted", url="WEB/wrong.pdf"),
                      item("ITEMSCAN", "A scanned old paper", url="WEB/scan.pdf"),
-                     item("ITEMDOWN", "Downloaded by hand at last", DOI="10.1/down.2021")]
+                     item("ITEMDOWN", "Downloaded by hand at last", DOI="10.1/down.2021"),
+                     item("ITEMFREE", "Free to read somewhere else", DOI="10.1234/free.2020")]
         self.atts = [att("ATTLOSTX", "ITEMLOST", "Jensen - 2021 - Modularity.pdf", url="WEB/lost.pdf"),
                      att("ATTWALLX", "ITEMWALL", "Jensen - 2021 - Wall.pdf", url="WEB/wall")]
 
@@ -151,6 +154,19 @@ def serve(world: World) -> str:
                 if got == 403:
                     return self.reply(403, b"<html>sign in</html>", {}, "text/html")
                 return self.reply(200, got, {}, "application/pdf" if got[:4] == b"%PDF" else "text/html")
+            if u.path.startswith("/openalex/works/doi:"):
+                doi = urllib.parse.unquote(u.path.split("doi:", 1)[1])
+                world.asked_free.append(doi)
+                got = world.free.get(doi)
+                if not got:
+                    return self.reply(404, b"{}", {})
+                return self.reply(200, json.dumps({"best_oa_location": {"pdf_url": got}, "oa_locations": [{"pdf_url": got}]}).encode(), {})
+            if u.path == "/epmc/search":
+                q = dict(urllib.parse.parse_qsl(u.query))["query"]
+                hit = {"pmcid": "PMC1234567", "fullTextUrlList": {"fullTextUrl": [
+                    {"documentStyle": "html", "availabilityCode": "OA", "url": "x"},
+                    {"documentStyle": "pdf", "availabilityCode": "S", "url": "paid"}]}} if "10.1234/free.2020" in q else {}
+                return self.reply(200, json.dumps({"resultList": {"result": [hit] if hit else []}}).encode(), {})
             if u.path in ("/api", "/api/"):
                 return self.reply(200, b"Nothing to see here.", {}, "text/plain")
             code, body, heads = world.library(u.path, dict(urllib.parse.parse_qsl(u.query)))
@@ -190,7 +206,8 @@ def main() -> int:
            "wall": 403,
            "wrong.pdf": pdf_bytes(tmp, "wrong.pdf", ["Something else entirely about bridges", *filler]),
            "scan.pdf": pdf_bytes(tmp, "scan.pdf", []),
-           "deny.pdf": pdf_bytes(tmp, "deny.pdf", ["Denied", *filler])}
+           "deny.pdf": pdf_bytes(tmp, "deny.pdf", ["Denied", *filler]),
+           "free.pdf": pdf_bytes(tmp, "free.pdf", ["Free to read somewhere else", *filler])}
     world = World(data, web)
     base = serve(world)
     world.base = base + "/api"
@@ -205,7 +222,9 @@ def main() -> int:
     (tmp / "config.json").write_text(json.dumps(cfg))
     env = dict(os.environ, XDG_STATE_HOME=str(tmp / "state"), XDG_CONFIG_HOME=str(tmp / "xdg"),
                LONGHAND_CONFIG=str(tmp / "config.json"), TMPDIR=str(tmp / "t"),
-               no_proxy="127.0.0.1,localhost", NO_PROXY="127.0.0.1,localhost")
+               no_proxy="127.0.0.1,localhost", NO_PROXY="127.0.0.1,localhost",
+               LONGHAND_OPENALEX_URL=base + "/openalex", LONGHAND_EUROPEPMC_URL=base + "/epmc")
+    world.free["10.1234/free.2020"] = base + "/web/free.pdf"
     (tmp / "t").mkdir()
 
     def run(*args):
@@ -267,6 +286,25 @@ def main() -> int:
     got = run("zotero-get", "--item", "ITEMDOWN", "--file", found["file"], "--move")
     check(got["state"] == "here" and not mine.exists() and (dl / "old.pdf").exists(),
           f"…put into Zotero and moved out of Downloads, nothing else touched ({got['state']})")
+
+    # ------------------------------------------------ a free copy, by its DOI
+    r = subprocess.run([sys.executable, str(READ), "zotero-get", "--progress", "--item", "ITEMFREE"],
+                       capture_output=True, text=True, env=env, timeout=120)
+    lines = [json.loads(x) for x in r.stdout.splitlines() if x.strip()]
+    got = lines[-1]
+    check(got["state"] == "here" and pathlib.Path(got["pdf"]).is_file() and world.asked_free[-1] == "10.1234/free.2020",
+          f"no address of its own: a free copy found by its DOI, into Zotero ({got['state']}, {world.asked_free})")
+    steps = [x.get("step") for x in lines[:-1]]
+    check(steps[:3] == ["find", "fetch", "check"] and lines[1]["host"] == "127.0.0.1",
+          f"…said as it goes: looking for a free copy, then getting it ({steps})")
+    os.environ.update(LONGHAND_OPENALEX_URL=base + "/openalex", LONGHAND_EUROPEPMC_URL=base + "/epmc",
+                      no_proxy="127.0.0.1,localhost", NO_PROXY="127.0.0.1,localhost")
+    free = getpdf.free_copies({}, "10.1234/free.2020")
+    check(free == {"pdfs": [base + "/web/free.pdf"], "pmc": "PMC1234567"},
+          f"…OpenAlex's PDF, Europe PMC's PubMed Central id, never a paid or HTML copy ({free})")
+    n = len(world.asked_free)
+    check(getpdf.free_copies({"zotero": {"freeCopies": False}}, "10.1234/free.2020") == {"pdfs": [], "pmc": ""} and len(world.asked_free) == n,
+          "…turned off: no DOI sent anywhere")
 
     # ------------------------------------------------ Zotero says no
     (tmp / "state" / "longhand" / "zotero-key.json").unlink()

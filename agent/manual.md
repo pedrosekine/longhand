@@ -289,7 +289,8 @@ Zotero has them; the rest fold apart by what can be done next, "To get"
 (a PDF on another computer, or lost with its address kept) and
 "References" (a DOI, a web page, a link, nothing), one paper Zotero has
 twice shown once. Picking one shows its card over the middle. Enter gets
-its PDF: from the address it was saved from, its own or its DOI's, checked
+its PDF: from the address it was saved from, its own, a free copy found by
+its DOI (OpenAlex, Europe PMC) or the publisher's, checked
 to be this paper by its DOI or title, put into the paper's Zotero item and
 opened, now on the Shelf (one Zotero has on another computer: opened in
 Zotero, which downloads it). A site that wants a sign-in opens in the

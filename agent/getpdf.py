@@ -53,7 +53,8 @@ def _quiet(step: str, **said) -> None:
 
 
 # Each step as it starts, for the card to say (`zotero-get --progress`
-# prints them a line each): "fetch" (host), "check", "ask" (Zotero's own
+# prints them a line each): "fetch" (host), "find" (free copies looked up
+# by its DOI), "check", "ask" (Zotero's own
 # dialog is up: the person has to answer it there), "add".
 progress = _quiet
 
@@ -308,6 +309,45 @@ def page_of(lib: dict, item: dict) -> str:
     return saved or str(item.get("url") or "")
 
 
+OPENALEX = "https://api.openalex.org"
+EUROPEPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest"
+FIND_TIMEOUT = 15
+
+
+def _json(url: str) -> dict:
+    req = urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "application/json"})
+    try:
+        with _WEB.open(req, timeout=FIND_TIMEOUT) as r:
+            got = json.loads(r.read(5_000_000).decode("utf-8"))
+            return got if isinstance(got, dict) else {}
+    except (urllib.error.URLError, OSError, ValueError):
+        return {}
+
+
+def free_copies(cfg: dict, doi: str) -> dict:
+    """Free copies of a paper, by its DOI (Pedro, 2026-12-06: "absolutely
+    yes"): {pdfs: [their PDF addresses, best first], pmc: "PMC…" when it is
+    in PubMed Central}. Only the DOI is sent, to OpenAlex and Europe PMC;
+    `"zotero": {"freeCopies": false}` sends nothing."""
+    if not doi or zot.settings(cfg).get("freeCopies") is False:
+        return {"pdfs": [], "pmc": ""}
+    q = urllib.parse.quote(doi, safe="/")
+    pdfs: list[str] = []
+    oa = _json(f"{os.environ.get('LONGHAND_OPENALEX_URL') or OPENALEX}/works/doi:{q}")
+    for loc in [oa.get("best_oa_location") or {}] + list(oa.get("oa_locations") or []):
+        if isinstance(loc, dict) and loc.get("pdf_url"):
+            pdfs.append(str(loc["pdf_url"]))
+    ep = _json(f"{os.environ.get('LONGHAND_EUROPEPMC_URL') or EUROPEPMC}/search?"
+               + urllib.parse.urlencode({"query": f'DOI:"{doi}"', "format": "json", "resultType": "core"}))
+    hits = ((ep.get("resultList") or {}).get("result") or [{}])
+    hit = hits[0] if hits and isinstance(hits[0], dict) else {}
+    for f in ((hit.get("fullTextUrlList") or {}).get("fullTextUrl") or []):
+        if f.get("documentStyle") == "pdf" and f.get("availabilityCode") in ("OA", "F", "Free") and f.get("url"):
+            pdfs.append(str(f["url"]))
+    seen: set[str] = set()
+    return {"pdfs": [u for u in pdfs if not (u in seen or seen.add(u))], "pmc": str(hit.get("pmcid") or "")}
+
+
 def addresses(lib: dict, item: dict) -> list[str]:
     """Where its PDF may be, best first: the address its lost PDF was saved
     from, the item's own address, its DOI."""
@@ -353,8 +393,24 @@ def get(cfg: dict, item_key: str, file: str = "", sure: bool = False, move: bool
             if not path.is_file() or not path.read_bytes()[:1024].lstrip().startswith(b"%PDF"):
                 return {"state": "no", "say": "that file is not a PDF", "file": file}
         else:
-            tried, path = [], None
-            for u in addresses(lib, item):
+            tried, path, page = [], None, page_of(lib, item)
+            # Its own addresses first, then free copies found by its DOI,
+            # then the publisher's (doi.org: on a university's network or
+            # VPN, a subscription PDF comes too).
+            todo = addresses(lib, item)
+            doi_url = "https://doi.org/" + str(item.get("doi") or "")
+            looked = not item.get("doi")
+            while todo or not looked:
+                if todo and (todo[0] != doi_url or looked):
+                    u = todo.pop(0)
+                else:
+                    looked = True
+                    progress("find")
+                    free = free_copies(cfg, str(item["doi"]))
+                    todo = [u for u in free["pdfs"] if u not in todo] + todo
+                    if free["pmc"]:
+                        page = f"https://pmc.ncbi.nlm.nih.gov/articles/{free['pmc']}/"
+                    continue
                 progress("fetch", host=urllib.parse.urlparse(u).hostname or "")
                 try:
                     path = fetch(u, tmp / "paper.pdf")
@@ -364,11 +420,13 @@ def get(cfg: dict, item_key: str, file: str = "", sure: bool = False, move: bool
                     tried.append(e)
             if path is None:
                 go = next((e for e in tried if e.state == "browser"), None)
-                if go:
-                    return {"state": "browser", "say": go.say, "url": go.url, "page": page_of(lib, item)}
-                if not tried:
-                    return {"state": "browser", "say": "Zotero has no address for it: find it in your browser", "url": "", "page": page_of(lib, item)}
-                return {"state": "failed", "say": tried[0].say, "url": tried[0].url}
+                vpn = any(e.url == doi_url and e.state == "browser" for e in tried)
+                said = (go.say if go else tried[0].say if tried else "Zotero has no address for it, and no free copy was found")
+                if vpn:
+                    said += "; no free copy was found, and the publisher wants a subscription: on your university's network or VPN, Try again gets it if your library has it"
+                if go or not tried or vpn:
+                    return {"state": "browser", "say": said, "url": go.url if go else "", "page": page}
+                return {"state": "failed", "say": said, "url": tried[0].url, "page": page}
         progress("check")
         said = matches(first_pages(path), item)
         if said == "no":

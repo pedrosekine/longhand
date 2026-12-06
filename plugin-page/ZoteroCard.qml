@@ -95,13 +95,18 @@ Rectangle {
     var seen = (card.got.steps || []).map(function (s) { return s.step })
     var host = ""
     for (var i = 0; i < (card.got.steps || []).length; i++) if (card.got.steps[i].host) host = card.got.steps[i].host
-    var plan = (card.got.file ? [] : ["fetch"]).concat(["check"]).concat(seen.indexOf("ask") >= 0 ? ["ask"] : []).concat(["add", "open"])
-    var words = { fetch: "Getting it" + (host ? " from " + host : ""), check: "Checking it is this paper",
+    var looked = seen.indexOf("find") >= 0
+    var plan = (card.got.file ? [] : ["fetch"]).concat(looked ? ["find"] : []).concat(["check"]).concat(seen.indexOf("ask") >= 0 ? ["ask"] : []).concat(["add", "open"])
+    var words = { fetch: "Getting it" + (host && !looked ? " from " + host : ""),
+                  find: "Looking for a free copy (OpenAlex, Europe PMC)" + (host && seen[seen.length - 1] === "fetch" ? ": trying " + host : ""),
+                  check: "Checking it is this paper",
                   ask: "Zotero is asking whether Longhand may add files. Answer it in Zotero's window: choose Always Allow",
                   add: "Adding it to this paper in Zotero", open: "Opening it here" }
-    var did = { fetch: "Got it" + (host ? " from " + host : ""), check: "It is this paper", ask: "Zotero let Longhand in",
+    var did = { fetch: looked ? "Not at its own addresses" : "Got it" + (host ? " from " + host : ""),
+                find: "Got a free copy" + (host ? " from " + host : ""), check: "It is this paper", ask: "Zotero let Longhand in",
                 add: "Added to this paper in Zotero", open: "Opened" }
     var now = seen.length > 0 ? seen[seen.length - 1] : (card.got.file ? "check" : "fetch")
+    if (now === "fetch" && looked) now = "find"
     var at = plan.indexOf(now)
     return plan.map(function (st, k) { return { step: st, words: k < at ? did[st] : words[st], mark: k < at ? "✓" : k === at ? "✱" : "○", now: k === at } })
   }

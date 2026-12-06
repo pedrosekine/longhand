@@ -57,7 +57,8 @@ A clearer way to update
   has twice is shown once, and picking one shows its card: what it has,
   where it came from, and buttons for the next step.
 - **Get a missing PDF with Enter.** Longhand fetches it from where it was
-  saved (or its DOI), checks it is the right paper, adds it to the paper
+  saved, else a free copy found by its DOI (OpenAlex, Europe PMC), else the
+  publisher (on your university's VPN too), checks it is the right paper, adds it to the paper
   in Zotero and opens it. Zotero asks you once to allow it. When the site
   wants you to sign in, it opens in your browser and the PDF you download
   is taken from Downloads.

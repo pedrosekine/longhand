@@ -121,7 +121,12 @@ Enter on a paper of To get or References (agent/getpdf.py,
 `longhand-read zotero-get --item KEY`):
 
 1. **Get it**, with no browser: the address its lost PDF was saved from,
-   the item's own address, then doi.org. A landing page is read for the PDF
+   the item's own address, then a free copy found by its DOI (OpenAlex and
+   Europe PMC; Pedro: "absolutely yes"; only the DOI is sent, and
+   `"zotero": {"freeCopies": false}` sends nothing), then doi.org, the
+   publisher, which on a university's network or VPN gives a subscription
+   PDF too (Pedro's access is his university's VPN, not a proxy link, so the
+   card says to connect it and Try again). A landing page is read for the PDF
    it names (`citation_pdf_url`).
 2. **Check it is this paper**: its DOI, or most of its title, on its first
    two pages. Another paper's PDF, or a sign-in page saved as .pdf, is never
@@ -165,10 +170,8 @@ does not get around.
 
 ## Next
 
-1. One key for the whole of To get ("11 here, 3 need your browser"), and
-   free copies found by DOI (OpenAlex, arXiv) for papers whose own address
-   wants a sign-in — that sends their DOIs to an index, so it waits for
-   Pedro's yes. A paper with no Zotero item getting its PDF in the vault.
+1. One key for the whole of To get ("11 here, 3 need your browser"). A
+   paper with no Zotero item getting its PDF in the vault.
 2. Pointing at what needs tidying in Zotero (the same paper twice, no
    author or year), without writing to it.
 3. `[@citekey]` citations while writing, distinct from `[[links]]` (a link
