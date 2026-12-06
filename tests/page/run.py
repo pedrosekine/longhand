@@ -1723,6 +1723,7 @@ def archive_pass() -> None:
               f"…its archive box shows, and a click on it asks first ({st()})")
         p.call("sideHoverOff")
         shot("6-asking-mouse")
+        time.sleep(0.6)              # apart from the last click: no double click
         check(p.call("sideButton", "proj:thesis", "Keep") == "true" and st()["asking"] == "" and "thesis" in st()["current"],
               f"…Keep keeps it ({st()})")
         # Apart, so no two clicks make a double click.
