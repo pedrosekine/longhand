@@ -173,6 +173,11 @@ def units() -> None:
     typ = export.TEMPLATE.read_text()
     check("lh-bg" in typ and "fill: lh-bg" in typ and "highlight" in typ and "mix" in typ,
           "the template draws the ground, and a highlight in the accent sunk into it, not yellow under light text")
+    check('numbering: "1"' in typ and "counter(page)" in typ, "every page numbered at its foot, as xelatex's were")
+    check("#show <refs>: set par(hanging-indent:" in typ,
+          "the papers cited with a hanging indent (pandoc labels citeproc's list <refs>)")
+    check("$if(monofont)$" in typ and export.code_font("No Such Mono XYZ") in ("",) + export.MONOS,
+          "code in the page's code face, else the first monospaced face installed, else Typst's own")
     check(export.font() == "Adwaita Sans" and export.font("No Such Face Here") == "Adwaita Sans",
           "the face: the page's own Adwaita Sans, from its cuts, when none asked for is installed")
     check(export.face_options("Adwaita Sans") == ["-V", "mainfont=Adwaita Sans"]

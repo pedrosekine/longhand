@@ -7576,7 +7576,8 @@ def cmd_export(cfg: dict, args) -> int:
     guard_write(paths, out)
     try:
         exportlib.render(body, meta, look, exportlib.theme_colors(Path(args.colors).expanduser()) if args.colors else exportlib.theme_colors(),
-                         face, out, note.parent, refs=cited.get("refs"), cite_args=cited.get("args"), fmt=fmt)
+                         face, out, note.parent, refs=cited.get("refs"), cite_args=cited.get("args"), fmt=fmt,
+                         code=exportlib.code_font(str(opts.get("codeFont") or ""), str(cfg.get("codeFont") or "")))
     except (RuntimeError, subprocess.SubprocessError) as e:
         raise Fail(str(e))
     sha = doclib.content_hash(out)

@@ -43,6 +43,10 @@ OWN_CUTS = Path(__file__).resolve().parent.parent / "plugin-page" / "fonts"
 FONTS = ("Inter", "Noto Sans", "iA Writer Quattro S", "iA Writer Duo S") + (
     ("Segoe UI",) if os.name == "nt" else ("SF Pro Text", "Helvetica Neue") if sys.platform == "darwin" else ()
 )
+# Code's faces, in order: GNOME's own beside Adwaita Sans first, then the
+# monospaced faces a machine may have. None of them: Typst's own.
+MONOS = ("Adwaita Mono", "JetBrains Mono", "Cascadia Mono", "SF Mono", "Menlo", "Consolas", "Noto Sans Mono",
+         "DejaVu Sans Mono")
 COLORS = Path.home() / ".local" / "state" / "omarchy" / "current" / "theme" / "colors.toml"
 
 LINK_LINE = re.compile(r"^\[\[[^\]\n]*\|agent\]\]$")
@@ -477,6 +481,17 @@ def face_options(face: str) -> list[str]:
     return ["-V", f"mainfont={face}"] if face else []
 
 
+def code_font(*wanted: str) -> str:
+    """The face code is set in: the first asked for that is installed (the
+    export's `codeFont`, then the config's), else the first of MONOS
+    installed; "" leaves Typst's own."""
+    have = installed_fonts()
+    for f in [w for w in wanted if w] + list(MONOS):
+        if f in have:
+            return f
+    return ""
+
+
 def fonts_dir(face: str) -> Path | None:
     """The folder Typst is to look in for the face, beside the system's."""
     return OWN_CUTS if face == OWN_FACE and own_cuts() else None
@@ -541,7 +556,7 @@ def _run(cmd: list[str], cwd: str, what: str) -> subprocess.CompletedProcess:
 
 
 def render(body: str, meta: dict, look: str, colors: dict, face: str, out: Path, beside: Path,
-           refs: list | None = None, cite_args=None, fmt: str = "pdf", progress=None) -> None:
+           refs: list | None = None, cite_args=None, fmt: str = "pdf", progress=None, code: str = "") -> None:
     """The file, in a throwaway folder, moved into place whole so the
     Downloads scan never sees half of one. A PDF: pandoc (Longhand's own,
     pinned) writes the note as Typst into export.typst, and Typst sets it;
@@ -577,7 +592,7 @@ def render(body: str, meta: dict, look: str, colors: dict, face: str, out: Path,
             # typst-citations: the citations as citeproc set them, not
             # Typst's own #cite (its writer's default).
             cmd += ["-t", "typst-citations", "-s", "--template", str(TEMPLATE), "-o", str(t / "out.typ")]
-            cmd += look_vars(look, colors) + face_options(face)
+            cmd += look_vars(look, colors) + face_options(face) + (["-V", f"monofont={code}"] if code else [])
             if look_vars(look, colors):
                 # pandoc's colours for code are dark ink for a white page: on
                 # the theme's ground, code is drawn in the theme's text.

@@ -28,8 +28,10 @@ $endif$
 #let lh-link = $if(lh-link)$rgb("$lh-link$")$else$black$endif$
 
 #set document(title: [$if(title)$$title$$endif$])
-#set page(paper: "a4", margin: 2.6cm, fill: lh-bg)
 #set text(size: 11pt, fill: lh-fg$if(mainfont)$, font: ("$mainfont$",)$endif$)
+// Every page numbered at its foot, as xelatex's were, in the dimmed text.
+#set page(paper: "a4", margin: 2.6cm, fill: lh-bg, numbering: "1",
+  footer: context align(center, text(size: 9pt, fill: lh-dim, counter(page).display("1"))))
 $if(lang)$
 #set text(lang: "$lang$")
 $endif$
@@ -43,6 +45,19 @@ $endif$
 #show link: set text(fill: lh-link)
 #set highlight(fill: if lh-themed { color.mix((lh-accent, 35%), (lh-bg, 65%)) } else { rgb("#fff59d") })
 #show raw: set text(fill: lh-fg) if lh-themed
+// Code in the page's code face where there is one (export.code_font), a
+// little under the text's size (Typst's own is 0.8 of it).
+$if(monofont)$
+#show raw: set text(font: ("$monofont$", "DejaVu Sans Mono"))
+$endif$
+#show raw: set text(size: 1.1em)
+// Lists indented from the text, as xelatex's were.
+#set list(indent: 0.6em, body-indent: 0.6em)
+#set enum(indent: 0.6em, body-indent: 0.6em)
+// The papers cited (pandoc's citeproc, in a block labelled refs): each
+// entry with a hanging indent, as APA and most styles ask, close together.
+#show <refs>: set par(hanging-indent: 1.5em, first-line-indent: 0em, spacing: 0.75em)
+#show <refs>: set block(spacing: 0.75em)
 
 $for(header-includes)$
 $header-includes$
