@@ -160,8 +160,8 @@ BorderSurface {
   readonly property bool carousel: page.chatCarousel && !besideDash
   x: carousel ? page.carouselChatX
     : page.paneAlone && page.paneTucked && !besideDash ? page.contentItem.width + page.sp(40) : page.contentItem.width - page.edge - width
-  y: besideDash ? (page.alongside ? 0 : page.sheetMargin) : sheet.y
-  height: besideDash ? (page.alongside ? page.contentItem.height : page.contentItem.height - page.sheetMargin * 2) : sheet.height
+  y: besideDash ? (page.alongside ? 0 : page.sheetMargin) : sheet.y - page.tabsH
+  height: besideDash ? (page.alongside ? page.contentItem.height : page.contentItem.height - page.sheetMargin * 2) : sheet.height + page.tabsH
   width: besideDash ? page.talkWidth : carousel ? page.carouselChatW : page.marginWidth
   radius: page.alongside ? 0 : page.overlayRadius
   color: page.background

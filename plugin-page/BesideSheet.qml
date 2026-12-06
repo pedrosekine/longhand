@@ -48,9 +48,9 @@ BorderSurface {
   visible: page.besideOn && !!place && (!place.alone || front)
   z: place && place.alone ? 5 : 0
   x: place ? place.x : 0
-  y: page.alongside ? 0 : page.sheetMargin
+  y: (page.alongside ? 0 : page.sheetMargin) + page.tabsH
   width: place ? place.width : 0
-  height: page.alongside ? parent.height : parent.height - page.sheetMargin * 2
+  height: (page.alongside ? parent.height : parent.height - page.sheetMargin * 2) - page.tabsH
   radius: page.alongside ? 0 : page.overlayRadius
   color: b && b.kind === "pdf" ? page.sunk : page.sheetColor
   borderSpec: page.cardSpec
@@ -107,7 +107,7 @@ BorderSurface {
       spacing: page.sp(8)
       // One at a time: the note it hides, a key away.
       PageButton {
-        visible: !!bs.place && bs.place.alone
+        visible: !!bs.place && bs.place.alone && !bs.place.tabs
         page: bs.page
         small: true
         quiet: true

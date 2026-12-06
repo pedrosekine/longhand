@@ -101,9 +101,9 @@ BorderSurface {
   x: inCard ? cardRect.x
     : carousel ? page.carouselChatX
     : page.paneAlone && page.paneTucked && !talk ? page.contentItem.width + page.sp(40) : page.contentItem.width - page.edge - width
-  y: inCard ? cardRect.y : talk ? (page.alongside ? 0 : page.sheetMargin) : sheet.y
+  y: inCard ? cardRect.y : talk ? (page.alongside ? 0 : page.sheetMargin) : sheet.y - page.tabsH
   height: inCard ? cardRect.height
-    : talk ? (page.alongside ? page.contentItem.height : page.contentItem.height - page.sheetMargin * 2) : sheet.height
+    : talk ? (page.alongside ? page.contentItem.height : page.contentItem.height - page.sheetMargin * 2) : sheet.height + page.tabsH
   width: inCard ? cardRect.width : talk ? page.talkWidth : carousel ? page.carouselChatW : page.marginWidth
   radius: inCard ? Style.cornerRadius : page.alongside ? 0 : page.overlayRadius
   color: inCard ? Qt.tint(page.background, Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.035)) : page.background

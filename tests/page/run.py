@@ -2203,61 +2203,48 @@ def laptop_pass() -> None:
         car = lambda: json.loads(p.call("carousel"))  # noqa: E731
         check(not car()["on"], f"a note and a paper beside it, no chat: side by side as ever ({car()})")
         KEY_3 = 0x33
-        p.call("pageKey", KEY_3, CTRL)                 # Ctrl+3: the chat, the strip scrolled to it
+        tb = lambda: json.loads(p.call("tabs"))  # noqa: E731
+        small = W < 1700
+        p.call("pageKey", KEY_3, CTRL)                 # Ctrl+3: the chat; note and paper become tabs
         p.wait(lambda: p.call("dayShown") == "true", 6)
         time.sleep(1.2)
-        p.wait(lambda: abs(car()["offset"] - car()["at"]) < 1, 3)
-        c = car()
-        small = W < 1700
+        t = tb()
         if small:
-            cols = c["cols"]["cols"] if c["cols"] else []
-            check(c["on"] and len(cols) == 3 and c["here"] == "right" and c["at"] == c["cols"]["total"] - c["cols"]["view"],
-                  f"the carousel: note, paper and chat on a strip, scrolled to the chat ({c})")
-            # Every view whole columns: the paper and the chat fill the window
-            # but for the strip at the left edge, the note off there.
-            check(abs(c["beside"]["x"] - int(p.call("paneStrip"))) <= 1 and abs(c["chatX"] + c["chatW"] - c["width"]) <= 1
-                  and c["leftOff"] and not c["rightOff"],
-                  f"…the paper and the chat whole, the note's strip at the left ({c})")
-            check(cols[2]["w"] == cols[0]["w"], f"…the chat as wide as the note ({cols})")
-        shot("3-carousel-paper-chat")
-        p.call("paneFlip")                             # Alt+Z: no split on the strip
-        time.sleep(0.3)
+            check(t["on"] and t["here"] == "right" and t["front"] == "middle" and not t["besideShown"] and not car()["on"],
+                  f"the chat open: the note and the paper one pane with tabs, the note's shown ({t})")
+            check(t["pane"]["x"] + t["pane"]["width"] <= t["chatX"], f"…the chat on the right, beside the pane ({t})")
+        shot("3-tabs-note-chat")
+        p.call("paneFlip")                             # Alt+Z: the split, as ever
+        time.sleep(0.4)
+        p.call("paneFlip")
+        time.sleep(0.4)
+        p.call("movePane", -1)                         # Alt+←: from the chat into the tab shown
+        time.sleep(0.8)
+        p.call("movePane", 1)                          # Alt+→: the paper's tab
+        p.wait(lambda: tb()["front"] == "beside", 3)
+        time.sleep(0.8)
+        t2 = tb()
         if small:
-            check("moves along the strip" in p.call("hint") and car()["here"] == "right", f"…Alt+Z says the strip's keys, nothing moves ({p.call('hint')!r})")
-        p.call("movePane", -1)                         # Alt+←: the paper, whole already: the strip stays
-        time.sleep(1.0)
-        c2 = car()
+            check(t2["on"] and t2["front"] == "beside" and t2["here"] == "beside" and t2["besideShown"],
+                  f"…Alt+→ from the note: the paper's tab ({t2})")
+        shot("4-tabs-paper")
+        p.call("movePane", 1)                          # Alt+→: the chat, the paper's tab stays shown
+        time.sleep(0.8)
+        t3 = tb()
         if small:
-            check(c2["here"] == "beside" and c2["at"] == c["at"], f"…Alt+← to the paper, whole in view: the strip stays ({c2})")
-        p.call("movePane", -1)                         # Alt+←: the note, the strip at its start
-        time.sleep(1.0)
-        c3 = car()
-        if small:
-            check(c3["here"] == "center" and c3["at"] == 0 and c3["rightOff"] and not c3["leftOff"]
-                  and c3["note"]["x"] == 0 and abs(c3["beside"]["x"] + c3["beside"]["width"] + int(p.call("paneStrip")) - c3["width"]) <= 1,
-                  f"…Alt+← to the note: note and paper whole, the chat's strip at the right ({c3})")
-        shot("4-carousel-note-paper")
+            check(t3["here"] == "right" and t3["front"] == "beside" and t3["besideShown"],
+                  f"…Alt+→ again: the chat, the paper still shown ({t3})")
+        shot("5-tabs-paper-chat")
         p.call("sidebar")
         time.sleep(1.0)
-        c4 = car()
-        if small:
-            ids = [k["id"] for k in c4["cols"]["cols"]]
-            check(c4["on"] and ids[0] == "side" and c4["cols"]["cols"][2]["w"] == c3["cols"]["cols"][1]["w"]
-                  and c4["at"] == 0 and c4["rightId"] == "beside",
-                  f"…the sidebar open: one more column at the strip's head, the paper as wide as before ({c4})")
-        shot("5-carousel-sidebar")
-        p.call("focusCenter")
-        p.call("movePane", 1)                          # Alt+→: the paper, the strip moves, the paper stays wide
-        p.wait(lambda: car()["here"] == "beside" and abs(car()["offset"] - car()["at"]) < 1, 3)
-        c5 = car()
-        strip = int(p.call("paneStrip"))
-        if small:
-            check(c5["beside"]["x"] >= strip - 1 and c5["beside"]["x"] + c5["beside"]["width"] <= c5["width"] - strip + 1
-                  and c5["leftId"] == "middle" and c5["sideX"] < 0,
-                  f"…Alt+→ to the paper: the sidebar scrolls off, the paper whole ({c5})")
-        shot("5b-carousel-sidebar-paper")
+        shot("6-tabs-sidebar")
         p.call("sidebar")
-        p.call("closePanes")
+        p.call("closePanes")                           # the chat closed: side by side again
+        time.sleep(1.0)
+        t4 = tb()
+        check(not t4["on"] and t4["besideShown"] and not t4["place"]["alone"],
+              f"the chat closed: the note and the paper side by side again ({t4})")
+        shot("7-chat-closed")
         p.call("closeBeside")
         p.call("pageKey", 0x01000000, 0)
         time.sleep(0.6)
@@ -2270,13 +2257,13 @@ def laptop_pass() -> None:
         p.call("pageKey", ENTER, ALT)
         p.wait(lambda: p.call("pdfOpen") != "", 6)
         time.sleep(1.5)
-        shot("6-paper-here")
+        shot("8-paper-here")
         p.call("pageKey", 0x7c, CTRL)
         p.wait(lambda: p.call("dayShown") == "true", 6)
         time.sleep(1.0)
-        shot("7-paper-chat")
+        shot("9-paper-chat")
         p.call("sidebar")
-        shot("8-paper-chat-sidebar")
+        shot("10-paper-chat-sidebar")
         check(True, "the laptop's pictures taken")
     finally:
         p.close()

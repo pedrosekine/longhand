@@ -5147,6 +5147,8 @@ Item {
   // Alt+←/→: the next open pane that way, as Hyprland moves between
   // windows. At the edge, nothing — a hint says what would open there.
   function movePane(d) {
+    // As tabs, from the chat Alt+← goes back into the tab shown.
+    if (d < 0 && root.tabsOn && root.here === "right") { if (root.tabsFront === "beside") root.focusPane("beside"); else root.focusCenter(); return }
     var i = root.panes.indexOf(root.here) + d
     if (i >= 0 && i < root.panes.length) { root.focusPane(root.panes[i]); return }
     // The one opening: at the right edge, in the note, Alt+→ steps into the
@@ -6726,6 +6728,11 @@ Item {
   readonly property int besideGap: root.alongside ? 0 : root.sp(14)
   readonly property var besidePlace: {
     if (!root.besideOn) return null
+    // As tabs (below): the sheet in the shared pane, at its own width.
+    if (root.tabsPane) {
+      var tp = root.tabsPane, tw = Math.min(tp.width, root.beside.kind === "pdf" ? root.pdfFor : root.sheetFor)
+      return { alone: true, tabs: true, x: tp.x + Math.round((tp.width - tw) / 2), width: tw }
+    }
     // On the strip (the carousel, below): each at its own width.
     if (root.carouselCols) {
       var c = root.carouselCols
@@ -6766,25 +6773,49 @@ Item {
   // of two. What is off at an edge is the pane strip Longhand already
   // has there, named with its key, a dot on the chat's when an answer
   // came while it was out of view.
+  // ------------------------------------------------------------ tabs
+  //
+  // (2026-12-06, Pedro, an exploration after the carousel: "something like
+  // a tab system whenever I want to have the chat open".) The chat open, a
+  // sheet beside the note and no room for the three without one going under
+  // reading: the note and the sheet become one pane with a tab for each
+  // over it (as Omarchy's window groups), the chat on the right as ever.
+  // The chat closed, they stand side by side again. Alt+←/→ go note → sheet
+  // → chat; the keys' tab is the one shown, and it stays shown while the
+  // keys are in the chat.
+  readonly property bool tabsOn: {
+    if (!root.besideOn || root.rightView === "" || !root.paneSizable || root.wideOpen) return false
+    if (root.paneAlone) return true
+    var left = root.edge + root.sideSpace, view = content.width - root.edge - left
+    var room = view - root.marginWidth - root.marginGap, gap = root.besideGap
+    var want = root.beside.kind === "pdf" ? root.pdfFor : root.sheetFor
+    var noteW = root.sheetFor, bw = want
+    if (room < noteW + gap + bw) {
+      noteW = Math.min(root.sheetFor, Math.max(root.sp(380), Math.round(room * 0.46)))
+      bw = room - noteW - gap
+    }
+    return noteW < root.sp(520) || bw < root.sp(600)
+  }
+  readonly property int tabsH: root.tabsOn ? root.sp(34) : 0
+  // The pane the tabs share: left of the chat, or the strip's first column.
+  readonly property var tabsPane: {
+    if (!root.tabsOn) return null
+    if (root.carouselCols) return { x: root.carouselX("middle"), width: root.carouselW("middle") }
+    var left = root.edge + root.sideSpace
+    return { x: left, width: content.width - root.edge - root.rightSpace - left }
+  }
+  readonly property string tabsFront: root.tabsOn && besideSheet.front ? "beside" : "middle"
+
   readonly property var carouselCols: {
     if (root.rightView === "" || !root.paneSizable || root.wideOpen) return null
     var left = root.edge + root.sideSpace, view = content.width - root.edge - left
     // A gutter between columns, as Omarchy's gaps between windows; the
     // hairline at each column's inner edge stands in it.
     var s = root.paneStrip, gap = root.sp(8)
+    // A sheet beside and the chat with no room for all three: the note
+    // and the sheet share one pane, as tabs (below); the strip only when
+    // the middle and the chat do not fit either.
     var three = false
-    if (root.besideOn) {
-      // As the beside rule reckons it, with the pane beside: would the
-      // note or the paper go under reading?
-      var room = view - root.marginWidth - root.marginGap
-      var want = root.beside.kind === "pdf" ? root.pdfFor : root.sheetFor
-      var noteW = root.sheetFor, bw = want
-      if (room < noteW + gap + bw) {
-        noteW = Math.min(root.sheetFor, Math.max(root.sp(380), Math.round(room * 0.46)))
-        bw = room - noteW - gap
-      }
-      three = root.paneAlone || noteW < root.sp(520) || bw < root.sp(600)
-    }
     // The columns keep the widths the whole window gives them: the
     // sidebar opening is one more column at the strip's head (as a window
     // opened in Omarchy's scrolling layout), never the paper narrowing.
@@ -15833,13 +15864,13 @@ Item {
       id: sheet
       visible: !root.dashOpen && !root.keysOpen && !root.settingsOpen && !(root.besidePlace && root.besidePlace.alone && besideSheet.front)
       x: root.sheetX
-      y: root.alongside ? 0 : root.sheetMargin
+      y: (root.alongside ? 0 : root.sheetMargin) + root.tabsH
       width: root.sheetWidth
       // Recentring for a pane slides, quickly. The width snaps: text
       // reflowing every frame reads as shaking. While the pane's edge is
       // dragged the note follows the hand directly, with no lag behind it.
       Behavior on x { enabled: root.paneLive <= 0 && !root.chatCarousel; NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
-      height: root.alongside ? content.height : content.height - root.sheetMargin * 2
+      height: (root.alongside ? content.height : content.height - root.sheetMargin * 2) - root.tabsH
       radius: root.alongside ? 0 : root.overlayRadius
       color: root.sheetColor
       Behavior on color { ColorAnimation { duration: 240 } }
@@ -17730,6 +17761,63 @@ Item {
 
     // The day conversation: the right pane's home. (DayPane.qml)
     Loader { id: dayPaneLoader; active: root.dayOpen || root.dayPaneLoaded; onLoaded: root.dayPaneLoaded = true; sourceComponent: Component { DayPane { parent: content; page: root } } }
+
+    // Tabs (above, tabsOn): one for the note, one for the sheet beside it,
+    // over the pane they share; the one shown is lit, a click shows the
+    // other (the keys with it).
+    Rectangle {
+      id: tabsBar
+      visible: root.tabsOn && !!root.tabsPane
+      x: root.tabsPane ? root.tabsPane.x : 0
+      y: root.alongside ? 0 : root.sheetMargin
+      width: root.tabsPane ? root.tabsPane.width : 0
+      height: root.tabsH
+      z: 44
+      color: root.sunk
+      Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: root.border }
+      Row {
+        id: tabsRow
+        x: root.sp(12)
+        height: parent.height
+        spacing: root.sp(4)
+        Repeater {
+          model: ["middle", "beside"]
+          Rectangle {
+            required property string modelData
+            readonly property bool on: root.tabsFront === modelData
+            height: tabsRow.height
+            width: tabWord.implicitWidth + root.sp(24)
+            color: on ? (modelData === "beside" && root.beside && root.beside.kind === "pdf" ? root.sunk : root.sheetColor) : "transparent"
+            Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 2; color: root.accent; visible: parent.on }
+            Text {
+              id: tabWord
+              anchors.centerIn: parent
+              textFormat: Text.PlainText
+              elide: Text.ElideRight
+              width: Math.min(implicitWidth, root.sp(260))
+              text: parent.modelData === "beside" ? (root.beside ? root.beside.name : "") : root.noteLabel
+              color: tabArea.containsMouse && root.handOn ? root.accent : parent.on ? root.foreground : root.dim
+              font.family: root.fontFamily
+              font.styleName: root.fontStyle
+              font.pixelSize: root.fs(Style.font.bodySmall)
+            }
+            MouseArea { id: tabArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+              onClicked: if (parent.modelData === "beside") root.focusPane("beside"); else root.focusCenter() }
+          }
+        }
+      }
+      Text {
+        anchors.right: parent.right
+        anchors.rightMargin: root.sp(14)
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: root.keyName("paneLeft") + " / " + root.keyName("paneRight")
+        color: root.faint
+        font.family: root.fontFamily
+        font.styleName: root.fontStyle
+        font.pixelSize: root.fs(Style.font.caption)
+      }
+    }
 
     // One at a time (the window too narrow for the middle's least and the
     // pane's side by side): the side not shown waits in a strip at its own

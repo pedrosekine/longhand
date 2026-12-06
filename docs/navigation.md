@@ -240,6 +240,25 @@ to go for").
   (Pedro, 2026-12-06: Esc can no longer put the chat away, so one chat has
   to host the day's and the paper's; to be designed).
 
+### Tabs when the chat is open (2026-12-06, exploration)
+
+Pedro, after the carousel: with a paper open, the chat always stood after
+it, so talking to the day hid the note ("something like a tab system
+whenever I want to have the chat open"). Tried in the real app:
+
+- The chat open, a sheet beside the note, and no room for the three
+  without one going under reading (`Page.tabsOn`): the note and the sheet
+  share one pane with a tab for each over it (as Omarchy's window groups),
+  the chat on the right as ever. The tab shown is lit; a click shows the
+  other, the keys with it.
+- Alt+→ goes note → sheet → chat; Alt+← from the chat goes back into the
+  tab shown. The tab shown stays shown while the keys are in the chat.
+- The chat closed (Ctrl+3, Esc), the two stand side by side again.
+- The carousel stays for the middle and the chat when even those two do
+  not fit (a narrow window); with a sheet beside there too, the strip's
+  first column holds the tabs.
+- Open: which chat it is on the paper's tab (the day's, or the paper's).
+
 ## Esc: let go, then close
 
 Esc lets go of what is passing, then closes the pane you are in. A side

@@ -324,6 +324,8 @@ ShellRoot {
     // The carousel: on the strip or not, where it is, its columns.
     function closeBeside(): void { page.closeBeside() }
     function paneStrip(): int { return page.paneStrip }
+    function tabs(): string { return JSON.stringify({ on: page.tabsOn, front: page.tabsFront, pane: page.tabsPane, h: page.tabsH, here: page.here,
+                                                      place: page.besidePlace, note: page.notePlace, besideShown: page.besideSheetRef.visible, chatX: page.paneItem("right") ? page.paneItem("right").x : -1 }) }
     function carousel(): string { return JSON.stringify({ on: page.chatCarousel, at: page.carouselAt, offset: page.carouselOffset, cols: page.carouselCols, here: page.here,
                                                           chatX: page.carouselChatX, chatW: page.carouselChatW, note: page.notePlace, beside: page.besidePlace,
                                                           leftOff: page.carouselLeftOff, rightOff: page.carouselRightOff, leftId: page.carouselLeftId, rightId: page.carouselRightId, sideX: page.carouselSideX, width: page.contentItem.width }) }

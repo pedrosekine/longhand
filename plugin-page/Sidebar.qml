@@ -47,8 +47,8 @@ BorderSurface {
   // (page.sheetX, 2026-11-25).
   // On the carousel it is the strip's first column, scrolled with it.
   x: page.carouselCol("side") ? page.carouselSideX : page.edge
-  y: sheet.y
-  height: sheet.height
+  y: sheet.y - page.tabsH
+  height: sheet.height + page.tabsH
   width: page.sidebarWidth
   radius: page.alongside ? 0 : page.overlayRadius
   // Each space has its own tint, so where you are is known before it is
