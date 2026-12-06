@@ -73,6 +73,17 @@ Item {
       compare(r[0].item.id, "@gero1996design")
     }
 
+    function test_letters_in_order_only_when_nothing_matches_better() {
+      // `@moser` once offered "Motivation Letter…" and
+      // "non-microsoft-benchmark" beside the paper (Pedro, 2026-12-06).
+      var cs = [paper("moser2023individual", "Moser et al. 2023", "An individual-oriented algorithm"),
+                Mention.note("human/Career/Motivation Letter ECS Summer School.md"),
+                Mention.note("archive/non-microsoft-benchmark.md")]
+      compare(ids(Mention.rank(cs, "moser", { here: {}, tags: [], used: {}, now: now }, 8)), ["@moser2023individual"])
+      compare(ids(Mention.rank(cs.slice(1), "moser", { here: {}, tags: [], used: {}, now: now }, 8)).length, 2,
+              "…and still found when nothing better is")
+    }
+
     function test_nothing_typed_offers_only_what_the_moment_points_at() {
       var r = Mention.rank(cands(), "", { here: { "@gero1996design": true, "#adaptable": true }, tags: ["adaptable"], used: {}, now: now }, 8)
       var got = ids(r)

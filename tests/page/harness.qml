@@ -303,7 +303,27 @@ ShellRoot {
                                             focus: page.mentionFocus, query: m.query, loaded: page.cites !== null } : null)
     }
     function citeHere(): string { var c = page.citeHere; return JSON.stringify(c ? { key: c.key, label: c.paper ? c.paper.label : "" } : null) }
+    function loadCites(force: string): void { page.loadCites(force === "true") }
     function citeKnown(k: string): bool { return page.citeKnown(k) }
+    // Peek, beside and back (2026-12-06, 1A + 2A + 3A).
+    function peek(): string { var t = page.peek; return JSON.stringify(t ? { kind: t.kind, name: t.name, rel: t.rel || "", line: t.line } : null) }
+    function clickLink(pos: int, ctrl: bool): bool {
+      var e = page.editorItem
+      e.setCursor(pos, true)
+      var l = e.linkAtCursor()
+      if (!l) return false
+      e.linkActivated(page.lineIndexAt(pos), l, { pos: pos, ctrl: ctrl })
+      return true
+    }
+    function beside(): string {
+      var b = page.beside
+      return JSON.stringify(b ? { kind: b.kind, rel: b.rel, on: page.besideOn, place: page.besidePlace, keys: page.besideKeys,
+                                  shown: !!page.besideSheetRef && page.besideSheetRef.visible, text: page.besideText.length } : null)
+    }
+    function movePane(d: int): void { page.movePane(d) }
+    function besideKey(key: int, mods: int): bool { return page.besideSheetRef.key({ key: key, text: "", modifiers: mods }) }
+    function backChip(): string { return JSON.stringify({ shown: page.backStack.length > 0, label: page.backLabel }) }
+    function notePlace(): string { return JSON.stringify(page.notePlace) }
     function pdfOpen(): string { return page.pdfRel }
     function citeViews(line: int): string { var it = page.editorItem.rowItem(line); return JSON.stringify(it ? it.citeViews.map(function (v) { return v.html }) : null) }
     function hint(): string { return page.hint }

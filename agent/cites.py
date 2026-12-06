@@ -214,7 +214,8 @@ def papers(cfg: dict, lib: dict | None, state: str, used: list[str], index: dict
     kept = _load()
     version = str((lib or {}).get("version") or "")
     items = kept["items"]
-    want = [index[k]["key"] for k in used if k in index]
+    # A paper of the vault's own bibliography carries its CSL (zotero.cite_index).
+    want = [index[k]["key"] for k in used if k in index and not index[k].get("csl")]
     stale = [z for z in want if z not in items or (state == "on" and items[z].get("v") != version)]
     if stale and state == "on":
         try:
@@ -228,7 +229,7 @@ def papers(cfg: dict, lib: dict | None, state: str, used: list[str], index: dict
         it = index.get(k)
         if not it:
             continue
-        got = items.get(it["key"])
+        got = {"csl": it["csl"]} if isinstance(it.get("csl"), dict) else items.get(it["key"])
         csl = dict(got["csl"]) if got and isinstance(got.get("csl"), dict) else None
         if csl is None:
             csl = plain(it)

@@ -42,6 +42,8 @@ var places = {
   note: "in the note",
   mention: "while @ or # lists tags, or @ blocks, tasks, notes and papers in the day's box",
   cite: "while [@ lists the library's papers",
+  peek: "in a peek (the card under a citation or link)",
+  beside: "in the sheet beside the note",
   cue: "while a box's date lights up as it is typed",
   search: "in find (the note's, or a PDF's)",
   switcher: "in the switcher (" + (onMac ? "Cmd" : "Ctrl") + "+O)",
@@ -70,7 +72,7 @@ var places = {
 // Settings is not one of them since it became a list (2026-10-28): its
 // field types only while its own row is picked, and the list's keys wait
 // until then (Page.qml, settingsKey).
-var typing = { note: true, mention: true, cite: true, cue: true, search: true, chat: true, switcher: true, setup: true }
+var typing = { note: true, mention: true, cite: true, peek: true, cue: true, search: true, chat: true, switcher: true, setup: true }
 
 var groups = [
   { id: "page", title: "The page" },
@@ -79,6 +81,7 @@ var groups = [
   { id: "agent", title: "The agent" },
   { id: "mention", title: "@ a project" },
   { id: "cite", title: "[@ a paper" },
+  { id: "peek", title: "Peek and beside" },
   { id: "find", title: "Find" },
   { id: "switcher", title: "The switcher" },
   { id: "dash", title: "Dashboard" },
@@ -230,7 +233,11 @@ var actions = [
   // follows the one the cursor is in (a click does too), and the way back
   // and on again are its navigation keys. Back and on are global: they are
   // about where you are, not about the line you are on.
-  { id: "followLink", group: "move", places: ["note"], does: "Follow the link the cursor is in; on a citation, open its paper", keys: ["Alt+Enter"] },
+  // Peek first (2026-12-06, Pedro's pick 1A, docs/explorations/peek-beside):
+  // Alt+Enter or a click on a citation or a link opens its card under the
+  // line; again, it opens here. Ctrl and a click opens straight away.
+  { id: "followLink", group: "move", places: ["note"], does: "Peek at the link or citation the cursor is in; again: open it here", keys: ["Alt+Enter"] },
+  { id: "followBeside", group: "move", places: ["note"], does: "Open the link or citation the cursor is in beside the note", keys: ["Alt+Shift+Enter"] },
   // One history for whatever the middle shows (2026-10-27): a link
   // followed, the note ↔ the dashboard, a day before or after, a file
   // opened. Ctrl+[ ] are Notion's and Craft's back and forward, free since
@@ -276,6 +283,19 @@ var actions = [
   { id: "citePick", group: "cite", places: ["cite"], does: "Cite it, [@key]", keys: ["Enter"] },
   { id: "citePage", group: "cite", places: ["cite"], does: "Cite it and write its page, [@key, p. ]", keys: ["Tab"] },
   { id: "citeClose", group: "cite", places: ["cite"], does: "Close the list", keys: ["Esc"] },
+  // The peek and the sheet beside (2026-12-06, 1A + 2A): Enter opens here,
+  // Shift+Enter beside, as Ctrl+O's Enter and Shift+Enter open two ways.
+  { id: "peekHere", group: "peek", places: ["peek"], does: "Open it here, in the note's place (Back returns)", keys: ["Enter", "Alt+Enter"] },
+  { id: "peekBeside", group: "peek", places: ["peek"], does: "Open it beside the note", keys: ["Shift+Enter", "Alt+Shift+Enter"] },
+  { id: "peekUp", group: "peek", places: ["peek"], does: "Scroll the card up", keys: ["Up"] },
+  { id: "peekDown", group: "peek", places: ["peek"], does: "Scroll the card down", keys: ["Down"] },
+  { id: "peekClose", group: "peek", places: ["peek"], does: "Close the card, the cursor where it was (typing closes it too)", keys: ["Esc"] },
+  { id: "besideHere", group: "peek", places: ["beside"], does: "Open what is beside in the note's place", keys: ["Alt+Enter"] },
+  { id: "besideClose", group: "peek", places: ["beside"], does: "Close the sheet beside, the keys back in the note", keys: ["Esc"] },
+  { id: "besideUp", group: "peek", places: ["beside"], does: "Scroll up (a note beside)", keys: ["Up"] },
+  { id: "besideDown", group: "peek", places: ["beside"], does: "Scroll down (a note beside)", keys: ["Down"] },
+  { id: "besidePageUp", group: "peek", places: ["beside"], does: "A screenful up (a note beside)", keys: ["PgUp"] },
+  { id: "besidePageDown", group: "peek", places: ["beside"], does: "A screenful down (a note beside)", keys: ["PgDn"] },
 
 
   // F3 as in every Windows program, and the arrows as a PDF's find had

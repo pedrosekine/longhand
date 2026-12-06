@@ -83,7 +83,8 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | The day before, with a note | `Alt+[` · `Ctrl+PgUp` | in the note, in the dashboard |
 | The day after, with a note (and then today) | `Alt+]` · `Ctrl+PgDn` | in the note, in the dashboard |
 | Find in the note (in find: select the words) | `Ctrl+F` | in the note, in find (the note's, or a PDF's) |
-| Follow the link the cursor is in; on a citation, open its paper | `Alt+Enter` | in the note |
+| Peek at the link or citation the cursor is in; again: open it here | `Alt+Enter` | in the note |
+| Open the link or citation the cursor is in beside the note | `Alt+Shift+Enter` | in the note |
 | Back: where the middle was before (a link, a day, the dashboard, a file) | `Ctrl+[` · `Ctrl+Alt+←` | everywhere |
 | On again, after going back | `Ctrl+]` · `Ctrl+Alt+→` | everywhere |
 
@@ -121,6 +122,22 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Cite it, [@key] | `Enter` | while [@ lists the library's papers |
 | Cite it and write its page, [@key, p. ] | `Tab` | while [@ lists the library's papers |
 | Close the list | `Esc` | while [@ lists the library's papers |
+
+## Peek and beside
+
+| | Keys | Works |
+|---|---|---|
+| Open it here, in the note's place (Back returns) | `Enter` · `Alt+Enter` | in a peek (the card under a citation or link) |
+| Open it beside the note | `Shift+Enter` · `Alt+Shift+Enter` | in a peek (the card under a citation or link) |
+| Scroll the card up | `↑` | in a peek (the card under a citation or link) |
+| Scroll the card down | `↓` | in a peek (the card under a citation or link) |
+| Close the card, the cursor where it was (typing closes it too) | `Esc` | in a peek (the card under a citation or link) |
+| Open what is beside in the note's place | `Alt+Enter` | in the sheet beside the note |
+| Close the sheet beside, the keys back in the note | `Esc` | in the sheet beside the note |
+| Scroll up (a note beside) | `↑` | in the sheet beside the note |
+| Scroll down (a note beside) | `↓` | in the sheet beside the note |
+| A screenful up (a note beside) | `PgUp` | in the sheet beside the note |
+| A screenful down (a note beside) | `PgDn` | in the sheet beside the note |
 
 ## Find
 

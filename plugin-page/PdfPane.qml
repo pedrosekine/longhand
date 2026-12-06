@@ -110,6 +110,9 @@ Item {
   // Arriving, it is put there at once (arrive); already open, glided to,
   // the back key returning.
   property var pageAfter: null
+  // In the sheet beside the note (Page.qml, besideOn): Esc closes the
+  // sheet, Alt+Enter opens the paper in the note's place.
+  property bool beside: false
   onPageAfterChanged: if (pageAfter) Qt.callLater(pane.showPending)
   function showPending() {
     if (pane.pageAfter && pane.settled) {
@@ -1506,6 +1509,8 @@ Item {
     // Back from a definition gone to, before the page's own back.
     if (pane.jumpBack && Sc.hit(event, "linkBack")) { pane.jumpReturn(); return true }
     if (page.anywhereKey(event)) return true
+    // Beside the note (2026-12-06, 2A): into the note's place, or closed.
+    if (pane.beside && Sc.hit(event, "besideHere")) { page.besideHere(); return true }
     if (page.chatSelectionKey(event, !!(pane.view && pane.view.selectedText !== ""))) return true
     // Ctrl+C: the words selected, as one line, a word a line broke joined
     // again (2026-11-27: nothing was copied; the chat's key let it by).
@@ -1557,7 +1562,7 @@ Item {
     else if (Sc.hit(event, "pdfFit")) pane.fitToggle()
     else if (Sc.hit(event, "pdfFind")) pane.openFind()
     else if (Sc.hit(event, "pdfOpen")) { page.used("pdf", "open-elsewhere"); Qt.openUrlExternally(pane.url()) }
-    else if (Sc.hit(event, "pdfClose")) page.closePdf()
+    else if (Sc.hit(event, "pdfClose")) { if (pane.beside) page.closeBeside(); else page.closePdf() }
     else return false
     return true
   }

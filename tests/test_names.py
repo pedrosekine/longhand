@@ -126,6 +126,23 @@ def commands(tmp: pathlib.Path) -> None:
     files = {f["rel"]: f for f in run(AGENT, "conversation", "--files")["files"]}
     notes = [f["name"] for f in files.values() if f["kind"] == "note" and "Readings" in f["rel"]]
     check(notes == ["Moser et al. 2023 — reading notes"], f"…and its reading notes, by the paper ({notes})")
+    # A bibliography's papers can be cited with no Zotero (2026-12-06, the
+    # thesis's references.bib): `[@`/`@` list them, the PDF named by the
+    # key found, its reading note and marks with it.
+    cites = {r["key"]: r for r in run(READ, "cites")["papers"]}
+    m = cites.get("moser2023individual", {})
+    check(m.get("label") == "Moser et al. 2023" and m.get("state") == "here" and m.get("path") == paper
+          and m.get("note", "").startswith("human/Readings/") and m.get("h") == 1,
+          f"a bibliography's paper is citable: its name, its PDF, its reading note and marks ({m})")
+    import cites as citelib
+    import zotero as zotlib
+    zotlib.forget()
+    index = zotlib.cite_index({"vault": str(vault)}, None)
+    refs, thin = citelib.papers({"vault": str(vault)}, None, "off", ["moser2023individual", "lee2020two"], index)
+    check([r.get("id") for r in refs] == ["moser2023individual", "lee2020two"] and not thin
+          and refs[0]["author"][0] == {"family": "Moser", "given": "Martin Karl"} and refs[0]["issued"] == {"date-parts": [[2023]]}
+          and refs[1]["type"] == "paper-conference" and refs[1]["issued"] == {"date-parts": [[2020, 5, 1]]},
+          f"…and exported from its bibliography as CSL, Zotero closed or absent ({refs})")
 
 
 def main() -> int:

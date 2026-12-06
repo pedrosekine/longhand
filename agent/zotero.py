@@ -415,19 +415,47 @@ def cite_index(cfg: dict, lib: dict | None) -> dict[str, dict]:
     before (so an old citation still finds its paper). The same paper
     entered twice in Zotero answers to both entries' keys. Keys are as
     Pandoc reads them: case counts."""
-    if not lib:
-        return {}
-    items = lib["items"]
-    out = {c: items[i] for c, i in pinned(cfg).items() if i in items}
-    for it in items.values():
-        if it.get("citekey"):
-            out[it["citekey"]] = it
+    out: dict[str, dict] = {}
+    if lib:
+        items = lib["items"]
+        out = {c: items[i] for c, i in pinned(cfg).items() if i in items}
+        for it in items.values():
+            if it.get("citekey"):
+                out[it["citekey"]] = it
+    # The vault's own bibliographies (2026-12-06, a thesis's references.bib
+    # and its PDFs named by key): each entry cited by its key, with no
+    # Zotero. A key Zotero has is Zotero's paper; an entry that is a paper
+    # Zotero has (its DOI, else its title and year) answers for that paper.
+    if lib:
+        papers = {same(it): it for it in lib["items"].values() if it.get("citekey")}
+    for ck, b in vault_papers(cfg).items():
+        if ck in out:
+            continue
+        z = papers.get(same({**b, "key": "bib:" + ck})) if lib else None
+        out[ck] = z or {**b, "key": "bib:" + ck}
     return out
+
+
+_VAULT: dict = {}
+
+
+def vault_papers(cfg: dict) -> dict[str, dict]:
+    """The vault's bibliographies' entries (names.Bibs.papers), read once a
+    run."""
+    v = cfg.get("vault")
+    if not v:
+        return {}
+    v = str(Path(str(v)).expanduser())
+    if v not in _VAULT:
+        import names
+        _VAULT[v] = names.Bibs(Path(v)).papers()
+    return _VAULT[v]
 
 
 def forget() -> None:
     """The library read again on its next use (tests)."""
     _LIB.clear()
+    _VAULT.clear()
 
 
 # ------------------------------------------------------------- the PDFs

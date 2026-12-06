@@ -1834,6 +1834,64 @@ def fonts_pass() -> None:
         p.close()
 
 
+def text_pdf(path: pathlib.Path, title: str, pages: int = 3) -> None:
+    """A small PDF with words on its pages (a title, then lines of text),
+    written by hand so the reader and the peek's first page have something
+    to draw. Test words only, not a real paper's."""
+    line = "This page stands in for a paper in the live page test. It has lines of words, nothing more."
+    objs = ["<< /Type /Catalog /Pages 2 0 R >>", None, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    kids = []
+    for n in range(pages):
+        rows = [f"BT /F1 20 Tf 72 720 Td ({title}) Tj ET" if n == 0 else ""]
+        rows += [f"BT /F1 10 Tf 72 {680 - 16 * i} Td ({line}) Tj ET" for i in range(36)]
+        rows.append(f"BT /F1 9 Tf 300 40 Td ({n + 1}) Tj ET")
+        stream = "\n".join(r for r in rows if r)
+        objs.append(f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream")
+        objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {len(objs)} 0 R >>")
+        kids.append(f"{len(objs)} 0 R")
+    objs[1] = f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {pages} >>"
+    out, offs = "%PDF-1.4\n", []
+    for i, o in enumerate(objs):
+        offs.append(len(out))
+        out += f"{i + 1} 0 obj\n{o}\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n" + "".join(f"{o:010d} 00000 n \n" for o in offs)
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
+    path.write_bytes(out.encode("latin-1"))
+
+
+def cite_library(p, real_pdf: bool = False) -> pathlib.Path:
+    """A Zotero library as last read (Zotero closed): Gero 1996 with its PDF
+    here, two more papers; a project, #adaptable. Returns the PDF's path."""
+    data = p.tmp / "Zotero"
+    paper = data / "storage" / "ATTAAAAA" / "Gero - 1996 - Design prototypes.pdf"
+    paper.parent.mkdir(parents=True)
+    if real_pdf:
+        text_pdf(paper, "Design prototypes (a stand-in)")
+    else:
+        paper.write_bytes(b"%PDF-1.4\n%%EOF\n")
+    cfg = json.loads(p.cfg_file.read_text())
+    cfg["zotero"] = {"url": "http://127.0.0.1:9/api", "dir": data.as_posix()}
+    p.cfg_file.write_text(json.dumps(cfg))
+
+    def it(key, title, authors, year, colls, cite, pdfs=(), venue=""):
+        return {"key": key, "type": "journalArticle", "title": title, "authors": authors, "year": year, "doi": "", "url": "",
+                "venue": venue, "collections": colls, "given": "", "citekey": cite, "pdfs": list(pdfs), "pages": [], "links": [],
+                "label": f"{authors} {year}"}
+    lib = {"shape": 5, "version": "3", "dir": str(data),
+           "collections": {"COLLAAAA": {"key": "COLLAAAA", "name": "Adaptable Design", "parent": ""}},
+           "items": {"ITEMAAAA": it("ITEMAAAA", "Design prototypes", "Gero", "1996", ["COLLAAAA"], "gero1996design", ["ATTAAAAA"],
+                                    "AI Magazine" if real_pdf else ""),
+                     "ITEMBBBB": it("ITEMBBBB", "Towards a theory of designing as situated acts", "Gero", "2002", [], ""),
+                     "ITEMCCCC": it("ITEMCCCC", "The core of design thinking", "Dorst", "2011", ["COLLAAAA"], "dorst2011core")},
+           "pdfs": {"ATTAAAAA": {"key": "ATTAAAAA", "item": "ITEMAAAA", "path": paper.as_posix(), "synced": True, "url": ""}}}
+    (p.state / "longhand" / "zotero.json").write_text(json.dumps(lib))
+    projs = p.vault / "agents" / "longhand" / "knowledge" / "projects"
+    projs.mkdir(parents=True, exist_ok=True)
+    (projs / "adaptable.md").write_text("# Adaptable Design\n\n- Tag: `#adaptable`\n")
+    return paper
+
+
 def cite_pass() -> None:
     """Citing a paper while writing (2026-12-06; docs/zotero.md, "Citing";
     Cites.js): `[@` lists the library's papers, the note's project's first,
@@ -1844,28 +1902,7 @@ def cite_pass() -> None:
     The library is Zotero's as last read (Zotero closed), as on a train."""
     ENTER, TAB, ESC, ALT = 0x01000004, 0x01000001, 0x01000000, 0x08000000
     p = Page()
-    data = p.tmp / "Zotero"
-    paper = data / "storage" / "ATTAAAAA" / "Gero - 1996 - Design prototypes.pdf"
-    paper.parent.mkdir(parents=True)
-    paper.write_bytes(b"%PDF-1.4\n%%EOF\n")
-    cfg = json.loads(p.cfg_file.read_text())
-    cfg["zotero"] = {"url": "http://127.0.0.1:9/api", "dir": data.as_posix()}
-    p.cfg_file.write_text(json.dumps(cfg))
-
-    def it(key, title, authors, year, colls, cite, pdfs=()):
-        return {"key": key, "type": "journalArticle", "title": title, "authors": authors, "year": year, "doi": "", "url": "",
-                "venue": "", "collections": colls, "given": "", "citekey": cite, "pdfs": list(pdfs), "pages": [], "links": [],
-                "label": f"{authors} {year}"}
-    lib = {"shape": 5, "version": "3", "dir": str(data),
-           "collections": {"COLLAAAA": {"key": "COLLAAAA", "name": "Adaptable Design", "parent": ""}},
-           "items": {"ITEMAAAA": it("ITEMAAAA", "Design prototypes", "Gero", "1996", ["COLLAAAA"], "gero1996design", ["ATTAAAAA"]),
-                     "ITEMBBBB": it("ITEMBBBB", "Towards a theory of designing as situated acts", "Gero", "2002", [], ""),
-                     "ITEMCCCC": it("ITEMCCCC", "The core of design thinking", "Dorst", "2011", ["COLLAAAA"], "dorst2011core")},
-           "pdfs": {"ATTAAAAA": {"key": "ATTAAAAA", "item": "ITEMAAAA", "path": paper.as_posix(), "synced": True, "url": ""}}}
-    (p.state / "longhand" / "zotero.json").write_text(json.dumps(lib))
-    projs = p.vault / "agents" / "longhand" / "knowledge" / "projects"
-    projs.mkdir(parents=True, exist_ok=True)
-    (projs / "adaptable.md").write_text("# Adaptable Design\n\n- Tag: `#adaptable`\n")
+    paper = cite_library(p)
 
     def shot(name):
         if SHOTS:
@@ -1927,8 +1964,12 @@ def cite_pass() -> None:
         check(p.wait(lambda: (here() or {}).get("label") == "Gero 1996"), f"the cursor in a citation: the paper it names ({here()})")
         shot("3-cursor-in")
         p.call("pageKey", ENTER, ALT)
+        peeked = lambda: json.loads(p.call("peek") or "null")  # noqa: E731
+        check(p.wait(lambda: (peeked() or {}).get("kind") == "paper") and p.call("pdfOpen") == "",
+              f"Alt+Enter on it peeks first: the paper's card, nothing opened ({peeked()})")
+        p.call("pageKey", ENTER, ALT)
         check(p.wait(lambda: p.call("pdfOpen") == paper.as_posix()),
-              f"Alt+Enter on it opens its PDF ({p.call('pdfOpen')})")
+              f"…Alt+Enter again opens its PDF ({p.call('pdfOpen')})")
 
         # One `@` for everything (2026-12-06, Pedro: "@, [@ and [[ … isn't
         # that a really bad experience?"): `@` lists projects, then papers,
@@ -1967,6 +2008,140 @@ def cite_pass() -> None:
         check(p.call("pageKey", TAB, 0) == "true", "Tab on a paper cites it at a page")
         p.call("type", "7")
         check(p.wait(lambda: p.lines()[-1].endswith("[@dorst2011core, p. 7]")), f"…the page typed in place ({p.lines()[-1]!r})")
+    finally:
+        p.close()
+
+
+def peek_pass() -> None:
+    """Peek, beside and back (2026-12-06, Pedro's picks 1A + 2A + 3A on the
+    canvas; docs/explorations/peek-beside): a click or Alt+Enter on a
+    citation or a link opens its card under the line, nothing opened; Esc
+    closes it; Shift+Enter opens it beside the note, a second sheet in the
+    middle, the note narrowed beside it; Alt+→ moves the keys into it, Esc
+    there closes it and gives them back to the note; Alt+Enter twice opens
+    it here, and the header then says the way back and its key; Ctrl and a
+    click opens straight away."""
+    ENTER, ESC, ALT, SHIFT, CTRL = 0x01000004, 0x01000000, 0x08000000, 0x02000000, 0x04000000
+    BRACKET = 0x5b
+    p = Page()
+    paper = cite_library(p, real_pdf=True)
+    (p.vault / "Method chapter notes.md").write_text(
+        "# Method chapter notes\n\n## What the chapter must say\n\n- The procedure is adapted to each brief.\n"
+        "- Prototypes carry what one project learned into the next.\n- Name what the brief leaves open before sketching.\n\n"
+        "## Sources\n\nGero on prototypes; Dorst on framing.\n")
+
+    def shot(name):
+        if SHOTS:
+            SHOTS.mkdir(parents=True, exist_ok=True)
+            time.sleep(0.8)
+            p.call("shot", str(SHOTS / f"peek-{name}.png"))
+            time.sleep(0.6)
+    peeked = lambda: json.loads(p.call("peek") or "null")  # noqa: E731
+    beside = lambda: json.loads(p.call("beside") or "null")  # noqa: E731
+    panes = lambda: json.loads(p.call("panes"))  # noqa: E731
+    try:
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Method #adaptable\n\n"
+            "Designers adapt the procedure to the task [@gero1996design], and the [[Method chapter notes]] say how.\n\n"
+            "Prototypes carry what a project learned into the next one, so the second step is to\n")
+        p.open_fresh()
+        p.resize(1500, 900)
+        text = lambda: p.call("text")  # noqa: E731
+        cite_at = text().index("[@gero1996design]") + 5
+        p.call("cursor", cite_at)
+        check(p.wait(lambda: (json.loads(p.call("citeHere") or "null") or {}).get("label") == "Gero 1996", 8),
+              "the library is read (the cursor's citation names its paper)")
+        # 1A: a click peeks.
+        check(p.call("clickLink", cite_at, False) == "true", "a click on the citation")
+        check(p.wait(lambda: (peeked() or {}).get("kind") == "paper") and p.call("pdfOpen") == "",
+              f"…opens its card, nothing opened ({peeked()})")
+        shot("1-paper")
+        check(p.call("pageKey", ESC, 0) == "true" and peeked() is None, "Esc closes the card")
+        link_at = text().index("[[Method chapter notes]]") + 4
+        p.call("clickLink", link_at, False)
+        check(p.wait(lambda: (peeked() or {}).get("kind") == "note"), f"a click on a note's link: the note's card ({peeked()})")
+        shot("2-note")
+        # 2A: Shift+Enter, beside.
+        check(p.call("pageKey", ENTER, SHIFT) == "true", "Shift+Enter in the card")
+        b = beside()
+        check(b and b["kind"] == "note" and b["on"] and not b["place"]["alone"] and peeked() is None,
+              f"…opens the note beside, the card gone ({b})")
+        check(p.wait(lambda: (beside() or {}).get("text", 0) > 0) and json.loads(p.call("panes"))["here"] == "center",
+              "…its words shown, the keys still in the note")
+        place = json.loads(p.call("notePlace"))
+        check(place["x"] + place["width"] <= b["place"]["x"], f"…the note to its left ({place}, {b['place']})")
+        shot("3-beside-note")
+        # A paper beside, from the keys: Alt+Enter peeks, Shift+Enter puts it beside.
+        p.call("cursor", cite_at)
+        p.call("pageKey", ENTER, ALT)
+        p.wait(lambda: (peeked() or {}).get("kind") == "paper")
+        p.call("pageKey", ENTER, SHIFT)
+        check(p.wait(lambda: (beside() or {}).get("kind") == "pdf") and p.call("pdfOpen") == "",
+              f"the paper beside, in the note's stead beside it; the middle still the note ({beside()})")
+        check("beside" in panes()["panes"], f"…a pane of its own ({panes()})")
+        time.sleep(1.5)
+        shot("4-beside-paper")
+        p.call("movePane", 1)
+        check(p.wait(lambda: panes()["here"] == "beside"), f"Alt+→ moves the keys into it ({panes()})")
+        shot("5-keys-beside")
+        p.call("besideKey", ESC, 0)
+        check(p.wait(lambda: beside() is None and panes()["here"] == "center"), f"Esc there closes it, the keys back in the note ({panes()})")
+        # Alt+Enter twice: here. Then the header says the way back.
+        p.call("cursor", cite_at)
+        p.call("pageKey", ENTER, ALT)
+        p.wait(lambda: peeked() is not None)
+        p.call("pageKey", ENTER, ALT)
+        check(p.wait(lambda: p.call("pdfOpen") == paper.as_posix()), f"Alt+Enter twice opens it here ({p.call('pdfOpen')})")
+        chip = json.loads(p.call("backChip"))
+        check(chip["shown"] and chip["label"] != "", f"…and the header says the way back ({chip})")
+        check("goes back to" in p.call("hint"), f"…and the first jumps say its key ({p.call('hint')!r})")
+        shot("6-back-hint")
+        p.wait(lambda: p.call("hint") == "", 10)
+        shot("7-back-chip")
+        p.call("pageKey", BRACKET, CTRL)
+        check(p.wait(lambda: p.call("pdfOpen") == ""), "Ctrl+[ goes back to the note")
+        # Ctrl and a click: straight away.
+        p.call("clickLink", cite_at, True)
+        check(p.wait(lambda: p.call("pdfOpen") == paper.as_posix()) and peeked() is None, "Ctrl and a click opens it straight away")
+        p.call("pageKey", BRACKET, CTRL)
+        p.wait(lambda: p.call("pdfOpen") == "")
+        # A thesis's own bibliography (2026-12-06, Pedro: "I am mentioning
+        # notes, not the paper, but I cannot find the paper"): its papers
+        # are offered by `@` as papers, ahead of their reading notes and of
+        # letters merely in order; a link to the reading notes peeks as the
+        # paper.
+        lit = p.vault / "projects" / "thesis"
+        (lit / "pdf").mkdir(parents=True, exist_ok=True)
+        (lit / "references.bib").write_text(
+            "@article{moser2023individual,\n  author = {Moser, Martin and Resch, Bernd and Ehrhart, Max},\n"
+            "  title = {An Individual-Oriented Algorithm},\n  journal = {Sensors},\n  year = {2023},\n}\n")
+        text_pdf(lit / "pdf" / "moser2023individual.pdf", "An Individual-Oriented Algorithm")
+        (p.vault / "Readings").mkdir(exist_ok=True)
+        (p.vault / "Readings" / "moser2023individual.md").write_text(
+            '---\npdf: "[[projects/thesis/pdf/moser2023individual.pdf]]"\n---\n#thesis\n\n'
+            "> ten acoustic stressors — [[projects/thesis/pdf/moser2023individual.pdf#page=5|p. 5]] · 2026-11-22 ^h1\n")
+        (p.vault / "Motivation letter summer school.md").write_text("# Motivation\n")
+        p.call("loadCites", "true")
+        p.call("cursorEnd")
+        p.call("type", "\n\n")
+        p.call("cursorEnd")
+        p.call("type", "As @moser")
+        mention = lambda: json.loads(p.call("mention") or "null") or []  # noqa: E731
+        check(p.wait(lambda: mention()[:1] == ["@moser2023individual"], 8)
+              and "[[moser2023individual" not in mention() and not any("Motivation" in m for m in mention()),
+              f"@moser offers the bibliography's paper, not its reading notes nor letters merely in order ({mention()})")
+        p.call("pageKey", ENTER, 0)
+        check(p.wait(lambda: "As [@moser2023individual]" in text()), f"…Enter cites it ({text()[-60:]!r})")
+        p.call("cursor", text().index("[@moser2023individual]") + 4)
+        check(p.wait(lambda: (json.loads(p.call("citeHere") or "null") or {}).get("label") == "Moser et al. 2023"),
+              f"…drawn as its authors and year ({p.call('citeHere')})")
+        p.call("cursorEnd")
+        p.call("type", " and [[moser2023individual]]")
+        link = text().index("[[moser2023individual]]") + 4
+        p.call("clickLink", link, False)
+        check(p.wait(lambda: (peeked() or {}).get("kind") == "paper" and peeked()["name"] == "Moser et al. 2023"),
+              f"a link to its reading notes peeks as the paper ({peeked()})")
+        shot("8-bib-paper")
+        p.call("pageKey", ESC, 0)
     finally:
         p.close()
 
@@ -7173,9 +7348,13 @@ def checks() -> int:
         check(img()["width"] == 2, f"…and never drawn larger than it is ({img()})")
         at = p.call("text").index("how themes")
         p.call("cursor", at)
+        # Alt+Enter peeks first (1A, 2026-12-06); again opens it here.
         p.call("pageKey", KEY_RETURN, 0x08000000)          # Alt+Enter
+        check(p.wait(lambda: (json.loads(p.call("peek") or "null") or {}).get("name") == "Themes"),
+              f"Alt+Enter peeks at the link's note ({p.call('peek')})")
+        p.call("pageKey", KEY_RETURN, 0x08000000)          # Alt+Enter again
         check(p.wait(lambda: fs()["filePath"] == "Studies/Course A/Themes.md" and p.call("cursorLine") == "2"),
-              f"Alt+Enter follows the link, to its heading ({fs()['filePath']}, line {p.call('cursorLine')})")
+              f"…again follows the link, to its heading ({fs()['filePath']}, line {p.call('cursorLine')})")
         p.call("pageKey", 0x01000012, CTRL | 0x08000000)    # Ctrl+Alt+Left
         check(p.wait(lambda: fs()["filePath"] == "Studies/Course A/Links.md" and p.call("cursorAt") == str(at)),
               f"Ctrl+Alt+←: back where the link was, the cursor at it ({fs()['filePath']}, {p.call('cursorAt')})")
