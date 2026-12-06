@@ -96,6 +96,17 @@ function rows(s) {
   return withProposals(out, f.proposals, s.tasks)
 }
 
+// An archived project's boxes with no day leave the dashboard
+// (2026-12-06); its deadlines, and boxes with a day, stay: they are dates,
+// and a date does not stop being one when a project is put away. `away`
+// is { tag lowercased: true } (Tags.archivedSet).
+function leaveArchived(tasks, away) {
+  if (!away || Object.keys(away).length === 0) return tasks
+  return (tasks || []).filter(function (t) {
+    return t.anchor > 0 || t.when !== "" || t.due !== "" || !away[String(t.project || "").toLowerCase()]
+  })
+}
+
 // What the list is made of, before it is put in an order.
 function buckets(s, now) {
   var today = new Date(now.getTime())

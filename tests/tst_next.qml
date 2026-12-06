@@ -418,4 +418,17 @@ TestCase {
     compare(Next.bandName("thesis", [stray], projects), "thesis")
     compare(Next.bandName("intsem", [stray], projects), "Interdisciplinary Seminar")
   }
+
+  // An archived project's undated boxes leave the dashboard; its dated
+  // ones and its deadlines stay (2026-12-06).
+  function test_archived_undated_boxes_leave() {
+    var tasks = [task("old note", { project: "msc1", kind: "note" }), task("old to schedule", { project: "msc1", priority: 2 }),
+                 task("old with a day", { project: "msc1", when: "2026-10-20" }), task("bound", { project: "msc1", anchor: 7 }),
+                 task("current", { project: "intsem", kind: "note" })]
+    var kept = Next.leaveArchived(tasks, { msc1: true })
+    compare(kept.map(function (t) { return t.title }), ["old with a day", "bound", "current"])
+    compare(Next.leaveArchived(tasks, {}).length, 5)
+    var rows = said(Next.rows(state({ tasks: kept })))
+    verify(rows.indexOf("old note") < 0 && rows.indexOf("old with a day") >= 0)
+  }
 }

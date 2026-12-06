@@ -183,7 +183,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Scroll up | `↑` · `k` | in a document of a task's card |
 | In today's chat, one task attached: its card, what you wrote sent there | `Ctrl+Enter` | in the chat's box |
 | Export its section as a PDF, named after it (it stays open) | `Ctrl+Shift+E` | in the dashboard |
-| Take back the last change made here (it says which); in the sidebar, a deadline ticked | `Ctrl+Z` | in the dashboard, in a task's card, in the sidebar's lists |
+| Take back the last change made here (it says which); in the sidebar, a deadline ticked or a project archived | `Ctrl+Z` | in the dashboard, in a task's card, in the sidebar's lists |
 | Clear the search; then back to the note | `Esc` | in the dashboard |
 | How Longhand feels this week: the one-minute check-in | `f` | in the dashboard |
 | Search the list: the strip's ⌕, typing (words, or a #tag) | `/` · `Ctrl+F` | in the dashboard, on the dashboard's course strip |
@@ -242,6 +242,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Inside a project, a Zotero paper: copy its DOI | `Alt+D` | in the sidebar's lists |
 | Inside a project, a Zotero paper: copy its citation, [@key] | `Alt+C` | in the sidebar's lists |
 | A project: put its #tag at the cursor | `Ctrl+Enter` | in the sidebar's lists |
+| A project: archive it, asking first (on an archived one: back to current) | `Del` | in the sidebar's lists |
 | Skip to the next list (after the projects: the calendar) | `Tab` | in the sidebar's lists |
 | Skip to the list before (before the first: the calendar) | `Shift+Tab` | in the sidebar's lists |
 | Back out of the lists, to the calendar (inside a project: out of it; ← on an open fold closes it) | `←` · `Backspace` | in the sidebar's lists |

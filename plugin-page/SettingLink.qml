@@ -10,6 +10,7 @@ Rectangle {
   property string text: ""
   property string tip: ""
   signal clicked()
+  readonly property bool hovered: area.containsMouse
   width: word.implicitWidth + page.sp(18)
   height: word.implicitHeight + page.sp(9)
   radius: Style.cornerRadius

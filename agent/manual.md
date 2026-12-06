@@ -89,6 +89,19 @@ or "+ new project" at the foot of the sidebar's projects, typing its name
 and, if it should not be the name's words, its `#tag`. A project's name
 and tag stay as made; the agent never makes one, only proposes it.
 
+To archive a project (old work, a finished course): {key:listArchive} on
+it in the sidebar's projects, or "archive" when the pointer is on its row.
+It asks first and says what leaves the dashboard; Enter archives it, Esc
+keeps it, and {key:dashUndo} takes it back. An archived project leaves the
+list (and its Alt+digit), the `#` and `@` lists and the agent's day; its
+undated boxes leave the dashboard, its deadlines and dated boxes stay. It
+waits in "Archived" at the end of the list: Enter opens it there, and
+{key:listArchive} on it (or "restore") brings it back. Its notes, papers
+and page open as before, letters typed and the switcher still find it, and
+its file only gains one line, `- Archived: YYYY-MM-DD`. A project with
+nothing written under it for 60 days and nothing ahead says "quiet" on its
+row; it is never archived without being asked.
+
 ## The dashboard
 
 {key:pane2}, pressed in the middle, turns the note into the dashboard (and
