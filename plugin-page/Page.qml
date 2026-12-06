@@ -9740,11 +9740,11 @@ Item {
       // person finds the PDF from there (2026-12-06: a saved Europe PMC
       // address opened as an error in the browser).
       var p = root.zoteroPaperOf(item)
-      var url = p && p.zotero.doi ? "https://doi.org/" + p.zotero.doi : r.url || (p ? p.zotero.open : "")
+      var url = r.page || (p && p.zotero.doi ? "https://doi.org/" + p.zotero.doi : r.url || (p ? p.zotero.open : ""))
       if (url !== "" && url.indexOf("zotero:") !== 0) Qt.openUrlExternally(url)
       root.setZoteroGet(item, { state: "waiting", url: url, since: Date.now() / 1000 - 5,
                                 say: (r.state === "no" ? "the PDF there is another paper's" : r.say) + ". "
-                                     + (url.indexOf("https://doi.org/") === 0 ? "The article's page" : "Its address") + " opened in your browser: download it there, and Longhand takes it from Downloads" })
+                                     + (url.indexOf("pmc.ncbi") >= 0 ? "Its free copy's page in PubMed Central" : url.indexOf("https://doi.org/") === 0 ? "The article's page" : "Its address") + " opened in your browser: download it there, and Longhand takes it from Downloads" })
       root.zoteroWaitAll()
       return
     }

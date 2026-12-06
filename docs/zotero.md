@@ -151,8 +151,9 @@ two minutes so it moves to the Shelf.
 **Finding it by hand** (2026-12-06, Pedro: "facilitate people to get the
 article themselves if 'get the PDF' does not work"). A site that turns a
 program away says so ("europepmc.org turned Longhand away (it answered
-403)"), never a guessed sign-in. The browser then opens the article's own
-page (its DOI) rather than an address that just failed, and the card adds
+403)"), never a guessed sign-in. The browser then opens where a person
+gets it: PubMed Central's page for a paper there (free), else the article's
+own page (its DOI), never an address that just failed, and the card adds
 the ways to find it: Search Google Scholar (Alt+G), Copy title (Alt+T),
 Copy DOI (Alt+D), the article's page (Alt+B). A click on the title copies
 it, a click on the DOI or the saved address opens it. Whatever way the

@@ -243,6 +243,12 @@ def main() -> int:
     got = run("zotero-get", "--item", "ITEMWALL")
     check(got["state"] == "browser" and got["url"].endswith("/web/wall") and "turned Longhand away (it answered 403)" in got["say"],
           f"a sign-in: the person's browser, at the address ({got})")
+    lib = {"pdfs": {"A": {"item": "I", "synced": False, "path": "", "url": "https://europepmc.org/articles/pmc5570450?pdf=render"}}}
+    it = {"pdfs": ["A"], "doi": "10.1177/1740774512461859", "url": ""}
+    check(getpdf.page_of(lib, it) == "https://pmc.ncbi.nlm.nih.gov/articles/PMC5570450/"
+          and "https://europepmc.org/backend/ptpmcrender.fcgi?accid=PMC5570450&blobtype=pdf" in getpdf.addresses(lib, it),
+          "a paper in PubMed Central: its other PDF addresses tried, its PMC page for the person")
+    check(getpdf.page_of({"pdfs": {}}, {"pdfs": [], "doi": "10.1/x", "url": ""}) == "https://doi.org/10.1/x", "…else the article's page, by its DOI")
     got = run("zotero-get", "--item", "ITEMWRNG")
     check(got["state"] == "no" and not any("ITEMWRNG" in w for w in world.written), f"another paper's PDF: never filed ({got['state']})")
     got = run("zotero-get", "--item", "ITEMSCAN")

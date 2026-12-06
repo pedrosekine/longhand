@@ -291,6 +291,23 @@ def lost_of(lib: dict, item: dict) -> tuple[str, str]:
     return "", ""
 
 
+def pmc_of(urls: list[str]) -> str:
+    return next((m.group(1) for u in urls for m in [re.search(r"\bpmc(\d{5,9})\b", u, re.I)] if m), "")
+
+
+def page_of(lib: dict, item: dict) -> str:
+    """Where a person goes to get it by hand: PubMed Central's page for a
+    paper there (free, the PDF a click away once the browser passes PMC's
+    check), else its DOI's page, else where it was saved from."""
+    _, saved = lost_of(lib, item)
+    pmc = pmc_of([saved, str(item.get("url") or "")])
+    if pmc:
+        return f"https://pmc.ncbi.nlm.nih.gov/articles/PMC{pmc}/"
+    if item.get("doi"):
+        return "https://doi.org/" + str(item["doi"])
+    return saved or str(item.get("url") or "")
+
+
 def addresses(lib: dict, item: dict) -> list[str]:
     """Where its PDF may be, best first: the address its lost PDF was saved
     from, the item's own address, its DOI."""
@@ -299,7 +316,7 @@ def addresses(lib: dict, item: dict) -> list[str]:
     # A paper in PubMed Central: its PDF from Europe PMC's own renderer, and
     # PMC's (2026-12-06: Europe PMC's "?pdf=render" address, as Zotero saved
     # it, answered 403 and then "Failed to retrieve PDF" in the browser).
-    pmc = next((m.group(1) for u in out for m in [re.search(r"\bpmc(\d{5,9})\b", u, re.I)] if m), "")
+    pmc = pmc_of(out)
     if pmc:
         out += [f"https://europepmc.org/backend/ptpmcrender.fcgi?accid=PMC{pmc}&blobtype=pdf",
                 f"https://pmc.ncbi.nlm.nih.gov/articles/PMC{pmc}/pdf/"]
@@ -348,14 +365,14 @@ def get(cfg: dict, item_key: str, file: str = "", sure: bool = False, move: bool
             if path is None:
                 go = next((e for e in tried if e.state == "browser"), None)
                 if go:
-                    return {"state": "browser", "say": go.say, "url": go.url}
+                    return {"state": "browser", "say": go.say, "url": go.url, "page": page_of(lib, item)}
                 if not tried:
-                    return {"state": "browser", "say": "Zotero has no address for it: find it in your browser", "url": ""}
+                    return {"state": "browser", "say": "Zotero has no address for it: find it in your browser", "url": "", "page": page_of(lib, item)}
                 return {"state": "failed", "say": tried[0].say, "url": tried[0].url}
         progress("check")
         said = matches(first_pages(path), item)
         if said == "no":
-            return {"state": "no", "say": "the PDF there is another paper's", "file": file, "url": url}
+            return {"state": "no", "say": "the PDF there is another paper's", "file": file, "url": url, "page": page_of(lib, item)}
         if said == "unsure" and not sure:
             keep = path
             if not file:
