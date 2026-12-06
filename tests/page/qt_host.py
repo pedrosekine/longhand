@@ -193,6 +193,16 @@ def main(argv: list[str]) -> int:
                     app.processEvents()
                     return True, ""
             return False, "no page window"
+        # A picture of the page's window as it is on screen: the harness's
+        # own (an item's grab) leaves out the window's colour, the paper
+        # round the sheet, which a PNG then shows as black margins
+        # (2026-12-06, Pedro: "what are those black margins?").
+        if fn == "shot":
+            for w in app.allWindows():
+                if w.title() == "Page scratch" and w.isVisible() and hasattr(w, "grabWindow"):
+                    app.processEvents()
+                    if w.grabWindow().save(args[0]):
+                        return True, ""
         if fn not in methods:
             print(f"qt_host: no IPC method {fn!r}", file=sys.stderr, flush=True)
             return False, f"no IPC method {fn!r}"
