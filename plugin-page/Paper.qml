@@ -61,12 +61,34 @@ Item {
   // just chat with the paper), then the marks from 0.
   property int at: -1
   property var kept: []           // Space on rows: kept, to attach together
-  Connections {
-    target: pp.page
-    function onPdfRelChanged() { pp.reset() }
+  // Another paper in the room: where you were in it, marks or chat
+  // (2026-12-06, Pedro: "every time I change tabs and come back to the
+  // paper, it comes back to the overview … not having to restart the flow
+  // every time"); its marks list only the first time.
+  property var seen: ({})
+  property string was: ""
+  property string stashed: ""
+  // Kept before the pane turns away from it (Page.chatFollowTab), the
+  // marks attached with it: the pane clears them as it turns.
+  function stash(rel) {
+    rel = rel === undefined ? pp.rel : rel
+    if (rel === "") return
+    var s = Object.assign({}, pp.seen)
+    s[rel] = { listing: pp.listing, at: pp.at, filter: pp.filter, marks: pp.marks.slice() }
+    pp.seen = s
+    pp.stashed = rel
   }
-  // Another paper in the room: its list, from the top.
-  onRelChanged: pp.reset()
+  onRelChanged: {
+    if (pp.was !== "" && pp.stashed !== pp.was) pp.stash(pp.was)
+    pp.stashed = ""
+    pp.was = pp.rel
+    var w = pp.seen[pp.rel]
+    pp.reset()
+    if (w) {
+      pp.listing = w.listing; pp.filter = w.filter; pp.at = Math.min(w.at, pp.rows.length - 1)
+      pp.marks = (w.marks || []).filter(function (id) { return !!pp.markById(id) })
+    }
+  }
   function reset() { pp.marks = []; pp.kept = []; pp.at = -1; pp.listing = true; pp.filter = "all" }
   // Which marks have had an answer: pointed at by a message answered.
   readonly property var answered: {

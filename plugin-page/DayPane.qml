@@ -202,7 +202,7 @@ BorderSurface {
     anchors.verticalCenter: titleRow.verticalCenter
     anchors.left: parent.left
     anchors.leftMargin: dayPane.contentLeftInset
-    anchors.right: paneSplit.left
+    anchors.right: roomSwitch.visible ? roomSwitch.left : paneSplit.left
     anchors.rightMargin: page.sp(10)
     elide: Text.ElideRight
     textFormat: Text.PlainText
@@ -210,7 +210,7 @@ BorderSurface {
     // rule, which says where and when, whatever day the middle shows
     // (2026-12-01). A paper's chat still says whose it is.
     visible: text !== ""
-    text: page.paper.room ? (dayPane.listing ? "MARKS · " : "CHAT · ") + (page.roomLabel || "").toUpperCase()
+    text: page.paper.room ? (page.roomLabel || "").toUpperCase()
       : page.noteRoom && page.tabsOn ? "CHAT · " + (page.roomLabel || "").toUpperCase()
       : page.noteRoom ? "ABOUT " + (page.roomLabel || "").toUpperCase()
       // Under the tabs, whose chat it is, as the paper's says.
@@ -220,6 +220,48 @@ BorderSurface {
     font.family: page.fontFamily
     font.styleName: page.fontStyle
     font.pixelSize: page.fs(Style.font.caption)
+  }
+
+  // A paper's room, its two sides as words with their keys (2026-12-06,
+  // Pedro: "there's no clear way of coming back from the chat to that
+  // overview"): marks · chat, the one shown lit as the strip's chips, the
+  // other with the key that goes there; a click goes too.
+  Row {
+    id: roomSwitch
+    visible: page.paper.room
+    spacing: page.sp(6)
+    anchors.verticalCenter: titleRow.verticalCenter
+    x: (paneSplit.visible ? paneSplit.x - page.sp(10) : dayPane.width - dayPane.contentRightInset) - width
+    Repeater {
+      model: [{ list: true, label: "marks", key: "marginBack" }, { list: false, label: "chat", key: "paperChat" }]
+      Rectangle {
+        required property var modelData
+        readonly property bool on: dayPane.listing === modelData.list
+        width: switchText.implicitWidth + page.sp(14)
+        height: switchText.implicitHeight + page.sp(6)
+        radius: Style.cornerRadius
+        color: on ? page.selectedFill : switchArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
+        border.width: 1
+        border.color: on ? page.accent : page.faint
+        Text {
+          id: switchText
+          anchors.centerIn: parent
+          textFormat: Text.PlainText
+          text: parent.modelData.label + (parent.on ? "" : " " + page.keyName(parent.modelData.key))
+          color: parent.on ? page.foreground : page.dim
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.caption)
+        }
+        MouseArea {
+          id: switchArea
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: if (!parent.on) { if (parent.modelData.list) page.paper.showList(); else page.paper.showChat() }
+        }
+      }
+    }
   }
 
   // Which split the pane is in, and the way to flip it (PaneSplit.qml).

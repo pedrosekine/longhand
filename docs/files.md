@@ -175,9 +175,11 @@ answers for a paper's chat, and refuses a private note.
   sittings"): it has no chat and cannot be mentioned; no agent access.
   A day before the horizon has no chat of its own either: it is a chip
   attached on purpose, unless Settings says never.
-- **The context blip.** When the keys move from the middle into the agent's
-  pane, what the agent will be given (the block, the whole sheet, the row)
-  pulses once, so it's always visible what goes along.
+- **The context blip** (dropped 2026-12-06): what the agent would be given
+  lit once as the keys moved into the agent's pane. With tabs and the chat
+  beside, the keys cross all the time and it lit over and over (Pedro: "I
+  don't think it's communicating that much"); the chip above the box says
+  what goes along.
 
 ### How it is built (2026-10-27)
 
@@ -220,8 +222,8 @@ view, reading the note's conversation instead of the day's.
   message is joined to the conversation's first, as a day's is.
 - Opening another note or day closes the room.
 
-**The blip.** When the keys go from the note into the agent's pane, what
-goes with them lights once under the words, an accent wash that fades in
+**The blip** (dropped 2026-12-06; the chip says it). When the keys went from the note into the agent's pane, what
+went with them lit once under the words, an accent wash that fades in
 about 0.8 s:
 - the block pointed at;
 - else the block a margin conversation is on;

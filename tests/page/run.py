@@ -2260,6 +2260,7 @@ def laptop_pass() -> None:
             time.sleep(0.6)
         shot("1-note")
         p.call("cursor", at)
+        shot("1b-cite-line")
         p.call("pageKey", ENTER, ALT)
         p.wait(lambda: p.call("peek") != "null", 6)
         p.call("pageKey", ENTER, SHIFT)
@@ -2318,6 +2319,25 @@ def laptop_pass() -> None:
             p.call("besideKey", ENTER, 0)              # Enter on it in the paper: its chat, the mark attached
             check(p.wait(lambda: pa()["marks"] == ["h1"] and not pa()["list"], 3),
                   f"…Enter on the mark in the paper: the paper's chat, the mark attached ({pa()})")
+            # Where you were in it, kept (2026-12-06, Pedro: "every time I
+            # change tabs and come back to the paper, it comes back to the
+            # overview"): its chat, the box empty, after the note's tab.
+            p.call("movePane", -1)                     # the paper
+            p.call("movePane", -1)                     # the note's tab
+            p.wait(lambda: not room()["room"], 3)
+            p.call("movePane", 1)                      # the paper's tab again
+            check(p.wait(lambda: pa()["room"] and not pa()["list"] and pa()["marks"] == ["h1"], 3),
+                  f"…back on the paper's tab: its chat as it was left, not the marks again ({pa()})")
+            p.call("movePane", 1)                      # the chat
+            p.call("paperShowList")
+            check(p.wait(lambda: pa()["list"], 2), f"…and the marks a click away ({pa()})")
+            p.call("movePane", -1)
+            p.call("movePane", -1)
+            p.wait(lambda: not room()["room"], 3)
+            p.call("movePane", 1)
+            check(p.wait(lambda: pa()["room"] and pa()["list"] and pa()["focus"] == 0, 3),
+                  f"…left on the marks: the marks, at the same mark ({pa()})")
+            p.call("movePane", 1)
             p.call("typeDay", "what window did they use?")
             p.call("movePane", -1)                     # back into the paper
             p.call("movePane", -1)                     # the note's tab: the day's chat, the paper's words kept
@@ -6556,12 +6576,10 @@ def checks() -> int:
         refs = lambda: json.loads(p.call("dayRefs"))  # noqa: E731
         rel = "Studies/Course A/Session 1.md"
         check(nt()["askable"] and not nt()["room"], f"a file can be talked about ({nt()})")
-        p.call("blipReset")
         p.call("askNote")
         check(p.wait(lambda: not nt()["room"] and nt()["shown"] and nt()["here"] == "right"),
               f"chat about this note: the one chat opens beside it, no chat of the note's own ({nt()})")
         check(p.wait(lambda: [r.get("file") for r in refs()] == [rel]), f"…the note attached as a chip ({refs()})")
-        check(p.wait(lambda: nt()["blip"] == "sheet"), f"…and the whole note lights as the keys go ({nt()})")
         before = (course / "Session 1.md").read_text()
         today_state = p.vault / "agents" / "longhand" / "daily" / f"{TODAY}.json"
 
@@ -6581,7 +6599,6 @@ def checks() -> int:
         p.call("dayKey", KEY_ESC, 0)
         check(p.wait(lambda: not nt()["shown"] and nt()["here"] == "center"), f"Esc closes it, the keys back in the note ({nt()})")
         p.call("cursor", p.call("text").index("Notes from") + 3)
-        p.call("blipReset")
         p.call("pageKey", KEY_RETURN, CTRL | SHIFT)
         chips = lambda: json.loads(p.call("dayChips"))  # noqa: E731
         check(p.wait(lambda: nt()["shown"] and not nt()["room"]) and not any(c.get("file") == rel and c.get("auto") for c in chips()),

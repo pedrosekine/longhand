@@ -4952,37 +4952,6 @@ Item {
   readonly property string rightView: margin && margin.visible ? (root.talkOpen ? "talk" : "margin") : dayPane && dayPane.visible ? "day" : ""
   readonly property bool leftShown: !!(sidebar && sidebar.visible)
   readonly property var panes: (root.leftShown ? ["left"] : []).concat(["center"], root.besideOn ? ["beside"] : [], root.rightView !== "" ? ["right"] : [])
-  // The keys' last pane, for the blip: from the middle into the agent's.
-  property string hereWas: "center"
-  property var blipRect: null
-  property string blipWhat: ""          // what lit last: "sheet" or a block's hash (the tests read it)
-  // What the agent's pane is about to be given, lit once in the note: the
-  // block pointed at, else the block a margin conversation is on, else the
-  // whole note when the room is the note's own (or today's, which the day
-  // conversation reads). Nothing over the dashboard, keys or settings.
-  function blipContext() {
-    if (root.centerView !== "note" || !svc.ready || root.pdfShown) return
-    var what = ""
-    if (root.dayShown) {
-      // A block of the note in the middle pointed at, else the note whole
-      // when it goes as a chip (a note from Files, 2026-12-01) or is today's.
-      var pointed = root.dayChips.filter(function (r) { return !!r.hash && (r.date || "") === svc.noteDate })[0]
-      what = pointed ? pointed.hash
-        : root.dayChips.some(function (r) { return !!r.file && r.file === root.noteRel }) || (svc.isToday && root.agentOn) ? "sheet" : ""
-    }
-    else if (root.rightView === "margin" || root.rightView === "talk") what = root.currentRec || root.currentHash
-    if (what === "") return
-    var r = null
-    if (what === "sheet") r = { y: Math.max(0, flick.contentY - editor.y), h: Math.min(editor.height, flick.height) }
-    else {
-      var b = root.blockBounds(what)
-      if (b) r = editor.blockRect(b.start, b.end)
-    }
-    if (!r) return
-    root.blipRect = r
-    root.blipWhat = what
-    blipAnim.restart()
-  }
   readonly property bool cardInChat: root.cardOpen && !root.cardDoc && !!margin && (margin.chatFieldRef.activeFocus || margin.marginKeysRef.activeFocus)
   readonly property string here: sidebar && (sidebar.sidebarKeysRef.activeFocus || sidebar.projectFieldRef.activeFocus || sidebar.filesFilterRef.activeFocus) ? "left"
     : root.besideKeys ? "beside"
@@ -5381,8 +5350,6 @@ Item {
     root.dayTaskAt = -1                // the band's row is the note's keys
     if (root.paneAlone) root.paneTucked = root.here !== "right"
     if (root.pointerMode !== "off") warpTimer.restart()
-    if (root.hereWas === "center" && root.here === "right") Qt.callLater(root.blipContext)
-    root.hereWas = root.here
   }
   onCenterViewChanged: if (root.pointerMode !== "off") warpTimer.restart()
   onRightViewChanged: if (root.pointerMode !== "off" && root.here === "right") warpTimer.restart()
@@ -6865,6 +6832,7 @@ Item {
     var now = root.noteRoom && ours ? root.paneHeld : root.noteRoom ? null : ""
     if (now === null || now === want) return          // a chat chosen otherwise: left as it is
     var f = dayPane.dayFieldRef
+    if (now !== "" && root.paper.besideOn) root.paper.stash()
     var d = Object.assign({}, root.chatDrafts)
     d[now === "" ? "day" : now] = f.text
     root.chatDrafts = d
@@ -6876,11 +6844,11 @@ Item {
       root.paneTo(false)
     }
     f.text = d[want === "" ? "day" : want] || ""
-    // A paper's tab opens its chat on its marks (2026-12-06, Pedro's pick:
-    // "Marks list in the paper's chat"), each highlight with its note,
-    // each question with its answer; on the words left in its box when
-    // there are some.
-    if (paperTab) root.paper.listing = f.text === ""
+    // A paper's tab opens its chat on its marks the first time (2026-12-06,
+    // Pedro's pick: "Marks list in the paper's chat"), then where it was
+    // left (Paper.qml, seen); on the words left in its box when there are
+    // some.
+    if (paperTab && f.text !== "") root.paper.listing = false
     if (root.here === "right") Qt.callLater(function () { root.dayKeysItem().forceActiveFocus() })
   }
   // The chat of a paper on its tab, from the paper itself (a question
@@ -17209,7 +17177,7 @@ Item {
           }
 
           // Private blocks, sunk into the darker paper, and their locks in
-          // the gutter (B · Paper). Under the words, as the blip is.
+          // the gutter (B · Paper). Under the words.
           Repeater {
             model: root.privatePaint
             Item {
@@ -17236,27 +17204,6 @@ Item {
                 width: root.sp(10)
                 color: root.magenta
               }
-            }
-          }
-
-          // The blip (docs/files.md, 2026-10-27): as the keys go from the
-          // note into the agent's pane, what goes with them — a block, or the
-          // whole note — lights once under the words, so what is shared is
-          // never a guess.
-          Rectangle {
-            id: blipMark
-            x: root.gutter - root.sp(10)
-            width: editor.width + root.sp(20)
-            y: root.blipRect ? root.blipRect.y - root.sp(6) : 0
-            height: root.blipRect ? root.blipRect.h + root.sp(12) : 0
-            radius: Style.cornerRadius
-            color: root.accent
-            opacity: 0
-            visible: opacity > 0
-            SequentialAnimation {
-              id: blipAnim
-              NumberAnimation { target: blipMark; property: "opacity"; to: 0.16; duration: 160; easing.type: Easing.OutCubic }
-              NumberAnimation { target: blipMark; property: "opacity"; to: 0; duration: 620; easing.type: Easing.InOutSine }
             }
           }
 
@@ -17696,14 +17643,25 @@ Item {
                 if (!c) return ""
                 if (c.loading) return "reading the library…"
                 if (!c.paper) return "no paper has the key “" + c.key + "” · fix a letter and the list offers papers"
+                // The way to open it, never cut off by a long title
+                // (2026-12-06, Pedro: "I get no guidance at all on opening
+                // the reference on the side pane"); the title is the card's.
                 var p = c.paper
-                return p.label + " · " + p.title + (p.venue ? " · " + p.venue : "") + " · "
-                  + (p.state === "here" ? "PDF here · " + root.keyName("followLink") + " opens it" : (p.say || "a reference") + " · " + root.keyName("followLink") + " shows it in Zotero")
+                return p.label + " · "
+                  + (p.state === "here" ? root.keyName("followBeside") + " opens it beside · " + root.keyName("followLink") + " its card"
+                     : (p.say || "a reference") + " · " + root.keyName("followLink") + " its card")
               }
               color: root.citeHere && !root.citeHere.loading && !root.citeHere.paper ? root.faint : root.dim
               font.family: root.fontFamily
               font.styleName: root.fontStyle
               font.pixelSize: root.fs(Style.font.caption)
+            }
+            // A click opens it beside, as its key.
+            MouseArea {
+              anchors.fill: parent
+              enabled: !!root.citeHere && !!root.citeHere.paper && root.citeHere.paper.state === "here"
+              cursorShape: Qt.PointingHandCursor
+              onClicked: root.followBeside()
             }
           }
 
