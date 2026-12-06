@@ -1,0 +1,184 @@
+import QtQuick
+import QtQuick.Controls as QC
+import qs.Commons
+import qs.Ui
+import "Shortcuts.js" as Sc
+
+// The sheet beside the note (2026-12-06, Pedro's pick 2A on the canvas,
+// docs/explorations/peek-beside): a paper or a note opened from a peek
+// (Shift+Enter) or with Alt+Shift+Enter, in a second sheet in the middle,
+// the note kept where it is. A pane of its own while it is open: Alt+←/→
+// move into it and out, Esc in it closes it and the keys go back to the
+// note, Alt+Enter puts what it shows in the note's place.
+//
+// A paper is the reader itself (PdfPane, `beside`). A note is shown to
+// read, not yet to write in: the prototype's one editor is the note's.
+BorderSurface {
+  id: bs
+  required property Item page
+  readonly property var b: page.beside
+  readonly property var place: page.besidePlace
+  readonly property bool hasKeys: (pdfLoader.item && (pdfLoader.item.keysRef.activeFocus || pdfLoader.item.findRef.activeFocus)) || noteKeys.activeFocus
+  // One at a time (too narrow for both): shown while the keys are in it.
+  property bool front: false
+  onHasKeysChanged: if (!hasKeys) front = false
+  function takeKeys() {
+    bs.front = true
+    if (pdfLoader.item) pdfLoader.item.keysRef.forceActiveFocus()
+    else noteKeys.forceActiveFocus()
+  }
+
+  visible: page.besideOn && !!place && (!place.alone || front)
+  z: place && place.alone ? 5 : 0
+  x: place ? place.x : 0
+  y: page.alongside ? 0 : page.sheetMargin
+  width: place ? place.width : 0
+  height: page.alongside ? parent.height : parent.height - page.sheetMargin * 2
+  radius: page.alongside ? 0 : page.overlayRadius
+  color: b && b.kind === "pdf" ? page.sunk : page.sheetColor
+  borderSpec: page.cardSpec
+  padding: page.sp(18)
+  Behavior on x { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+
+  // A click anywhere on it is the keys into it.
+  MouseArea {
+    anchors.fill: parent
+    onClicked: bs.takeKeys()
+  }
+
+  // In the window a hairline marks its inner edge, as each pane's.
+  Rectangle {
+    visible: page.alongside
+    x: -bs.padding
+    y: -bs.padding
+    width: 1
+    height: bs.height
+    color: page.border
+  }
+
+  Item {
+    id: head
+    objectName: "besideHead"
+    anchors.top: parent.top
+    anchors.topMargin: page.sp(14)
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.leftMargin: page.sp(16)
+    anchors.rightMargin: page.sp(16)
+    height: Math.max(nameText.implicitHeight, hereBtn.height) + page.sp(10)
+
+    Text {
+      id: nameText
+      anchors.left: parent.left
+      anchors.verticalCenter: parent.verticalCenter
+      width: Math.min(implicitWidth, buttons.x - page.sp(12))
+      elide: Text.ElideRight
+      textFormat: Text.PlainText
+      text: b ? b.name + "  ·  beside" + (b.kind === "pdf" && pdfLoader.item && pdfLoader.item.pages > 0
+                                           ? " · p. " + (pdfLoader.item.current + 1) + " of " + pdfLoader.item.pages : "") : ""
+      color: bs.hasKeys ? page.foreground : page.dim
+      font.family: page.fontFamily
+      font.styleName: page.fontStyle
+      font.pixelSize: page.fs(Style.font.bodySmall)
+    }
+    Row {
+      id: buttons
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: page.sp(8)
+      PageButton {
+        id: hereBtn
+        page: bs.page
+        small: true
+        text: "open here"
+        key: bs.page.keyName("besideHere")
+        onClicked: bs.page.besideHere()
+      }
+      PageButton {
+        page: bs.page
+        small: true
+        text: "close"
+        key: bs.page.keyName("besideClose")
+        onClicked: bs.page.closeBeside()
+      }
+    }
+    // The keys' mark: a line under the head while they are in this sheet
+    // (the middle draws no frame; the note's own is its cursor).
+    Rectangle {
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.bottom: parent.bottom
+      height: bs.hasKeys ? 2 : 1
+      color: bs.hasKeys ? page.accent : page.border
+    }
+  }
+
+  // A paper: the reader itself.
+  Loader {
+    id: pdfLoader
+    active: !!bs.b && bs.b.kind === "pdf"
+    anchors.top: head.bottom
+    anchors.topMargin: page.sp(10)
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.bottom: parent.bottom
+    sourceComponent: Component {
+      PdfPane {
+        anchors.fill: parent
+        page: bs.page
+        rel: bs.b ? bs.b.rel : ""
+        beside: true
+      }
+    }
+    onLoaded: if (bs.b && bs.b.page > 0) item.pageAfter = { page: bs.b.page - 1, y: 0 }
+  }
+
+  // A note: its words, to read.
+  Flickable {
+    id: noteFlick
+    visible: !!bs.b && bs.b.kind === "note"
+    anchors.top: head.bottom
+    anchors.topMargin: page.sp(18)
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.bottom: parent.bottom
+    anchors.leftMargin: page.sp(14)
+    anchors.rightMargin: page.sp(14)
+    clip: true
+    acceptedButtons: Qt.NoButton
+    contentWidth: width
+    contentHeight: noteText.implicitHeight + page.sp(40)
+    Text {
+      id: noteText
+      width: noteFlick.width
+      textFormat: Text.MarkdownText
+      wrapMode: Text.Wrap
+      text: bs.page.besideText !== "" ? bs.page.besideText : "…"
+      color: page.foreground
+      linkColor: page.accent
+      lineHeight: 1.35
+      font.family: page.fontFamily
+      font.styleName: page.fontStyle
+      font.pixelSize: page.fs(Style.font.body)
+    }
+  }
+  // The sheet's keys, wherever they are in it (the live test sends them here).
+  function key(event) {
+    if (pdfLoader.item) return pdfLoader.item.key(event)
+    if (bs.page.anywhereKey(event)) return true
+    var step = page.sp(60), screen = Math.max(step, noteFlick.height - page.sp(60))
+      var most = Math.max(0, noteFlick.contentHeight - noteFlick.height)
+    if (Sc.hit(event, "besideClose")) bs.page.closeBeside()
+    else if (Sc.hit(event, "besideHere")) bs.page.besideHere()
+    else if (Sc.hit(event, "besideDown")) noteFlick.contentY = Math.min(most, noteFlick.contentY + step)
+    else if (Sc.hit(event, "besideUp")) noteFlick.contentY = Math.max(0, noteFlick.contentY - step)
+    else if (Sc.hit(event, "besidePageDown")) noteFlick.contentY = Math.min(most, noteFlick.contentY + screen)
+    else if (Sc.hit(event, "besidePageUp")) noteFlick.contentY = Math.max(0, noteFlick.contentY - screen)
+    else return false
+    return true
+  }
+  Item {
+    id: noteKeys
+    Keys.onPressed: function (event) { if (bs.key(event)) event.accepted = true }
+  }
+}

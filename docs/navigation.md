@@ -227,6 +227,11 @@ a step, and a move made of several (the dashboard closing to go to a line on
 another day) is one step, as it was before it began.
 The mouse's own back and forward buttons do the same (2026-11-25); in a
 PDF, back first returns from a jump inside it, as `Alt+←` does there.
+Since 2026-12-06 the header says it: after a jump its line starts with
+"‹ where Back goes" and the key, a click goes back, and the first jumps of
+a run say the key in the status line
+([explorations/peek-beside](explorations/peek-beside/README.md), with the
+peek a click on a link now opens first and the sheet beside the note).
 
 ## Checkpoints: coming back lands where you left
 

@@ -323,7 +323,9 @@ Item {
   // the block out of private (Page.togglePrivateBlock).
   signal privateUnwrap()
   // A link clicked (docs/files.md): the page follows it.
-  signal linkActivated(int lineIndex, var link)
+  // `how`: { pos, ctrl } for a click — where it landed, and whether Ctrl
+  // was held (open straight away, no peek); none for a key.
+  signal linkActivated(int lineIndex, var link, var how)
 
   // One project's part of the day (Focus.js, 2026-11-11): with a tag here
   // only the lines it claims are drawn, and the rest of the day is folded
@@ -3306,7 +3308,7 @@ Item {
       // Alt and a click: the cursor into the link, to edit it, instead of
       // following it (2026-11-25, the mouse pass); the keys reach it so too.
       var link = mouse.modifiers & Qt.AltModifier ? null : ed.linkAtHit(h)
-      if (link) { pointer.linkDown = { i: h.i, link: link }; return }
+      if (link) { pointer.linkDown = { i: h.i, link: link, pos: pos, ctrl: !!(mouse.modifiers & Qt.ControlModifier) }; return }
       ed.clearSelection()
       ed.setCursor(pos, true)
     }
@@ -3376,7 +3378,7 @@ Item {
     }
     onReleased: {
       pointer.downAt = -1
-      if (pointer.linkDown) { var d = pointer.linkDown; pointer.linkDown = null; ed.linkActivated(d.i, d.link) }
+      if (pointer.linkDown) { var d = pointer.linkDown; pointer.linkDown = null; ed.linkActivated(d.i, d.link, { pos: d.pos, ctrl: d.ctrl }) }
     }
     onExited: { ed.linkHover = false; ed.hoverLink = null; ed.pillHover = -1; ed.boxHover = -1; ed.foldHot = "" }
   }
