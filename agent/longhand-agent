@@ -21,6 +21,7 @@
     longhand-agent stats [--days 14 | --since YYYY-MM-DD] [--json]   # how the tool is used
     longhand-agent projects                                     # the tags that exist, with their next session
     longhand-agent project --tag T [--name N]                   # make a project: its file in knowledge/projects/
+    longhand-agent project --tag T --archive|--restore          # put a project away, or bring it back
     longhand-agent timetable [--fetch [--index n]]              # each calendar's state, for the Settings sheet, JSON
     longhand-agent eval add <payload> [--job margin|plan|day|talk]   # a real run made into an eval case (in the vault)
     longhand-agent eval run [--model M] [--case ID]             # the cases against the repo's prompts; kept as history
@@ -278,17 +279,35 @@ def write_knowledge(paths: Paths, files: list, written: list) -> None:
         written.append(name)
 
 
-def knowledge_parts(paths: Paths) -> list[str]:
+def knowledge_parts(paths: Paths, tag: str = "") -> list[str]:
     """The notebook as every payload carries it: the agent's own files, the
-    student's answers to its questions, and the student's corrections."""
+    student's answers to its questions, and the student's corrections.
+    An archived project's file is named, not carried (2026-12-06): old work
+    stays out of the day, unless the block asked about is under its tag."""
     parts = ["", "# Your knowledge files", ""]
     own = [(n, t) for n, t in read_tree(paths.knowledge)
            if Path(n).name not in nb.NOT_THE_MODELS and not n.startswith(BRIEFS_DIR + "/")]
+    away = []
+    if tag:
+        tag = tag.lstrip("#").lower()
+    for name, text in own:
+        if name.startswith("projects/") and "/" not in name[len("projects/"):] and projlib.archived_of(text) \
+                and projlib.tag_of(text, Path(name).stem).lower() != tag:
+            away.append((name, text))
+    own = [x for x in own if x not in away]
     if own:
         for name, text in own:
             parts += [f"## {name}", "", text.rstrip(), ""]
     else:
         parts.append("(none yet)")
+    if away:
+        parts += ["## Archived projects (put away by the student; their files are not carried. "
+                  "Leave them be unless the student brings one up)", ""]
+        for name, text in away:
+            day = projlib.archived_of(text)
+            parts.append(f"- #{projlib.tag_of(text, Path(name).stem)} {projlib.name_of(text, Path(name).stem)}"
+                         + (f" (archived {day})" if day != "yes" else " (archived)"))
+        parts.append("")
     answers = paths.knowledge / nb.ANSWERS
     if answers.exists() and answers.read_text().strip():
         parts += ["", "# The student's answers to your questions (true; never ask them again)", "",
@@ -748,7 +767,7 @@ def build_payload(paths: Paths, trigger: str, fired: list[dict], visible: list[d
                       f"Not carried this time. If the student asks how to do something in Longhand, ask to read "
                       f"\"{manual.NAME}\" (whole, or for a few words) rather than guess."]
 
-    parts += knowledge_parts(paths)
+    parts += knowledge_parts(paths, tag)
 
     # What was said elsewhere in the one conversation about this block, and
     # elsewhere today (`convo_memory`; until 2026-11-18 the day's last six
@@ -3820,6 +3839,28 @@ MONTH_NUM = {m: i + 1 for i, m in enumerate(["Jan", "Feb", "Mar", "Apr", "May", 
 CODE_RE = re.compile(r"Course code:\s*`?([\w-]+)")
 
 
+QUIET_DAYS = 60
+
+
+def tags_written_since(cfg: dict, since: dt.date) -> set[str]:
+    """Every #tag written in a daily note dated `since` or later,
+    lowercased: what a project needs to not be quiet."""
+    try:
+        fmt = moment_to_strftime(cfg["daily"].get("format", "YYYY-MM-DD"))
+        daily = Path(cfg["vault"]) / cfg["daily"]["dir"]
+    except (KeyError, TypeError):
+        return set()
+    out = set()
+    for f in daily.glob("*.md") if daily.is_dir() else []:
+        try:
+            if dt.datetime.strptime(f.stem, fmt).date() < since:
+                continue
+            out.update(t.lower() for t in TAG_RE.findall(f.read_text(errors="replace")))
+        except (ValueError, OSError):
+            continue
+    return out
+
+
 def project_list(cfg: dict, now: dt.datetime, events: list[dict] | None = None) -> list[dict]:
     """The projects the student keeps notes on, from knowledge/projects/:
     the tag (a `Tag: #x` line, else the file name), the name (its H1), and
@@ -3830,14 +3871,20 @@ def project_list(cfg: dict, now: dt.datetime, events: list[dict] | None = None) 
     folder = Paths(cfg, now.date()).knowledge / "projects"
     out = []
     pages = doclib.load_cache(DOCS_CACHE)
+    since = now.date() - dt.timedelta(days=QUIET_DAYS)
+    written = None
     for f in projlib.files(folder):
         try:
             text = f.read_text()
+            touched = dt.datetime.fromtimestamp(f.stat().st_mtime).date()
         except OSError:
             continue
         name = next((l[2:].strip() for l in text.splitlines() if l.startswith("# ")), f.stem)
         m = re.search(r"Tag:\s*`?#([\w/-]+)", text)
-        code = CODE_RE.search(text)
+        # Archived (2026-12-06): listed, so its tag still has a name and it
+        # can be opened, but it has no next session to look up.
+        archived = projlib.archived_of(text)
+        code = None if archived else CODE_RE.search(text)
         nxt = None
         mine = [e for e in events if timetable.matches(e, code.group(1))] if (events and code) else []
         if mine:
@@ -3859,7 +3906,17 @@ def project_list(cfg: dict, now: dt.datetime, events: list[dict] | None = None) 
         # The project's own folder (`projects/thesis_itu`), so the page asks
         # for its PDFs too, those not marked yet (2026-11-16): the papers are
         # read where they are, never moved, copied or written.
+        # Quiet: nothing written under its tag for QUIET_DAYS, no session
+        # ahead, and its file untouched as long (a project just made is not
+        # quiet). The page adds its own two: no deadline ahead, not opened
+        # lately; and only says so, it never archives (docs/explorations/archive).
+        quiet = False
+        if not archived and nxt is None and touched < since:
+            if written is None:
+                written = tags_written_since(cfg, since)
+            quiet = tag.lower() not in written
         out.append({"tag": tag, "name": name, "file": f.name, "folder": project_folder(cfg, tag, f.name),
+                    "archived": archived, "quiet": quiet,
                     "docs": doclib.index(Paths(cfg, now.date()).vault, cfg.get("projectsDir", "projects"), tag, pages),
                     "next": {"at": nxt["at"].isoformat(timespec="minutes"), "end": nxt["end"].isoformat(timespec="minutes"),
                              "now": nxt["at"] <= now, "room": nxt["room"]} if nxt else None})
@@ -3874,6 +3931,26 @@ def cmd_projects(cfg: dict, args) -> int:
     events = timetable.sessions(cfg, STATE_HOME, fetch=not args.now)
     print(json.dumps(project_list(cfg, now, events), ensure_ascii=False))
     return 0
+
+
+def archive_project(cfg: dict, tag: str, day: str) -> dict:
+    """Archive a project on `day` (YYYY-MM-DD), or bring it back with "":
+    its file's one `Archived:` line, the person's act from the page."""
+    want = projlib.clean_tag(tag).lower()
+    paths = Paths(cfg, dt.date.today())
+    folder = paths.knowledge / "projects"
+    for f in projlib.files(folder):
+        try:
+            text = f.read_text()
+        except OSError:
+            continue
+        if projlib.tag_of(text, f.stem).lower() != want:
+            continue
+        new = projlib.set_archived(text, day)
+        if new != text:
+            write_atomic(paths, f, new)
+        return {"tag": projlib.tag_of(text, f.stem), "file": f.name, "archived": projlib.archived_of(new)}
+    raise Fail(f"#{tag.lstrip('#')} is not a project")
 
 
 def make_project(cfg: dict, tag: str, name: str) -> dict:
@@ -3893,10 +3970,16 @@ def make_project(cfg: dict, tag: str, name: str) -> dict:
 
 
 def project_tags(cfg: dict) -> list[str]:
+    """Every project's tag, archived ones too: a project archived is still
+    one, so the agent never proposes making it again."""
     return [p["tag"] for p in projlib.read(Paths(cfg, dt.date.today()).knowledge / "projects")]
 
 
 def cmd_project(cfg: dict, args) -> int:
+    if args.archive or args.restore:
+        day = "" if args.restore else (args.day or dt.date.today().isoformat())
+        print(json.dumps(archive_project(cfg, args.tag, day), ensure_ascii=False))
+        return 0
     print(json.dumps(make_project(cfg, args.tag, args.name), ensure_ascii=False))
     return 0
 
@@ -3915,15 +3998,18 @@ def doc_folders(cfg: dict) -> None:
     doclib.set_folders(rows, Path(cfg["vault"]))
 
 
-def course_codes(cfg: dict, today: dt.date) -> list[tuple[str, str, str]]:
+def course_codes(cfg: dict, today: dt.date, archived: bool = True) -> list[tuple[str, str, str]]:
     """(code, name, tag) for each project whose knowledge file names a
-    course code; code "" for those that do not."""
+    course code; code "" for those that do not. Without `archived`, the
+    current projects only: nothing new is filed into an archived one."""
     out = []
     folder = Paths(cfg, today).knowledge / "projects"
     for f in projlib.files(folder):
         try:
             text = f.read_text()
         except OSError:
+            continue
+        if not archived and projlib.archived_of(text):
             continue
         code, tag = CODE_RE.search(text), re.search(r"Tag:\s*`?#([\w/-]+)", text)
         name = next((l[2:].strip() for l in text.splitlines() if l.startswith("# ")), f.stem)
@@ -4277,7 +4363,7 @@ def inbox_pass(cfg: dict, ledger: dict, at: str) -> int:
         return n
     inbox = doclib.folder(cfg["inbox"])
     now = dt.datetime.now()
-    courses = [{"code": c, "name": name, "tag": tag} for c, name, tag in course_codes(cfg, now.date()) if tag]
+    courses = [{"code": c, "name": name, "tag": tag} for c, name, tag in course_codes(cfg, now.date(), archived=False) if tag]
     if not courses:
         return n
     events = timetable.sessions(cfg, STATE_HOME, fetch=False) or []
@@ -6427,7 +6513,7 @@ def paper_payload(cfg: dict, paths: Paths, rel: str, st: dict, message: str, mar
                                                      if st.get("tags") else ""),
                   "", "# What they have marked, in page order", ""]
         parts += paper_marks(st)
-        parts += knowledge_parts(paths)
+        parts += knowledge_parts(paths, (st.get("tags") or [""])[0])
         parts += ["", "# What you may search", "",
                   "The folders the student switched on: " + (", ".join(f"`{f}`" for f in on) or "none") + ". "
                   "Private notes and blocks, and documents of identity, money, health, contracts or secrets, are never "
@@ -7781,6 +7867,9 @@ def main(argv: list[str]) -> int:
     p = sub.add_parser("project")
     p.add_argument("--tag", required=True)
     p.add_argument("--name", default="", help="its name; the tag when left out")
+    p.add_argument("--archive", action="store_true", help="put an existing project away: its file's `Archived:` line")
+    p.add_argument("--restore", action="store_true", help="bring an archived project back")
+    p.add_argument("--day", default="", help="with --archive: the day to write, YYYY-MM-DD (today)")
     p = sub.add_parser("setup", help="the first run: detect, write the config, sign in; the model and the notes folder changed later")
     p.add_argument("what", choices=("detect", "check", "write", "login", "model", "models", "complete", "pick", "vault", "set"))
     p.add_argument("--key", default="", help="set: variant (the model's effort) or fallbackModel")

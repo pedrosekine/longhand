@@ -6,6 +6,8 @@ Against projects.py and plan.py directly, and the CLI against a stub model.
 Run: python3 tests/test_projects.py
 """
 import datetime as dt
+import importlib.machinery
+import importlib.util
 import json
 import os
 import pathlib
@@ -284,10 +286,98 @@ def project_page() -> None:
     check(r.returncode != 0 and "--force" in r.stderr, "…and never over one already there without --force")
 
 
+def archive() -> None:
+    """Archived projects (2026-12-06, docs/explorations/archive): one
+    `Archived:` line in the project's file, the person's; listed with the
+    rest so its tag keeps its name; out of the agent's day and of inbox
+    filing; a quiet project said so, never archived for the person."""
+    t = "# First Master Thesis\n\n- Tag: `#msc1`\n- Docs: projects/msc1\n\nNotes from 2023.\n"
+    a = projects.set_archived(t, "2026-12-06")
+    check(a == "# First Master Thesis\n\n- Tag: `#msc1`\n- Docs: projects/msc1\n- Archived: 2026-12-06\n\nNotes from 2023.\n",
+          f"archiving writes one line, after the Tag: and Docs: lines ({a!r})")
+    check(projects.archived_of(a) == "2026-12-06" and projects.archived_of(t) == "", "…read back as its day; none for a current one")
+    check(projects.set_archived(a, "") == t, "bringing it back takes exactly that line out")
+    check(projects.archived_of("# X\n\n- Archived:\n") == "yes", "a line written by hand with no day still archives it")
+    check(projects.archived_of("# X\n\n- Archived: the old chapter 2\n") == "",
+          "a note that starts with 'Archived:' is a note, not the project archived")
+    check(projects.set_archived("# Plain\n\nbody\n", "2026-01-02") == "# Plain\n\n- Archived: 2026-01-02\n\nbody\n",
+          "a file with no Tag line: the line under its name")
+    k = projects.keep_identity(a, "# MSc\n\n- Tag: `#msc1`\n\nMore notes.\n", "msc1")
+    check("- Archived: 2026-12-06" in k, f"the agent's rewrite cannot bring it back ({k!r})")
+    k = projects.keep_identity(t, "# MSc\n\n- Tag: `#msc1`\n- Archived: 2026-01-01\n\nMore notes.\n", "msc1")
+    check("Archived" not in k, f"…nor archive it ({k!r})")
+
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="archive-test-"))
+    vault = tmp / "vault"
+    (vault / "Daily").mkdir(parents=True)
+    (vault / "Daily" / f"{TODAY.isoformat()}.md").write_text("# Thesis #thesis\n\n- [ ] read\n")
+    old_day = TODAY - dt.timedelta(days=90)
+    (vault / "Daily" / f"{old_day.isoformat()}.md").write_text("# Stats #stats\n\nlast seen\n")
+    folder = vault / "agents" / "longhand" / "knowledge" / "projects"
+    folder.mkdir(parents=True)
+    (folder / "thesis.md").write_text("# Master Thesis\n\n- Tag: `#thesis`\n")
+    (folder / "msc1.md").write_text(t)
+    (folder / "stats.md").write_text("# Statistics\n\n- Tag: `#stats`\n")
+    (folder / "fresh.md").write_text("# Fresh\n\n- Tag: `#fresh`\n")
+    long_ago = (dt.datetime.now() - dt.timedelta(days=120)).timestamp()
+    for f in ("thesis.md", "msc1.md", "stats.md"):
+        os.utime(folder / f, (long_ago, long_ago))
+    cfgdir = tmp / "config"
+    (cfgdir / "longhand").mkdir(parents=True)
+    cfg = cfgdir / "longhand" / "config.json"
+    cfg.write_text(json.dumps({"vault": str(vault), "daily": {"dir": "Daily", "format": "YYYY-MM-DD"},
+                               "agentDir": "agents/longhand"}))
+    env = dict(os.environ, LONGHAND_CONFIG=str(cfg), XDG_STATE_HOME=str(tmp / "state"), XDG_CONFIG_HOME=str(cfgdir))
+
+    def agent(*args, ok=True):
+        r = subprocess.run([sys.executable, str(AGENT), *args], capture_output=True, text=True, env=env)
+        if ok:
+            assert r.returncode == 0, r.stderr + r.stdout
+        return r
+
+    out = json.loads(agent("project", "--tag", "#MSC1", "--archive", "--day", "2026-12-06").stdout)
+    check(out == {"tag": "msc1", "file": "msc1.md", "archived": "2026-12-06"} and (folder / "msc1.md").read_text() == a,
+          f"`project --archive` writes the line, by its tag whatever the case ({out})")
+    listed = {p["tag"]: p for p in json.loads(agent("projects", "--now", f"{TODAY}T09:00").stdout)}
+    check(listed["msc1"]["archived"] == "2026-12-06" and listed["thesis"]["archived"] == "",
+          "the sidebar's list carries it, archived, so its tag keeps its name")
+    check(listed["stats"]["quiet"] and not listed["thesis"]["quiet"] and not listed["fresh"]["quiet"]
+          and not listed["msc1"]["quiet"],
+          f"quiet: nothing under its tag for 60 days; not one written under today, nor one just made, nor an archived one "
+          f"({ {k: v['quiet'] for k, v in listed.items()} })")
+    r = agent("project", "--tag", "nope", "--archive", ok=False)
+    check(r.returncode != 0 and "not a project" in r.stderr, "archiving a tag that is no project says so")
+
+    loader = importlib.machinery.SourceFileLoader("longhand_agent_archive", str(AGENT))
+    la = importlib.util.module_from_spec(importlib.util.spec_from_loader("longhand_agent_archive", loader))
+    old_env = dict(os.environ)
+    os.environ.update(env)
+    try:
+        loader.exec_module(la)
+        conf = la.load_config()
+        paths = la.Paths(conf, TODAY)
+        words = "\n".join(la.knowledge_parts(paths))
+        check("## projects/thesis.md" in words and "Notes from 2023" not in words
+              and "- #msc1 First Master Thesis (archived 2026-12-06)" in words,
+              "the agent's day names an archived project and leaves its file out")
+        words = "\n".join(la.knowledge_parts(paths, "msc1"))
+        check("Notes from 2023" in words, "…unless the block asked about is under its tag")
+        check([c[2] for c in la.course_codes(conf, TODAY, archived=False)] == ["fresh", "stats", "thesis"],
+              "nothing new is filed into an archived project")
+        check("msc1" in la.project_tags(conf), "an archived project is still one: never proposed again")
+    finally:
+        os.environ.clear()
+        os.environ.update(old_env)
+
+    out = json.loads(agent("project", "--tag", "msc1", "--restore").stdout)
+    check(out["archived"] == "" and (folder / "msc1.md").read_text() == t, "`--restore` takes the line out again")
+
+
 def main() -> int:
     units()
     end_to_end()
     project_page()
+    archive()
     print("PASS" if failures == 0 else f"{failures} FAILED")
     return 1 if failures else 0
 

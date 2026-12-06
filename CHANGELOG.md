@@ -45,6 +45,15 @@ A clearer way to update
   it.
 - **Step through versions.** `←` and `→` in What's new go to the version
   before and after.
+- **Archive a project.** Old work leaves the sidebar's list, its `Alt`
+  number, `#` and `@`, and the agent's day, and waits under "Archived" at
+  the end of the list, still opened, searched and cited as before. It asks
+  first and says what leaves the dashboard; `Ctrl+Z` takes it back. With
+  the mouse: Archive `Del` on a hovered row, Keep `Esc` / Archive `Enter`
+  on the question, Undo `Ctrl+Z` beside the ARCHIVED heading, and Restore
+  `Del` on an archived one.
+- **Quiet projects.** A project with nothing written under it for 60 days
+  and nothing ahead says so on its row. It is never archived for you.
 - **Your Zotero library in your projects.** A project shows the papers of
   the Zotero collection named like it (or those its file names on a
   `- Zotero:` line) on its Shelf. Highlights, questions and comments on
@@ -59,6 +68,8 @@ A clearer way to update
   where it came from, and buttons for the next step.
 
 ### Keys
+- **`Del` on a project archives it,** asking first; on an archived one it
+  brings it back.
 - `Alt+O` on a Zotero paper in a project shows it in Zotero; `Alt+C`
   copies its citation, `[@key]`.
 

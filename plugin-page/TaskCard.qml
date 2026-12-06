@@ -59,7 +59,7 @@ Item {
   readonly property string projectSaid: {
     if (!t || !t.project) return ""
     var name = ""
-    for (var i = 0; i < page.projects.length; i++) if (page.projects[i].tag === t.project) name = String(page.projects[i].name || "")
+    for (var i = 0; i < page.allProjects.length; i++) if (page.allProjects[i].tag === t.project) name = String(page.allProjects[i].name || "")
     return name !== "" && name.toLowerCase() !== String(t.project).toLowerCase() ? name + "  ·  #" + t.project : "#" + t.project
   }
   readonly property var prioWords: ({ "3": "▲▲ highest", "2": "▲ high", "1": "△ medium", "0": "", "-1": "▽ low", "-2": "▽▽ lowest" })

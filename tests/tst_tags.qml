@@ -81,4 +81,51 @@ TestCase {
     compare(u.thesis, [now - 5, now])
     verify(u.old === undefined)
   }
+
+  // Archived projects (2026-12-06, docs/explorations/archive).
+  property var listed: [{ tag: "thesis", name: "Master Thesis", archived: "" },
+                        { tag: "msc1", name: "First Master Thesis", archived: "2026-12-06" },
+                        { tag: "gis", name: "GIS Course", archived: "2025-07-30" },
+                        { tag: "old", name: "By Hand", archived: "yes" },
+                        { tag: "bauhaus", name: "Bauhaus Seminar", archived: "2026-02-14" }]
+  function test_current_and_archived_apart() {
+    compare(Tags.current(listed).map(function (p) { return p.tag }), ["thesis"])
+    compare(Tags.archived(listed).map(function (p) { return p.tag }), ["msc1", "bauhaus", "gis", "old"])
+    var set = Tags.archivedSet(listed)
+    verify(set.msc1 && set.gis && !set.thesis)
+  }
+  function test_archived_tags_not_offered() {
+    var k = Tags.known(Tags.current(listed), [{ tags: ["msc1", "admin"] }], "#gis", ["msc1", "gis"])
+    compare(k.map(function (t) { return t.tag }), ["thesis", "admin"])
+  }
+  function test_quiet_only_with_nothing_ahead_and_unused() {
+    var now = 1796500000
+    var p = { tag: "stats", quiet: true, archived: "" }
+    verify(Tags.isQuiet(p, [], {}, now))
+    verify(!Tags.isQuiet(p, [{ status: "open", project: "stats" }], {}, now), "an open deadline: not quiet")
+    verify(Tags.isQuiet(p, [{ status: "done", project: "stats" }], {}, now), "a done one does not count")
+    verify(!Tags.isQuiet(p, [], { stats: [now - 3600] }, now), "opened lately: not quiet")
+    verify(!Tags.isQuiet({ tag: "stats", quiet: false }, [], {}, now))
+    verify(!Tags.isQuiet({ tag: "stats", quiet: true, archived: "2026-01-01" }, [], {}, now), "archived already")
+  }
+  function test_what_archiving_takes_off_the_dashboard() {
+    var tasks = [{ project: "msc1", done: false, cancelled: false, anchor: 0, when: "", due: "" },
+                 { project: "msc1", done: false, cancelled: false, anchor: 0, when: "", due: "" },
+                 { project: "msc1", done: true, cancelled: false, anchor: 0, when: "", due: "" },
+                 { project: "msc1", done: false, cancelled: false, anchor: 0, when: "2026-12-20", due: "" },
+                 { project: "thesis", done: false, cancelled: false, anchor: 0, when: "", due: "" }]
+    var c = Tags.archiveCost("msc1", tasks, [{ project: "msc1", status: "open" }, { project: "msc1", status: "done" }])
+    compare(c.boxes, 2)
+    compare(c.deadlines, 2)
+    compare(Tags.sayCost(c), "2 undated boxes leave the dashboard · 2 dated items stay")
+    compare(Tags.sayCost({ boxes: 0, deadlines: 1 }), "1 dated item stays on the dashboard")
+    compare(Tags.sayCost({ boxes: 0, deadlines: 0 }), "Nothing open on the dashboard goes with it")
+  }
+  function test_archived_label() {
+    var now = new Date(2026, 11, 6, 9, 0)
+    compare(Tags.archivedLabel("2026-12-06", now), "archived today")
+    compare(Tags.archivedLabel("2026-02-14", now), "archived 14 Feb")
+    compare(Tags.archivedLabel("2025-07-30", now), "archived Jul 2025")
+    compare(Tags.archivedLabel("yes", now), "archived")
+  }
 }

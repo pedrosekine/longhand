@@ -369,7 +369,7 @@ var actions = [
   // Its section found among its course's, the PDF named after it; the
   // deadline stays open — handing it in is the person's (plan.md item 13).
   { id: "dashExport", group: "dash", places: ["dash"], does: "Export its section as a PDF, named after it (it stays open)", keys: ["Ctrl+Shift+E"] },
-  { id: "dashUndo", group: "dash", places: ["dash", "card", "lists"], does: "Take back the last change made here (it says which); in the sidebar, a deadline ticked", keys: ["Ctrl+Z"] },
+  { id: "dashUndo", group: "dash", places: ["dash", "card", "lists"], does: "Take back the last change made here (it says which); in the sidebar, a deadline ticked or a project archived", keys: ["Ctrl+Z"] },
   { id: "dashBack", group: "dash", places: ["dash"], does: "Clear the search; then back to the note", keys: ["Esc"] },
   // The course strip above the list (2026-11-03): ↑ from the first row
   // climbs onto it. Its ⌕ takes what is typed while the strip's cursor is
@@ -439,6 +439,10 @@ var actions = [
   { id: "listZotero", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: show it in Zotero", keys: ["Alt+O"] },
   { id: "listCite", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: copy its citation, [@key]", keys: ["Alt+C"] },
   { id: "listTag", group: "lists", places: ["lists"], does: "A project: put its #tag at the cursor", keys: ["Ctrl+Enter"] },
+  // Archived projects (2026-12-06, docs/explorations/archive): Del means
+  // "set aside, kept" here as on the dashboard and the shelf. It asks
+  // first; Ctrl+Z (dashUndo) takes it back.
+  { id: "listArchive", group: "lists", places: ["lists"], does: "A project: archive it, asking first (on an archived one: back to current)", keys: ["Del"] },
   { id: "listNext", group: "lists", places: ["lists"], does: "Skip to the next list (after the projects: the calendar)", keys: ["Tab"] },
   { id: "listPrev", group: "lists", places: ["lists"], does: "Skip to the list before (before the first: the calendar)", keys: ["Shift+Tab"] },
   { id: "listBack", group: "lists", places: ["lists"], does: "Back out of the lists, to the calendar (inside a project: out of it; ← on an open fold closes it)", keys: ["Left", "Backspace"] },

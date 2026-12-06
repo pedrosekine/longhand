@@ -4,6 +4,7 @@ import qs.Commons
 import qs.Ui
 import "Switch.js" as Switch
 import "Shortcuts.js" as Sc
+import "Tags.js" as Tags
 
 // The switcher (Ctrl+O; docs/keys-proposal.md's "find anything", built for
 // projects first on 2026-11-17, plan.md item 19): "#th" Enter reaches
@@ -92,12 +93,13 @@ Rectangle {
             required property var modelData
             required property int index
             readonly property string kind: modelData.kind || "project"
-            readonly property int place: kind === "project" ? page.projectIndex(modelData.tag) : -1
+            readonly property int place: kind === "project" ? page.currentIndex(modelData.tag) : -1
             readonly property string mainText: kind === "project"
               ? ("#" + modelData.tag + "  " + (modelData.name || ""))
               : (modelData.title || "")
             readonly property string subText: kind === "project"
-              ? (modelData.next ? page.sessionLabel(modelData.next) : "")
+              ? (modelData.archived ? Tags.archivedLabel(modelData.archived, new Date())
+                 : modelData.next ? page.sessionLabel(modelData.next) : "")
               : (modelData.sub || "")
             readonly property string rightText: kind === "project"
               ? (matchRow.place >= 0 && matchRow.place < 9 ? (page.keysVersion, Sc.projectKeyLabel(matchRow.place + 1)) : "")
