@@ -285,6 +285,14 @@ function citeHtml(l) {
   var st = STYLE
   var colour = st.cite || st.color
   if (st.reveal === l.at) return "<span style=\"color:" + st.source + "\">" + esc(SRC.substring(l.at, l.end)) + "</span>"
+  // As the paper will print it (sketch C, Pedro's pick): every letter of
+  // the citation drawn to nothing, the first given the width of what it
+  // reads as, which the editor draws over it (NoteEditor, `citeShown`).
+  if (st.citeWidth) {
+    var w = Math.max(0, Math.round(st.citeWidth(l) * 100) / 100)
+    return "<span style=\"font-size:1px;color:transparent;letter-spacing:" + w + "px\">" + esc(SRC.charAt(l.at)) + "</span>"
+      + HIDDEN + esc(SRC.substring(l.at + 1, l.end)) + "</span>"
+  }
   var out = "<span style=\"color:" + colour + "\">(", pos = l.at + 1
   for (var i = 0; i < l.keys.length; i++) {
     var k = l.keys[i]

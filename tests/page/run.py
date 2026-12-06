@@ -1894,8 +1894,9 @@ def cite_pass() -> None:
         i = p.lines().index(line())
         d = json.loads(p.call("drawn", i))
         shown = p.call("shown", i)
-        check(d["rich"] and d["plain"] == line() and d["len"] == len(line()) and "(</span>" not in shown and ">(" in shown,
-              f"a citation is drawn round, letter for letter, and reads back as written ({d}, {shown[-160:]!r})")
+        views = json.loads(p.call("citeViews", i))
+        check(d["rich"] and d["plain"] == line() and d["len"] == len(line()) and "letter-spacing:" in shown and views == ["(Gero 1996)"],
+              f"a citation reads as it will print, (Gero 1996), over its letters, which read back as written ({d}, {views}, {shown[-160:]!r})")
         p.call("typeField", ". Then")
         check(p.wait(lambda: line() == "The procedure is adapted [@gero1996design]. Then"),
               f"…typing beside it keeps its square brackets on disk ({line()!r})")
@@ -1911,9 +1912,13 @@ def cite_pass() -> None:
         p.call("type", " [@")
         p.wait(lambda: cites() is not None)
         check(p.call("pageKey", ESC, 0) == "true" and cites() is None, "Esc closes the list, the words stay")
-        p.call("backspace", 2)
+        p.call("backspace", 3)
         p.call("type", " Unknown [@nobody2020].")
         p.call("cursor", 0)
+        i = p.lines().index(line())
+        views = json.loads(p.call("citeViews", i))
+        check(views[:2] == ["(Gero 1996)", "(Dorst 2011, p. 12)"] and "nobody2020" in views[2] and "color:" in views[2],
+              f"…a locator kept, a key no paper has shown as written, faint ({views})")
         shot("2-drawn")
         # The cursor in the first citation: what it names, and Alt+Enter.
         at = p.call("text").index("[@gero1996design]") + 5

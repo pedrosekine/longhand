@@ -89,9 +89,9 @@ plan are in the "Longhand vs Zotero" doc).
 
 ## Citing while writing (2026-12-06)
 
-The sketches are on the design canvas "Citing while writing"; Pedro's
-pick between drawing the key (A), the source (B) or author and year (C)
-was asked, and A was built while he looked.
+The sketches are on the design canvas "Citing while writing": the key
+(A), the source (B) or author and year (C). Pedro picked C for
+readability (2026-12-06).
 
 - **The form** is Pandoc's bracketed citation, which the export hands to
   Pandoc and Overleaf reads as `\cite`: `[@key]`, `[@key, p. 3]`,
@@ -109,14 +109,17 @@ was asked, and A was built while he looked.
   writes the key and closes the bracket when it was left open; Tab writes
   `, p. ` after it and stands there; Esc leaves the words as typed. Only
   typing opens it: the cursor walking into a citation does not.
-- **Drawn**, a citation keeps every letter where it is on disk (the
-  editor's offsets are the file's): `[` and `]` are drawn as round
-  brackets, `@` to nothing, the rest in the citation colour (the theme's
-  green, apart from a link's blue); a key the library does not have is
-  faint. A row drawn with other characters than its own is read back
-  against what it drew (`Emph.readBack`), so typing beside a citation
-  never writes a round bracket into the file. With the cursor in one it
-  is drawn as written, and a line under it names the paper.
+- **Drawn** (Pedro's pick, sketch C, 2026-12-06), a citation reads as the
+  paper will print it: "(Eckert and Clarkson 2003, p. 3)", "(see Gero
+  1996; Dorst 2011)", the year alone for `-@`, in the citation colour (the
+  theme's green, apart from a link's blue); a key the library does not
+  have shows as written, faint. The editor's offsets are the file's, so
+  every letter of the citation stays, drawn to nothing, the first one
+  given the width of the reading (`Emph.citeHtml`, `citeWidth`), and the
+  reading is drawn over that room (`NoteEditor`, `citeViews`). A click
+  lands on the hidden letters and follows the citation. With the cursor
+  in one it is drawn as written, and a line under it names the paper.
+  Table cells draw a citation as its key in round brackets (sketch A).
 - **Alt+Enter** (or a click) on a citation: its PDF opens here, at the
   page the citation names; a paper whose PDF is not here is shown in
   Zotero. Until the library is read, every key counts as known.

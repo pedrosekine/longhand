@@ -6282,6 +6282,12 @@ Item {
     if (root.cites === null) { Qt.callLater(root.loadCites); return true }
     return !!root.citeIndex[key]
   }
+  // The paper a key names, for a citation to read as it will print;
+  // until the library is read, the key itself (nothing flashes faint).
+  function citePaper(key) {
+    if (root.cites === null) { Qt.callLater(root.loadCites); return { label: key, year: "" } }
+    return root.citeIndex[key] || null
+  }
   // The note's projects, by the tags written in it: their papers come first.
   function noteTags() {
     var out = [], re = /(^|\s)#([A-Za-z][\w\/-]*)/g, m
@@ -16383,6 +16389,7 @@ Item {
             linkKnown: root.linkKnown
             citeColor: pal.greenText
             citeKnown: root.citeKnown
+            citePaper: root.citePaper
             onLinkActivated: function (i, l) { root.followLink(l) }
             onFoldClicked: root.scheduleRepaint()
             onFocusTagChanged: root.scheduleRepaint()

@@ -302,6 +302,7 @@ ShellRoot {
     function citeHere(): string { var c = page.citeHere; return JSON.stringify(c ? { key: c.key, label: c.paper ? c.paper.label : "" } : null) }
     function citeKnown(k: string): bool { return page.citeKnown(k) }
     function pdfOpen(): string { return page.pdfRel }
+    function citeViews(line: int): string { var it = page.editorItem.rowItem(line); return JSON.stringify(it ? it.citeViews.map(function (v) { return v.html }) : null) }
     function hint(): string { return page.hint }
     function sayError(e: string): string { return page.sayPlanError(e) }
     // The shell's Reduce Motion (Omarchy's: Hyprland's animations off, as on the test's own desktop).

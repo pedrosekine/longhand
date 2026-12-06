@@ -322,7 +322,7 @@ Citing: `[@` in a note lists the library's papers under the line (the
 note's projects' first), narrowed by the key, an author, the year or the
 title; Enter writes `[@key]`, Tab `[@key, p. ]`. A citation is Pandoc's
 bracketed form (`[@a, p. 3; @b]`, `[-@a]` for the year alone), drawn in
-its own colour with round brackets; a bare `@word` is never a citation
+its own colour as it will print, "(Gero 1996, p. 3)"; a bare `@word` is never a citation
 (`@` calls a project). Alt+Enter on one opens its PDF here at the page it
 names, else shows it in Zotero. A key once given stays the paper's: every
 key is pinned in the vault's `.longhand/citekeys.json`.

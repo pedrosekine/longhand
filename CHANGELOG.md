@@ -74,9 +74,10 @@ A clearer way to update
 - **Cite as you write.** Type `[@` in a note and your Zotero papers are
   listed under the line, the note's project's first; type a name, a year
   or a word of the title to narrow it. `Enter` writes `[@key]`, `Tab`
-  writes `[@key, p. ]` for the page. A citation shows in its own colour
-  as (key, p. 12), a key no paper has shows faint, and with the cursor in
-  one the line under it names the paper. A paper's key never changes
+  writes `[@key, p. ]` for the page. A citation reads as the paper will
+  print it, (Eckert and Clarkson 2003, p. 12), in its own colour; a key no
+  paper has shows faint, and with the cursor in one it shows as written,
+  with the paper named under the line. A paper's key never changes
   once given, even when Zotero gets a paper with the same author and year.
 
 ### Keys
