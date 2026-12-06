@@ -107,6 +107,23 @@ Item {
       compare(idx.dorst2011core.label, "Dorst 2011")
     }
 
+    function test_as_it_will_print() {
+      var papers = { eckert2003can: { label: "Eckert and Clarkson 2003", year: "2003" }, gero1996design: { label: "Gero 1996", year: "1996" } }
+      var of = function (k) { return papers[k] || null }
+      var s = "x [@eckert2003can, p. 3] [see @gero1996design; -@eckert2003can] [@nobody]"
+      var c = Cites.inLine(s)
+      compare(Cites.shownText(Cites.shown(s, c[0], of)), "(Eckert and Clarkson 2003, p. 3)")
+      compare(Cites.shownText(Cites.shown(s, c[1], of)), "(see Gero 1996; 2003)", "words kept, the year alone for -@")
+      var missing = Cites.shown(s, c[2], of)
+      compare(Cites.shownText(missing), "(nobody)", "a key no paper has, as written")
+      verify(missing[1].faint)
+      var html = Emph.html(s, "mono", { color: "#00f", missing: "#999", source: "#555", reveal: -1, cite: "#a52",
+                                        known: function () { return true }, citeKnown: function () { return true },
+                                        citeWidth: function (l) { return 120.5 } })
+      verify(html.indexOf("letter-spacing:120.5px\">[</span>") >= 0, "the first letter holds the room for what is drawn over it")
+      verify(html.indexOf("(Eckert") < 0, "the reading itself is the editor's, over the line")
+    }
+
     function test_the_page_it_names() {
       var s = "[@a, p. 12; @b, pp. 3-4] [@c]"
       var c = Cites.inLine(s)

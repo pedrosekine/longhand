@@ -62,6 +62,29 @@ function inLine(s) {
   return out
 }
 
+// A citation as it reads (2026-12-06, Pedro's pick, sketch C): as the
+// paper will print it, "(Eckert and Clarkson 2003, p. 3)", "(see Gero 1996;
+// Dorst 2011)", the year alone for `-@`. `paperOf(key)` gives the paper
+// (its `label` "Authors Year", its `year`), null when the library has
+// none: that key is shown as written, `faint`. Pieces in order, each
+// { text, faint }.
+function shown(s, c, paperOf) {
+  s = String(s)
+  var out = [{ text: "(", faint: false }], pos = c.at + 1
+  for (var i = 0; i < c.keys.length; i++) {
+    var k = c.keys[i]
+    var p = paperOf ? paperOf(k.key) : null
+    var yearOnly = s.charAt(k.mark) === "-"
+    if (k.mark > pos) out.push({ text: s.substring(pos, k.mark), faint: false })
+    out.push(p ? { text: yearOnly ? (p.year || p.label || k.key) : (p.label || k.key), faint: false } : { text: k.key, faint: true })
+    pos = k.end
+  }
+  if (c.end - 1 > pos) out.push({ text: s.substring(pos, c.end - 1), faint: false })
+  out.push({ text: ")", faint: false })
+  return out
+}
+function shownText(pieces) { return pieces.map(function (x) { return x.text }).join("") }
+
 // The key of a citation nearest a column: the one the column is in, else
 // the first.
 function keyAt(c, col) {

@@ -3,6 +3,7 @@ import "Rows.js" as Rows
 import "Blocks.js" as Blocks
 import "Emph.js" as Emph
 import "Links.js" as Links
+import "Cites.js" as Cites
 import "Shortcuts.js" as Sc
 import "Task.js" as Task
 import "Focus.js" as Focus
@@ -264,6 +265,11 @@ Item {
   // whether the library has the paper a key names (`citeKnown(key)`).
   property color citeColor: linkColor
   property var citeKnown: null
+  // The paper a key names ({ label, year }), null when none: given, a
+  // citation reads as the paper will print it, "(Gero 1996, p. 3)", drawn
+  // over its hidden letters (Pedro's pick, 2026-12-06); without it, as its
+  // key in round brackets.
+  property var citePaper: null
   property bool linkHover: false
 
   // The link under a hit, unless it is drawn as written (being edited).
@@ -2614,7 +2620,28 @@ Item {
         function linkStyle() {
           return { color: String(ed.linkColor), missing: String(ed.faint), source: String(ed.dim), reveal: row.revealLink,
                    known: function (l) { return !ed.linkKnown || ed.linkKnown(l) },
-                   cite: String(ed.citeColor), citeKnown: function (k) { return !ed.citeKnown || ed.citeKnown(k) } }
+                   cite: String(ed.citeColor), citeKnown: function (k) { return !ed.citeKnown || ed.citeKnown(k) },
+                   citeWidth: ed.citePaper ? function (l) {
+                     var hidden = fm1.advanceWidth(row.body.substring(l.at, l.end)) - 0.48 * (l.end - l.at - 1)
+                     return fm.advanceWidth(Cites.shownText(Cites.shown(row.body, l, ed.citePaper))) - Math.max(0, hidden)
+                   } : null }
+        }
+        // Each citation as it reads, to be drawn over its hidden letters:
+        // { at, html }. Not the one being edited, which shows as written.
+        readonly property var citeViews: {
+          var v = ed.resolveVersion
+          if (!ed.citePaper || row.links.length === 0 || !row.rich) return []
+          var out = []
+          for (var i = 0; i < row.links.length; i++) {
+            var l = row.links[i]
+            if (l.kind !== "cite" || l.at === row.revealLink) continue
+            var html = Cites.shown(row.body, l, ed.citePaper).map(function (x) {
+              var t = x.text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+              return x.faint ? "<span style=\"color:" + String(ed.faint) + "\">" + t + "</span>" : t
+            }).join("")
+            out.push({ at: l.at, html: html })
+          }
+          return out
         }
 
         // A picture: its source shown above it while the cursor is on the
@@ -2713,6 +2740,10 @@ Item {
         Component.onCompleted: row.show()
 
         FontMetrics { id: fm; font: field.font }
+        // The letters drawn to nothing (Emph.HIDDEN: 1px, -0.48px apart)
+        // still advance a little: what a citation's take is given back, so
+        // what follows it starts where its reading ends.
+        FontMetrics { id: fm1; font.family: field.font.family; font.styleName: field.font.styleName; font.pixelSize: 1 }
 
         // The drawn table, clipped to the column: a table too wide for it
         // moves sideways under the clip, every row by the same shift.
@@ -3088,6 +3119,25 @@ Item {
                 opacity: 1
               }
             }
+          }
+        }
+
+        // Citations as they read (citeViews), over the letters drawn to
+        // nothing; on top of the line, taking no click (the line's own
+        // letters under it take it, and a click follows the citation).
+        Repeater {
+          model: row.citeViews
+          Text {
+            required property var modelData
+            readonly property rect at: { field.width; field.contentHeight; field.text; return field.positionToRectangle(modelData.at) }
+            x: field.x + at.x
+            y: field.y + at.y
+            z: 2
+            visible: field.opacity > 0
+            textFormat: Text.RichText
+            text: modelData.html
+            color: ed.citeColor
+            font: field.font
           }
         }
 

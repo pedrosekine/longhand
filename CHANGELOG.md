@@ -74,10 +74,18 @@ A clearer way to update
 - **Cite as you write.** Type `[@` in a note and your Zotero papers are
   listed under the line, the note's project's first; type a name, a year
   or a word of the title to narrow it. `Enter` writes `[@key]`, `Tab`
-  writes `[@key, p. ]` for the page. A citation shows in its own colour
-  as (key, p. 12), a key no paper has shows faint, and with the cursor in
-  one the line under it names the paper. A paper's key never changes
+  writes `[@key, p. ]` for the page. A citation reads as the paper will
+  print it, (Eckert and Clarkson 2003, p. 12), in its own colour; a key no
+  paper has shows faint, and with the cursor in one it shows as written,
+  with the paper named under the line. A paper's key never changes
   once given, even when Zotero gets a paper with the same author and year.
+- **One `@` for everything.** `@` in a note lists your projects, then
+  papers, then notes by that name. `Enter` writes a project's `#tag`, a
+  paper's `[@key]` or a note's `[[link]]`; `Tab` on a paper adds the page.
+- **`@` finds the right thing first.** What this note already cites or
+  links, its project's papers and what you picked lately come to the top,
+  each row saying why ("cited above", "in #thesis", "used 2h ago"); `@`
+  alone offers just those. Letters in order are enough: `@gero96`.
 
 ### Keys
 - **`Del` on a project archives it,** asking first; on an archived one it

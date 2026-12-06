@@ -89,9 +89,9 @@ plan are in the "Longhand vs Zotero" doc).
 
 ## Citing while writing (2026-12-06)
 
-The sketches are on the design canvas "Citing while writing"; Pedro's
-pick between drawing the key (A), the source (B) or author and year (C)
-was asked, and A was built while he looked.
+The sketches are on the design canvas "Citing while writing": the key
+(A), the source (B) or author and year (C). Pedro picked C for
+readability (2026-12-06).
 
 - **The form** is Pandoc's bracketed citation, which the export hands to
   Pandoc and Overleaf reads as `\cite`: `[@key]`, `[@key, p. 3]`,
@@ -109,14 +109,39 @@ was asked, and A was built while he looked.
   writes the key and closes the bracket when it was left open; Tab writes
   `, p. ` after it and stands there; Esc leaves the words as typed. Only
   typing opens it: the cursor walking into a citation does not.
-- **Drawn**, a citation keeps every letter where it is on disk (the
-  editor's offsets are the file's): `[` and `]` are drawn as round
-  brackets, `@` to nothing, the rest in the citation colour (the theme's
-  green, apart from a link's blue); a key the library does not have is
-  faint. A row drawn with other characters than its own is read back
-  against what it drew (`Emph.readBack`), so typing beside a citation
-  never writes a round bracket into the file. With the cursor in one it
-  is drawn as written, and a line under it names the paper.
+- **One `@` for everything** (Pedro, 2026-12-06: "@, [@ and [[ … isn't
+  that a really bad experience?"; "I would have @ for everything"). `@`
+  lists the projects, then the papers (one letter typed; the note's
+  projects' first), then the notes (two letters; not this note, not a
+  project's own file), then "+ make #… a project". Enter writes each the
+  way the file keeps it: `#tag`, `[@key]`, `[[note]]` (its path when two
+  notes share the name); Tab on a paper writes `[@key, p. ]`. The file
+  keeps the three apart, so the export and Obsidian read it as before;
+  `[@` and `[[` still work for those who type them, and narrow the list.
+- **Ranked** (`Mention.js`; canvas "One @: finding the right thing",
+  sketch 2B, 2026-12-06): one list, best first, whatever the kind. A small
+  word says the kind (what Enter writes), grey words say why a row is
+  high. What lifts a row, strongest first: how well it matches (the start
+  of a key, tag or name; the start of a word such as an author or a title
+  word; letters inside a word; the letters in order, `@gero96`); already
+  in this note (cited, linked, tagged: "cited above"); this note's
+  projects ("in #tag": their papers, notes in their folder); lately (picked
+  with `@`/`[@`, kept in `mentions-used.json` beside `projects-used.json`,
+  fading over two weeks: "used 2h ago"); a note in this note's folder.
+  Archived projects sink; the agent's files are left out. `@` alone offers
+  only what this moment points at, then the projects. `[@` ranks the
+  papers the same way.
+- **Drawn** (Pedro's pick, sketch C, 2026-12-06), a citation reads as the
+  paper will print it: "(Eckert and Clarkson 2003, p. 3)", "(see Gero
+  1996; Dorst 2011)", the year alone for `-@`, in the citation colour (the
+  theme's green, apart from a link's blue); a key the library does not
+  have shows as written, faint. The editor's offsets are the file's, so
+  every letter of the citation stays, drawn to nothing, the first one
+  given the width of the reading (`Emph.citeHtml`, `citeWidth`), and the
+  reading is drawn over that room (`NoteEditor`, `citeViews`). A click
+  lands on the hidden letters and follows the citation. With the cursor
+  in one it is drawn as written, and a line under it names the paper.
+  Table cells draw a citation as its key in round brackets (sketch A).
 - **Alt+Enter** (or a click) on a citation: its PDF opens here, at the
   page the citation names; a paper whose PDF is not here is shown in
   Zotero. Until the library is read, every key counts as known.
@@ -264,3 +289,16 @@ paid feature on overleaf.com).
 5. Whether the agent may read Zotero's PDFs, and Zotero's own annotations
    shown beside Longhand's marks.
 6. Writing back (notes or tags into Zotero), only if it earns its place.
+7. **In-text citations** (Pedro asked to keep it for later, 2026-12-06):
+   "Gero (1996) shows…", the name in the sentence and the year in
+   brackets. Pandoc writes it as a bare `@gero1996design`; the export
+   already reads a bare `@key` as a citation when the library knows the
+   key. Still to settle: how `@` (which now writes `[@key]`) offers the
+   in-text form, perhaps Shift+Enter on a paper, and drawing a bare
+   `@key` as "Gero (1996)" in the editor without taking `@` from typing.
+8. **Citation keys for PDFs that Zotero does not have** (2026-12-06): a
+   paper in the vault with no Zotero item has no key, so it cannot be
+   cited. A key made the same way (surname, year, first title word, from
+   the PDF's metadata or its reading note), pinned in the same
+   `.longhand/citekeys.json` so it never changes, and the export given
+   its details from the reading note.
