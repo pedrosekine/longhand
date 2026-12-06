@@ -598,6 +598,14 @@ ShellRoot {
         flash: p ? p.flashBoxes.length : 0, missed: p ? p.flashMissed : false, hint: page.hint,
         pin: d ? d.pinTurn : -1, lit: d ? d.litTurn : -1 })
     }
+    // The mouse resting on the link the cursor is in (its tip shown).
+    function hoverHere(): bool {
+      var ed = page.editorItem, l = ed.linkAtCursor()
+      if (!l) return false
+      page.handOn = true
+      ed.hoverLink = { i: page.lineIndexAt(ed.cursorPosition), link: l }
+      return true
+    }
     function paperShowList(): void { page.paper.showList() }
     function paperListHasKeys(): bool { return !!(page.dayPaneItem && page.dayPaneItem.paperKeysRef.activeFocus) }
     function paperKey(key: int, mods: int): bool { return page.paper.keyPressed({ key: key, text: "", modifiers: mods }) }

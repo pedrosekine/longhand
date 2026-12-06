@@ -2260,7 +2260,9 @@ def laptop_pass() -> None:
             time.sleep(0.6)
         shot("1-note")
         p.call("cursor", at)
-        shot("1b-cite-line")
+        check(p.call("citeHere") != "null", "the cursor in a citation: it knows the paper (nothing drawn under the line)")
+        if p.call("hoverHere") == "true":
+            shot("1b-cite-hover")
         p.call("pageKey", ENTER, ALT)
         p.wait(lambda: p.call("peek") != "null", 6)
         p.call("pageKey", ENTER, SHIFT)

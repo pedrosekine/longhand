@@ -17235,8 +17235,8 @@ Item {
             pixelRatio: Math.max(1, Screen.devicePixelRatio || 1)
             // What the page shows under a line opens room there, so the
             // lines below move down rather than being drawn over.
-            roomRow: whenBox.visible || mentionBox.visible || nameBox.visible || citeLine.visible || peekCard.visible ? root.lineIndexAt(root.newProject ? root.newProject.end : editor.cursorPosition) : -1
-            roomHeight: (whenBox.visible ? whenBox.height : mentionBox.visible ? mentionBox.height : nameBox.visible ? nameBox.height : citeLine.visible ? citeLine.height : peekCard.visible ? peekCard.height : 0) + root.sp(12)
+            roomRow: whenBox.visible || mentionBox.visible || nameBox.visible || peekCard.visible ? root.lineIndexAt(root.newProject ? root.newProject.end : editor.cursorPosition) : -1
+            roomHeight: (whenBox.visible ? whenBox.height : mentionBox.visible ? mentionBox.height : nameBox.visible ? nameBox.height : peekCard.visible ? peekCard.height : 0) + root.sp(12)
             boxTip: Component { Item { Tip { host: root; shown: true; text: root.tip("Tick or untick it", "checkbox") } } }
             pillTip: Component { Item { Tip { host: root; shown: true; text: editor.pillDoOnly ? root.tip("Another day to do it", "") : root.tip("Its new day", "deadline") } } }
             // A link's hint: where it goes, and how to edit it instead
@@ -17253,9 +17253,14 @@ Item {
                       var ck = Cites.keyAt(l, l.col !== undefined ? l.col : -1)
                       var cp = root.citeIndex[ck.key]
                       if (root.cites !== null && !cp) return root.tips([["No paper has the key “" + ck.key + "”", ""], ["Edit it: " + (Sc.onMac ? "Opt" : "Alt") + "+click", ""]])
+                      // The way to open it, for the mouse and its keys
+                      // (2026-12-06, Pedro: "the hover also shows the
+                      // keyboard shortcuts").
+                      var mod = Sc.onMac ? "Opt" : "Alt"
                       return root.tips([[cp ? cp.label + " · " + cp.title : ck.key, ""],
-                                        [cp && cp.state === "here" ? "Open its PDF" : "Show it in Zotero", "followLink"],
-                                        ["Edit it: " + (Sc.onMac ? "Opt" : "Alt") + "+click", ""]])
+                                        [cp && cp.state === "here" ? "Open it beside (" + (Sc.onMac ? "Cmd" : "Ctrl") + "+click)" : "Show it in Zotero", cp && cp.state === "here" ? "followBeside" : "followLink"],
+                                        ["Its card (click)", "followLink"],
+                                        ["Edit it: " + mod + "+click", ""]])
                     }
                     var to = l.url !== "" ? l.url : l.target !== "" ? l.target + (l.heading ? "#" + l.heading : "") : "#" + l.heading
                     // A note the vault does not have is drawn faint; the
@@ -17616,55 +17621,11 @@ Item {
             }
           }
 
-          // The cursor in a citation: the paper it names, under its line,
-          // and the key that opens it; a key no paper has, said so.
-          Rectangle {
-            id: citeLine
-            visible: !!root.citeHere && !whenBox.visible && !nameBox.visible
-            x: root.gutter
-            y: editor.roomRow >= 0 ? editor.roomTop + root.sp(4) : editor.cursorRect.y + editor.cursorRect.height + root.sp(4)
-            width: Math.min(editor.width, citeLineText.implicitWidth + root.sp(16))
-            height: citeLineText.implicitHeight + root.sp(8)
-            radius: Style.cornerRadius
-            color: root.background
-            border.width: 1
-            border.color: root.border
-            z: 4
-            Text {
-              id: citeLineText
-              anchors.left: parent.left
-              anchors.verticalCenter: parent.verticalCenter
-              anchors.leftMargin: root.sp(8)
-              width: Math.min(implicitWidth, editor.width - root.sp(16))
-              textFormat: Text.PlainText
-              elide: Text.ElideRight
-              text: {
-                var c = root.citeHere
-                if (!c) return ""
-                if (c.loading) return "reading the library…"
-                if (!c.paper) return "no paper has the key “" + c.key + "” · fix a letter and the list offers papers"
-                // The way to open it, never cut off by a long title
-                // (2026-12-06, Pedro: "I get no guidance at all on opening
-                // the reference on the side pane"); the title is the card's.
-                var p = c.paper
-                return p.label + " · "
-                  + (p.state === "here" ? root.keyName("followBeside") + " opens it beside · " + root.keyName("followLink") + " its card"
-                     : (p.say || "a reference") + " · " + root.keyName("followLink") + " its card")
-              }
-              color: root.citeHere && !root.citeHere.loading && !root.citeHere.paper ? root.faint : root.dim
-              font.family: root.fontFamily
-              font.styleName: root.fontStyle
-              font.pixelSize: root.fs(Style.font.caption)
-            }
-            // A click opens it beside, as its key.
-            MouseArea {
-              anchors.fill: parent
-              enabled: !!root.citeHere && !!root.citeHere.paper && root.citeHere.paper.state === "here"
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.followBeside()
-            }
-          }
-
+          // The cursor in a citation said nothing under its line until
+          // 2026-12-06 (Pedro: "I don't think the keyboard navigation needs
+          // this kind of reference … the hover with the mouse needs it"):
+          // the mouse's tip (linkTip) says it, floating, the lines left as
+          // they are. citeHere is still read (the tests, the peek).
           // The peek: a citation's or a link's card, under its line (1A).
           PeekCard {
             id: peekCard
