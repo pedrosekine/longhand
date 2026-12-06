@@ -45,13 +45,14 @@ $if(region)$
 #set text(region: "$region$")
 $endif$
 #set par(justify: false, leading: 0.85em, spacing: 1.45em)
-// Headings as xelatex set them (LaTeX's article sizes at 11pt: 1.31, 1.09
-// and 1 of the text), bold, in the accent, with LaTeX's room above and
-// below, and never left alone at a page's foot.
+// Headings near xelatex's (close in size, so "References" is not the
+// loudest line), bold, in the accent, with clear room above and below
+// (Typst measures a gap from the baseline, so it needs more than LaTeX's
+// figures), and never left alone at a page's foot.
 #show heading: it => {
-  let size = if it.level == 1 { 1.31em } else if it.level == 2 { 1.09em } else { 1em }
-  let above = if it.level == 1 { 2.1em } else { 1.9em }
-  let below = if it.level == 1 { 1.1em } else { 0.8em }
+  let size = if it.level == 1 { 1.2em } else if it.level == 2 { 1.1em } else { 1em }
+  let above = if it.level == 1 { 2.3em } else { 2em }
+  let below = if it.level == 1 { 1.35em } else { 1.2em }
   block(above: above, below: below, sticky: true,
     text(size: size, weight: "bold", fill: lh-accent, hyphenate: false, it.body))
 }
@@ -85,9 +86,9 @@ $if(title)$
 // each, and room before the body.
 #v(1.2em)
 #align(center)[
-  #block(below: 1.4em)[#text(size: 1.57em, hyphenate: false)[$title$]]
+  #block(below: 1.8em)[#text(size: 1.57em, hyphenate: false)[$title$]]
 $if(author)$
-  #block(below: 0.9em)[#text(size: 1.09em)[$for(author)$$author$$sep$, $endfor$]]
+  #block(below: 1.2em)[#text(size: 1.09em)[$for(author)$$author$$sep$, $endfor$]]
 $endif$
 $if(date)$
   #block(below: 0.9em)[#text(size: 1.09em)[$date$]]
