@@ -87,6 +87,8 @@ import firstrun  # noqa: E402
 import projects as projlib  # noqa: E402
 import names as namelib  # noqa: E402
 import export as exportlib  # noqa: E402
+import cites as citelib  # noqa: E402
+import zotero as zotlib  # noqa: E402
 
 TRIGGERS = ("checkbox", "mention", "question", "tick", "open")
 LINK_LINE = re.compile(r"^\[\[[^\]\n]*\|agent\]\]$")
@@ -7394,6 +7396,30 @@ def load_exports() -> list[dict]:
         return []
 
 
+def export_cites(cfg: dict, opts: dict, body: str, project: dict | None) -> tuple[str, dict]:
+    """The body with its citations as pandoc reads them (cites.py), and
+    what the export says of them: how many, which papers, the style, the
+    keys not found, those cited from Longhand's copy (Zotero closed), and
+    for the writer, the papers and pandoc's options. No citation: the body
+    as it was (a bare @word made text), and no `@` at all: nothing asked
+    of Zotero."""
+    if "@" not in body:
+        return body, {}
+    lib, state = zotlib.library(cfg) if zotlib.enabled(cfg) else (None, "off")
+    index = zotlib.cite_index(cfg, lib)
+    body, used, unknown = citelib.cite(body, index)
+    if not used and not unknown:
+        return body, {}
+    lang = str(opts.get("lang") or "").strip()
+    csl, title = citelib.style(cfg, (project or {}).get("style") or str(opts.get("style") or ""))
+    refs, thin = citelib.papers(cfg, lib, state, used, index)
+    body, extra = citelib.place_list(body, lang)
+    return body, {"count": len(used), "papers": len({index[k]["key"] for k in used if k in index}),
+                  "style": title, "unknown": unknown, "thin": thin, "zotero": state,
+                  "refs": refs, "args": lambda path: citelib.args(path, csl, lang) + [
+                      a for k, v in extra.items() for a in ("-M", f"{k}={v}")]}
+
+
 def cmd_export(cfg: dict, args) -> int:
     """Blocks of a note as a PDF to hand in (export.py). The note is a day
     (`--date`, today when left out) or a file in the vault (`--file`). The
@@ -7501,7 +7527,12 @@ def cmd_export(cfg: dict, args) -> int:
     kept = [bl[first + n] for n, r in enumerate(rows) if r["in"]]
     # The arrows drawn only in a face that has them (not pandoc's own).
     body = exportlib.assemble(kept, shift, image, arrows=face != "")
-    course = exportlib.course_of(bl, first, end, title_at, projlib.read(paths.knowledge / "projects"))
+    projects = projlib.read(paths.knowledge / "projects")
+    course = exportlib.course_of(bl, first, end, title_at, projects)
+    fmt = args.to or "pdf"
+    if fmt not in exportlib.FORMATS:
+        raise Fail(f"--to is one of {', '.join(exportlib.FORMATS)}")
+    body, cited = export_cites(cfg, opts, body, next((p for p in projects if p["name"] == course and course), None))
     look = args.look or opts.get("look") or "minimal"
     if look not in exportlib.LOOKS:
         raise Fail(f"--look is one of {', '.join(exportlib.LOOKS)}")
@@ -7510,18 +7541,19 @@ def cmd_export(cfg: dict, args) -> int:
     when = exportlib.day_words(day) if day else ""
     meta = {"title": title, "author": author, "date": " · ".join(x for x in (course, when) if x)}
     done = load_exports()
-    out = exportlib.place(folder, title, {x["path"] for x in done})
+    out = exportlib.place(folder, title, {x["path"] for x in done}, fmt)
     # The section, by its heading's words: what an earlier export of it is
     # known by (lines move as the day is written).
     section_name = exportlib.title_of(bl[title_at]["text"]) if title_at is not None else ""
     report = {"title": title, "author": author, "course": course, "date": when, "look": look,
-              "words": exportlib.words(body), "pdf": str(out), "replaces": out.exists(), "note": str(note)}
+              "words": exportlib.words(body), "pdf": str(out), "to": fmt, "replaces": out.exists(), "note": str(note),
+              "cites": {k: v for k, v in cited.items() if k not in ("refs", "args")}}
     if args.list:
-        # The folder's PDFs, and which an export made: the sheet names the
-        # file for any title typed (export.place's rule) and says when it
-        # replaces one.
+        # The folder's PDFs and Word files, and which an export made: the
+        # sheet names the file for any title typed, either kind
+        # (export.place's rule), and says when it replaces one.
         try:
-            report["taken"] = sorted(f.name for f in folder.glob("*.pdf"))
+            report["taken"] = sorted(f.name for f in folder.iterdir() if f.suffix.lower() in (".pdf", ".docx"))
         except OSError:
             report["taken"] = []
         report["ours"] = sorted({Path(x["path"]).name for x in done if Path(x["path"]).parent == folder})
@@ -7541,7 +7573,8 @@ def cmd_export(cfg: dict, args) -> int:
         raise Fail("nothing is picked")
     guard_write(paths, out)
     try:
-        exportlib.render(body, meta, look, exportlib.theme_colors(Path(args.colors).expanduser()) if args.colors else exportlib.theme_colors(), face, out, note.parent)
+        exportlib.render(body, meta, look, exportlib.theme_colors(Path(args.colors).expanduser()) if args.colors else exportlib.theme_colors(),
+                         face, out, note.parent, refs=cited.get("refs"), cite_args=cited.get("args"), fmt=fmt)
     except (RuntimeError, subprocess.SubprocessError) as e:
         raise Fail(str(e))
     sha = doclib.content_hash(out)
@@ -7859,6 +7892,7 @@ def main(argv: list[str]) -> int:
     p.add_argument("--colors", default="", help="with --look omarchy: this colors.toml in place of Omarchy's current "
                    "one (the theme the page is drawn in, kept for Longhand alone)")
     p.add_argument("--out", default="", help="the folder (default: Settings, else ~/Downloads)")
+    p.add_argument("--to", default="", help="pdf (the default) or docx, for Word")
     p.add_argument("--list", action="store_true", help="what would go, as JSON; no PDF")
     p.add_argument("--for", dest="for_", default="", help="a deadline's name: its section is found")
     p.add_argument("--tag", default="", help="with --for: the deadline's course")

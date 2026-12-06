@@ -694,13 +694,29 @@ theme's colours). It goes to `~/Downloads`, replacing an earlier export of the
 same title but never a file it did not make, and the Downloads inbox never
 takes it for a course document. Needs `pandoc` and `xelatex` (texlive).
 
+`W` in the sheet (`--to docx`) writes a Word file instead, for whoever edits
+in Word: the same words, no look, and only `pandoc` needed.
+
+**Citations.** A section that cites papers from Zotero (`[@eckert2003can, p. 4]`,
+`[see @a; @b]`, `[-@key]`; docs/zotero.md) has them set in a citation style
+and a list of the papers it cites, in the PDF and in Word: under the
+section's own heading for it (References, Literatur…), else at the end. The
+papers' details come from Zotero itself (kept, so it works while Zotero is
+closed). The style is the project's `- Style: ieee` line, else
+`export.style`, else APA 7th; any style installed in Zotero works by its
+name (`~/Zotero/styles/<name>.csl`), or a path to a `.csl` file. A key
+Longhand doesn't know is written as "key?" and named in the sheet's foot;
+`export.lang` (`de-AT`…) sets the language the citations and the list are
+written in.
+
 ```bash
 longhand-agent export --date 2026-11-02 --line 10 --list    # what would go, block by block (JSON)
 longhand-agent export --date 2026-11-02 --line 10           # the PDF
 longhand-agent export --date 2026-11-02 --select 12:14 --look omarchy --title "Diary 1"
+longhand-agent export --date 2026-11-02 --line 10 --to docx    # a Word file
 ```
 
-In `config.json`: `"export": {"author": "Your Name", "dir": "~/Downloads", "look": "minimal", "font": ""}`
+In `config.json`: `"export": {"author": "Your Name", "dir": "~/Downloads", "look": "minimal", "font": "", "style": "apa", "lang": ""}`
 (the font defaults to the page's, iA Writer Quattro S, when installed).
 
 ## How it is used
