@@ -2060,6 +2060,8 @@ def peek_pass() -> None:
         p.call("clickLink", link_at, False)
         check(p.wait(lambda: (peeked() or {}).get("kind") == "note"), f"a click on a note's link: the note's card ({peeked()})")
         shot("2-note")
+        check(p.wait(lambda: "What the chapter must say" in (peeked() or {}).get("text", "")) and not peeked()["text"].startswith("#"),
+              f"…its lines as words, a heading a bold line, not the file as written ({(peeked() or {}).get('text', '')!r})")
         # 2A: Shift+Enter, beside.
         check(p.call("pageKey", ENTER, SHIFT) == "true", "Shift+Enter in the card")
         b = beside()
@@ -2140,6 +2142,8 @@ def peek_pass() -> None:
         p.call("clickLink", link, False)
         check(p.wait(lambda: (peeked() or {}).get("kind") == "paper" and peeked()["name"] == "Moser et al. 2023"),
               f"a link to its reading notes peeks as the paper ({peeked()})")
+        check(p.wait(lambda: (peeked() or {}).get("marks") == ["p. 5 · ten acoustic stressors"]),
+              f"…its card lists the reading notes' marks, page and words ({(peeked() or {}).get('marks')})")
         shot("8-bib-paper")
         p.call("pageKey", ESC, 0)
     finally:

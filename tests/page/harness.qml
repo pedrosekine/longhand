@@ -306,7 +306,7 @@ ShellRoot {
     function loadCites(force: string): void { page.loadCites(force === "true") }
     function citeKnown(k: string): bool { return page.citeKnown(k) }
     // Peek, beside and back (2026-12-06, 1A + 2A + 3A).
-    function peek(): string { var t = page.peek; return JSON.stringify(t ? { kind: t.kind, name: t.name, rel: t.rel || "", line: t.line } : null) }
+    function peek(): string { var t = page.peek; return JSON.stringify(t ? { kind: t.kind, name: t.name, rel: t.rel || "", line: t.line, marks: (page.peekMarks || []).map(function (m) { return m.page + " · " + m.text }), text: page.peekText } : null) }
     function clickLink(pos: int, ctrl: bool): bool {
       var e = page.editorItem
       e.setCursor(pos, true)
