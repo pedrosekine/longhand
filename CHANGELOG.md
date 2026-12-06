@@ -57,15 +57,20 @@ A clearer way to update
 - **Your Zotero library in your projects.** A project shows the papers of
   the Zotero collection named like it (or those its file names on a
   `- Zotero:` line) on its Shelf. Highlights, questions and comments on
-  them go to a reading note in your notes, with the paper's citation key;
-  Zotero itself is never changed. Settings → Notes → Zotero says what it
-  found.
+  them go to a reading note in your notes, with the paper's citation key.
+  Settings → Notes → Zotero says what it found.
 - **Every paper of the collection, by what you can do with it.** The
   project says how many papers it has, how many you can read here, how
   many have a PDF to get and how many are references, with a bar. Papers
   with no PDF here fold apart into To get and References, a paper Zotero
   has twice is shown once, and picking one shows its card: what it has,
   where it came from, and buttons for the next step.
+- **Get a missing PDF with Enter.** Longhand fetches it from where it was
+  saved, else a free copy found by its DOI (OpenAlex, Europe PMC), else the
+  publisher (on your university's VPN too), checks it is the right paper, adds it to the paper
+  in Zotero and opens it. Zotero asks you once to allow it. When the site
+  wants you to sign in, it opens in your browser and the PDF you download
+  is taken from Downloads.
 - **Cite as you write.** Type `[@` in a note and your Zotero papers are
   listed under the line, the note's project's first; type a name, a year
   or a word of the title to narrow it. `Enter` writes `[@key]`, `Tab`
@@ -78,7 +83,9 @@ A clearer way to update
 - **`Del` on a project archives it,** asking first; on an archived one it
   brings it back.
 - `Alt+O` on a Zotero paper in a project shows it in Zotero; `Alt+C`
-  copies its citation, `[@key]`.
+  copies its citation, `[@key]`; `Alt+B` opens the article's page in your
+  browser and takes the PDF from Downloads; `Alt+G` searches Google
+  Scholar for it; `Alt+T` and `Alt+D` copy its title and DOI.
 - **`Alt+Enter` on a citation** opens its PDF beside the note, at the
   page it names; a paper whose PDF is not here shows in Zotero.
 

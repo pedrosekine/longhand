@@ -9953,16 +9953,215 @@ Item {
     Qt.openUrlExternally(p.zotero.select || ("zotero://select/library/items/" + p.zotero.item))
     root.showHint("shown in Zotero")
   }
-  // Its citation, as a note cites it ([@key]; docs/zotero.md).
-  function copyCite(p) {
-    if (!p || !p.zotero || !p.zotero.citekey) return
-    var t = "[@" + p.zotero.citekey + "]"
+  function copyPlain(t, said) {
     citeClip.text = t
     citeClip.selectAll()
     citeClip.copy()
     citeClip.text = ""
+    root.showHint("copied " + said)
+  }
+  // Its citation, as a note cites it ([@key]; docs/zotero.md).
+  function copyCite(p) {
+    if (!p || !p.zotero || !p.zotero.citekey) return
     root.used("project-paper", "zotero-cite")
-    root.showHint("copied " + t)
+    root.copyPlain("[@" + p.zotero.citekey + "]", "[@" + p.zotero.citekey + "]")
+  }
+  // Finding it by hand, when Longhand could not get it (2026-12-06, Pedro:
+  // "the title of the article can be copied, the DOI as well, I can click
+  // on the DOI and go to the article"): its title, its DOI, the article's
+  // page, and a search for it, each a key.
+  function zoteroTitleOf(p) { return p ? String((p.cite && p.cite.title) || p.title || "") : "" }
+  function copyZoteroTitle(p) {
+    var t = root.zoteroTitleOf(p)
+    if (t === "") return
+    root.used("project-paper", "zotero-copy-title")
+    root.copyPlain(t, "its title")
+  }
+  function copyZoteroDoi(p) {
+    if (!p || !p.zotero || !p.zotero.doi) { root.showHint("Zotero has no DOI for it"); return }
+    root.used("project-paper", "zotero-copy-doi")
+    root.copyPlain(p.zotero.doi, "its DOI, " + p.zotero.doi)
+  }
+  function zoteroScholar(p) {
+    var t = root.zoteroTitleOf(p)
+    if (t === "") return
+    root.used("project-paper", "zotero-scholar")
+    Qt.openUrlExternally("https://scholar.google.com/scholar?q=" + encodeURIComponent("\"" + t + "\""))
+    root.zoteroWatch(p, "searched for in your browser: download it there, and Longhand takes it from Downloads")
+  }
+  function zoteroWatch(p, say) {
+    if (!p || !p.zotero || p.zotero.state === "elsewhere") return
+    root.setZoteroGet(p.zotero.item, { state: "waiting", since: Date.now() / 1000 - 5, say: say })
+    root.zoteroWaitAll()
+  }
+
+  // A paper's missing PDF, got and put into Zotero (2026-12-06, Pedro:
+  // "what happens after the person downloads it?"; agent/getpdf.py). Per
+  // paper (its Zotero key): { state, say, url, file, move, since }, the
+  // state one of "getting", "waiting" (in the person's browser, Downloads
+  // looked in every few seconds), "unsure" (a file that may be it: asked),
+  // "no" / "failed" / "refused" (said, Enter tries again). Done, the PDF
+  // opens at once (Pedro: "ok") and the paper is on the Shelf.
+  property var zoteroGets: ({})
+  property string zoteroGetting: ""
+  readonly property int zoteroWaitMinutes: 20
+  function zoteroGetOf(p) { return p && p.zotero ? (root.zoteroGets[p.zotero.item] || null) : null }
+  function setZoteroGet(item, v) {
+    var g = Object.assign({}, root.zoteroGets)
+    if (v) g[item] = v
+    else delete g[item]
+    root.zoteroGets = g
+  }
+  // Enter on a Zotero paper with no PDF here.
+  function zoteroAct(p) {
+    if (!p || !p.zotero) return
+    var z = p.zotero, g = root.zoteroGetOf(p)
+    // Zotero has it on another computer: Zotero downloads it when opened,
+    // and the project is read again while that happens.
+    if (z.state === "elsewhere") {
+      root.used("project-paper", "zotero-elsewhere")
+      Qt.openUrlExternally(z.open)
+      zoteroLook.left = 24
+      zoteroLook.restart()
+      root.showHint("opened in Zotero, which downloads its PDF: it moves to the Shelf when it is here")
+      return
+    }
+    if (g && g.state === "getting") return
+    if (g && g.state === "unsure") { root.zoteroGet(z.item, g.file, true, !!g.move); return }
+    root.zoteroGet(z.item, "", false, false)
+  }
+  function zoteroGet(item, file, sure, move) {
+    if (zoteroGetProc.running) { root.showHint("one PDF at a time: the one being got first"); return }
+    root.used("project-paper", file ? "zotero-file" : "zotero-get")
+    root.zoteroGetting = item
+    root.setZoteroGet(item, { state: "getting", file: !!file, steps: [] })
+    zoteroGetProc.command = [svc.readBin, "zotero-get", "--progress", "--item", item].concat(file ? ["--file", file] : [])
+      .concat(sure ? ["--sure"] : []).concat(move ? ["--move"] : [])
+    zoteroGetProc.running = true
+  }
+  function zoteroGot(item, r) {
+    if (!r || !r.state) r = { state: "failed", say: "Longhand could not do it" }
+    if (r.state === "here") {
+      root.setZoteroGet(item, null)
+      root.showHint("in Zotero now, and on the Shelf")
+      if (r.pdf) {
+        root.projectRowKey = "p:" + r.pdf
+        root.remember()
+        root.openPdf(r.pdf)
+      }
+      root.refreshProjectPapers()
+      return
+    }
+    if (r.state === "browser" || r.state === "no") {
+      // Only the person can get it: their browser at its address, and
+      // Downloads looked in until it comes.
+      // The article's own page (its DOI) before an address that failed: a
+      // person finds the PDF from there (2026-12-06: a saved Europe PMC
+      // address opened as an error in the browser).
+      var p = root.zoteroPaperOf(item)
+      var url = r.page || (p && p.zotero.doi ? "https://doi.org/" + p.zotero.doi : r.url || (p ? p.zotero.open : ""))
+      if (url !== "" && url.indexOf("zotero:") !== 0) Qt.openUrlExternally(url)
+      root.setZoteroGet(item, { state: "waiting", url: url, since: Date.now() / 1000 - 5,
+                                say: (r.state === "no" ? "the PDF there is another paper's" : r.say) + ". "
+                                     + ({ pmc: "Its free copy's page in PubMed Central", free: "Its free copy's page", doi: "The article's page" }[r.pageKind]
+                                        || (url.indexOf("https://doi.org/") === 0 ? "The article's page" : "Its address")) + " opened in your browser: download it there, and Longhand takes it from Downloads" })
+      root.zoteroWaitAll()
+      return
+    }
+    root.setZoteroGet(item, r)
+  }
+  function openOutside(path) { Qt.openUrlExternally(Links.fileUrl(path)) }
+  function zoteroPaperOf(item) {
+    for (var i = 0; i < root.projectPapers.length; i++)
+      if (root.projectPapers[i].zotero && root.projectPapers[i].zotero.item === item) return root.projectPapers[i]
+    return null
+  }
+  // Downloads, for the papers waiting: one at a time, every few seconds,
+  // for zoteroWaitMinutes.
+  function zoteroWaitAll() {
+    if (zoteroWaitProc.running || zoteroGetProc.running) return
+    var now = Date.now() / 1000
+    for (var k in root.zoteroGets) {
+      var g = root.zoteroGets[k]
+      if (g.state !== "waiting") continue
+      if (now - g.since > root.zoteroWaitMinutes * 60) {
+        root.setZoteroGet(k, { state: "failed", say: "no PDF of it came to Downloads; Enter tries again" })
+        continue
+      }
+      zoteroWaitProc.item = k
+      zoteroWaitProc.command = [svc.readBin, "zotero-wait", "--item", k, "--since", String(g.since)]
+      zoteroWaitProc.running = true
+      return
+    }
+  }
+  function stopZoteroWait(p) {
+    var g = root.zoteroGetOf(p)
+    if (g && g.state === "waiting") { root.setZoteroGet(p.zotero.item, null); root.showHint("stopped waiting for it") }
+  }
+  function zoteroBrowser(p) {
+    if (!p || !p.zotero) return
+    var z = p.zotero, url = z.doi ? "https://doi.org/" + z.doi : z.state === "elsewhere" || z.state === "none" ? "" : z.open
+    if (url === "") { root.showInZotero(p); return }
+    Qt.openUrlExternally(url)
+    root.zoteroWatch(p, "opened in your browser: download it there, and Longhand takes it from Downloads")
+  }
+  Timer {
+    interval: 3000
+    repeat: true
+    running: Object.keys(root.zoteroGets).some(function (k) { return root.zoteroGets[k].state === "waiting" })
+    onTriggered: root.zoteroWaitAll()
+  }
+  Timer {
+    id: zoteroLook
+    property int left: 0
+    interval: 5000
+    onTriggered: { root.refreshProjectPapers(); zoteroLook.left -= 1; if (zoteroLook.left > 0) zoteroLook.restart() }
+  }
+  // Each step as it starts, a line each (`--progress`), then the result.
+  // Zotero's own dialog (the first time: may Longhand add files?) opens in
+  // Zotero, behind the page: Zotero is brought forward to answer it
+  // (2026-12-06, Pedro stared at "Getting…" not knowing it was there).
+  function zoteroStep(item, st) {
+    var g = root.zoteroGets[item]
+    if (!g || g.state !== "getting") return
+    root.setZoteroGet(item, Object.assign({}, g, { steps: (g.steps || []).concat([st]) }))
+    if (st.step === "ask") {
+      Qt.openUrlExternally("zotero://select/library/items/" + item)
+      root.showHint("Zotero is asking whether Longhand may add files: answer it in Zotero (Always Allow)")
+    }
+  }
+  Process {
+    id: zoteroGetProc
+    property bool ended: false
+    onStarted: ended = false
+    stdout: SplitParser {
+      onRead: function (line) {
+        var r = null
+        try { r = JSON.parse(line) } catch (e) { return }
+        if (r && r.step) { root.zoteroStep(root.zoteroGetting, r); return }
+        zoteroGetProc.ended = true
+        root.zoteroGot(root.zoteroGetting, r)
+      }
+    }
+    // Its last line may come after it ends: a moment's grace.
+    onExited: zoteroGetEnd.restart()
+  }
+  Timer { id: zoteroGetEnd; interval: 500; onTriggered: if (!zoteroGetProc.ended && !zoteroGetProc.running) root.zoteroGot(root.zoteroGetting, null) }
+  Process {
+    id: zoteroWaitProc
+    property string item: ""
+    stdout: StdioCollector {
+      id: zoteroWaitOut
+      onStreamFinished: {
+        var r = null
+        try { r = JSON.parse(zoteroWaitOut.text) } catch (e) { r = null }
+        var item = zoteroWaitProc.item, g = root.zoteroGets[item]
+        if (!r || !r.file || !g || g.state !== "waiting") return
+        if (r.match === "yes") root.zoteroGet(item, r.file, false, true)
+        else root.setZoteroGet(item, { state: "unsure", file: r.file, move: true,
+                                       say: "a PDF came to Downloads (" + r.file.replace(/^.*[\\/]/, "") + "), and Longhand cannot tell from its words whether it is this paper" })
+      }
+    }
   }
 
   // Enter in a project, by what the row is: the project's or the week's
@@ -9989,15 +10188,9 @@ Item {
       else { root.remember(); root.openPdf(r.pdf) }
       return
     }
-    // A Zotero paper with no PDF here: where it can be read, outside the
-    // page (Zotero fetches a PDF it has not downloaded; a DOI, doi.org).
-    if (r.paper && r.away) {
-      root.used("project-paper", "zotero-" + r.paper.zotero.state)
-      Qt.openUrlExternally(r.paper.zotero.open)
-      root.showHint(r.paper.zotero.state === "elsewhere" ? "opened in Zotero, which downloads its PDF: it is on the shelf the next time the project opens"
-        : "opened outside Longhand")
-      return
-    }
+    // A Zotero paper with no PDF here: its PDF got and put into Zotero
+    // (Zotero downloads one it has on another computer).
+    if (r.paper && r.away) { root.zoteroAct(r.paper); return }
     if (r.paper) {
       root.used("project-paper")
       root.remember()
