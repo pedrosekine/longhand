@@ -539,6 +539,22 @@ BorderSurface {
               }
             }
 
+            // Zotero, read where it is (2026-12-06): its state, and which
+            // collection feeds which project's Shelf.
+            SettingRow {
+              page: settingsSheet.page
+              kind: "zotero"
+              hint: page.sayZotero()
+              onChosen: settingsSheet.focusActive()
+              onFocused: function (it) { settingsSheet.rowFocused(it) }
+              SettingLink {
+                page: settingsSheet.page
+                text: "look again"
+                tip: page.tip("Ask Zotero again", "settingsChange")
+                onClicked: { page.settingsFocus = page.settingsAt("zotero"); page.readZotero() }
+              }
+            }
+
             SettingRow {
               id: authorRow
               page: settingsSheet.page

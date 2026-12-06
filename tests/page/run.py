@@ -3971,6 +3971,11 @@ def checks() -> int:
         check(p.wait(lambda: json.loads(settings_json.read_text()).get("shareProposals") is False), "Space turns proposals on every machine off")
         p.call("settingsKey", KEY_SPACE, 0)
         check(p.wait(lambda: json.loads(settings_json.read_text()).get("shareProposals") is True), "…and on")
+        # Zotero (2026-12-06): looked for as Settings opens; on a machine
+        # with none, its row says so rather than staying blank.
+        said = lambda: p.call("zoteroSaid") or ""
+        check(p.wait(lambda: said() not in ("", "Not looked for yet.", "Looking for Zotero…")),
+              f"Settings looks for Zotero and its row says what it found ({said()!r})")
         p.call("settingsPick", "inbox")
         was_on = p.call("settingsShown", "inboxDir") == "true"
         p.call("settingsKey", KEY_SPACE, 0)

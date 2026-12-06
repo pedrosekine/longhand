@@ -926,6 +926,9 @@ Item {
   function paperProject(rel) {
     var known = function (t) { return root.projects.some(function (p) { return p.tag === t }) }
     if (root.pdfFromTag !== "" && known(root.pdfFromTag)) return root.pdfFromTag
+    // A paper Zotero keeps: the one project its collections feed.
+    var z = pdfPane && pdfPane.rel === rel && pdfPane.read.zotero ? pdfPane.read.zotero.projects || [] : []
+    if (z.length === 1 && known(z[0])) return z[0]
     var abs = svc.configured ? svc.config.vault + "/" + rel : ""
     for (var i = 0; i < root.projects.length; i++)
       if ((root.projects[i].docs || []).some(function (d) { return d.path === abs })) return root.projects[i].tag
@@ -5059,7 +5062,7 @@ Item {
       if (row && ["task", "deadline", "proposal", "question", "told"].indexOf(row.kind) >= 0) root.talkFocused()
       else root.showHint("this row has no chat")
     } else if (root.paper.shown) {
-      if (!root.paper.askable) root.showHint(pdfPane.read.private ? "private: this PDF is never given to the agent" : "this PDF has no words for the agent to read")
+      if (!root.paper.askable) root.showHint(root.paper.unaskable)
       else root.openRoom("", true)
     } else if (root.centerView === "note" && !root.pdfShown) root.chatAboutBlock()
     else root.showHint("nothing here has a chat of its own")
@@ -6498,6 +6501,39 @@ Item {
   // Settings: one sheet, one section so far. Opening it reads the
   // timetable's state (no fetch); Enter in the field saves an address and
   // fetches at once, so whether it worked is seen, not hoped for.
+  // Zotero, as `longhand-read zotero` finds it (agent/zotero.py,
+  // 2026-12-06): read each time Settings opens, and again by Enter on its
+  // row. Nothing in Zotero is changed from here.
+  property var zoteroState: null
+  function readZotero() {
+    if (zoteroProc.running || !svc.configured) return
+    zoteroProc.command = [svc.readBin, "zotero"]
+    zoteroProc.running = true
+  }
+  // What its row says: whether Zotero answers, what it holds, which
+  // collection feeds which project.
+  function sayZotero() {
+    var z = root.zoteroState
+    if (zoteroProc.running && !z) return "Looking for Zotero…"
+    if (!z) return "Not looked for yet."
+    if (z.state === "off") return "Turned off (\"zotero\": {\"enabled\": false} in config.json)."
+    var linked = (z.collections || []).filter(function (c) { return c.projects.length > 0 })
+    var held = z.items + (z.items === 1 ? " item, " : " items, ") + z.pdfs + (z.pdfs === 1 ? " PDF" : " PDFs")
+    var feeds = linked.length === 0 ? " No collection feeds a project yet: add a line “- Zotero: <collection>” to a project's file, or name a collection as the project."
+      : " " + linked.map(function (c) { return c.name + " → " + c.projects.map(function (t) { return "#" + t }).join(", ") }).join(" · ") + "."
+    if (z.state === "on") return "Read from Zotero: " + held + "." + feeds
+    var kept = z.items > 0 ? " Its papers as last read: " + held + "." + feeds : ""
+    if (z.state === "closed") return "Zotero is not running." + kept
+    if (z.state === "api-off") return "Zotero runs, but lets no app read it: in Zotero, Settings → Advanced, allow other applications on this computer to communicate with Zotero." + kept
+    return "Zotero could not be read (" + z.state + ")." + kept
+  }
+  Process {
+    id: zoteroProc
+    stdout: StdioCollector {
+      id: zoteroOut
+      onStreamFinished: { try { root.zoteroState = JSON.parse(zoteroOut.text) } catch (e) { /* kept as it was */ } }
+    }
+  }
   function toggleSettings(quiet) {
     // Under the keys sheet: shown again, not closed unseen.
     if (root.settingsOpen && root.keysOpen) { root.toggleKeys(); return }
@@ -6535,6 +6571,7 @@ Item {
       // is looked at (settingsReadAgent).
       root.runTimetable([])
       root.settingsReadAgent()
+      root.readZotero()
       Qt.callLater(settingsSheet.focusActive)
     } else {
       root.giveBack("settings", was, "center")
@@ -6570,7 +6607,7 @@ Item {
     { id: "general", title: "General", about: "How the page sounds and moves." },
     // How it looks (2026-12-05): the theme, and the text's size and faces.
     { id: "appearance", title: "Appearance", about: "How the page looks: its theme, the text's size and its faces." },
-    { id: "notes", title: "Notes", about: "Where your notes live, and what goes in and out of them: papers filed from a folder, PDFs exported." },
+    { id: "notes", title: "Notes", about: "Where your notes live, and what goes in and out of them: papers filed from a folder, your Zotero library, PDFs exported." },
     { id: "calendars", title: "Calendars", about: "Classes are matched to your projects by their course code, for the sidebar's next session. Each calendar is fetched when the page or the sidebar opens, at most once an hour; the addresses stay on this machine." },
     { id: "agent", title: "The agent", about: "Who answers when you ask, and what it knows, may do and may search. Nothing here is done for you unasked." },
     { id: "keys", title: "Keys", about: "Every key the page answers to, each one yours to move." },
@@ -6589,6 +6626,7 @@ Item {
     notes: { sec: "notes", label: "Notes folder", words: "vault folder obsidian daily notes path where" },
     inbox: { sec: "notes", label: "File papers from a folder", words: "inbox downloads papers pdf file filing documents" },
     inboxDir: { sec: "notes", label: "Papers' folder", words: "inbox downloads papers pdf folder filing" },
+    zotero: { sec: "notes", label: "Zotero", words: "zotero library references papers citations collections bibliography" },
     exportAuthor: { sec: "notes", label: "Your name on exports", words: "export pdf author name byline" },
     exportLook: { sec: "notes", label: "Exports look", words: "export pdf look theme style minimal colours colors" },
     exportDir: { sec: "notes", label: "Exports go to", words: "export pdf folder downloads save" },
@@ -6610,7 +6648,7 @@ Item {
     files: { sec: "advanced", label: "The files behind these", words: "config json settings file edit advanced folder" }
   })
   readonly property var settingsKinds: ["sound", "pointer", "weekStart", "theme", "zoom", "font", "codeFont",
-    "notes", "inbox", "inboxDir", "exportAuthor", "exportLook", "exportDir", "field",
+    "notes", "inbox", "inboxDir", "zotero", "exportAuthor", "exportLook", "exportDir", "field",
     "model", "effort", "fallback", "notebook", "autonomy", "search", "checkin", "review", "keys",
     "version", "updateCheck", "history", "languages", "shareProposals", "files"]
   // The rows that type: the keys go to their field while one is picked.
@@ -6810,6 +6848,7 @@ Item {
     else if (kind === "zoom") root.setZoom(1)
     else if (kind === "font" || kind === "codeFont") root.openFontPick(kind)
     else if (kind === "inbox") root.toggleInbox()
+    else if (kind === "zotero") root.readZotero()
     else if (kind === "inboxDir" || kind === "exportDir") root.pickFolder(kind)
     else if (kind === "exportLook") root.stepExportLook(1, true)
     else if (kind === "effort") root.stepEffort(1, true)

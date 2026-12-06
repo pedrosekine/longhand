@@ -1,0 +1,433 @@
+"""Zotero, read where it is (2026-12-06, the first slice of working with
+Zotero: docs/zotero.md).
+
+Zotero keeps a person's library: the papers, who wrote them and when, the
+collections they are filed in, the PDFs. Longhand reads it, and writes
+nothing to it: the papers of a project's collections are on the project's
+Shelf, a PDF in Zotero's storage takes marks as one in the vault does (the
+marks go to a reading note in the vault, never into Zotero or the PDF), and
+each paper has a citation key.
+
+Read from Zotero's local API (Zotero 7 and later, on this computer only:
+http://localhost:23119/api/, Settings → Advanced → "Allow other
+applications on this computer to communicate with Zotero"). Nothing leaves
+the computer; no account, no key. The library is kept in the state folder
+by its version, so it is read again only when Zotero has changed it, and
+the Shelf still has its papers while Zotero is closed.
+
+A PDF in Zotero's own storage is `<data dir>/storage/<KEY>/<file>.pdf`,
+the folder named by the attachment's key. Zotero renames the file when the
+paper's details change, never the folder, so a paper is known by that key.
+
+    cfg["zotero"] = {"enabled": false}     never asked
+                    {"dir": "~/Zotero"}    the data folder, when not the usual
+                    {"url": "http://…"}    the API, when not the usual (tests)
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import tempfile
+import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+API = "http://localhost:23119/api"
+KEY = re.compile(r"^[A-Z0-9]{8}$")
+LIMIT = 100
+TIMEOUT = 4
+# Words a citation key's title part skips (as Google Scholar's do).
+STOP = {"a", "an", "the", "on", "of", "in", "for", "to", "and", "or", "with", "at", "by", "from", "as",
+        "towards", "toward", "about", "into", "via",
+        "der", "die", "das", "ein", "eine", "le", "la", "les", "un", "une", "el", "los", "las", "o", "os", "um", "uma"}
+
+
+class Closed(Exception):
+    """Zotero is not running (nothing answers on its port)."""
+
+
+class ApiOff(Exception):
+    """Zotero runs, but its local API is not allowed."""
+
+
+def settings(cfg: dict) -> dict:
+    z = cfg.get("zotero")
+    return z if isinstance(z, dict) else {}
+
+
+def enabled(cfg: dict) -> bool:
+    return settings(cfg).get("enabled") is not False
+
+
+def base(cfg: dict) -> str:
+    return str(os.environ.get("LONGHAND_ZOTERO_URL") or settings(cfg).get("url") or API).rstrip("/")
+
+
+def data_dir(cfg: dict) -> Path:
+    return Path(str(os.environ.get("LONGHAND_ZOTERO_DIR") or settings(cfg).get("dir") or Path.home() / "Zotero")).expanduser()
+
+
+def cache_file() -> Path:
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
+    return state / "longhand" / "zotero.json"
+
+
+# Straight to the computer itself: a proxy set for the web is never asked
+# for localhost.
+_OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def get(cfg: dict, path: str, params: dict | None = None) -> tuple[object, dict]:
+    """(the JSON, the headers) of one request to the local API."""
+    url = f"{base(cfg)}/users/0/{path.lstrip('/')}"
+    if params:
+        url += "?" + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers={"Zotero-API-Version": "3", "Accept": "application/json"})
+    try:
+        with _OPEN.open(req, timeout=TIMEOUT) as r:
+            body = r.read()
+            heads = {k.lower(): v for k, v in r.headers.items()}
+    except urllib.error.HTTPError as e:
+        if e.code in (403, 404) and path.startswith(("items", "collections")):
+            raise ApiOff(f"Zotero's local API answered {e.code}") from None
+        raise
+    except (urllib.error.URLError, OSError) as e:
+        raise Closed(str(e)) from None
+    return (json.loads(body.decode("utf-8")) if body.strip() else None), heads
+
+
+def get_all(cfg: dict, path: str, params: dict | None = None) -> tuple[list, dict]:
+    """Every page of a listing, `LIMIT` at a time."""
+    out, start, heads = [], 0, {}
+    while True:
+        got, heads = get(cfg, path, {**(params or {}), "format": "json", "limit": LIMIT, "start": start})
+        got = got if isinstance(got, list) else []
+        out += got
+        total = int(heads.get("total-results") or 0)
+        start += len(got)
+        if len(got) < LIMIT or (total and start >= total):
+            return out, heads
+
+
+# ----------------------------------------------------------- the library
+
+def creators_label(creators: list[dict]) -> str:
+    """ "Moser", "Moser and Resch", "Moser et al." (agent/names.py's
+    shape): the authors, else whoever comes first (the editors)."""
+    kinds = [c.get("creatorType", "") for c in creators]
+    kind = "author" if "author" in kinds else (kinds[0] if kinds else "")
+    names = [str(c.get("lastName") or c.get("name") or "").strip() for c in creators if c.get("creatorType", "") == kind]
+    names = [n for n in names if n]
+    if not names:
+        return ""
+    return names[0] + (" et al." if len(names) > 2 else f" and {names[1]}" if len(names) == 2 else "")
+
+
+def year_of(data: dict, meta: dict) -> str:
+    m = re.search(r"\d{4}", str(meta.get("parsedDate") or "")) or re.search(r"\d{4}", str(data.get("date") or ""))
+    return m.group(0) if m else ""
+
+
+def ascii_word(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s)
+    return "".join(c for c in s if c.isascii() and c.isalnum()).lower()
+
+
+def given_key(data: dict) -> str:
+    """The citation key Zotero holds (its own field, else a `Citation Key:`
+    line in Extra, as Better BibTeX writes); "" when none."""
+    k = str(data.get("citationKey") or "").strip()
+    if k:
+        return k
+    m = re.search(r"^\s*Citation Key:\s*(\S+)\s*$", str(data.get("extra") or ""), re.M | re.I)
+    return m.group(1) if m else ""
+
+
+def made_key(item: dict) -> str:
+    """surname + year + the title's first word that says something:
+    `pahl2001can`… as Google Scholar and the thesis's .bib name them."""
+    first = ascii_word(re.split(r"\s+(?:and|et al\.)", item.get("authors") or "")[0]) or "anon"
+    words = [ascii_word(w) for w in re.split(r"[\s\-–—:/]+", item.get("title") or "")]
+    word = next((w for w in words if w and w not in STOP), "")
+    return f"{first}{item.get('year', '')}{word}"
+
+
+def keys_given(items: dict) -> None:
+    """Each item's `citekey`: Zotero's own, else made, the same made twice
+    told apart by a letter (in the order of the items' keys, so it holds
+    from one reading to the next)."""
+    taken = {it["citekey"].lower() for it in items.values() if it["citekey"]}
+    by: dict[str, list[str]] = {}
+    for k in sorted(items):
+        if not items[k]["citekey"]:
+            by.setdefault(made_key(items[k]), []).append(k)
+    for made, ks in by.items():
+        n = 0
+        for k in ks:
+            while True:
+                cand = made + ("" if n == 0 else chr(ord("a") + n - 1) if n <= 26 else str(n))
+                n += 1
+                if cand.lower() not in taken:
+                    break
+            taken.add(cand.lower())
+            items[k]["citekey"] = cand
+            items[k]["made"] = True
+
+
+def file_of(cfg: dict, att: dict, folder: Path) -> str:
+    """Where an attachment's file is on this computer, "" when it has none."""
+    d = att.get("data") or {}
+    href = str(((att.get("links") or {}).get("enclosure") or {}).get("href") or "")
+    if href.startswith("file://"):
+        return urllib.request.url2pathname(urllib.parse.urlparse(href).path)
+    mode = d.get("linkMode", "")
+    if mode in ("imported_file", "imported_url") and d.get("filename"):
+        return str(folder / "storage" / str(att.get("key") or d.get("key")) / d["filename"])
+    if mode == "linked_file" and d.get("path") and not str(d["path"]).startswith("attachments:"):
+        return str(d["path"])
+    return ""
+
+
+def is_pdf(att: dict) -> bool:
+    d = att.get("data") or {}
+    return d.get("contentType") == "application/pdf" or str(d.get("filename") or d.get("path") or "").lower().endswith(".pdf")
+
+
+def read_library(cfg: dict, version: str = "") -> dict:
+    """The library, whole, from the local API: its collections, its items
+    (papers, books…) with their PDFs, and where each PDF is."""
+    folder = data_dir(cfg)
+    colls, _ = get_all(cfg, "collections")
+    tops, heads = get_all(cfg, "items/top")
+    atts, _ = get_all(cfg, "items", {"itemType": "attachment"})
+    items: dict[str, dict] = {}
+    for it in tops:
+        d, meta = it.get("data") or {}, it.get("meta") or {}
+        if d.get("deleted") or d.get("itemType") in ("note", "annotation"):
+            continue
+        k = str(it.get("key") or d.get("key"))
+        standalone = d.get("itemType") == "attachment"
+        if standalone and not is_pdf(it):
+            continue
+        items[k] = {"key": k, "type": d.get("itemType", ""), "title": str(d.get("title") or "").strip(),
+                    "authors": creators_label(d.get("creators") or []), "year": year_of(d, meta),
+                    "doi": str(d.get("DOI") or ""), "collections": list(d.get("collections") or []),
+                    "citekey": given_key(d), "pdfs": []}
+    pdfs: dict[str, dict] = {}
+    for att in atts:
+        d = att.get("data") or {}
+        k = str(att.get("key") or d.get("key"))
+        parent = str(d.get("parentItem") or k)
+        if d.get("deleted") or parent not in items or not is_pdf(att):
+            continue
+        path = file_of(cfg, att, folder)
+        if not path:
+            continue
+        # With `/` on every system, as the page names files (C:/Users/…).
+        path = Path(path).as_posix()
+        pdfs[k] = {"key": k, "item": parent, "path": path}
+        items[parent]["pdfs"].append(k)
+    keys_given(items)
+    for it in items.values():
+        it["label"] = f"{it['authors']} {it['year']}".strip() if it["authors"] else ""
+    return {"version": version or str(heads.get("last-modified-version") or ""), "dir": str(folder),
+            "collections": {str(c.get("key")): {"key": str(c.get("key")), "name": str((c.get("data") or {}).get("name") or ""),
+                                                "parent": str((c.get("data") or {}).get("parentCollection") or "")}
+                            for c in colls if c.get("key")},
+            "items": items, "pdfs": pdfs}
+
+
+def load_cache() -> dict | None:
+    try:
+        got = json.loads(cache_file().read_text())
+        return got if isinstance(got, dict) and "items" in got else None
+    except (OSError, ValueError):
+        return None
+
+
+def save_cache(lib: dict) -> None:
+    f = cache_file()
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=f.parent, prefix=".zotero-")
+        with os.fdopen(fd, "w") as out:
+            json.dump(lib, out, ensure_ascii=False)
+        os.replace(tmp, f)
+    except OSError:
+        pass
+
+
+_LIB: dict = {}
+
+
+def library(cfg: dict) -> tuple[dict | None, str]:
+    """(the library, Zotero's state): "on" read from Zotero (again only
+    when its version moved), "closed" or "api-off" from what was kept last,
+    "off" when the person turned it off. Once a run."""
+    k = (base(cfg), str(data_dir(cfg)))
+    if k in _LIB:
+        return _LIB[k]
+    if not enabled(cfg):
+        _LIB[k] = (None, "off")
+        return _LIB[k]
+    kept = load_cache()
+    if kept and kept.get("dir") != str(data_dir(cfg)):
+        kept = None
+    try:
+        _, heads = get(cfg, "items/top", {"limit": 1, "format": "json"})
+        version = str(heads.get("last-modified-version") or "")
+        if kept and version and kept.get("version") == version:
+            lib = kept
+        else:
+            lib = read_library(cfg, version)
+            save_cache(lib)
+        _LIB[k] = (lib, "on")
+    except Closed:
+        _LIB[k] = (kept, "closed")
+    except ApiOff:
+        _LIB[k] = (kept, "api-off")
+    except (urllib.error.HTTPError, ValueError) as e:
+        _LIB[k] = (kept, f"error: {e}")
+    return _LIB[k]
+
+
+def forget() -> None:
+    """The library read again on its next use (tests)."""
+    _LIB.clear()
+
+
+# ------------------------------------------------------------- the PDFs
+
+def storage_key(cfg: dict, path: Path | str) -> str:
+    """The attachment's key when the file is in Zotero's own storage
+    (`storage/<KEY>/…`); "" otherwise. Asks Zotero nothing."""
+    p = Path(path)
+    try:
+        store = (data_dir(cfg) / "storage").resolve()
+        rel = p.resolve().relative_to(store)
+    except (ValueError, OSError):
+        return ""
+    return rel.parts[0] if len(rel.parts) == 2 and KEY.match(rel.parts[0]) else ""
+
+
+def pdf_key(cfg: dict, path: Path | str) -> str:
+    """The attachment's key of a PDF Zotero keeps: in its storage, or a
+    file it links to where it is."""
+    k = storage_key(cfg, path)
+    if k:
+        return k
+    lib, _ = library(cfg)
+    if not lib:
+        return ""
+    want = os.path.normcase(os.path.abspath(str(path)))
+    return next((pk for pk, p in lib["pdfs"].items() if os.path.normcase(os.path.abspath(p["path"])) == want), "")
+
+
+def pdf_path(cfg: dict, key: str) -> str:
+    """Where the PDF with this attachment key is on this computer, "" when
+    it is not: its storage folder's one PDF (whatever Zotero has renamed it
+    to), else where the library says."""
+    if not KEY.match(key or ""):
+        return ""
+    folder = data_dir(cfg) / "storage" / key
+    found = sorted(folder.glob("*.pdf")) if folder.is_dir() else []
+    if len(found) == 1:
+        return found[0].as_posix()
+    lib, _ = library(cfg)
+    p = (lib or {}).get("pdfs", {}).get(key, {}).get("path", "")
+    if p and Path(p).is_file():
+        return p
+    return found[0].as_posix() if found else ""
+
+
+def about(cfg: dict, key: str) -> dict:
+    """What Zotero says of the paper a PDF (by its attachment key) belongs
+    to: {key, item, citekey, label, authors, year, title, collections}, {}
+    when the library does not have it."""
+    lib, _ = library(cfg)
+    if not lib or key not in lib["pdfs"]:
+        return {}
+    it = lib["items"].get(lib["pdfs"][key]["item"]) or {}
+    return {"key": key, "item": it.get("key", ""), "citekey": it.get("citekey", ""), "label": it.get("label", ""),
+            "authors": it.get("authors", ""), "year": it.get("year", ""), "title": it.get("title", ""),
+            "collections": it.get("collections", [])}
+
+
+# ------------------------------------------------------- the collections
+
+def norm(s: str) -> str:
+    return ascii_word(s)
+
+
+def coll_path(lib: dict, key: str) -> str:
+    """ "Thesis / Methods": a collection named with those it is in."""
+    out, seen = [], set()
+    while key and key in lib["collections"] and key not in seen:
+        seen.add(key)
+        out.insert(0, lib["collections"][key]["name"])
+        key = lib["collections"][key]["parent"]
+    return " / ".join(out)
+
+
+def linked(lib: dict, names: list[str], name: str, tag: str) -> list[str]:
+    """The collections a project takes its papers from: those named on its
+    `Zotero:` line (by name, path or key), else one named as the project
+    or its tag is (letters and digits compared, nothing else)."""
+    colls = lib["collections"]
+    if names:
+        out = []
+        for want in names:
+            w = want.strip().strip("`").strip()
+            hit = [k for k, c in colls.items() if k == w or c["name"].casefold() == w.casefold()
+                   or coll_path(lib, k).replace(" ", "").casefold() == w.replace(" ", "").casefold()]
+            out += [k for k in hit if k not in out]
+        return out
+    want = {norm(name), norm(tag)} - {""}
+    return [k for k, c in colls.items() if norm(c["name"]) in want]
+
+
+def under(lib: dict, keys: list[str]) -> set[str]:
+    """The collections and every collection inside them."""
+    out, todo = set(), list(keys)
+    while todo:
+        k = todo.pop()
+        if k in out:
+            continue
+        out.add(k)
+        todo += [c for c, v in lib["collections"].items() if v["parent"] == k]
+    return out
+
+
+def papers_in(lib: dict, keys: list[str]) -> list[dict]:
+    """The items filed in these collections (or inside them) that have a
+    PDF: each once, with its first PDF's key and path."""
+    want = under(lib, keys)
+    out = []
+    for it in lib["items"].values():
+        if not want.intersection(it["collections"]) or not it["pdfs"]:
+            continue
+        att = lib["pdfs"][it["pdfs"][0]]
+        out.append({**it, "pdf": att["key"], "path": att["path"]})
+    return out
+
+
+def status(cfg: dict, projects: list[dict] | None = None) -> dict:
+    """Zotero's state for Settings and `longhand-read zotero`: whether it
+    answers, how much it holds, each collection with the projects it is
+    linked to."""
+    lib, state = library(cfg)
+    out = {"state": state, "dir": str(data_dir(cfg)), "url": base(cfg), "version": (lib or {}).get("version", ""),
+           "items": len((lib or {}).get("items", {})), "pdfs": len((lib or {}).get("pdfs", {})), "collections": []}
+    if not lib:
+        return out
+    links: dict[str, list[str]] = {}
+    for p in projects or []:
+        for k in linked(lib, p.get("zotero") or [], p.get("name", ""), p.get("tag", "")):
+            links.setdefault(k, []).append(p["tag"])
+    for k in sorted(lib["collections"], key=lambda k: coll_path(lib, k).casefold()):
+        out["collections"].append({"key": k, "name": coll_path(lib, k), "papers": len(papers_in(lib, [k])),
+                                   "projects": links.get(k, [])})
+    return out

@@ -283,7 +283,7 @@ Item {
         + (a.more > 0 ? " · " + a.more + (a.more === 1 ? " more answer" : " more answers") + " after it" : "") }
     }
     if (page.dayPending && (page.dayPending.marks || []).indexOf(id) >= 0) return { line: "<i>being answered…</i>", more: "" }
-    if (!page.paper.askable) return { line: "<i>your question</i>", more: pane.read.private ? "a private PDF is never sent to the agent" : "" }
+    if (!page.paper.askable) return { line: "<i>your question</i>", more: pane.read.private || Links.isAbs(pane.rel) ? page.paper.unaskable : "" }
     return { line: "<i>your question, not asked yet</i>", more: page.keyName("pdfGo") + " asks it" }
   }
   // Enter on a mark: an answered question's exchange in the chat; else the
@@ -299,7 +299,7 @@ Item {
     pane.markHovers = []
     if (m.kind === "q" && page.paper.showAnswer(id)) return true
     if (!page.paper.askable) {
-      pane.readError = pane.read.private ? "a private PDF is never sent to the agent" : "this PDF has no words to ask about"
+      pane.readError = page.paper.unaskable
       return true
     }
     page.paper.askAbout(id)
@@ -422,8 +422,9 @@ Item {
   // Words the agent quoted, shown where they are for a moment (never kept).
   property var flashBoxes: []
   property string flashMissed: ""
-  // Marks are kept only for a PDF in the vault, with words in it.
-  readonly property bool markable: rel !== "" && !Links.isAbs(rel) && read.text !== false
+  // Marks are kept only for a PDF in the vault, or one Zotero keeps
+  // (longhand-read says which, 2026-12-06), with words in it.
+  readonly property bool markable: rel !== "" && (!Links.isAbs(rel) || !!read.zotero) && read.text !== false
   readonly property string readPath: (page.noteService.config && page.noteService.config.read)
     || (Quickshell.env("HOME") + "/.local/bin/longhand-read")
   property var readQueue: []
@@ -455,7 +456,8 @@ Item {
     // A scan being read is this paper's only: another's says nothing of it
     // (2026-11-27: its "reading the scan…" stayed on every PDF opened after).
     pane.ocrProgress = ocrProc.running && ocrProc.forRel === pane.rel ? ocrProc.last : null
-    if (pane.rel !== "" && !Links.isAbs(pane.rel)) pane.readRun(["state"])
+    // Outside the vault too: whether Zotero keeps it, and its marks if so.
+    if (pane.rel !== "") pane.readRun(["state"])
     if (pane.rel !== "") pane.readRun(["acronyms"], { acro: true })
     Qt.callLater(pane.arrive)
   }
@@ -1138,7 +1140,7 @@ Item {
   // `x`, with `y`: where it begins, so the same words in the other column
   // are not taken for it (2026-11-27).
   function markText(pageIndex, text, y, kind, x) {
-    if (!pane.markable) { pane.readError = Links.isAbs(pane.rel) ? "only a PDF in the vault keeps marks" : "a scan, no words to mark: " + page.keyName("pdfOcr") + " reads it"; return false }
+    if (!pane.markable) { pane.readError = Links.isAbs(pane.rel) ? "only a PDF in the vault, or one Zotero keeps, takes marks" : "a scan, no words to mark: " + page.keyName("pdfOcr") + " reads it"; return false }
     var args = ["mark", "--page", String(pageIndex + 1), "--text", text, "--kind", kind]
     if (y !== undefined && y !== null && !isNaN(y)) args.push("--y", String(Math.round(y * 10) / 10))
     if (x !== undefined && x !== null && !isNaN(x)) args.push("--x", String(Math.round(x * 10) / 10))

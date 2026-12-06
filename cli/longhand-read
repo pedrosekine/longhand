@@ -38,6 +38,7 @@ nowhere is reported as not placed, never dropped.
     longhand-read ocr    --pdf P                       (a scan read into a copy with words; one line a page)
     longhand-read acronyms --pdf P                     (what its acronyms stand for, and where each is written)
     longhand-read move   --pdf P --to NEW               (moved, with its note, conversation and place)
+    longhand-read zotero                               (Zotero's state, its collections and the projects each feeds)
 
 P is the PDF's path in the vault (or a whole path). Pages are counted from
 1, as the link says. `--y` is where on the page the selection began, in
@@ -48,6 +49,18 @@ each with the rectangles to draw (page from 0, points from the top left).
 A PDF in a private folder (`private` in the config, else `<notes>/Personal`)
 is read but takes no marks, and the agent is never given it (`private` in
 the state says so).
+
+A PDF outside the vault is read and shown, and takes marks only when Zotero
+keeps it (agent/zotero.py, 2026-12-06): its reading note is in the vault,
+known by the attachment's key (`zotero:` in its frontmatter, with the
+paper's `citekey:`), each mark linked so Zotero opens the page:
+
+    > the quoted words
+    > — [p. 3](zotero://open-pdf/library/items/ABCD2345?page=3) · 2026-12-06 ^h1
+
+Nothing is written to Zotero or the PDF. A project's papers include those
+of its Zotero collections (a `- Zotero: name; name` line in its file, else
+a collection named as the project or its tag).
 """
 import argparse
 import datetime as dt
@@ -66,6 +79,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "agent"))
 import names as namelib  # noqa: E402  (a paper's and a note's shown names)
+import projects as projlib  # noqa: E402  (a project's file: its Zotero line)
+import zotero as zot  # noqa: E402  (the person's Zotero library, read where it is)
 
 CONFIG_PATH = Path(os.environ.get("LONGHAND_CONFIG")
                    or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "longhand" / "config.json")
@@ -73,7 +88,10 @@ STATE_HOME = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "
 CACHE = STATE_HOME / "reading"
 
 LINK_RE = re.compile(
-    r"^>\s*— \[\[(?P<target>[^\]|#]+)#page=(?P<page>\d+)(?:\|[^\]]*)?\]\]"
+    r"^>\s*— (?:\[\[(?P<target>[^\]|#]+)#page=(?P<page>\d+)(?:\|[^\]]*)?\]\]"
+    # A PDF Zotero keeps (2026-12-06): a link Zotero opens at the page,
+    # from Obsidian too, the file found by its attachment's key.
+    r"|\[[^\]]*\]\(zotero://open-pdf/library/items/(?P<zkey>[A-Z0-9]{8})\?page=(?P<zpage>\d+)\))"
     r"(?: · (?P<day>\d{4}-\d{2}-\d{2}))?"
     # Lazily, to the last ” before the id: the words before a mark may hold
     # one themselves (2026-11-27: a mark written after a closing quote was
@@ -82,6 +100,7 @@ LINK_RE = re.compile(
     r"(?:\s+\^(?P<id>h\d+))?\s*$")
 QUESTION_RE = re.compile(r"^>\s*\[!question\][-+]?\s*$", re.I)
 PDF_FIELD_RE = re.compile(r"^pdf:\s*\"?\[\[(?P<target>[^\]|#]+)(?:\|[^\]]*)?\]\]\"?\s*$")
+ZOTERO_FIELD_RE = re.compile(r"^zotero:\s*\"?(?P<key>[A-Z0-9]{8})\"?\s*$")
 TAG_LINE_RE = re.compile(r"^(?:#[\w/-]+\s*)+$")
 TAG_RE = re.compile(r"#([\w/-]+)")
 
@@ -804,6 +823,15 @@ class Note:
         return Note(path, ["---", f'pdf: "[[{rel}]]"', f'pdf-path: "{rel}"'] + ([f'pdf-id: "{pid}"'] if pid else [])
                     + ["---", f"# {Path(rel).stem}", ""])
 
+    @staticmethod
+    def blank_zotero(path: Path, key: str, z: dict, stem: str) -> "Note":
+        """A reading note for a PDF Zotero keeps: known by its attachment's
+        key (`zotero`), never by its path, which Zotero changes; the paper's
+        item and citation key beside it, and its title as the heading."""
+        return Note(path, ["---", f'zotero: "{key}"'] + ([f'zotero-item: "{z["item"]}"'] if z.get("item") else [])
+                    + ([f'citekey: "{z["citekey"]}"'] if z.get("citekey") else [])
+                    + [f'pdf: "zotero://open-pdf/library/items/{key}"', "---", f"# {z.get('title') or stem}", ""])
+
     def field(self, name: str) -> str:
         """A frontmatter field's value, its quotes off; "" when it has none."""
         for line in self.lines[1:self.body_start() - 1] if self.body_start() else []:
@@ -850,9 +878,10 @@ class Note:
             note = "\n".join(L[i:j]).strip()
             while j > i and L[j - 1].strip() == "":
                 j -= 1
-            out.append({"id": m.group("id") or "", "kind": kind, "page": int(m.group("page")),
+            out.append({"id": m.group("id") or "", "kind": kind, "page": int(m.group("page") or m.group("zpage")),
                         "day": m.group("day") or "", "after": m.group("after") or "", "text": text,
-                        "note": note, "start": start, "end": j, "target": m.group("target")})
+                        "note": note, "start": start, "end": j,
+                        "target": m.group("target") or f"zotero:{m.group('zkey')}"})
         return out
 
     def tags(self) -> list[str]:
@@ -881,15 +910,19 @@ class Note:
         os.replace(tmp, self.path)
 
 
-def block_lines(kind: str, text: str, rel: str, page: int, day: str, after: str, mid: str) -> list[str]:
-    link = f"> — [[{rel}#page={page}|p. {page}]] · {day}" + (f" · after “{after}”" if after else "") + f" ^{mid}"
+def block_lines(kind: str, text: str, rel: str, page: int, day: str, after: str, mid: str, zkey: str = "") -> list[str]:
+    where = f"[p. {page}](zotero://open-pdf/library/items/{zkey}?page={page})" if zkey else f"[[{rel}#page={page}|p. {page}]]"
+    link = f"> — {where} · {day}" + (f" · after “{after}”" if after else "") + f" ^{mid}"
     return (["> [!question]"] if kind == "q" else []) + [f"> {text}", link]
 
 
 def find_note(cfg: dict, rel: str) -> Path | None:
+    """The PDF's reading note: the one whose `pdf` links to it, or, for a
+    PDF Zotero keeps, the one with its attachment's key."""
     folder = Path(cfg["vault"]) / readings_dir(cfg)
     if not folder.is_dir():
         return None
+    zk = zotero_key(cfg, rel)
     for p in sorted(folder.glob("*.md")):
         try:
             with p.open() as f:
@@ -900,7 +933,78 @@ def find_note(cfg: dict, rel: str) -> Path | None:
             m = PDF_FIELD_RE.match(line.strip())
             if m and m.group("target").strip() == rel:
                 return p
+            z = ZOTERO_FIELD_RE.match(line.strip()) if zk else None
+            if z and z.group("key") == zk:
+                return p
     return None
+
+
+# ------------------------------------------------------------- Zotero
+#
+# A PDF outside the vault takes marks only when Zotero keeps it
+# (agent/zotero.py, 2026-12-06): its reading note is in the vault like any
+# other, known by the attachment's key; the PDF, the library and Zotero's
+# own annotations are never written. Any other PDF outside the vault is
+# read and shown, never marked.
+
+def outside(rel: str) -> bool:
+    """A PDF outside the vault: its path is whole, not the vault's."""
+    return rel.startswith("/") or os.path.isabs(rel)
+
+
+_ZKEYS: dict = {}
+
+
+def zotero_key(cfg: dict, rel: str) -> str:
+    """The attachment's key of a PDF outside the vault that Zotero keeps,
+    else ""."""
+    if not outside(rel):
+        return ""
+    if rel not in _ZKEYS:
+        _ZKEYS[rel] = zot.pdf_key(cfg, rel)
+    return _ZKEYS[rel]
+
+
+def note_pdf(cfg: dict, note: "Note") -> str:
+    """The PDF a reading note is about: where Zotero keeps it now, for one
+    known by its key ("" when it is not on this computer), else its link."""
+    for line in note.lines[:12]:
+        z = ZOTERO_FIELD_RE.match(line.strip())
+        if z:
+            return zot.pdf_path(cfg, z.group("key"))
+    return note_target(note)
+
+
+def project_text(cfg: dict, tag: str) -> tuple[str, str]:
+    """(the project's name, its file's text) for a tag, ("", "") when no
+    project goes by it."""
+    folder = Path(cfg["vault"]) / str(cfg.get("agentDir") or "agents/longhand") / "knowledge" / "projects"
+    for f in projlib.files(folder):
+        try:
+            text = f.read_text()
+        except OSError:
+            continue
+        if projlib.tag_of(text, f.stem).lower() == tag.lower():
+            return projlib.name_of(text, f.stem), text
+    return "", ""
+
+
+def zotero_papers(cfg: dict, tag: str) -> list[dict]:
+    """The papers of the Zotero collections a project is linked to (its
+    `Zotero:` line, else a collection named as it is), from the library
+    as it was last read when Zotero is closed."""
+    lib, _ = zot.library(cfg)
+    if not lib:
+        return []
+    name, text = project_text(cfg, tag)
+    keys = zot.linked(lib, projlib.zotero_of(text), name, tag)
+    return zot.papers_in(lib, keys) if keys else []
+
+
+def cmd_zotero(cfg: dict) -> dict:
+    """Zotero's state, and which collection feeds which project."""
+    folder = Path(cfg["vault"]) / str(cfg.get("agentDir") or "agents/longhand") / "knowledge" / "projects"
+    return zot.status(cfg, projlib.read(folder))
 
 
 def new_note_path(cfg: dict, rel: str) -> Path:
@@ -1099,7 +1203,9 @@ def settle(cfg: dict, rel: str, path: Path, marks: bool = True) -> Note | None:
     found, a note whose PDF is gone is looked for by the file's id (and,
     `marks`, by its quotes) and pointed here. A note that says nothing yet
     of its path or id is given both."""
-    if is_private(cfg, rel):
+    if is_private(cfg, rel) or outside(rel):
+        # Outside the vault nothing is moved after: a PDF Zotero keeps is
+        # known by its key, any other takes no marks.
         return load_note(cfg, rel)
     note = load_note(cfg, rel)
     if note:
@@ -1132,6 +1238,8 @@ def cmd_move(cfg: dict, src: str, to: str) -> dict:
     of its own."""
     vault = Path(cfg["vault"])
     rel, path = rel_of(cfg, src)
+    if outside(rel):
+        fail("not in the vault: a PDF Zotero keeps is moved in Zotero" if zotero_key(cfg, rel) else f"not in the vault: {rel}")
     dest = Path(to) if to.startswith("/") else vault / to
     if dest.is_dir() or to.endswith("/"):
         dest = dest / path.name
@@ -1165,11 +1273,13 @@ def cmd_move(cfg: dict, src: str, to: str) -> dict:
 
 def rel_of(cfg: dict, pdf: str) -> tuple[str, Path]:
     vault = Path(cfg["vault"])
-    path = Path(pdf) if pdf.startswith("/") else vault / pdf
+    path = Path(pdf) if pdf.startswith("/") or os.path.isabs(pdf) else vault / pdf
     try:
         rel = path.resolve().relative_to(vault.resolve()).as_posix()
     except ValueError:
-        rel = str(path)
+        # As it was given: the page knows the paper by that (a path with
+        # `/` on Windows stays so).
+        rel = pdf if pdf.startswith("/") or os.path.isabs(pdf) else str(path)
     if not path.is_file():
         fail(f"no PDF at {path}")
     return rel, path
@@ -1186,7 +1296,12 @@ def state(cfg: dict, rel: str, path: Path, note: Note | None) -> dict:
     out = {"pdf": rel, "name": paper_name(cfg, rel), "note": "", "tags": [], "marks": [], "unplaced": 0,
            "text": has_text, "pages": len(pages),
            "span": text_span(pages), "private": is_private(cfg, rel), "scanned": scanned,
-           "ocr": str(copy) if copy and copy.is_file() else ""}
+           "ocr": str(copy) if copy and copy.is_file() else "", "outside": outside(rel), "zotero": None}
+    zk = zotero_key(cfg, rel)
+    if zk:
+        z = zot.about(cfg, zk) or {"key": zk}
+        out["zotero"] = {**z, "projects": zotero_projects(cfg, z)}
+        out["name"] = paper_name(cfg, rel)
     if not note:
         return out
     out["note"] = note.path.relative_to(Path(cfg["vault"])).as_posix() if note.path.is_relative_to(Path(cfg["vault"])) else str(note.path)
@@ -1199,6 +1314,29 @@ def state(cfg: dict, rel: str, path: Path, note: Note | None) -> dict:
         if not at:
             out["unplaced"] += 1
     return out
+
+
+def zotero_projects(cfg: dict, z: dict) -> list[str]:
+    """The projects linked to a collection this paper is filed in: where
+    a mark on it goes without asking, when it is one."""
+    lib, _ = zot.library(cfg)
+    if not lib or not z.get("collections"):
+        return []
+    folder = Path(cfg["vault"]) / str(cfg.get("agentDir") or "agents/longhand") / "knowledge" / "projects"
+    mine = set(z["collections"])
+    return [p["tag"] for p in projlib.read(folder)
+            if mine & zot.under(lib, zot.linked(lib, p.get("zotero") or [], p["name"], p["tag"]))]
+
+
+def new_note(cfg: dict, rel: str, path: Path) -> Note:
+    """A reading note not written yet: for a PDF Zotero keeps, by its key;
+    for one in the vault, by its path and id; none for any other."""
+    zk = zotero_key(cfg, rel)
+    if zk:
+        return Note.blank_zotero(new_note_path(cfg, rel), zk, zot.about(cfg, zk), path.stem)
+    if outside(rel):
+        fail("only a PDF in the vault, or one Zotero keeps, takes marks")
+    return Note.blank(new_note_path(cfg, rel), rel, pdf_id(path))
 
 
 def load_note(cfg: dict, rel: str) -> Note | None:
@@ -1221,6 +1359,8 @@ def by_id(note: Note, mid: str) -> dict:
 def cmd_mark(cfg, rel, path, a) -> Note:
     if is_private(cfg, rel):
         fail("private: a PDF in a private folder takes no marks")
+    if outside(rel) and not zotero_key(cfg, rel):
+        fail("only a PDF in the vault, or one Zotero keeps, takes marks")
     text = clean_quote(a.text)
     if not key(text):
         fail("nothing to mark: no words selected")
@@ -1234,7 +1374,7 @@ def cmd_mark(cfg, rel, path, a) -> Note:
     page = at["page"] + 1 if at else a.page
     note = load_note(cfg, rel)
     if note is None:
-        note = Note.blank(new_note_path(cfg, rel), rel, pdf_id(path))
+        note = new_note(cfg, rel, path)
         if a.tag:
             note.lines += [f"#{a.tag.lstrip('#')}", ""]
     # Its name again when it is brought back (the page's undo, 2026-11-27):
@@ -1242,7 +1382,7 @@ def cmd_mark(cfg, rel, path, a) -> Note:
     used = {m["id"] for m in note.marks()}
     mid = a.id if a.id and re.fullmatch(r"h\d+", a.id) and a.id not in used else next_id(note)
     day = a.day or dt.date.today().isoformat()
-    lines = block_lines(a.kind, text, rel, page, day, after, mid)
+    lines = block_lines(a.kind, text, rel, page, day, after, mid, zotero_key(cfg, rel))
     if a.note.strip():
         lines += [""] + a.note.strip().split("\n")
     # In page order: after every mark on an earlier page, and those on the
@@ -1315,7 +1455,7 @@ def cmd_note(cfg, rel, path, a) -> Note:
 def cmd_tag(cfg, rel, path, a) -> Note:
     note = load_note(cfg, rel)
     if note is None:
-        note = Note.blank(new_note_path(cfg, rel), rel, pdf_id(path))
+        note = new_note(cfg, rel, path)
     tag = a.tag.lstrip("#")
     if tag in note.tags():
         return note
@@ -1350,12 +1490,7 @@ def cmd_days(cfg: dict) -> dict:
             note = Note(f, f.read_text().split("\n"))
         except OSError:
             continue
-        pdf = ""
-        for line in note.lines[:12]:
-            m = PDF_FIELD_RE.match(line.strip())
-            if m:
-                pdf = m.group("target").strip()
-                break
+        pdf = note_pdf(cfg, note)
         if not pdf:
             continue
         for m in note.marks():
@@ -1400,7 +1535,7 @@ def cmd_reading(cfg: dict, days: int, today: dt.date | None = None) -> dict:
             note = Note(f, f.read_text().split("\n"))
         except OSError:
             continue
-        pdf = next((m.group("target").strip() for line in note.lines[:12] for m in [PDF_FIELD_RE.match(line.strip())] if m), "")
+        pdf = note_pdf(cfg, note)
         if not pdf or is_private(cfg, pdf):
             continue
         marks = note.marks()
@@ -1442,10 +1577,18 @@ def cmd_papers(cfg: dict, tag: str, folder_rel: str = "") -> dict:
             continue
         if tag not in [t.lower() for t in note.tags()]:
             continue
-        pdf = next((m.group("target").strip() for line in note.lines[:12] for m in [PDF_FIELD_RE.match(line.strip())] if m), "")
+        pdf = note_pdf(cfg, note)
         if not pdf:
             continue
         out.append(paper_row(cfg, pdf, note, folder_rel))
+    # The papers of the project's Zotero collections, read or not
+    # (2026-12-06): where Zotero keeps them, each with its reading note
+    # when it has one.
+    have = {r["zotero"]["key"] for r in out if r.get("zotero")}
+    for z in zotero_papers(cfg, tag):
+        if z["pdf"] not in have and Path(z["path"]).is_file():
+            have.add(z["pdf"])
+            out.append(paper_row(cfg, z["path"], load_note(cfg, z["path"]), folder_rel))
     # With the project's folder: its PDFs too, those never marked as well
     # (a reading list not yet begun), and those marked under no tag.
     if folder_rel:
@@ -1481,7 +1624,12 @@ def bibs(cfg: dict) -> "namelib.Bibs":
 
 
 def paper_name(cfg: dict, pdf: str, near: str = "") -> str:
-    """ "Moser et al. 2023", else the file's stem."""
+    """ "Moser et al. 2023", else the file's stem. A PDF Zotero keeps, as
+    Zotero has the paper."""
+    zk = zotero_key(cfg, pdf)
+    z = zot.about(cfg, zk) if zk else {}
+    if z.get("label"):
+        return z["label"]
     return bibs(cfg).paper(pdf, near)[0]
 
 
@@ -1492,7 +1640,13 @@ def paper_row(cfg: dict, pdf: str, note: "Note | None", near: str = "") -> dict:
     # Literature (a folder named so on its way, or a paper already marked)
     # or one of the project's own documents (a proposal, a chart).
     lit = bool(marks) or any(p.lower() in LITERATURE for p in Path(pdf).parts[:-1])
-    return {"pdf": pdf, "title": Path(pdf).stem, "kind": "paper" if lit else "document",
+    zk = zotero_key(cfg, pdf)
+    z = zot.about(cfg, zk) if zk else {}
+    # A paper Zotero keeps is cited as Zotero has it, and is literature.
+    cite = {"authors": z["authors"], "year": z["year"], "title": z["title"]} if z.get("authors") or z.get("title") \
+        else bibs(cfg).cite(pdf, near)
+    return {"pdf": pdf, "title": Path(pdf).stem, "kind": "paper" if lit or zk else "document",
+            "zotero": {"key": zk, "item": z.get("item", ""), "citekey": z.get("citekey", "")} if zk else None,
             "missing": not (Path(cfg["vault"]) / pdf).is_file(),
             "note": note.path.relative_to(Path(cfg["vault"])).as_posix() if note else "",
             "h": sum(1 for m in marks if m["kind"] == "h"), "q": sum(1 for m in marks if m["kind"] == "q"),
@@ -1507,13 +1661,14 @@ def paper_row(cfg: dict, pdf: str, note: "Note | None", near: str = "") -> dict:
             "days": {d: {"h": sum(1 for m in marks if m["day"] == d and m["kind"] == "h"),
                          "q": sum(1 for m in marks if m["day"] == d and m["kind"] == "q")}
                      for d in sorted({m["day"] for m in marks if m["day"]})},
-            "cite": bibs(cfg).cite(pdf, near), "name": paper_name(cfg, pdf, near)}
+            "cite": cite, "name": paper_name(cfg, pdf, near)}
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(prog="longhand-read", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("days")
+    sub.add_parser("zotero", help="Zotero's state and its collections, each with the projects it feeds")
     rp = sub.add_parser("reading")
     rp.add_argument("--days", type=int, default=7)
     pp = sub.add_parser("papers")
@@ -1549,6 +1704,9 @@ def main() -> int:
             p.add_argument("--tag", required=True)
     a = ap.parse_args()
     cfg = load_config()
+    if a.cmd == "zotero":
+        print(json.dumps(cmd_zotero(cfg), ensure_ascii=False))
+        return 0
     if a.cmd == "days":
         print(json.dumps(cmd_days(cfg), ensure_ascii=False))
         return 0

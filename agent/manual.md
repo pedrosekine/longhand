@@ -275,6 +275,23 @@ or note: the agent then gets what was marked in that paper, with the
 notes under the marks, and may ask to read it whole. A quote from it opens
 that paper, its words lit.
 
+## Zotero
+
+Longhand reads the person's Zotero library on this computer (Zotero 7 or
+later, with Settings → Advanced → "Allow other applications on this
+computer to communicate with Zotero" on) and writes nothing to it. A
+project takes the papers of a Zotero collection named as the project or
+its tag, or of those named on a line in its file
+(`- Zotero: Adaptable Design; Methods`), the collections inside them too;
+they are on the project's Shelf, named as Zotero has them. A PDF Zotero
+keeps takes highlights, questions and comments as one in the vault does,
+kept in a reading note in the vault with the paper's `citekey:` (Zotero's
+own, else made as surname, year and the title's first word:
+`eckert2003can`), each mark linked so Zotero opens its page. The agent is
+never given a PDF outside the vault, so a Zotero paper has no chat of its
+own yet. Settings → Notes → Zotero says whether Zotero answers and which
+collection feeds which project.
+
 ## Keys
 
 Every key can be moved: {key:keys} opens the list of keys ({key:keysHere}

@@ -45,6 +45,12 @@ A clearer way to update
   it.
 - **Step through versions.** `←` and `→` in What's new go to the version
   before and after.
+- **Your Zotero library in your projects.** A project shows the papers of
+  the Zotero collection named like it (or those its file names on a
+  `- Zotero:` line) on its Shelf. Highlights, questions and comments on
+  them go to a reading note in your notes, with the paper's citation key;
+  Zotero itself is never changed. Settings → Notes → Zotero says what it
+  found.
 
 ## v0.7.0 — 2026-12-05
 
