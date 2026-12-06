@@ -1,0 +1,120 @@
+import QtQuick
+import QtTest
+import "../plugin-page/Cites.js" as Cites
+import "../plugin-page/Emph.js" as Emph
+
+// Citations: Pandoc's [@key], read in a line, drawn letter for letter,
+// read back as written, and offered while a key is being typed.
+// Run: QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input tests/tst_cites.qml
+Item {
+  TestCase {
+    name: "Cites"
+
+    function test_citations_in_a_line() {
+      var s = "adapted [@eckert2003can, p. 3]. Gero [see @gero1996design; -@dorst2011core] too"
+      var c = Cites.inLine(s)
+      compare(c.length, 2)
+      compare(s.substring(c[0].at, c[0].end), "[@eckert2003can, p. 3]")
+      compare(c[0].keys.length, 1)
+      compare(c[0].keys[0].key, "eckert2003can")
+      compare(s.substring(c[0].keys[0].mark, c[0].keys[0].end), "@eckert2003can")
+      compare(c[1].keys.map(function (k) { return k.key }).join(","), "gero1996design,dorst2011core")
+      compare(s.substring(c[1].keys[1].mark, c[1].keys[1].at), "-@", "the year-only form's dash is part of the mark")
+      compare(Cites.inLine("[@smith04.]")[0].keys[0].key, "smith04", "a key never ends in punctuation")
+      compare(Cites.inLine("[@doe:2020/x]")[0].keys[0].key, "doe:2020/x", "inside, Pandoc's punctuation is the key's")
+    }
+
+    function test_what_is_not_a_citation() {
+      compare(Cites.inLine("mail me at a@b.org").length, 0, "a bare @ is never one")
+      compare(Cites.inLine("write @gero1996design").length, 0, "nor a bare key: @ calls a project")
+      compare(Cites.inLine("[[@note]]").length, 0, "a wikilink is a file")
+      compare(Cites.inLine("[@x](https://x.org)").length, 0, "a markdown link's text is a link")
+      compare(Cites.inLine("![@x](a.png)").length, 0, "an image's text is an image's")
+      compare(Cites.inLine("[mail a@b.org]").length, 0, "an address in brackets is not one")
+      compare(Cites.inLine("[ ]").length, 0)
+    }
+
+    function test_drawn_letter_for_letter() {
+      var s = "the task [@eckert2003can, p. 3] and [[Notes]]."
+      var ls = Emph.linksIn(s)
+      compare(ls.length, 2, "a link and a citation, in order")
+      compare(ls[0].kind, "cite")
+      compare(ls[1].kind, "wiki")
+      verify(Emph.has(s))
+      verify(Emph.swaps(s))
+      verify(!Emph.swaps("[[Notes]] only"))
+      var known = { eckert2003can: true }
+      var html = Emph.html(s, "mono", { color: "#00f", missing: "#999", source: "#555", reveal: -1, cite: "#a52",
+                                        known: function () { return true }, citeKnown: function (k) { return !!known[k] } })
+      verify(html.indexOf("color:#a52\">(") >= 0, "the bracket drawn round, in the citation colour")
+      verify(html.indexOf(", p. 3)</span>") >= 0, "…and closed round")
+      verify(html.indexOf("@</span>") >= 0, "the @ drawn to nothing")
+      var missing = Emph.html("[@nobody2020]", "mono", { color: "#00f", missing: "#999", source: "#555", reveal: -1, cite: "#a52",
+                                                         known: function () { return true }, citeKnown: function () { return false } })
+      verify(missing.indexOf("color:#999\">nobody2020") >= 0, "a key no paper has, faint")
+      var shown = Emph.html(s, "mono", { color: "#00f", missing: "#999", source: "#555", reveal: 9, cite: "#a52",
+                                         known: function () { return true }, citeKnown: function () { return true } })
+      verify(shown.indexOf("[@eckert2003can, p. 3]") >= 0, "with the cursor in it, as written")
+      compare(Emph.linksIn("`[@code]` here").length, 0, "in code it is code")
+    }
+
+    function test_read_back() {
+      var body = "see [@gero1996design] here"
+      var drawn = "see (@gero1996design) here"
+      compare(Emph.readBack(drawn, drawn, body), body, "nothing typed: the body")
+      compare(Emph.readBack(drawn, "see (@gero1996design) here!", body), body + "!", "typed after")
+      compare(Emph.readBack(drawn, "So see (@gero1996design) here", body), "So " + body, "typed before")
+      compare(Emph.readBack(drawn, "see (@gero1996design) (x) here", body), "see [@gero1996design] (x) here",
+              "a round bracket typed stays round, the drawn ones go back square")
+      compare(Emph.readBack(drawn, "see (@gero1996design)here", body), "see [@gero1996design]here", "a letter deleted")
+    }
+
+    function test_the_key_being_written() {
+      var q = Cites.queryAt("adapted [@ger", 13)
+      compare(q.mark, 9)
+      compare(q.query, "ger")
+      compare(q.closed, false)
+      q = Cites.queryAt("x [@a; @do] y", 10)
+      compare(q.query, "do")
+      compare(q.closed, true)
+      q = Cites.queryAt("x [@gero1996design, p. 3]", 6)
+      compare(q.query, "ge")
+      compare(q.end, 18, "the key under the cursor runs on past it")
+      compare(Cites.queryAt("[@", 2).query, "")
+      compare(Cites.queryAt("[-@g", 4).query, "g")
+      compare(Cites.queryAt("mail a@b", 8), null, "no bracket, no citation")
+      compare(Cites.queryAt("[x] @g", 6), null, "a closed bracket")
+      compare(Cites.queryAt("[[@g", 4), null, "a wikilink being written")
+      compare(Cites.queryAt("[mail a@b", 9), null, "an address")
+    }
+
+    function test_papers_for_a_query() {
+      var papers = [
+        { key: "gero1996design", aliases: [], label: "Gero 1996", title: "Design prototypes", year: "1996", projects: [] },
+        { key: "gero2004situated", aliases: ["gero2004the"], label: "Gero and Kannengiesser 2004", title: "The situated FBS framework", year: "2004", projects: ["adaptable"] },
+        { key: "dorst2011core", aliases: [], label: "Dorst 2011", title: "The core of design thinking", year: "2011", projects: ["adaptable"] }
+      ]
+      var m = Cites.match(papers, "ger", ["adaptable"])
+      compare(m.length, 2)
+      compare(m[0].paper.key, "gero2004situated", "the note's project first")
+      verify(m[0].mine)
+      compare(Cites.match(papers, "core design", []).map(function (x) { return x.paper.key }).join(), "dorst2011core", "every word, the title's too")
+      compare(Cites.match(papers, "1996", []).length, 1)
+      compare(Cites.match(papers, "", ["adaptable"]).length, 3)
+      compare(Cites.match(papers, "gero2004the", [])[0].paper.key, "gero2004situated", "an old key finds its paper")
+      var idx = Cites.index(papers)
+      compare(idx.gero2004the.key, "gero2004situated")
+      compare(idx.dorst2011core.label, "Dorst 2011")
+    }
+
+    function test_the_page_it_names() {
+      var s = "[@a, p. 12; @b, pp. 3-4] [@c]"
+      var c = Cites.inLine(s)
+      compare(Cites.pageOf(s, c[0], c[0].keys[0]), 12)
+      compare(Cites.pageOf(s, c[0], c[0].keys[1]), 3)
+      compare(Cites.pageOf(s, c[1], c[1].keys[0]), 0)
+      compare(Cites.keyAt(c[0], 13).key, "b")
+      compare(Cites.keyAt(c[0], 0).key, "a")
+    }
+  }
+}

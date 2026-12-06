@@ -292,7 +292,8 @@ that paper, its words lit.
 
 Longhand reads the person's Zotero library on this computer (Zotero 7 or
 later, with Settings → Advanced → "Allow other applications on this
-computer to communicate with Zotero" on) and writes nothing to it. A
+computer to communicate with Zotero" on); it writes to it only a paper's
+missing PDF, through Zotero's own API (Zotero 10, allowed once in Zotero). A
 project takes the papers of a Zotero collection named as the project or
 its tag, or of those named on a line in its file
 (`- Zotero: Adaptable Design; Methods`), the collections inside them too;
@@ -300,9 +301,15 @@ those whose PDF is on this computer are on the project's Shelf, named as
 Zotero has them; the rest fold apart by what can be done next, "To get"
 (a PDF on another computer, or lost with its address kept) and
 "References" (a DOI, a web page, a link, nothing), one paper Zotero has
-twice shown once. Picking one shows its card over the middle; Enter opens
-it in Zotero (which downloads its PDF), at its address, its DOI or its
-link, Alt+O shows it in Zotero, Alt+C copies its `[@key]`. A PDF Zotero
+twice shown once. Picking one shows its card over the middle. Enter gets
+its PDF: from the address it was saved from, its own, a free copy found by
+its DOI (OpenAlex, Europe PMC) or the publisher's, checked
+to be this paper by its DOI or title, put into the paper's Zotero item and
+opened, now on the Shelf (one Zotero has on another computer: opened in
+Zotero, which downloads it). A site that wants a sign-in opens in the
+person's browser, and the PDF they download is taken from Downloads.
+Alt+B opens its address in the browser that way, Alt+O shows it in
+Zotero, Alt+C copies its `[@key]`. A PDF Zotero
 keeps takes highlights, questions and comments as one in the vault does,
 kept in a reading note in the vault with the paper's `citekey:` (Zotero's
 own, else made as surname, year and the title's first word:
@@ -310,6 +317,15 @@ own, else made as surname, year and the title's first word:
 never given a PDF outside the vault, so a Zotero paper has no chat of its
 own yet. Settings → Notes → Zotero says whether Zotero answers and which
 collection feeds which project.
+
+Citing: `[@` in a note lists the library's papers under the line (the
+note's projects' first), narrowed by the key, an author, the year or the
+title; Enter writes `[@key]`, Tab `[@key, p. ]`. A citation is Pandoc's
+bracketed form (`[@a, p. 3; @b]`, `[-@a]` for the year alone), drawn in
+its own colour with round brackets; a bare `@word` is never a citation
+(`@` calls a project). Alt+Enter on one opens its PDF here at the page it
+names, else shows it in Zotero. A key once given stays the paper's: every
+key is pinned in the vault's `.longhand/citekeys.json`.
 
 ## Keys
 

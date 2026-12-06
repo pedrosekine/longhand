@@ -293,6 +293,15 @@ ShellRoot {
       return JSON.stringify({ row: e.focusedRow, at: e.cursorPosition, active: !!it && it.field.activeFocus })
     }
     function mentionPick(i: int, shift: bool): void { page.mentionFocus = i; page.acceptMention(shift) }
+    // Citing (`[@`): the papers listed, and what the cursor's citation names.
+    function cites(): string {
+      var m = page.mention
+      return JSON.stringify(m && m.cite ? { keys: m.items.map(function (x) { return x.paper.key }), mine: m.items.map(function (x) { return x.mine }),
+                                            focus: page.mentionFocus, query: m.query, loaded: page.cites !== null } : null)
+    }
+    function citeHere(): string { var c = page.citeHere; return JSON.stringify(c ? { key: c.key, label: c.paper ? c.paper.label : "" } : null) }
+    function citeKnown(k: string): bool { return page.citeKnown(k) }
+    function pdfOpen(): string { return page.pdfRel }
     function hint(): string { return page.hint }
     function sayError(e: string): string { return page.sayPlanError(e) }
     // The shell's Reduce Motion (Omarchy's: Hyprland's animations off, as on the test's own desktop).

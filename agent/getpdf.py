@@ -1,0 +1,495 @@
+"""A paper's missing PDF, got and put where the paper lives (2026-12-06,
+Pedro: "what happens after the person downloads it? We need to create the
+perfect interaction all the way"; docs/zotero.md, "Getting a PDF").
+
+One rule, Pedro's pick: the PDF goes where the paper's record lives. A
+paper Zotero has gets its PDF in Zotero, attached to its own item through
+Zotero's local API (Zotero 10 and later lets another app write, once the
+person allows it in Zotero's own dialog): Zotero shows it at once and
+syncs it to the person's other computers, and there is one copy. A PDF
+Zotero lost (the attachment is there, its file never was) is filled in, not
+added beside it. Longhand never writes Zotero's files or database itself.
+
+The way to it:
+1. `fetch`: the paper's saved address, else doi.org. A landing page is
+   read for the PDF it names (`citation_pdf_url`, the tag Google Scholar
+   reads); a login page is no PDF, and says so ("browser").
+2. `matches`: the file is this paper, by its DOI or its title on its first
+   pages; a wrong paper or a login page saved as .pdf is never filed.
+3. `attach`: into Zotero.
+4. A PDF the person downloads themself, in their browser (a library's
+   login): `waiting` finds it in Downloads, by the same check, and it is
+   moved from there, not copied.
+"""
+from __future__ import annotations
+
+import hashlib
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+import zotero as zot
+
+APP = "Longhand"
+MAX = 200 * 1024 * 1024
+WEB_TIMEOUT = 30
+# Zotero's dialog waits for the person: long enough to read it.
+ASK_TIMEOUT = 180
+AGENT = "Mozilla/5.0 (X11; Linux x86_64) Longhand (a notes app getting a paper's PDF)"
+
+
+def _quiet(step: str, **said) -> None:
+    pass
+
+
+# Each step as it starts, for the card to say (`zotero-get --progress`
+# prints them a line each): "fetch" (host), "find" (free copies looked up
+# by its DOI), "check", "ask" (Zotero's own
+# dialog is up: the person has to answer it there), "add".
+progress = _quiet
+
+
+class Failed(Exception):
+    """It could not be done: `say` says why, in the card's words."""
+    def __init__(self, say: str, state: str = "failed", url: str = ""):
+        super().__init__(say)
+        self.say, self.state, self.url = say, state, url
+
+
+# ------------------------------------------------------------- the web
+
+_WEB = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+
+
+def _get(url: str) -> tuple[bytes, str, str]:
+    """(the first MAX bytes, its content type, the address it ended at)."""
+    req = urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "application/pdf,text/html;q=0.9,*/*;q=0.5"})
+    try:
+        with _WEB.open(req, timeout=WEB_TIMEOUT) as r:
+            body = r.read(MAX + 1)
+            return body, str(r.headers.get("Content-Type") or ""), r.geturl()
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 407):
+            raise Failed(f"the site wants a sign-in (it answered {e.code})", "browser", url) from None
+        # 403 is a site turning a program away as often as one wanting a
+        # sign-in (2026-12-06: Europe PMC), so neither is guessed.
+        if e.code in (402, 403, 451):
+            raise Failed(f"{urllib.parse.urlparse(url).hostname or 'the site'} turned Longhand away (it answered {e.code})",
+                         "browser", url) from None
+        raise Failed(f"the site answered {e.code}", "browser" if e.code < 500 else "failed", url) from None
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise Failed(f"the site could not be reached ({getattr(e, 'reason', e)})", "failed", url) from None
+
+
+PDF_META = re.compile(r"""<meta[^>]+name=["']citation_pdf_url["'][^>]*content=["']([^"']+)["']""", re.I)
+PDF_META2 = re.compile(r"""<meta[^>]+content=["']([^"']+)["'][^>]*name=["']citation_pdf_url["']""", re.I)
+
+
+def fetch(url: str, into: Path) -> Path:
+    """The PDF at `url`, written to `into`: the address itself, or the PDF
+    its page names. Failed("browser") when only a person can get it."""
+    body, kind, at = _get(url)
+    if not body.lstrip()[:5].startswith(b"%PDF"):
+        text = body[:400_000].decode("utf-8", "replace")
+        m = PDF_META.search(text) or PDF_META2.search(text)
+        if not m:
+            raise Failed("its page holds no PDF Longhand can take; it may want a sign-in", "browser", url)
+        pdf = urllib.parse.urljoin(at, html.unescape(m.group(1)))
+        body, kind, at = _get(pdf)
+        if not body.lstrip()[:5].startswith(b"%PDF"):
+            raise Failed("its page names a PDF, but the site sent something else (a sign-in?)", "browser", url)
+    if len(body) > MAX:
+        raise Failed("the file is larger than 200 MB", "failed", url)
+    into.write_bytes(body)
+    return into
+
+
+# ---------------------------------------------------------- is it this paper
+
+def _flat(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s.replace("­", ""))
+    return re.sub(r"[^a-z0-9]+", " ", "".join(c for c in s if not unicodedata.combining(c)).lower()).strip()
+
+
+def first_pages(path: Path) -> str:
+    try:
+        r = subprocess.run(["pdftotext", "-l", "2", str(path), "-"], capture_output=True, text=True, timeout=30)
+        return r.stdout if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def matches(text: str, item: dict) -> str:
+    """"yes": its DOI or most of its title is on its first pages; "no":
+    there are words, and hardly any of the title's; "unsure": no words to
+    tell by (a scan), or something between."""
+    doi = str(item.get("doi") or "").lower()
+    if doi and doi in text.lower().replace(" ", ""):
+        return "yes"
+    flat = _flat(text)
+    if len(flat) < 200:
+        return "unsure"
+    words = [w for w in _flat(str(item.get("title") or "")).split() if len(w) > 2]
+    if not words:
+        return "unsure"
+    have = set(flat.split())
+    # Words broken at a line's end come back whole in the run of letters.
+    joined = flat.replace(" ", "")
+    found = sum(1 for w in words if w in have or w in joined)
+    share = found / len(words)
+    return "yes" if share >= 0.75 else "no" if share < 0.35 else "unsure"
+
+
+# ---------------------------------------------------------- Zotero, written
+
+def key_file() -> Path:
+    return zot.cache_file().with_name("zotero-key.json")
+
+
+def _call(cfg: dict, method: str, url: str, data: bytes | None = None, heads: dict | None = None,
+          timeout: float = zot.TIMEOUT) -> tuple[int, bytes, dict]:
+    req = urllib.request.Request(url, data=data, method=method, headers=heads or {})
+    try:
+        with zot._OPEN.open(req, timeout=timeout) as r:
+            return r.status, r.read(), {k.lower(): v for k, v in r.headers.items()}
+    except urllib.error.HTTPError as e:
+        return e.code, e.read() or b"", {k.lower(): v for k, v in (e.headers or {}).items()}
+    except (urllib.error.URLError, OSError) as e:
+        raise Failed("Zotero is not open: open it and press Enter again", "failed") from None
+
+
+def server_id(cfg: dict) -> str:
+    _, _, heads = _call(cfg, "GET", zot.base(cfg) + "/")
+    sid = heads.get("zotero-server-id", "")
+    if not sid:
+        raise Failed("this Zotero cannot be written to by another app (Zotero 10 or later can)", "failed")
+    return sid
+
+
+def authorize(cfg: dict, sid: str) -> str:
+    """A key to write with: the one kept ("Always Allow"), else Zotero asks
+    the person in its own dialog."""
+    try:
+        kept = json.loads(key_file().read_text())
+        if kept.get("server") == sid and kept.get("key"):
+            return str(kept["key"])
+    except (OSError, ValueError):
+        pass
+    progress("ask")
+    code, body, _ = _call(cfg, "POST", zot.base(cfg) + "/local/authorize", json.dumps({"appName": APP}).encode(),
+                          {"Content-Type": "application/json", "Zotero-Server-ID": sid}, timeout=ASK_TIMEOUT)
+    if code == 403:
+        raise Failed("Zotero was told not to let Longhand add it", "refused")
+    if code == 429:
+        raise Failed("Zotero asked too often; try again in a minute", "failed")
+    if code >= 300:
+        raise Failed(f"Zotero did not let Longhand in ({code})", "failed")
+    got = json.loads(body.decode("utf-8") or "{}")
+    if got.get("remember"):
+        key_file().parent.mkdir(parents=True, exist_ok=True)
+        key_file().write_text(json.dumps({"server": sid, "key": got["key"]}))
+        os.chmod(key_file(), 0o600)
+    return str(got.get("key") or "")
+
+
+def forget_key() -> None:
+    try:
+        key_file().unlink()
+    except OSError:
+        pass
+
+
+def _write(cfg: dict, sid: str, key: str, method: str, path: str, data: bytes, heads: dict) -> tuple[int, bytes, dict]:
+    return _call(cfg, method, f"{zot.base(cfg)}/users/0/{path}", data,
+                 {"Zotero-API-Version": "3", "Zotero-Server-ID": sid, "Zotero-API-Key": key, **heads})
+
+
+def file_name(item: dict, path: Path) -> str:
+    """"Surname - Year - Title.pdf", as Zotero names a PDF it renames."""
+    title = re.sub(r"[\\/:*?\"<>|\s]+", " ", str(item.get("title") or "")).strip()[:80].strip()
+    who = str(item.get("authors") or "").replace(" et al.", "").split(" and ")[0].strip()
+    parts = [p for p in (who, str(item.get("year") or ""), title) if p]
+    return (" - ".join(parts) or path.stem) + ".pdf"
+
+
+def attach(cfg: dict, item: dict, lost: str, path: Path, url: str) -> str:
+    """Puts the PDF at `path` into Zotero, on the attachment Zotero lost its
+    file for (`lost`), else on a new one under the item: its key."""
+    sid = server_id(cfg)
+    key = authorize(cfg, sid)
+    progress("add")
+    name = file_name(item, path)
+    att = lost
+    if not att:
+        doc = [{"itemType": "attachment", "parentItem": item["key"], "linkMode": "imported_url" if url else "imported_file",
+                "title": "Full Text PDF", "url": url, "accessDate": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) if url else "",
+                "note": "", "tags": [], "relations": {}, "contentType": "application/pdf", "charset": "", "filename": name}]
+        if not url:
+            for k in ("url", "accessDate"):
+                doc[0].pop(k)
+        code, body, _ = _write(cfg, sid, key, "POST", "items", json.dumps(doc).encode(), {"Content-Type": "application/json"})
+        if code == 401:
+            forget_key()
+            raise Failed("Zotero no longer lets Longhand in: press Enter to be asked again", "failed")
+        got = json.loads(body.decode("utf-8") or "{}") if code < 300 else {}
+        att = str((got.get("success") or {}).get("0") or "")
+        if not att:
+            raise Failed(f"Zotero did not take the attachment ({code})", "failed")
+    data = path.read_bytes()
+    md5 = hashlib.md5(data).hexdigest()
+    form = urllib.parse.urlencode({"md5": md5, "filename": name, "filesize": len(data),
+                                   "mtime": int(path.stat().st_mtime * 1000)}).encode()
+    heads = {"Content-Type": "application/x-www-form-urlencoded", "If-None-Match": "*"}
+    code, body, _ = _write(cfg, sid, key, "POST", f"items/{att}/file", form, heads)
+    if code == 401:
+        forget_key()
+        raise Failed("Zotero no longer lets Longhand in: press Enter to be asked again", "failed")
+    if code == 412:
+        raise Failed("Zotero already has a file for it: look at it in Zotero", "failed")
+    if code >= 300:
+        raise Failed(f"Zotero did not take the file ({code})", "failed")
+    up = json.loads(body.decode("utf-8") or "{}")
+    if not up.get("exists"):
+        code, _, _ = _call(cfg, "POST", up["url"], (up.get("prefix") or "").encode() + data + (up.get("suffix") or "").encode(),
+                           {"Content-Type": up.get("contentType") or "application/pdf"}, timeout=120)
+        if code >= 300:
+            raise Failed(f"Zotero did not take the file's bytes ({code})", "failed")
+        code, _, _ = _write(cfg, sid, key, "POST", f"items/{att}/file", urllib.parse.urlencode({"upload": up["uploadKey"]}).encode(), heads)
+        if code >= 300:
+            raise Failed(f"Zotero did not keep the file ({code})", "failed")
+    zot.forget()
+    return att
+
+
+# ---------------------------------------------------------- the paper
+
+def paper(cfg: dict, key: str) -> tuple[dict, dict]:
+    """(the library, the item) for an item's key, read fresh."""
+    zot.forget()
+    lib, state = zot.library(cfg)
+    if not lib or key not in lib["items"]:
+        raise Failed("Zotero is not open: open it and press Enter again" if state != "on" else "Zotero no longer has this paper",
+                     "failed")
+    return lib, lib["items"][key]
+
+
+def lost_of(lib: dict, item: dict) -> tuple[str, str]:
+    """(the attachment whose file Zotero lost, where it was saved from)."""
+    for k in item.get("pdfs") or []:
+        p = lib["pdfs"].get(k) or {}
+        if not p.get("synced") and not (p.get("path") and Path(p["path"]).is_file()):
+            return k, str(p.get("url") or "")
+    return "", ""
+
+
+def pmc_of(urls: list[str]) -> str:
+    return next((m.group(1) for u in urls for m in [re.search(r"\bpmc(\d{5,9})\b", u, re.I)] if m), "")
+
+
+def page_of(lib: dict, item: dict) -> str:
+    """Where a person goes to get it by hand: PubMed Central's page for a
+    paper there (free, the PDF a click away once the browser passes PMC's
+    check), else its DOI's page, else where it was saved from."""
+    _, saved = lost_of(lib, item)
+    pmc = pmc_of([saved, str(item.get("url") or "")])
+    if pmc:
+        return f"https://pmc.ncbi.nlm.nih.gov/articles/PMC{pmc}/"
+    if item.get("doi"):
+        return "https://doi.org/" + str(item["doi"])
+    return saved or str(item.get("url") or "")
+
+
+OPENALEX = "https://api.openalex.org"
+EUROPEPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest"
+FIND_TIMEOUT = 15
+
+
+def _json(url: str) -> dict:
+    req = urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "application/json"})
+    try:
+        with _WEB.open(req, timeout=FIND_TIMEOUT) as r:
+            got = json.loads(r.read(5_000_000).decode("utf-8"))
+            return got if isinstance(got, dict) else {}
+    except (urllib.error.URLError, OSError, ValueError):
+        return {}
+
+
+def free_copies(cfg: dict, doi: str) -> dict:
+    """Free copies of a paper, by its DOI (Pedro, 2026-12-06: "absolutely
+    yes"): {pdfs: [their PDF addresses, best first], pmc: "PMC…" when it is
+    in PubMed Central}. Only the DOI is sent, to OpenAlex and Europe PMC;
+    `"zotero": {"freeCopies": false}` sends nothing."""
+    if not doi or zot.settings(cfg).get("freeCopies") is False:
+        return {"pdfs": [], "pmc": "", "page": ""}
+    q = urllib.parse.quote(doi, safe="/")
+    pdfs: list[str] = []
+    oa = _json(f"{os.environ.get('LONGHAND_OPENALEX_URL') or OPENALEX}/works/doi:{q}")
+    best = oa.get("best_oa_location") if isinstance(oa.get("best_oa_location"), dict) else {}
+    for loc in [best] + list(oa.get("oa_locations") or []):
+        if isinstance(loc, dict) and loc.get("pdf_url"):
+            pdfs.append(str(loc["pdf_url"]))
+    ep = _json(f"{os.environ.get('LONGHAND_EUROPEPMC_URL') or EUROPEPMC}/search?"
+               + urllib.parse.urlencode({"query": f'DOI:"{doi}"', "format": "json", "resultType": "core"}))
+    hits = ((ep.get("resultList") or {}).get("result") or [{}])
+    hit = hits[0] if hits and isinstance(hits[0], dict) else {}
+    for f in ((hit.get("fullTextUrlList") or {}).get("fullTextUrl") or []):
+        if f.get("documentStyle") == "pdf" and f.get("availabilityCode") in ("OA", "F", "Free") and f.get("url"):
+            pdfs.append(str(f["url"]))
+    seen: set[str] = set()
+    # Where a person reads the free copy, for when only a browser gets it
+    # (2026-12-06: MDPI and ScienceDirect turn programs away).
+    return {"pdfs": [u for u in pdfs if not (u in seen or seen.add(u))], "pmc": str(hit.get("pmcid") or ""),
+            "page": str(best.get("landing_page_url") or "")}
+
+
+def addresses(lib: dict, item: dict) -> list[str]:
+    """Where its PDF may be, best first: the address its lost PDF was saved
+    from, the item's own address, its DOI."""
+    lost, saved = lost_of(lib, item)
+    out = [saved, str(item.get("url") or "")]
+    # A paper in PubMed Central: its PDF from Europe PMC's own renderer, and
+    # PMC's (2026-12-06: Europe PMC's "?pdf=render" address, as Zotero saved
+    # it, answered 403 and then "Failed to retrieve PDF" in the browser).
+    pmc = pmc_of(out)
+    if pmc:
+        out += [f"https://europepmc.org/backend/ptpmcrender.fcgi?accid=PMC{pmc}&blobtype=pdf",
+                f"https://pmc.ncbi.nlm.nih.gov/articles/PMC{pmc}/pdf/"]
+    if item.get("doi"):
+        out.append("https://doi.org/" + str(item["doi"]))
+    seen, ok = set(), []
+    for u in out:
+        if u and u not in seen and u.startswith(("http://", "https://")):
+            seen.add(u)
+            ok.append(u)
+    return ok
+
+
+def done(cfg: dict, item_key: str, att: str) -> dict:
+    lib, item = paper(cfg, item_key)
+    p = (lib["pdfs"].get(att) or {}).get("path", "")
+    return {"state": "here", "pdf": p if p and Path(p).is_file() else "", "attachment": att,
+            "say": "in Zotero now, and here"}
+
+
+def get(cfg: dict, item_key: str, file: str = "", sure: bool = False, move: bool = False) -> dict:
+    """Gets the paper's PDF and puts it in Zotero: {state, say, pdf, url, file}.
+    state: "here" (done: `pdf` is where it is), "browser" (only the person
+    can get it: `url` to open, then Downloads is looked in), "unsure" (a
+    file that may not be it: `file`, asked about), "no" (not this paper),
+    "refused" / "failed"."""
+    lib, item = paper(cfg, item_key)
+    lost, _ = lost_of(lib, item)
+    tmp = Path(tempfile.mkdtemp(prefix="longhand-pdf-"))
+    try:
+        url = ""
+        if file:
+            path = Path(file)
+            if not path.is_file() or not path.read_bytes()[:1024].lstrip().startswith(b"%PDF"):
+                return {"state": "no", "say": "that file is not a PDF", "file": file}
+        else:
+            tried, path, page = [], None, page_of(lib, item)
+            # What that page is, for the card: "pmc", "free", "doi", "saved".
+            kind = "pmc" if "pmc.ncbi" in page else "doi" if page.startswith("https://doi.org/") else "saved"
+            # Its own addresses first, then free copies found by its DOI,
+            # then the publisher's (doi.org: on a university's network or
+            # VPN, a subscription PDF comes too).
+            todo = addresses(lib, item)
+            doi_url = "https://doi.org/" + str(item.get("doi") or "")
+            looked = not item.get("doi")
+            while todo or not looked:
+                if todo and (todo[0] != doi_url or looked):
+                    u = todo.pop(0)
+                else:
+                    looked = True
+                    progress("find")
+                    free = free_copies(cfg, str(item["doi"]))
+                    todo = [u for u in free["pdfs"] if u not in todo] + todo
+                    if free["pmc"]:
+                        page, kind = f"https://pmc.ncbi.nlm.nih.gov/articles/{free['pmc']}/", "pmc"
+                    elif free["page"] or free["pdfs"]:
+                        page, kind = free["page"] or free["pdfs"][0], "free"
+                    continue
+                progress("fetch", host=urllib.parse.urlparse(u).hostname or "")
+                try:
+                    path = fetch(u, tmp / "paper.pdf")
+                    url = u
+                    break
+                except Failed as e:
+                    tried.append(e)
+            if path is None:
+                go = next((e for e in tried if e.state == "browser"), None)
+                vpn = any(e.url == doi_url and e.state == "browser" for e in tried)
+                said = (go.say if go else tried[0].say if tried else "Zotero has no address for it, and no free copy was found")
+                if vpn:
+                    said += "; no free copy was found, and the publisher wants a subscription: on your university's network or VPN, Try again gets it if your library has it"
+                if go or not tried or vpn:
+                    return {"state": "browser", "say": said, "url": go.url if go else "", "page": page, "pageKind": kind}
+                return {"state": "failed", "say": said, "url": tried[0].url, "page": page, "pageKind": kind}
+        progress("check")
+        said = matches(first_pages(path), item)
+        if said == "no":
+            return {"state": "no", "say": "the PDF there is another paper's", "file": file, "url": url, "page": page_of(lib, item)}
+        if said == "unsure" and not sure:
+            keep = path
+            if not file:
+                keep = Path(tempfile.gettempdir()) / f"longhand-{item_key}.pdf"
+                shutil.move(str(path), keep)
+            return {"state": "unsure", "say": "Longhand cannot tell from its words whether it is this paper", "file": str(keep), "url": url}
+        att = attach(cfg, item, lost, path, url)
+        # Moved, not copied (Pedro, 2026-12-06): a PDF taken from Downloads,
+        # or the one kept while asking, is gone from there once Zotero has it.
+        if file and (move or Path(file).name == f"longhand-{item_key}.pdf"):
+            try:
+                Path(file).unlink()
+            except OSError:
+                pass
+        return done(cfg, item_key, att)
+    except Failed as e:
+        return {"state": e.state, "say": e.say, "url": e.url}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ---------------------------------------------------------- Downloads
+
+def downloads() -> Path:
+    """The person's downloads folder: XDG's when it names one."""
+    cfg_dir = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    try:
+        for line in (cfg_dir / "user-dirs.dirs").read_text().splitlines():
+            m = re.match(r'\s*XDG_DOWNLOAD_DIR="(.*)"', line)
+            if m:
+                return Path(m.group(1).replace("$HOME", str(Path.home())))
+    except OSError:
+        pass
+    return Path.home() / "Downloads"
+
+
+def waiting(cfg: dict, item_key: str, since: float, folder: Path | None = None) -> dict:
+    """A PDF downloaded since `since` that is this paper: {file, match}
+    ("yes" / "unsure"), or {} while none is."""
+    folder = folder or downloads()
+    _, item = paper(cfg, item_key)
+    try:
+        new = sorted((p for p in folder.iterdir() if p.suffix.lower() == ".pdf" and p.is_file() and p.stat().st_mtime >= since),
+                     key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return {}
+    unsure = ""
+    for p in new[:10]:
+        said = matches(first_pages(p), item)
+        if said == "yes":
+            return {"file": str(p), "match": "yes"}
+        if said == "unsure" and not unsure:
+            unsure = str(p)
+    return {"file": unsure, "match": "unsure"} if unsure else {}

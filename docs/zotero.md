@@ -87,6 +87,42 @@ plan are in the "Longhand vs Zotero" doc).
 - **Config.** `"zotero": {"enabled": false}` never asks; `"dir"` names a data
   folder other than `~/Zotero`; `"url"` another API address.
 
+## Citing while writing (2026-12-06)
+
+The sketches are on the design canvas "Citing while writing"; Pedro's
+pick between drawing the key (A), the source (B) or author and year (C)
+was asked, and A was built while he looked.
+
+- **The form** is Pandoc's bracketed citation, which the export hands to
+  Pandoc and Overleaf reads as `\cite`: `[@key]`, `[@key, p. 3]`,
+  `[see @a; @b]`, `[-@a]` (the year alone). A bare `@word` is never one
+  in the writing pane: `@` calls a project there, and people write
+  handles and addresses. `[[x]]` is a file, `[@x]` a paper. Agreed with
+  the export thread: the export reads a bare `@key` as a citation only
+  when the library knows the key, and escapes any other `@`.
+- **`[@`** opens a list under the line (`Cites.js`, `Page.updateCiteMention`)
+  of every paper `longhand-read cites` gives: one row a paper (one Zotero
+  has twice is one), its label, title and what it has (PDF here, PDF to
+  get, reference). The note's projects' papers (by the `#tags` written in
+  it) come first, under "In this note's projects". Every word typed must
+  be in the key, an old key, the authors, the year or the title. Enter
+  writes the key and closes the bracket when it was left open; Tab writes
+  `, p. ` after it and stands there; Esc leaves the words as typed. Only
+  typing opens it: the cursor walking into a citation does not.
+- **Drawn**, a citation keeps every letter where it is on disk (the
+  editor's offsets are the file's): `[` and `]` are drawn as round
+  brackets, `@` to nothing, the rest in the citation colour (the theme's
+  green, apart from a link's blue); a key the library does not have is
+  faint. A row drawn with other characters than its own is read back
+  against what it drew (`Emph.readBack`), so typing beside a citation
+  never writes a round bracket into the file. With the cursor in one it
+  is drawn as written, and a line under it names the paper.
+- **Alt+Enter** (or a click) on a citation: its PDF opens here, at the
+  page the citation names; a paper whose PDF is not here is shown in
+  Zotero. Until the library is read, every key counts as known.
+- **Not yet**: vault PDFs with no Zotero entry have no key to cite;
+  a bare `@key` is not drawn; a bibliography is the export's.
+
 ## What a real library holds (seen 2026-12-06)
 
 Pedro's library on xmg: 164 items, 77 attachments, of which 28 are PDFs,
@@ -112,6 +148,70 @@ as it is each time (a hand-made list there went stale at once).
 
 Citing does not need the PDF: every state above can be cited by its key
 once `[@citekey]` lands. Reading and marking needs the file here.
+
+## Getting a PDF (2026-12-06)
+
+Pedro: "what happens after the person downloads it? We need to create the
+perfect interaction all the way." His rule (the decision card): **the PDF
+goes where the paper's record lives.** A paper Zotero has gets its PDF in
+Zotero, on its own item, so Zotero shows it at once, syncs it to his other
+computers and there is one copy; a paper with no Zotero item would get it
+in the vault. It is the Obsidian rule for reading (Longhand works with or
+without it), not for writing: Zotero is a database, so Longhand never
+copies a file into its storage or touches `zotero.sqlite`. It writes through
+Zotero 10's local API, which asks the person once in Zotero's own dialog
+("Always Allow"; the key is kept in the state folder, `zotero-key.json`).
+
+Enter on a paper of To get or References (agent/getpdf.py,
+`longhand-read zotero-get --item KEY`):
+
+1. **Get it**, with no browser: the address its lost PDF was saved from,
+   the item's own address, then a free copy found by its DOI (OpenAlex and
+   Europe PMC; Pedro: "absolutely yes"; only the DOI is sent, and
+   `"zotero": {"freeCopies": false}` sends nothing), then doi.org, the
+   publisher, which on a university's network or VPN gives a subscription
+   PDF too (Pedro's access is his university's VPN, not a proxy link, so the
+   card says to connect it and Try again). A landing page is read for the PDF
+   it names (`citation_pdf_url`).
+2. **Check it is this paper**: its DOI, or most of its title, on its first
+   two pages. Another paper's PDF, or a sign-in page saved as .pdf, is never
+   filed; a scan with no words is asked about ("Is it this paper?", with
+   "Look at it first").
+3. **Put it into Zotero**: on the attachment Zotero lost the file of (it is
+   filled in, no second one), else on a new attachment under the item,
+   named "Surname - Year - Title.pdf".
+4. **It opens at once** (Pedro: "ok"), and the paper is on the Shelf.
+
+While it is being got, the card shows only its steps, ✓ done, ✱ now, ○ to
+come, and nothing to press (Pedro, after the first real one: "as soon as it
+says getting, all the other buttons can disappear"). The first time, Zotero's
+own dialog asks whether Longhand may add files; it opens in Zotero's window,
+behind the page, so the card says so in red and Zotero is brought forward
+(`zotero-get --progress` prints each step as it starts, "ask" among them).
+
+Only the person can get it (a sign-in, a library's proxy): the card says
+so, the address opens in their own browser, and Longhand looks in Downloads
+every few seconds (`zotero-wait`, for 20 minutes) for a PDF that is this
+paper, which goes through 2–4 and is **moved out of Downloads, not copied**.
+Alt+B does that from the start. No password is ever given to Longhand or an
+agent. A paper Zotero has on another computer needs none of this: Enter
+opens it in Zotero, which downloads it, and the project is read again for
+two minutes so it moves to the Shelf.
+
+**Finding it by hand** (2026-12-06, Pedro: "facilitate people to get the
+article themselves if 'get the PDF' does not work"). A site that turns a
+program away says so ("europepmc.org turned Longhand away (it answered
+403)"), never a guessed sign-in. The browser then opens where a person
+gets it: PubMed Central's page for a paper there (free), else the article's
+own page (its DOI), never an address that just failed, and the card adds
+the ways to find it: Search Google Scholar (Alt+G), Copy title (Alt+T),
+Copy DOI (Alt+D), the article's page (Alt+B). A click on the title copies
+it, a click on the DOI or the saved address opens it. Whatever way the
+PDF is downloaded, Downloads is watched and it goes into Zotero. A paper
+in PubMed Central is also tried at Europe PMC's own PDF renderer and PMC's
+(Zotero had saved Europe PMC's `?pdf=render`, which failed in the browser
+too); PMC's own page puts a browser check before the file, which Longhand
+does not get around.
 
 ## Citations on export (2026-12-06)
 
@@ -152,16 +252,15 @@ paid feature on overleaf.com).
 
 ## Next
 
-1. One key to get every PDF of "To get" that can be fetched, once it is
-   decided where a fetched PDF goes (Zotero's storage, Zotero's own "Find
-   Available PDF", or the vault), and a lookup of free copies for papers
-   known only by their DOI.
+1. One key for the whole of To get ("11 here, 3 need your browser"). A
+   paper with no Zotero item getting its PDF in the vault.
 2. Pointing at what needs tidying in Zotero (the same paper twice, no
    author or year), without writing to it.
-3. `[@citekey]` citations while writing, distinct from `[[links]]` (a link
-   is a file, a citation is a paper), offered from the library.
-4. A bibliography on export: built for PDF and Word (above); Typst and
-   the Overleaf `.zip`, where every citation is `\cite`, next.
+3. ~~`[@citekey]` citations while writing~~: done, "Citing while writing"
+   above.
+4. A bibliography on export: built for PDF and Word ("Citations on
+   export" above); Typst and the Overleaf `.zip`, where every citation is
+   `\cite`, next.
 5. Whether the agent may read Zotero's PDFs, and Zotero's own annotations
    shown beside Longhand's marks.
 6. Writing back (notes or tags into Zotero), only if it earns its place.

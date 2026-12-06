@@ -28,6 +28,7 @@ import "Say.js" as Say
 import "Focus.js" as Focus
 import "Layout.js" as Layout
 import "Links.js" as Links
+import "Cites.js" as Cites
 import "Outside.js" as Outside
 import "ProjectView.js" as PV
 
@@ -225,6 +226,7 @@ Item {
   property var foreStack: []
   property var pendingLink: null       // { heading, block }: where to land once the note is read
   function linkKnown(l) {
+    if (l.kind === "cite") return l.keys.every(function (k) { return root.citeKnown(k.key) })
     if (l.url || l.target === "") return true
     if (root.vaultIndex === null) { root.needIndex(); return true }
     return Links.resolve(root.vaultIndex, l.target, root.noteRel, l.kind !== "md") !== ""
@@ -317,6 +319,7 @@ Item {
   }
   property var followAgain: null        // { link, from }: waiting for the vault's names, read again
   function followLink(l, from, retried) {
+    if (l.kind === "cite") { root.followCite(l, l.col); return }
     root.used("link", l.url ? "web" : l.kind)
     if (l.url) { Qt.openUrlExternally(l.url); return }
     // In this note ([[#Heading]], [[#^block]]): a step back is kept to here.
@@ -6234,6 +6237,7 @@ Item {
     var pos = editor.cursorPosition
     var text = editor.text
     var before = text.substring(text.lastIndexOf("\n", pos - 1) + 1, pos)
+    if (root.updateCiteMention(text, pos)) return
     // Only at a word's start, so an address ("a@b") is never a call.
     var m = before.match(/(^|\s)([@#])([\w\/-]*)$/)
     if (!m) { root.mention = null; return }
@@ -6269,12 +6273,147 @@ Item {
     else if (root.mentionFocus > items.length - 1) root.mentionFocus = waits ? Math.min(root.mentionFocus, 0) : Math.max(0, items.length - 1)
   }
 
+  // ------------------------------------------------- citing a paper
+  //
+  // `[@` offers the library's papers (docs/zotero.md, "Citing", 2026-12-06):
+  // every paper `longhand-read cites` lists, the note's projects' first,
+  // narrowing as the key, the authors, the year or the title is typed.
+  // Enter writes `[@key]`, Tab writes `[@key, p. ]` and stands at the page.
+  // A citation is drawn in its own colour (Cites.js, Emph.citeHtml), a key
+  // no paper has faint; Alt+Enter on one opens its PDF here, at the page it
+  // names, else shows the paper in Zotero.
+  property var cites: null              // [paper] from `longhand-read cites`, null until read
+  property var citeIndex: ({})          // {key: paper}, old keys too
+  property string citesState: ""
+  property bool citeTyped: false        // the note's words changed since the list was last looked for
+  property double citesAt: 0
+  function loadCites(force) {
+    if (citesProc.running || !svc.configured) return
+    if (!force && root.cites !== null && Date.now() - root.citesAt < 60000) return
+    citesProc.command = [svc.readBin, "cites"]
+    citesProc.running = true
+  }
+  Process {
+    id: citesProc
+    stdout: StdioCollector {
+      id: citesOut
+      onStreamFinished: {
+        try {
+          var got = JSON.parse(citesOut.text)
+          root.cites = got.papers || []
+          root.citesState = got.state || ""
+          root.citeIndex = Cites.index(root.cites)
+          root.citesAt = Date.now()
+          root.vaultIndexVersion++          // the citations drawn again, known or not
+          if (root.mention && root.mention.cite) root.updateMention()
+        } catch (e) { /* kept as it was */ }
+      }
+    }
+  }
+  // Whether the library has the paper a key names; until the library is
+  // read, every key is taken to be known (nothing flashes faint).
+  function citeKnown(key) {
+    if (root.cites === null) { Qt.callLater(root.loadCites); return true }
+    return !!root.citeIndex[key]
+  }
+  // The note's projects, by the tags written in it: their papers come first.
+  function noteTags() {
+    var out = [], re = /(^|\s)#([A-Za-z][\w\/-]*)/g, m
+    var t = editor.text
+    while ((m = re.exec(t)) !== null) if (out.indexOf(m[2].toLowerCase()) < 0) out.push(m[2].toLowerCase())
+    return out
+  }
+  function updateCiteMention(text, pos) {
+    var ls = text.lastIndexOf("\n", pos - 1) + 1
+    var le = text.indexOf("\n", pos)
+    var line = text.substring(ls, le < 0 ? text.length : le)
+    var q = Cites.queryAt(line, pos - ls)
+    var typed = root.citeTyped
+    root.citeTyped = false
+    if (!q) return false
+    // Only typing opens the list: the cursor walking into a citation shows
+    // what it names (citeHere), and the list waits for a letter.
+    if (!typed && !(root.mention && root.mention.cite)) { root.mention = null; return true }
+    if (root.cites === null || Date.now() - root.citesAt > 60000) root.loadCites()
+    var items = Cites.match(root.cites || [], q.query, root.noteTags(), 8)
+    var fresh = !root.mention || !root.mention.cite || root.mention.start !== ls + q.mark
+    root.mention = { cite: true, start: ls + q.mark, end: ls + q.end, closed: q.closed, query: q.query, items: items,
+                     loading: root.cites === null, sign: "@" }
+    if (fresh || root.mentionFocus > items.length - 1) root.mentionFocus = 0
+    return true
+  }
+  function citeKey(event) {
+    var m = root.mention
+    if (Sc.hit(event, "citeClose")) { root.mention = null; return true }
+    if (m.items.length === 0) return false
+    if (Sc.hit(event, "citeUp")) { root.mentionFocus = Math.max(0, root.mentionFocus - 1); return true }
+    if (Sc.hit(event, "citeDown")) { root.mentionFocus = Math.min(m.items.length - 1, root.mentionFocus + 1); return true }
+    if (Sc.hit(event, "citePick")) { root.acceptCite(false); return true }
+    if (Sc.hit(event, "citePage")) { root.acceptCite(true); return true }
+    return false
+  }
+  // The key written where `@…` was (the year-only dash kept), the bracket
+  // closed when it was left open; with `page`, ", p. " after it and the
+  // cursor there.
+  function acceptCite(page) {
+    var m = root.mention
+    var pick = m && m.items[root.mentionFocus]
+    if (!pick) return
+    root.mention = null
+    var text = editor.text
+    var dash = text.charAt(m.start) === "-" ? "-" : ""
+    var at = m.start + dash.length + 1
+    var after = text.substring(m.end)
+    var locator = page && !/^\s*,/.test(after) ? ", p. " : ""
+    var close = m.closed ? "" : "]"
+    editor.snapshot(true)
+    editor.replace(at, m.end, pick.paper.key + locator + close)
+    var to = at + pick.paper.key.length + locator.length + (page || m.closed ? 0 : close.length)
+    if (page && /^\s*,/.test(after)) to = at + pick.paper.key.length
+    editor.setCursor(to, true)
+    root.used("cite", page ? "page" : "key")
+  }
+  // A citation followed (Alt+Enter, or a click): the key the cursor or the
+  // click is on, its PDF opened here at the page the citation names, else
+  // the paper shown in Zotero.
+  function followCite(l, col) {
+    var r = editor.rows[root.lineIndexAt(editor.cursorPosition)]
+    var c = col !== undefined ? col : r ? editor.cursorPosition - r.start - r.prefixLen : -1
+    var k = Cites.keyAt(l, c)
+    if (root.cites === null) { root.loadCites(); root.showHint("reading the library…"); return }
+    var p = root.citeIndex[k.key]
+    if (!p) { root.showHint("no paper has the key “" + k.key + "” · type [@ to pick one"); return }
+    var page = r ? Cites.pageOf(r.body, l, k) : 0
+    if (p.state === "here" && p.path) {
+      root.remember()
+      root.openPdf(p.path)
+      if (page > 0) pdfPane.pageAfter = { page: page - 1, y: 0 }
+      root.used("cite", "open")
+      return
+    }
+    Qt.openUrlExternally(p.select)
+    root.showHint((p.label || p.key) + " · " + (p.say || "shown in Zotero") + " · shown in Zotero")
+    root.used("cite", "zotero")
+  }
+  // What the cursor's citation is, said under its line: the paper, or that
+  // no paper has the key.
+  readonly property var citeHere: {
+    var at = editor.cursorPosition, rows = editor.rows, focused = editor.focusedRow, idx = root.citeIndex   // what it reads, named
+    if (!svc.ready || root.mention || root.pdfRel !== "") return null
+    var l = editor.linkAtCursor()
+    if (!l || l.kind !== "cite") return null
+    var r = editor.rows[root.lineIndexAt(editor.cursorPosition)]
+    var k = Cites.keyAt(l, r ? editor.cursorPosition - r.start - r.prefixLen : -1)
+    return { key: k.key, paper: root.citeIndex[k.key] || null, loading: root.cites === null }
+  }
+
   // Enter puts the project's tag where the `@` was. Shift+Enter starts the
   // class instead — only where the `@` opened the line, since a heading in
   // the middle of a sentence is not what anyone meant.
   function acceptMention(shift) {
     var m = root.mention
     if (!m || m.items.length === 0) return
+    if (m.cite) { root.acceptCite(false); return }
     var pr = m.items[root.mentionFocus]
     if (!pr) return
     var to = editor.cursorPosition
@@ -6296,6 +6435,7 @@ Item {
   }
 
   function mentionKey(event) {
+    if (root.mention && root.mention.cite) return root.citeKey(event)
     if (!root.mention || root.mention.items.length === 0) return false
     // The one row offering a new `#tag` as a project, not yet chosen: ↓
     // chooses it, Esc closes it, and every other key is the note's.
@@ -9847,16 +9987,215 @@ Item {
     Qt.openUrlExternally(p.zotero.select || ("zotero://select/library/items/" + p.zotero.item))
     root.showHint("shown in Zotero")
   }
-  // Its citation, as a note cites it ([@key]; docs/zotero.md).
-  function copyCite(p) {
-    if (!p || !p.zotero || !p.zotero.citekey) return
-    var t = "[@" + p.zotero.citekey + "]"
+  function copyPlain(t, said) {
     citeClip.text = t
     citeClip.selectAll()
     citeClip.copy()
     citeClip.text = ""
+    root.showHint("copied " + said)
+  }
+  // Its citation, as a note cites it ([@key]; docs/zotero.md).
+  function copyCite(p) {
+    if (!p || !p.zotero || !p.zotero.citekey) return
     root.used("project-paper", "zotero-cite")
-    root.showHint("copied " + t)
+    root.copyPlain("[@" + p.zotero.citekey + "]", "[@" + p.zotero.citekey + "]")
+  }
+  // Finding it by hand, when Longhand could not get it (2026-12-06, Pedro:
+  // "the title of the article can be copied, the DOI as well, I can click
+  // on the DOI and go to the article"): its title, its DOI, the article's
+  // page, and a search for it, each a key.
+  function zoteroTitleOf(p) { return p ? String((p.cite && p.cite.title) || p.title || "") : "" }
+  function copyZoteroTitle(p) {
+    var t = root.zoteroTitleOf(p)
+    if (t === "") return
+    root.used("project-paper", "zotero-copy-title")
+    root.copyPlain(t, "its title")
+  }
+  function copyZoteroDoi(p) {
+    if (!p || !p.zotero || !p.zotero.doi) { root.showHint("Zotero has no DOI for it"); return }
+    root.used("project-paper", "zotero-copy-doi")
+    root.copyPlain(p.zotero.doi, "its DOI, " + p.zotero.doi)
+  }
+  function zoteroScholar(p) {
+    var t = root.zoteroTitleOf(p)
+    if (t === "") return
+    root.used("project-paper", "zotero-scholar")
+    Qt.openUrlExternally("https://scholar.google.com/scholar?q=" + encodeURIComponent("\"" + t + "\""))
+    root.zoteroWatch(p, "searched for in your browser: download it there, and Longhand takes it from Downloads")
+  }
+  function zoteroWatch(p, say) {
+    if (!p || !p.zotero || p.zotero.state === "elsewhere") return
+    root.setZoteroGet(p.zotero.item, { state: "waiting", since: Date.now() / 1000 - 5, say: say })
+    root.zoteroWaitAll()
+  }
+
+  // A paper's missing PDF, got and put into Zotero (2026-12-06, Pedro:
+  // "what happens after the person downloads it?"; agent/getpdf.py). Per
+  // paper (its Zotero key): { state, say, url, file, move, since }, the
+  // state one of "getting", "waiting" (in the person's browser, Downloads
+  // looked in every few seconds), "unsure" (a file that may be it: asked),
+  // "no" / "failed" / "refused" (said, Enter tries again). Done, the PDF
+  // opens at once (Pedro: "ok") and the paper is on the Shelf.
+  property var zoteroGets: ({})
+  property string zoteroGetting: ""
+  readonly property int zoteroWaitMinutes: 20
+  function zoteroGetOf(p) { return p && p.zotero ? (root.zoteroGets[p.zotero.item] || null) : null }
+  function setZoteroGet(item, v) {
+    var g = Object.assign({}, root.zoteroGets)
+    if (v) g[item] = v
+    else delete g[item]
+    root.zoteroGets = g
+  }
+  // Enter on a Zotero paper with no PDF here.
+  function zoteroAct(p) {
+    if (!p || !p.zotero) return
+    var z = p.zotero, g = root.zoteroGetOf(p)
+    // Zotero has it on another computer: Zotero downloads it when opened,
+    // and the project is read again while that happens.
+    if (z.state === "elsewhere") {
+      root.used("project-paper", "zotero-elsewhere")
+      Qt.openUrlExternally(z.open)
+      zoteroLook.left = 24
+      zoteroLook.restart()
+      root.showHint("opened in Zotero, which downloads its PDF: it moves to the Shelf when it is here")
+      return
+    }
+    if (g && g.state === "getting") return
+    if (g && g.state === "unsure") { root.zoteroGet(z.item, g.file, true, !!g.move); return }
+    root.zoteroGet(z.item, "", false, false)
+  }
+  function zoteroGet(item, file, sure, move) {
+    if (zoteroGetProc.running) { root.showHint("one PDF at a time: the one being got first"); return }
+    root.used("project-paper", file ? "zotero-file" : "zotero-get")
+    root.zoteroGetting = item
+    root.setZoteroGet(item, { state: "getting", file: !!file, steps: [] })
+    zoteroGetProc.command = [svc.readBin, "zotero-get", "--progress", "--item", item].concat(file ? ["--file", file] : [])
+      .concat(sure ? ["--sure"] : []).concat(move ? ["--move"] : [])
+    zoteroGetProc.running = true
+  }
+  function zoteroGot(item, r) {
+    if (!r || !r.state) r = { state: "failed", say: "Longhand could not do it" }
+    if (r.state === "here") {
+      root.setZoteroGet(item, null)
+      root.showHint("in Zotero now, and on the Shelf")
+      if (r.pdf) {
+        root.projectRowKey = "p:" + r.pdf
+        root.remember()
+        root.openPdf(r.pdf)
+      }
+      root.refreshProjectPapers()
+      return
+    }
+    if (r.state === "browser" || r.state === "no") {
+      // Only the person can get it: their browser at its address, and
+      // Downloads looked in until it comes.
+      // The article's own page (its DOI) before an address that failed: a
+      // person finds the PDF from there (2026-12-06: a saved Europe PMC
+      // address opened as an error in the browser).
+      var p = root.zoteroPaperOf(item)
+      var url = r.page || (p && p.zotero.doi ? "https://doi.org/" + p.zotero.doi : r.url || (p ? p.zotero.open : ""))
+      if (url !== "" && url.indexOf("zotero:") !== 0) Qt.openUrlExternally(url)
+      root.setZoteroGet(item, { state: "waiting", url: url, since: Date.now() / 1000 - 5,
+                                say: (r.state === "no" ? "the PDF there is another paper's" : r.say) + ". "
+                                     + ({ pmc: "Its free copy's page in PubMed Central", free: "Its free copy's page", doi: "The article's page" }[r.pageKind]
+                                        || (url.indexOf("https://doi.org/") === 0 ? "The article's page" : "Its address")) + " opened in your browser: download it there, and Longhand takes it from Downloads" })
+      root.zoteroWaitAll()
+      return
+    }
+    root.setZoteroGet(item, r)
+  }
+  function openOutside(path) { Qt.openUrlExternally(Links.fileUrl(path)) }
+  function zoteroPaperOf(item) {
+    for (var i = 0; i < root.projectPapers.length; i++)
+      if (root.projectPapers[i].zotero && root.projectPapers[i].zotero.item === item) return root.projectPapers[i]
+    return null
+  }
+  // Downloads, for the papers waiting: one at a time, every few seconds,
+  // for zoteroWaitMinutes.
+  function zoteroWaitAll() {
+    if (zoteroWaitProc.running || zoteroGetProc.running) return
+    var now = Date.now() / 1000
+    for (var k in root.zoteroGets) {
+      var g = root.zoteroGets[k]
+      if (g.state !== "waiting") continue
+      if (now - g.since > root.zoteroWaitMinutes * 60) {
+        root.setZoteroGet(k, { state: "failed", say: "no PDF of it came to Downloads; Enter tries again" })
+        continue
+      }
+      zoteroWaitProc.item = k
+      zoteroWaitProc.command = [svc.readBin, "zotero-wait", "--item", k, "--since", String(g.since)]
+      zoteroWaitProc.running = true
+      return
+    }
+  }
+  function stopZoteroWait(p) {
+    var g = root.zoteroGetOf(p)
+    if (g && g.state === "waiting") { root.setZoteroGet(p.zotero.item, null); root.showHint("stopped waiting for it") }
+  }
+  function zoteroBrowser(p) {
+    if (!p || !p.zotero) return
+    var z = p.zotero, url = z.doi ? "https://doi.org/" + z.doi : z.state === "elsewhere" || z.state === "none" ? "" : z.open
+    if (url === "") { root.showInZotero(p); return }
+    Qt.openUrlExternally(url)
+    root.zoteroWatch(p, "opened in your browser: download it there, and Longhand takes it from Downloads")
+  }
+  Timer {
+    interval: 3000
+    repeat: true
+    running: Object.keys(root.zoteroGets).some(function (k) { return root.zoteroGets[k].state === "waiting" })
+    onTriggered: root.zoteroWaitAll()
+  }
+  Timer {
+    id: zoteroLook
+    property int left: 0
+    interval: 5000
+    onTriggered: { root.refreshProjectPapers(); zoteroLook.left -= 1; if (zoteroLook.left > 0) zoteroLook.restart() }
+  }
+  // Each step as it starts, a line each (`--progress`), then the result.
+  // Zotero's own dialog (the first time: may Longhand add files?) opens in
+  // Zotero, behind the page: Zotero is brought forward to answer it
+  // (2026-12-06, Pedro stared at "Getting…" not knowing it was there).
+  function zoteroStep(item, st) {
+    var g = root.zoteroGets[item]
+    if (!g || g.state !== "getting") return
+    root.setZoteroGet(item, Object.assign({}, g, { steps: (g.steps || []).concat([st]) }))
+    if (st.step === "ask") {
+      Qt.openUrlExternally("zotero://select/library/items/" + item)
+      root.showHint("Zotero is asking whether Longhand may add files: answer it in Zotero (Always Allow)")
+    }
+  }
+  Process {
+    id: zoteroGetProc
+    property bool ended: false
+    onStarted: ended = false
+    stdout: SplitParser {
+      onRead: function (line) {
+        var r = null
+        try { r = JSON.parse(line) } catch (e) { return }
+        if (r && r.step) { root.zoteroStep(root.zoteroGetting, r); return }
+        zoteroGetProc.ended = true
+        root.zoteroGot(root.zoteroGetting, r)
+      }
+    }
+    // Its last line may come after it ends: a moment's grace.
+    onExited: zoteroGetEnd.restart()
+  }
+  Timer { id: zoteroGetEnd; interval: 500; onTriggered: if (!zoteroGetProc.ended && !zoteroGetProc.running) root.zoteroGot(root.zoteroGetting, null) }
+  Process {
+    id: zoteroWaitProc
+    property string item: ""
+    stdout: StdioCollector {
+      id: zoteroWaitOut
+      onStreamFinished: {
+        var r = null
+        try { r = JSON.parse(zoteroWaitOut.text) } catch (e) { r = null }
+        var item = zoteroWaitProc.item, g = root.zoteroGets[item]
+        if (!r || !r.file || !g || g.state !== "waiting") return
+        if (r.match === "yes") root.zoteroGet(item, r.file, false, true)
+        else root.setZoteroGet(item, { state: "unsure", file: r.file, move: true,
+                                       say: "a PDF came to Downloads (" + r.file.replace(/^.*[\\/]/, "") + "), and Longhand cannot tell from its words whether it is this paper" })
+      }
+    }
   }
 
   // Enter in a project, by what the row is: the project's or the week's
@@ -9883,15 +10222,9 @@ Item {
       else { root.remember(); root.openPdf(r.pdf) }
       return
     }
-    // A Zotero paper with no PDF here: where it can be read, outside the
-    // page (Zotero fetches a PDF it has not downloaded; a DOI, doi.org).
-    if (r.paper && r.away) {
-      root.used("project-paper", "zotero-" + r.paper.zotero.state)
-      Qt.openUrlExternally(r.paper.zotero.open)
-      root.showHint(r.paper.zotero.state === "elsewhere" ? "opened in Zotero, which downloads its PDF: it is on the shelf the next time the project opens"
-        : "opened outside Longhand")
-      return
-    }
+    // A Zotero paper with no PDF here: its PDF got and put into Zotero
+    // (Zotero downloads one it has on another computer).
+    if (r.paper && r.away) { root.zoteroAct(r.paper); return }
     if (r.paper) {
       root.used("project-paper")
       root.remember()
@@ -16082,6 +16415,8 @@ Item {
             sizesVersion: root.imageSizesVersion
             linkColor: pal.blueText
             linkKnown: root.linkKnown
+            citeColor: pal.greenText
+            citeKnown: root.citeKnown
             onLinkActivated: function (i, l) { root.followLink(l) }
             onFoldClicked: root.scheduleRepaint()
             onFocusTagChanged: root.scheduleRepaint()
@@ -16091,8 +16426,8 @@ Item {
             pixelRatio: Math.max(1, Screen.devicePixelRatio || 1)
             // What the page shows under a line opens room there, so the
             // lines below move down rather than being drawn over.
-            roomRow: whenBox.visible || mentionBox.visible || nameBox.visible ? root.lineIndexAt(root.newProject ? root.newProject.end : editor.cursorPosition) : -1
-            roomHeight: (whenBox.visible ? whenBox.height : mentionBox.visible ? mentionBox.height : nameBox.visible ? nameBox.height : 0) + root.sp(12)
+            roomRow: whenBox.visible || mentionBox.visible || nameBox.visible || citeLine.visible ? root.lineIndexAt(root.newProject ? root.newProject.end : editor.cursorPosition) : -1
+            roomHeight: (whenBox.visible ? whenBox.height : mentionBox.visible ? mentionBox.height : nameBox.visible ? nameBox.height : citeLine.visible ? citeLine.height : 0) + root.sp(12)
             boxTip: Component { Item { Tip { host: root; shown: true; text: root.tip("Tick or untick it", "checkbox") } } }
             pillTip: Component { Item { Tip { host: root; shown: true; text: editor.pillDoOnly ? root.tip("Another day to do it", "") : root.tip("Its new day", "deadline") } } }
             // A link's hint: where it goes, and how to edit it instead
@@ -16105,6 +16440,14 @@ Item {
                   text: {
                     var l = parent && parent.parent ? parent.parent.link : null
                     if (!l) return ""
+                    if (l.kind === "cite") {
+                      var ck = Cites.keyAt(l, l.col !== undefined ? l.col : -1)
+                      var cp = root.citeIndex[ck.key]
+                      if (root.cites !== null && !cp) return root.tips([["No paper has the key “" + ck.key + "”", ""], ["Edit it: " + (Sc.onMac ? "Opt" : "Alt") + "+click", ""]])
+                      return root.tips([[cp ? cp.label + " · " + cp.title : ck.key, ""],
+                                        [cp && cp.state === "here" ? "Open its PDF" : "Show it in Zotero", "followLink"],
+                                        ["Edit it: " + (Sc.onMac ? "Opt" : "Alt") + "+click", ""]])
+                    }
                     var to = l.url !== "" ? l.url : l.target !== "" ? l.target + (l.heading ? "#" + l.heading : "") : "#" + l.heading
                     // A note the vault does not have is drawn faint; the
                     // hint says why, rather than offering to open it
@@ -16201,6 +16544,7 @@ Item {
               root.boundEdited(was, root.bound)
               root.tickedCount = Queue.countTicked(text)
               root.scheduleRepaint()
+              root.citeTyped = true
               Qt.callLater(root.updateMention)
             }
           }
@@ -16281,13 +16625,15 @@ Item {
           }
 
           // `@`: the projects, under the line, narrowing as you type. In
-          // the room the line opens for it, so it covers nothing.
+          // the room the line opens for it, so it covers nothing. `[@`:
+          // the library's papers, the same way (citing, above).
           Rectangle {
             id: mentionBox
-            visible: !!root.mention && root.mention.items.length > 0
+            readonly property bool cite: !!root.mention && !!root.mention.cite
+            visible: !!root.mention && (root.mention.items.length > 0 || cite)
             x: root.gutter
             y: editor.roomRow >= 0 ? editor.roomTop + root.sp(4) : editor.cursorRect.y + editor.cursorRect.height + root.sp(4)
-            width: Math.min(editor.width, root.sp(260))
+            width: Math.min(editor.width, root.sp(cite ? 460 : 260))
             height: mentionCol.implicitHeight + root.sp(10)
             radius: Style.cornerRadius
             color: root.background
@@ -16303,46 +16649,120 @@ Item {
               anchors.rightMargin: root.sp(6)
               Repeater {
                 model: root.mention ? root.mention.items : []
-                Rectangle {
+                Column {
+                  id: mentionItem
                   required property var modelData
                   required property int index
                   width: mentionCol.width
-                  height: mentionRow.implicitHeight + root.sp(4)
-                  radius: Style.cornerRadius
-                  color: root.mentionFocus === index ? root.selectedFill : mentionArea.containsMouse && root.handOn ? root.hoverFill : "transparent"
+                  // A paper's list says where the note's projects' papers
+                  // end and the rest of the library begins.
+                  readonly property bool firstOfMine: mentionBox.cite && index === 0 && !!modelData.mine
+                  readonly property bool firstOfRest: mentionBox.cite && !modelData.mine && index > 0 && !!root.mention.items[index - 1].mine
                   Text {
-                    id: mentionRow
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.leftMargin: root.sp(4)
-                    anchors.verticalCenter: parent.verticalCenter
+                    visible: mentionItem.firstOfMine || mentionItem.firstOfRest
+                    width: parent.width
+                    leftPadding: root.sp(4)
+                    topPadding: mentionItem.firstOfRest ? root.sp(4) : 0
                     textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    text: modelData.make ? "+ make #" + modelData.tag + " a project"
-                      : "#" + modelData.tag + (modelData.name ? "  " + modelData.name : "")
-                    color: modelData.make ? root.dim : root.foreground
+                    text: mentionItem.firstOfMine ? "In this note's projects" : "The rest of the library"
+                    color: root.faint
                     font.family: root.fontFamily
                     font.styleName: root.fontStyle
-                    font.pixelSize: root.fs(Style.font.bodySmall)
+                    font.pixelSize: root.fs(Style.font.caption)
                   }
-                  MouseArea {
-                    id: mentionArea
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    hoverEnabled: true
-                    onClicked: { root.mentionFocus = index; root.acceptMention(false) }
-                    Tip { host: root; shown: parent.containsMouse; text: modelData.make ? "Name it, and it is in the sidebar, @ and #"
-                      : root.mention && root.mention.atLineStart
-                      ? root.tips([["Write its #tag", "mentionPick"], ["New section", "mentionClass"]]) : root.tip("Write its #tag", "mentionPick") }
+                  Rectangle {
+                    width: parent.width
+                    height: Math.max(mentionRow.implicitHeight, citeRow.implicitHeight) + root.sp(4)
+                    radius: Style.cornerRadius
+                    color: root.mentionFocus === mentionItem.index ? root.selectedFill : mentionArea.containsMouse && root.handOn ? root.hoverFill : "transparent"
+                    Text {
+                      id: mentionRow
+                      visible: !mentionBox.cite
+                      anchors.left: parent.left
+                      anchors.right: parent.right
+                      anchors.leftMargin: root.sp(4)
+                      anchors.verticalCenter: parent.verticalCenter
+                      textFormat: Text.PlainText
+                      elide: Text.ElideRight
+                      text: mentionBox.cite ? "" : modelData.make ? "+ make #" + modelData.tag + " a project"
+                        : "#" + modelData.tag + (modelData.name ? "  " + modelData.name : "")
+                      color: modelData.make ? root.dim : root.foreground
+                      font.family: root.fontFamily
+                      font.styleName: root.fontStyle
+                      font.pixelSize: root.fs(Style.font.bodySmall)
+                    }
+                    // A paper: how it is cited, its title, what it has.
+                    Row {
+                      id: citeRow
+                      visible: mentionBox.cite
+                      anchors.left: parent.left
+                      anchors.right: parent.right
+                      anchors.leftMargin: root.sp(4)
+                      anchors.rightMargin: root.sp(4)
+                      anchors.verticalCenter: parent.verticalCenter
+                      spacing: root.sp(8)
+                      readonly property var paper: mentionBox.cite ? mentionItem.modelData.paper : null
+                      Text {
+                        id: citeLabel
+                        textFormat: Text.PlainText
+                        text: citeRow.paper ? citeRow.paper.label : ""
+                        color: root.foreground
+                        width: Math.min(implicitWidth, citeRow.width * 0.45)
+                        elide: Text.ElideRight
+                        font.family: root.fontFamily
+                        font.styleName: "SemiBold"
+                        font.weight: Font.DemiBold
+                        font.pixelSize: root.fs(Style.font.bodySmall)
+                      }
+                      Text {
+                        textFormat: Text.PlainText
+                        text: citeRow.paper ? citeRow.paper.title : ""
+                        color: root.dim
+                        width: Math.max(0, citeRow.width - citeLabel.width - citeHas.width - 2 * citeRow.spacing)
+                        elide: Text.ElideRight
+                        font.family: root.fontFamily
+                        font.styleName: root.fontStyle
+                        font.pixelSize: root.fs(Style.font.bodySmall)
+                      }
+                      Text {
+                        id: citeHas
+                        textFormat: Text.PlainText
+                        text: !citeRow.paper ? "" : citeRow.paper.state === "here" ? "PDF here"
+                          : citeRow.paper.state === "elsewhere" || citeRow.paper.state === "lost" ? "PDF to get" : "reference"
+                        color: citeRow.paper && citeRow.paper.state === "here" ? root.dim : root.faint
+                        font.family: root.fontFamily
+                        font.styleName: root.fontStyle
+                        font.pixelSize: root.fs(Style.font.caption)
+                      }
+                    }
+                    MouseArea {
+                      id: mentionArea
+                      anchors.fill: parent
+                      cursorShape: Qt.PointingHandCursor
+                      hoverEnabled: true
+                      onClicked: { root.mentionFocus = mentionItem.index; root.acceptMention(false) }
+                      Tip { host: root; shown: parent.containsMouse; text: mentionBox.cite ? root.tips([["Cite it, [@" + modelData.paper.key + "]", "citePick"], ["Cite it at a page", "citePage"]])
+                        : modelData.make ? "Name it, and it is in the sidebar, @ and #"
+                        : root.mention && root.mention.atLineStart
+                        ? root.tips([["Write its #tag", "mentionPick"], ["New section", "mentionClass"]]) : root.tip("Write its #tag", "mentionPick") }
+                    }
                   }
                 }
               }
               Text {
                 width: parent.width
                 topPadding: root.sp(4)
+                leftPadding: mentionBox.cite ? root.sp(4) : 0
                 textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
-                text: root.mentionFocus < 0
+                text: mentionBox.cite
+                  ? (root.mention.items.length > 0
+                     ? root.keyName("citePick") + " cites [@" + root.mention.items[Math.max(0, root.mentionFocus)].paper.key + "] · " + root.keyName("citePage") + " cites, then a page · " + root.keyName("citeClose") + " leaves it"
+                     : root.mention.loading ? "reading the library…"
+                     : root.citesState === "off" ? "Zotero is turned off: no papers to cite · " + root.keyName("citeClose") + " leaves it"
+                     : (root.cites || []).length === 0 ? "no papers in the library yet (Zotero, Settings → Notes) · " + root.keyName("citeClose") + " leaves it"
+                     : "no paper matches “" + root.mention.query + "” · " + root.keyName("citeClose") + " leaves it")
+                  : root.mentionFocus < 0
                   ? root.keyName("mentionDown") + " then " + root.keyName("mentionPick") + " makes it a project · " + root.keyName("mentionClose") + " leaves it"
                   : root.mention && root.mention.items[root.mentionFocus] && root.mention.items[root.mentionFocus].make
                   ? root.keyName("mentionPick") + " names the new project · " + root.keyName("mentionClose") + " leaves it"
@@ -16354,6 +16774,44 @@ Item {
                 font.styleName: root.fontStyle
                 font.pixelSize: root.fs(Style.font.caption)
               }
+            }
+          }
+
+          // The cursor in a citation: the paper it names, under its line,
+          // and the key that opens it; a key no paper has, said so.
+          Rectangle {
+            id: citeLine
+            visible: !!root.citeHere && !whenBox.visible && !nameBox.visible
+            x: root.gutter
+            y: editor.roomRow >= 0 ? editor.roomTop + root.sp(4) : editor.cursorRect.y + editor.cursorRect.height + root.sp(4)
+            width: Math.min(editor.width, citeLineText.implicitWidth + root.sp(16))
+            height: citeLineText.implicitHeight + root.sp(8)
+            radius: Style.cornerRadius
+            color: root.background
+            border.width: 1
+            border.color: root.border
+            z: 4
+            Text {
+              id: citeLineText
+              anchors.left: parent.left
+              anchors.verticalCenter: parent.verticalCenter
+              anchors.leftMargin: root.sp(8)
+              width: Math.min(implicitWidth, editor.width - root.sp(16))
+              textFormat: Text.PlainText
+              elide: Text.ElideRight
+              text: {
+                var c = root.citeHere
+                if (!c) return ""
+                if (c.loading) return "reading the library…"
+                if (!c.paper) return "no paper has the key “" + c.key + "” · fix a letter and the list offers papers"
+                var p = c.paper
+                return p.label + " · " + p.title + (p.venue ? " · " + p.venue : "") + " · "
+                  + (p.state === "here" ? "PDF here · " + root.keyName("followLink") + " opens it" : (p.say || "a reference") + " · " + root.keyName("followLink") + " shows it in Zotero")
+              }
+              color: root.citeHere && !root.citeHere.loading && !root.citeHere.paper ? root.faint : root.dim
+              font.family: root.fontFamily
+              font.styleName: root.fontStyle
+              font.pixelSize: root.fs(Style.font.caption)
             }
           }
 
