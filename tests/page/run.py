@@ -2241,8 +2241,21 @@ def laptop_pass() -> None:
         time.sleep(1.0)
         c4 = car()
         if small:
-            check(c4["on"] and c4["note"]["x"] >= c4["cols"]["left"], f"…the sidebar open: the strip starts after it ({c4})")
+            ids = [k["id"] for k in c4["cols"]["cols"]]
+            check(c4["on"] and ids[0] == "side" and c4["cols"]["cols"][2]["w"] == c3["cols"]["cols"][1]["w"]
+                  and c4["at"] == 0 and c4["rightId"] == "beside",
+                  f"…the sidebar open: one more column at the strip's head, the paper as wide as before ({c4})")
         shot("5-carousel-sidebar")
+        p.call("focusCenter")
+        p.call("movePane", 1)                          # Alt+→: the paper, the strip moves, the paper stays wide
+        p.wait(lambda: car()["here"] == "beside" and abs(car()["offset"] - car()["at"]) < 1, 3)
+        c5 = car()
+        strip = int(p.call("paneStrip"))
+        if small:
+            check(c5["beside"]["x"] >= strip - 1 and c5["beside"]["x"] + c5["beside"]["width"] <= c5["width"] - strip + 1
+                  and c5["leftId"] == "middle" and c5["sideX"] < 0,
+                  f"…Alt+→ to the paper: the sidebar scrolls off, the paper whole ({c5})")
+        shot("5b-carousel-sidebar-paper")
         p.call("sidebar")
         p.call("closePanes")
         p.call("closeBeside")

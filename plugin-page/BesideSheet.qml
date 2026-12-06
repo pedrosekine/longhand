@@ -78,7 +78,8 @@ BorderSurface {
     id: head
     objectName: "besideHead"
     anchors.top: parent.top
-    anchors.topMargin: page.sp(14)
+    // On the note's head's row (its date, the seal), not a row of its own.
+    anchors.topMargin: Math.max(page.sp(2), Math.round(page.headMid - bs.y - height / 2))
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.leftMargin: page.sp(16)
@@ -92,7 +93,7 @@ BorderSurface {
       width: Math.min(implicitWidth, buttons.x - page.sp(12))
       elide: Text.ElideRight
       textFormat: Text.PlainText
-      text: b ? b.name + "  ·  beside" + (b.kind === "pdf" && pdfLoader.item && pdfLoader.item.pages > 0
+      text: b ? b.name + (b.kind === "pdf" && pdfLoader.item && pdfLoader.item.pages > 0
                                            ? " · p. " + (pdfLoader.item.current + 1) + " of " + pdfLoader.item.pages : "") : ""
       color: bs.hasKeys ? page.foreground : page.dim
       font.family: page.fontFamily
@@ -130,14 +131,14 @@ BorderSurface {
         onClicked: bs.page.closeBeside()
       }
     }
-    // The keys' mark: a line under the head while they are in this sheet
-    // (the middle draws no frame; the note's own is its cursor).
+    // The keys' mark is the panes' frame (Page.qml), as on the chat; the
+    // middle draws none, the note's own is its cursor.
     Rectangle {
       anchors.left: parent.left
       anchors.right: parent.right
       anchors.bottom: parent.bottom
-      height: bs.hasKeys ? 2 : 1
-      color: bs.hasKeys ? page.accent : page.border
+      height: 1
+      color: page.border
     }
   }
 

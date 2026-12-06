@@ -224,9 +224,21 @@ to go for").
   only when the keys move; a window resized or the sidebar opened snaps it.
 - **Alt+Z** is the split's alone: on the strip there is none, and it says
   the strip's keys. The drag edge and the split's word are not shown there.
-- **The sidebar** stays beside the strip, which starts after it.
-- **Not yet:** the sidebar as a column; resizing a column with keys; a
-  two-finger swipe to scroll; columns sliding in and out as they open.
+- **The sidebar** is the strip's first column while it is open: the
+  columns keep the widths the whole window gives them and the strip
+  scrolls, so the paper never narrows. With it, a view can show part of a
+  column (as Omarchy's fit does); the strip stops where the least of any
+  other column is cut, then where it moves least. THE SIDEBAR · Ctrl+1 on
+  the left strip when it is scrolled off.
+- **Heads and focus.** The paper's head sits on the note's head's row
+  (date, seal), and says its name and page only. The keys in the paper
+  show as the panes' frame, as in the chat; the middle has none (its
+  cursor says so). A citation's card under its line is not shown while
+  that paper is open beside.
+- **Not yet:** resizing a column with keys; a two-finger swipe to scroll;
+  columns sliding in and out as they open; which chat stands after a paper
+  (Pedro, 2026-12-06: Esc can no longer put the chat away, so one chat has
+  to host the day's and the paper's; to be designed).
 
 ## Esc: let go, then close
 

@@ -45,7 +45,8 @@ BorderSurface {
   // right, whatever is in the middle (the student, 2026-10-24: no dead
   // strip outside a pane). The note is centred in the room between them
   // (page.sheetX, 2026-11-25).
-  x: page.edge
+  // On the carousel it is the strip's first column, scrolled with it.
+  x: page.carouselCol("side") ? page.carouselSideX : page.edge
   y: sheet.y
   height: sheet.height
   width: page.sidebarWidth

@@ -326,7 +326,7 @@ ShellRoot {
     function paneStrip(): int { return page.paneStrip }
     function carousel(): string { return JSON.stringify({ on: page.chatCarousel, at: page.carouselAt, offset: page.carouselOffset, cols: page.carouselCols, here: page.here,
                                                           chatX: page.carouselChatX, chatW: page.carouselChatW, note: page.notePlace, beside: page.besidePlace,
-                                                          leftOff: page.carouselLeftOff, rightOff: page.carouselRightOff, width: page.contentItem.width }) }
+                                                          leftOff: page.carouselLeftOff, rightOff: page.carouselRightOff, leftId: page.carouselLeftId, rightId: page.carouselRightId, sideX: page.carouselSideX, width: page.contentItem.width }) }
     function focusCenter(): void { page.focusCenter() }
     function besideKey(key: int, mods: int): bool { return page.besideSheetRef.key({ key: key, text: "", modifiers: mods }) }
     function backChip(): string { return JSON.stringify({ shown: page.backStack.length > 0, label: page.backLabel }) }

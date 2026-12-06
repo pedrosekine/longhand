@@ -2696,7 +2696,9 @@ Item {
       return (words[m[1]] || m[1]) + " “" + what + "”"
     }).join("; ")
   }
-  function sayChip(r) { return (r.kind || "block") + " · " + (r.head || "a block") }
+  // A citation as it reads, a link as its words (2026-12-06: the chip
+  // showed the raw [@key]).
+  function sayChip(r) { return (r.kind || "block") + " · " + (r.head ? root.peekPlain(r.head) : "a block") }
   property var dayPending: null         // { text, block }: sent, its turn not written yet
   // A note's own conversation (docs/files.md, "Talking about a note",
   // 2026-10-27): the same pane and view, another room. What the agent does
@@ -6727,7 +6729,7 @@ Item {
     // On the strip (the carousel, below): each at its own width.
     if (root.carouselCols) {
       var c = root.carouselCols
-      return { alone: false, carousel: true, noteX: root.carouselX(0), noteW: c.cols[0].w, x: root.carouselX(1), width: c.cols[1].w }
+      return { alone: false, carousel: true, noteX: root.carouselX("middle"), noteW: root.carouselW("middle"), x: root.carouselX("beside"), width: root.carouselW("beside") }
     }
     var left = root.edge + root.sideSpace, right = content.width - root.edge - root.rightSpace
     var room = right - left, gap = root.besideGap
@@ -6783,58 +6785,117 @@ Item {
       }
       three = root.paneAlone || noteW < root.sp(520) || bw < root.sp(600)
     }
+    // The columns keep the widths the whole window gives them: the
+    // sidebar opening is one more column at the strip's head (as a window
+    // opened in Omarchy's scrolling layout), never the paper narrowing.
+    var full = content.width - 2 * root.edge
+    var cols
     if (three) {
       // Two whole columns and a strip: note + paper = paper + chat.
-      var note = Math.max(root.sp(380), Math.min(root.sheetFor, view - s - gap - root.sp(600)))
-      var paper = view - s - gap - note
-      return { left: left, view: view, total: note + gap + paper + gap + note,
-               cols: [{ id: "middle", a: 0, w: note }, { id: "beside", a: note + gap, w: paper }, { id: "chat", a: note + gap + paper + gap, w: note }] }
+      var note = Math.max(root.sp(380), Math.min(root.sheetFor, full - s - gap - root.sp(600)))
+      var paper = full - s - gap - note
+      cols = [{ id: "middle", w: note }, { id: "beside", w: paper }, { id: "chat", w: note }]
+    } else if (root.paneAlone) {
+      // The middle and the chat: one whole column and a strip.
+      var one = full - s - gap
+      cols = [{ id: "middle", w: one }, { id: "chat", w: one }]
+    } else return null
+    if (root.sideSpace > 0) cols.unshift({ id: "side", w: root.sidebarWidth })
+    var a = 0
+    for (var i = 0; i < cols.length; i++) {
+      cols[i].a = a
+      a += cols[i].w + (cols[i].id === "side" ? root.marginGap : gap)
     }
-    if (!root.paneAlone) return null
-    // The middle and the chat: one whole column and a strip.
-    var one = view - s - gap
-    return { left: left, view: view, total: 2 * one + gap,
-             cols: [{ id: "middle", a: 0, w: one }, { id: "chat", a: one + gap, w: one }] }
+    var at = {}
+    for (var j = 0; j < cols.length; j++) at[cols[j].id] = j
+    return { left: root.edge, view: full, total: a - gap, cols: cols, at: at }
   }
   readonly property bool chatCarousel: !!root.carouselCols
+  // The middle of the note's head, for the heads beside it to sit on.
+  readonly property real headMid: sheet.y + sheet.contentTopInset + header.height / 2
   property real carouselAt: 0                     // where the strip is going
   property real carouselOffset: root.carouselAt   // where it is drawn
   // At Omarchy's own pace for a window moving (easeOutQuint, about 0.3 s),
   // when the keys move; a window resized or the sidebar opened snaps it.
   property bool carouselGlide: false
   Behavior on carouselOffset { enabled: root.carouselGlide; NumberAnimation { duration: 300; easing.type: Easing.OutQuint } }
-  function carouselX(i) { return root.carouselCols.left - root.carouselOffset + root.carouselCols.cols[i].a }
-  readonly property real carouselChatX: root.carouselCols ? root.carouselX(root.carouselCols.cols.length - 1) : 0
-  readonly property real carouselChatW: root.carouselCols ? root.carouselCols.cols[root.carouselCols.cols.length - 1].w : 0
+  function carouselCol(id) { var c = root.carouselCols; return c && c.at[id] !== undefined ? c.cols[c.at[id]] : null }
+  function carouselX(id) { var k = root.carouselCol(id); return k ? root.carouselCols.left - root.carouselOffset + k.a : 0 }
+  function carouselW(id) { var k = root.carouselCol(id); return k ? k.w : 0 }
+  readonly property real carouselChatX: root.carouselX("chat")
+  readonly property real carouselChatW: root.carouselW("chat")
+  readonly property real carouselSideX: root.carouselX("side")
   // The middle's column, the sheet centred in it at its own width.
   readonly property var carouselMiddle: {
     var c = root.carouselCols
     if (!c) return null
-    var want = root.pdfShown ? root.pdfFor : root.sheetFor, w = Math.min(want, c.cols[0].w)
-    return { x: root.carouselX(0) + Math.round((c.cols[0].w - w) / 2), width: w }
+    var cw = root.carouselW("middle")
+    var want = root.pdfShown ? root.pdfFor : root.sheetFor, w = Math.min(want, cw)
+    return { x: root.carouselX("middle") + Math.round((cw - w) / 2), width: w }
   }
   // What is off at each edge, for its strip: the column just past it.
-  readonly property bool carouselLeftOff: !!root.carouselCols && root.carouselAt > 0
-  readonly property bool carouselRightOff: !!root.carouselCols && root.carouselAt < root.carouselCols.total - root.carouselCols.view - 1
+  readonly property bool carouselLeftOff: root.carouselLeftId !== ""
+  readonly property bool carouselRightOff: root.carouselRightId !== ""
   function carouselGlideTo() { root.carouselFollow(true) }
   function carouselFollow(glide) {
     root.carouselGlide = glide === true
     var c = root.carouselCols
     if (!c) { root.carouselAt = 0; return }
-    var id = root.here === "right" ? "chat" : root.here === "beside" ? "beside" : "middle"
-    var last = c.total - c.view
-    // The first column and the last have one place each; the paper
-    // between them is whole in both, so the strip stays where it is.
-    if (id === "middle") root.carouselAt = 0
-    else if (id === "chat") root.carouselAt = last
-    else root.carouselAt = Math.max(0, Math.min(root.carouselAt, last))
+    var id = root.here === "right" ? "chat" : root.here === "beside" ? "beside" : root.here === "left" && c.at.side !== undefined ? "side" : "middle"
+    var i = c.at[id], k = c.cols[i], s = root.paneStrip, last = c.cols.length - 1
+    var most = c.total - c.view
+    // Where the strip may stop: against the window's edges, or a column
+    // against one edge's strip. Of those that show this column whole, the
+    // one with least of any other column cut or under a strip (whole
+    // columns, as Omarchy's fit leaves them when they fit), then the
+    // nearest (Hyprland's focus_fit_method fit: no further than it takes).
+    var stops = [0, most, root.carouselAt]
+    for (var j = 0; j < c.cols.length; j++) {
+      if (j > 0) stops.push(c.cols[j].a - s)
+      stops.push(c.cols[j].a + c.cols[j].w + (j < last ? s : 0) - c.view)
+    }
+    var best = -1, bestMess = 0
+    for (var n = 0; n < stops.length; n++) {
+      var at = Math.max(0, Math.min(stops[n], most))
+      var lOff = false, rOff = false
+      for (var m = 0; m < c.cols.length; m++) {
+        if (c.cols[m].a < at - 0.5) lOff = true
+        if (c.cols[m].a + c.cols[m].w > at + c.view + 0.5) rOff = true
+      }
+      var from = at + (lOff ? s : 0), to = at + c.view - (rOff ? s : 0)
+      if (k.a < from - 0.5 || k.a + k.w > to + 0.5) continue
+      var mess = 0
+      for (m = 0; m < c.cols.length; m++) {
+        var seen = Math.min(c.cols[m].a + c.cols[m].w, to) - Math.max(c.cols[m].a, from)
+        if (seen > 0 && seen < c.cols[m].w - 0.5) mess += seen
+      }
+      if (best < 0 || mess < bestMess - 0.5 || (Math.abs(mess - bestMess) <= 0.5 && Math.abs(at - root.carouselAt) < Math.abs(best - root.carouselAt))) { best = at; bestMess = mess }
+    }
+    // Wider than the window (never, as the columns are sized): its start.
+    if (best < 0) best = Math.max(0, Math.min(k.a - (i > 0 ? s : 0), most))
+    root.carouselAt = best
+  }
+  // The column off at each edge, named on its strip.
+  readonly property string carouselLeftId: {
+    var c = root.carouselCols
+    if (!c || root.carouselAt <= 0) return ""
+    var id = ""
+    for (var i = 0; i < c.cols.length; i++) if (c.cols[i].a < root.carouselAt - 0.5) id = c.cols[i].id
+    return id
+  }
+  readonly property string carouselRightId: {
+    var c = root.carouselCols
+    if (!c) return ""
+    for (var i = 0; i < c.cols.length; i++)
+      if (c.cols[i].a + c.cols[i].w > root.carouselAt + c.view + 0.5) return c.cols[i].id
+    return ""
   }
   onChatCarouselChanged: {
     Qt.callLater(root.carouselFollow)
     if (root.chatCarousel) root.showHint(root.keyName("paneLeft") + " / " + root.keyName("paneRight") + " moves along the strip")
   }
   onCarouselColsChanged: Qt.callLater(root.carouselFollow)
-  onCarouselRightOffChanged: if (root.carouselRightOff) root.paneSeen = root.dayTurns.length
+  onCarouselRightIdChanged: if (root.carouselRightId === "chat") root.paneSeen = root.dayTurns.length
   Connections {
     target: root
     // Once the keys have settled: a move along the strip can pass them
@@ -6912,7 +6973,10 @@ Item {
     if (!l || l.kind !== "cite") return null
     var r = editor.rows[root.lineIndexAt(editor.cursorPosition)]
     var k = Cites.keyAt(l, r ? editor.cursorPosition - r.start - r.prefixLen : -1)
-    return { key: k.key, paper: root.citeIndex[k.key] || null, loading: root.cites === null }
+    var p = root.citeIndex[k.key] || null
+    // Its paper on the strip beside already: nothing to say under the line.
+    if (p && p.path && root.beside && root.beside.rel === p.path) return null
+    return { key: k.key, paper: p, loading: root.cites === null }
   }
 
   // Enter puts the project's tag where the `@` was. Shift+Enter starts the
@@ -17677,9 +17741,10 @@ Item {
         required property string modelData
         readonly property bool chat: modelData === "chat"
         // On the strip (the carousel) the column off at that edge.
-        visible: root.chatCarousel ? (chat ? root.carouselRightOff : root.carouselLeftOff)
+        readonly property string off: root.chatCarousel ? (chat ? root.carouselRightId : root.carouselLeftId) : (chat ? "chat" : "middle")
+        visible: root.chatCarousel ? off !== ""
           : root.paneAlone && root.paneSizable && root.rightView !== "" && root.paneTucked === chat
-        x: chat ? content.width - root.edge - root.paneStrip : root.edge + (root.canBothPanes || root.chatCarousel ? root.sideSpace : 0)
+        x: chat ? content.width - root.edge - root.paneStrip : root.edge + (root.canBothPanes && !root.chatCarousel ? root.sideSpace : 0)
         y: root.alongside ? 0 : root.sheetMargin
         width: chat || root.chatCarousel ? root.paneStrip : root.paneStrip + root.marginGap
         height: root.alongside ? content.height : content.height - root.sheetMargin * 2
@@ -17687,7 +17752,7 @@ Item {
         color: root.sunk
         Rectangle { width: 1; height: parent.height; color: root.faint; opacity: 0.5; anchors.left: parent.chat ? parent.left : undefined; anchors.right: parent.chat ? undefined : parent.right }
         Rectangle {
-          visible: parent.chat && root.dayTurns.length > root.paneSeen
+          visible: parent.off === "chat" && root.dayTurns.length > root.paneSeen
           anchors.horizontalCenter: parent.horizontalCenter
           y: root.sp(24)
           width: root.sp(7); height: width; radius: width / 2
@@ -17704,7 +17769,10 @@ Item {
           textFormat: Text.PlainText
           // The chat's own key (Ctrl+3) on its strip; the way back to the
           // middle (Alt+←) on the middle's.
-          text: (parent.chat ? "THE CHAT" : root.paneKind === "paper" ? "THE PAPER" : "THE NOTE") + "  ·  " + root.keyName(parent.chat ? "pane3" : "paneLeft")
+          text: parent.off === "chat" ? "THE CHAT  ·  " + root.keyName("pane3")
+            : parent.off === "side" ? "THE SIDEBAR  ·  " + root.keyName("pane1")
+            : parent.off === "beside" ? (root.beside && root.beside.kind === "note" ? "THE NOTE" : "THE PAPER") + "  ·  " + root.keyName(parent.chat ? "paneRight" : "paneLeft")
+            : (root.paneKind === "paper" ? "THE PAPER" : "THE NOTE") + "  ·  " + root.keyName("paneLeft")
           color: stripArea.containsMouse && root.handOn ? root.accent : root.faint
           font.family: root.fontFamily
           font.styleName: root.fontStyle
@@ -17712,7 +17780,13 @@ Item {
         }
         // Lit under the hand, as every word that acts (2026-11-25, the mouse pass).
         MouseArea { id: stripArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-          onClicked: if (parent.chat) root.focusPane("right"); else root.focusCenter() }
+          onClicked: {
+            var o = parent.off
+            if (o === "chat") root.focusPane("right")
+            else if (o === "side") root.focusPane("left")
+            else if (o === "beside") root.focusPane("beside")
+            else root.focusCenter()
+          } }
       }
     }
 
@@ -17728,10 +17802,12 @@ Item {
     // note's cursor, or the dashboard's lit row, says so already, so no
     // frame on screen means the keys are in the middle.
     Repeater {
-      model: ["left", "right"]
+      model: ["left", "beside", "right"]
       BorderSurface {
         required property string modelData
-        readonly property Item pane: root.paneItem(modelData)
+        // The paper beside, a column as the panes are (2026-12-06): the
+        // same frame, not a line of its own under its head.
+        readonly property Item pane: modelData === "beside" ? (root.besideOn ? besideSheet : null) : root.paneItem(modelData)
         visible: !!pane && pane.visible && opacity > 0
         opacity: root.here === modelData ? 1 : 0
         x: pane ? pane.x : 0
