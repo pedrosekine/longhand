@@ -6528,6 +6528,8 @@ Item {
   property var peek: null              // { kind: "paper"|"note"|"pdf", link, line, at, paper, rel, page, name, heading }
   property real peekScroll: 0
   property string peekText: ""         // a note's first lines, for its card
+  property var peekMarks: []           // a paper's marks from its reading notes, [{ page, text }]
+  property var peekTags: []            // the #tags a note is under
   // What a link leads to, for a card or the sheet beside; null when it is
   // nothing to show (a web address, this note's heading, a missing note:
   // following it says why).
@@ -6585,6 +6587,8 @@ Item {
     t.line = line
     t.at = editor.cursorPosition
     root.peekText = ""
+    root.peekMarks = []
+    root.peekTags = []
     root.peekScroll = 0
     root.peek = t
     root.used("peek", t.kind)
@@ -6634,10 +6638,60 @@ Item {
   }
   FileView {
     id: peekFile
-    path: root.peek && root.peek.kind === "note" && svc.configured ? svc.config.vault + "/" + root.peek.rel : ""
+    // A note's own words; a paper's, its reading notes' marks.
+    path: !root.peek || !svc.configured ? ""
+      : root.peek.kind === "note" ? svc.config.vault + "/" + root.peek.rel
+      : root.peek.kind === "paper" && (root.peek.note || root.peek.paper.note) ? svc.config.vault + "/" + (root.peek.note || root.peek.paper.note) : ""
     printErrors: false
-    // Its own name as its first heading says nothing the card does not.
-    onLoaded: root.peekText = root.peekClean(root.firstLines(text(), 40)).replace(new RegExp("^#\\s+" + root.peek.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*\\n+", "i"), "")
+    onLoaded: {
+      var v = root.peekRead(text())
+      root.peekText = v.text
+      root.peekMarks = v.marks
+      root.peekTags = v.tags
+    }
+  }
+  // A note as its card shows it (1A): its marks, "p. 5 · ten acoustic
+  // stressors…", when it holds a paper's (a quote and where it is from,
+  // `> words — [[paper.pdf#page=5|p. 5]]`); any other lines as words, a
+  // heading a bold line at the card's size. Its first heading and a line
+  // of #tags alone go: the card's head and its facts say them.
+  function peekRead(t) {
+    var s = String(t || "").replace(/^---\n[\s\S]*?\n---\n/, "")
+    var blocks = s.split(/\n[ \t]*\n/)
+    var marks = [], rest = [], tags = []
+    for (var i = 0; i < blocks.length && rest.length < 24; i++) {
+      var b = blocks[i].replace(/^\n+|\s+$/g, "")
+      if (b === "") continue
+      if (rest.length === 0 && marks.length === 0) {
+        var h = /^#\s+(.+)\n*/.exec(b)
+        if (h) { b = b.substring(h[0].length); if (b === "") continue }
+      }
+      if (/^(#[\w\/-]+[ \t]*)+$/.test(b)) { b.split(/\s+/).forEach(function (x) { if (x) tags.push(x.substring(1)) }); continue }
+      var lines = b.split("\n")
+      if (lines.every(function (x) { return /^>/.test(x) })) {
+        var q = lines.map(function (x) { return x.replace(/^>\s?/, "") }).join(" ")
+        var src = /^(.*)\s[\u2014\u2013-]\s+(\[\[[^\]\n]*\]\].*)$/.exec(q)
+        if (src) {
+          var pg = /\|\s*(p\.\s*\d+)\s*\]\]/.exec(src[2]) || /#page=(\d+)/.exec(src[2])
+          marks.push({ page: !pg ? "" : /^p/.test(pg[1]) ? pg[1] : "p. " + pg[1], text: root.peekPlain(src[1]).trim() })
+          continue
+        }
+      }
+      rest.push(lines.map(function (x) {
+        var hm = /^#{1,6}\s+(.+?)\s*#*$/.exec(x)
+        return hm ? "**" + root.peekPlain(hm[1]) + "**" : root.peekPlain(x)
+      }).join("  \n"))
+    }
+    return { marks: marks, tags: tags, text: rest.join("\n\n") }
+  }
+  // A line's words: peekClean's, a web link as its words, a citation as
+  // it reads.
+  function peekPlain(line) {
+    return root.peekClean(String(line))
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\[([^\[\]\n]*@[^\[\]\n]*)\]/g, function (m, x) {
+        return "(" + x.replace(/-?@([\w:.#$%&+?<>~\/-]*\w)/g, function (m2, k) { var p = root.citeIndex[k]; return p ? p.label : k }) + ")"
+      })
   }
   // A note's words as the card shows them (2026-12-06, Pedro: the card
   // showed raw [[path|p. 5]] links and ^ids): a link as its words, an

@@ -34,8 +34,23 @@ function inOrder(q, s) {
 
 // 0 a name starts with q, 1 a word starts with it, 2 it is inside one,
 // 3 its letters come in order in a name (three or more); -1 no match.
+// Several words typed: each must match ("moser 2026"; as one string it
+// matched nothing but letters in order), and the row is as good as its
+// worst one, a half worse when the first word typed only matches inside
+// it (the paper above a meeting note named 2026-10-28_moser).
 function quality(q, names, words) {
+  q = q.trim()
   if (q === "") return 0
+  var parts = q.split(/\s+/)
+  if (parts.length > 1) {
+    var worst = 0
+    for (var p = 0; p < parts.length; p++) {
+      var m = quality(parts[p], names, words)
+      if (m < 0) return -1
+      worst = Math.max(worst, m)
+    }
+    return worst + (quality(parts[0], names, words) > 0 ? 0.5 : 0)
+  }
   var i, j
   for (i = 0; i < names.length; i++) if (names[i].indexOf(q) === 0) return 0
   var all = names.concat(words)
@@ -77,7 +92,7 @@ function rank(cands, query, ctx, max) {
     var c = cands[i]
     var m = quality(q, c.names, c.words)
     if (m < 0) continue
-    var score = WEIGHT[m], why = "", lifted = false
+    var score = WEIGHT[Math.floor(m)] + (m % 1 ? 1 : 0), why = "", lifted = false
     if (here[c.id]) {
       score -= 6; lifted = true
       why = c.kind === "paper" ? "cited above" : c.kind === "note" ? "linked above" : "this note's project"
@@ -119,6 +134,8 @@ function project(p) {
 }
 function paper(p) {
   var names = [Switch.fold(p.key)].concat((p.aliases || []).map(Switch.fold))
+  // As it is cited, "Moser et al. 2023": a name of its own, not just words.
+  if (p.label && p.label !== p.key) names.push(Switch.fold(p.label))
   var authors = Array.isArray(p.authors) ? p.authors.join(" ") : String(p.authors || "")
   return { kind: "paper", id: "@" + p.key, paper: p, projects: p.projects || [],
            name: String(p.label || p.key), names: names, words: [Switch.fold(p.label + " " + authors + " " + p.year + " " + p.title)] }

@@ -84,6 +84,19 @@ Item {
               "…and still found when nothing better is")
     }
 
+    function test_each_word_typed_matches_on_its_own() {
+      // "moser 2026" as one string matched nothing but letters in order;
+      // each word now matches on its own, the paper whose name starts with
+      // the first word above a note that merely holds both (2026-12-06).
+      var cs = [paper("moser2023individual", "Moser et al. 2023", "An individual-oriented algorithm"),
+                paper("moser2026identifying", "Moser et al. 2026", "Identifying environmental stress factors"),
+                Mention.note("projects/thesis_itu/meetings/2026-10-28_moser.md")]
+      compare(ids(Mention.rank(cs, "moser 2026", { here: {}, tags: [], used: {}, now: now }, 8)),
+              ["@moser2026identifying", "projects/thesis_itu/meetings/2026-10-28_moser.md"])
+      compare(ids(Mention.rank(cs, "moser et al", { here: {}, tags: [], used: {}, now: now }, 8)).slice(0, 2),
+              ["@moser2023individual", "@moser2026identifying"], "…a paper found by how it is cited")
+    }
+
     function test_nothing_typed_offers_only_what_the_moment_points_at() {
       var r = Mention.rank(cands(), "", { here: { "@gero1996design": true, "#adaptable": true }, tags: ["adaptable"], used: {}, now: now }, 8)
       var got = ids(r)
