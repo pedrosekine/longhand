@@ -4551,6 +4551,8 @@ def checks() -> int:
         p.call("settingsKey", KEY_LEFT, 0)
         check(p.wait(lambda: p.call("firstDow") == before), "…← back")
         p.call("settingsPick", "codeFont")
+        check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "smallScreen",
+              "↓ past the code font is Small screens, Appearance's last row")
         check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "notes" and p.call("settingsSection") == "notes",
               "↓ past Appearance's last row is Notes' first, Notes drawn")
         check(p.call("settingsKey", KEY_TAB, 0) == "true" and p.call("settingsSection") == "calendars",
