@@ -45,6 +45,17 @@ A clearer way to update
   it.
 - **Step through versions.** `←` and `→` in What's new go to the version
   before and after.
+- **Archive a project.** Old work leaves the sidebar's list, its `Alt`
+  number, `#` and `@`, and the agent's day, and waits under "Archived" at
+  the end of the list, still opened, searched and cited as before. It asks
+  first and says what leaves the dashboard; `Ctrl+Z` takes it back. With
+  the mouse: "archive" on a project's row, "restore" on an archived one.
+- **Quiet projects.** A project with nothing written under it for 60 days
+  and nothing ahead says so on its row. It is never archived for you.
+
+### Keys
+- **`Del` on a project archives it,** asking first; on an archived one it
+  brings it back.
 
 ## v0.7.0 — 2026-12-05
 

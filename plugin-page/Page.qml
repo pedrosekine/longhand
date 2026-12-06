@@ -924,14 +924,16 @@ Item {
   property string pdfFromTagNext: ""   // the line a link is being followed from
   property string pdfFromTag: ""       // …for the PDF open now
   function paperProject(rel) {
-    var known = function (t) { return root.projects.some(function (p) { return p.tag === t }) }
+    // Archived ones too: a paper of the old thesis is the old thesis's.
+    var all = root.allProjects
+    var known = function (t) { return all.some(function (p) { return p.tag === t }) }
     if (root.pdfFromTag !== "" && known(root.pdfFromTag)) return root.pdfFromTag
     var abs = svc.configured ? svc.config.vault + "/" + rel : ""
-    for (var i = 0; i < root.projects.length; i++)
-      if ((root.projects[i].docs || []).some(function (d) { return d.path === abs })) return root.projects[i].tag
+    for (var i = 0; i < all.length; i++)
+      if ((all[i].docs || []).some(function (d) { return d.path === abs })) return all[i].tag
     var parts = rel.toLowerCase().split("/").slice(0, -1)
-    for (var k = 0; k < root.projects.length; k++)
-      if (parts.indexOf(String(root.projects[k].tag).toLowerCase()) >= 0) return root.projects[k].tag
+    for (var k = 0; k < all.length; k++)
+      if (parts.indexOf(String(all[k].tag).toLowerCase()) >= 0) return all[k].tag
     return ""
   }
   function closePdf() {
@@ -1632,8 +1634,21 @@ Item {
   }
   property int dueFocus: -1          // in the list under the calendar (-1: the grid has the keys)
   property int projFocus: -1         // in the projects list (-1: not there)
-  property var projects: []          // [{ tag, name, next: { at, room } }], the most used first (orderProjects)
-  property var projectsListed: []    // as the runner lists them: soonest session first
+  property var projects: []          // [{ tag, name, next: { at, room } }], the current ones, the most used first (orderProjects)
+  property var projectsListed: []    // as the runner lists them: soonest session first, archived ones too
+  // Archived projects (2026-12-06, docs/explorations/archive): out of the
+  // list, `#`, `@` and the agent's day, waiting in one fold at the end of
+  // the list. Every list of names (a task's project, a deadline's course)
+  // still goes by allProjects, so an archived tag keeps its name.
+  property var archivedProjects: []  // Tags.archived: the most recently put away first
+  readonly property var allProjects: root.projectsListed
+  readonly property var archivedTags: Tags.archivedSet(root.projectsListed)
+  readonly property var archivedTagList: root.archivedProjects.map(function (p) { return p.tag })
+  property bool archiveOpen: false   // the fold "Archived · n" under the list
+  property string archiveAsking: ""  // the project Del (or "archive") asked about, until Enter or Esc
+  property string archiveUndoHint: "" // the hint saying it was archived: while it shows, "undo" beside the fold
+  // The dashboard's boxes, an archived project's undated ones left out.
+  readonly property var dashTasks: Next.leaveArchived(root.tasks, root.archivedTags)
   property int pendingGoto: 0        // a deadline whose line to land on once its note is open
   property var pendingTask: null     // { text, line }: a task's line to land on, the same way
   // Settings takes the whole window (2026-11-30, the settings page): the
@@ -3302,7 +3317,7 @@ Item {
       if (!g || t.done || t.cancelled || String(t.when || "").slice(0, 10) === g.date) continue
       tasks.push(Object.assign({}, t, { when: g.date, anchor: 0, ghost: g.lit ? "lit" : "on" }))
     }
-    return Next.rows({ deadlines: dl.items, tasks: tasks, projects: root.projects, raised: root.raised,
+    return Next.rows({ deadlines: dl.items, tasks: Next.leaveArchived(tasks, root.archivedTags), projects: root.allProjects, raised: root.raised,
                        proposals: root.proposals, showShelf: root.showShelf, showGrading: root.showGrading,
                        lens: root.dashLens, query: root.dashQuery, order: root.dashOrder,
                        folds: root.dashFolds, weekStart: root.firstDow, now: new Date(root.dashNow) })
@@ -4176,7 +4191,7 @@ Item {
   }
   // What's next: the dashboard's rows, in the order they ask something of
   // you (Next.js).
-  readonly property var taskRows: Next.rows({ deadlines: dl.items, tasks: root.tasks, projects: root.projects, raised: root.raised,
+  readonly property var taskRows: Next.rows({ deadlines: dl.items, tasks: root.dashTasks, projects: root.allProjects, raised: root.raised,
                                               proposals: root.proposals, showShelf: root.showShelf, showGrading: root.showGrading,
                                               lens: root.dashLens, query: root.dashQuery, order: root.dashOrder,
                                               folds: root.dashFolds, weekStart: root.firstDow, now: new Date(root.dashNow) })
@@ -4220,7 +4235,7 @@ Item {
   // and Space on another adds it. Until then the strip shows where its
   // cursor is, so Space could never add (found writing its test).
   property bool stripPinned: false
-  readonly property var dashCourses: Next.courses({ deadlines: dl.items, tasks: root.tasks, projects: root.projects,
+  readonly property var dashCourses: Next.courses({ deadlines: dl.items, tasks: root.dashTasks, projects: root.projects,
                                                     proposals: root.proposals, raised: root.raised,
                                                     lens: root.dashLens, query: root.dashQuery })
   readonly property var stripChips: root.dashCourses.chips
@@ -4440,7 +4455,7 @@ Item {
   // band named, in passing.
   function sayWhereItWent(key) {
     if (key.charAt(0) !== "t" && key.charAt(0) !== "d") return
-    var all = Next.rows({ deadlines: dl.items, tasks: root.tasks, projects: root.projects, raised: [], proposals: [],
+    var all = Next.rows({ deadlines: dl.items, tasks: root.dashTasks, projects: root.allProjects, raised: [], proposals: [],
                           showShelf: true, showGrading: true, lens: root.dashLens, query: root.dashQuery,
                           order: root.dashOrder, folds: { "*": true }, weekStart: root.firstDow, now: new Date(root.dashNow) })
     var band = null
@@ -6190,12 +6205,12 @@ Item {
     // goes by yet may become one. Under `@`, a call, Enter makes it; under
     // `#` only for a tag written nowhere yet — the moment a new tag is a
     // choice — and it waits for ↓: Enter stays a new line.
-    var make = Tags.canMake(m[3]) && !Tags.isProject(root.projects, m[3]) ? { make: true, tag: m[3] } : null
+    var make = Tags.canMake(m[3]) && !Tags.isProject(root.allProjects, m[3]) ? { make: true, tag: m[3] } : null
     if (m[2] === "#") {
       // The note's tags, without the one being written (it would count as
       // written already, and close the list on its own first letter).
       var rest = text.substring(0, pos - m[3].length - 1) + text.substring(pos)
-      var known = Tags.known(root.projects, root.tasks, rest)
+      var known = Tags.known(root.projects, root.tasks, rest, root.archivedTagList)
       items = Tags.suggest(known, q)
       if (make && items.length === 0 && !known.some(function (t) { return t.tag.toLowerCase() === q })) items = [make]
       if (items.length === 0) { root.mention = null; return }
@@ -8879,8 +8894,15 @@ Item {
   // Shift+Enter and Ctrl+Enter until then). `@` in the note is the way to
   // write one.
   function projectsKey(event) {
-    // The row after the last project makes a new one.
-    var pr = root.projects[root.projFocus]
+    // The row after the last project makes a new one; after it, the fold
+    // of the archived and, open, their rows.
+    var pr = root.projectAt(root.projFocus)
+    if (root.projFocus === root.foldRow && root.foldRow >= 0) {
+      if (Sc.hit(event, "listOpen") || Sc.hit(event, "listInto")) { root.toggleArchiveFold(); return true }
+      if (Sc.lone[event.key]) return false
+      if (!(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) { root.projFocus = -1; return false }
+      return false
+    }
     if (Sc.hit(event, "listPage")) { if (pr) root.openProjectPage(pr.tag) }
     else if (Sc.hit(event, "listWeek")) { if (pr) root.openProjectWeek(pr.tag) }
     else if (Sc.hit(event, "listTag")) { if (pr) root.insertTag(pr) }
@@ -8894,9 +8916,142 @@ Item {
   }
   // The project whose view is open, as the list of projects has it.
   function projectHere() {
-    var i = root.projectIndex(root.projectTag)
-    return i >= 0 ? root.projects[i] : (root.projectTag !== "" ? { tag: root.projectTag, name: root.projectName } : null)
+    var all = root.allProjects
+    for (var i = 0; i < all.length; i++) if (all[i].tag === root.projectTag) return all[i]
+    return root.projectTag !== "" ? { tag: root.projectTag, name: root.projectName } : null
   }
+
+  // ------------------------------------------------ archived projects
+  // (2026-12-06, docs/explorations/archive). The projects' list as rows:
+  // 0…P-1 the current projects, P "+ new project", P+1 the fold
+  // "Archived · n" (when any is), P+2… the archived, reached while the
+  // fold is open or letters are typed.
+  readonly property int foldRow: root.archivedProjects.length > 0 ? root.projects.length + 1 : -1
+  function projRowCount() {
+    var n = root.projects.length + 1
+    if (root.archivedProjects.length > 0) n += 1 + (root.archiveOpen ? root.archivedProjects.length : 0)
+    return n
+  }
+  function projectAt(i) {
+    if (i < 0) return null
+    if (i < root.projects.length) return root.projects[i]
+    var j = i - root.projects.length - 2
+    return j >= 0 && (root.archiveOpen || root.sideTyping) ? (root.archivedProjects[j] || null) : null
+  }
+  function isArchived(tag) { return !!root.archivedTags[String(tag || "").toLowerCase()] }
+  function quietHere(p) {
+    root.sideNow
+    return Tags.isQuiet(p, dl.items, root.projectUses, Math.floor(Date.now() / 1000))
+  }
+  function toggleArchiveFold() {
+    root.archiveOpen = !root.archiveOpen
+    root.archiveAsking = ""
+    if (root.projFocus > root.foldRow && root.foldRow >= 0) root.projFocus = root.foldRow
+  }
+
+  // Del (or "archive" on the row): it asks first, on the row itself, and
+  // says what leaves the dashboard and what stays. Enter archives, Esc or
+  // any other key keeps it. On an archived one, Del brings it back at once
+  // (nothing leaves anything); either way Ctrl+Z takes it back.
+  function askArchive(pr) {
+    if (!pr) return
+    if (pr.archived) { root.setArchived(pr, ""); return }
+    root.archiveAsking = pr.tag
+    // What leaves the dashboard is counted from its boxes: read them if
+    // nothing has yet (the count follows when they come).
+    if (!root.tasksRead) root.refreshTasks()
+    root.used("archive", "ask")
+  }
+  readonly property var archiveAskCost: root.archiveAsking === "" ? null
+    : Tags.archiveCost(root.archiveAsking, root.tasks, dl.items)
+  function archiveAskKey(event) {
+    var seq = Sc.fromEvent(event)
+    if (seq === "") return false             // a modifier alone
+    var tag = root.archiveAsking
+    root.archiveAsking = ""
+    if (seq === "Enter") {
+      var pr = root.allProjects.find(function (p) { return p.tag === tag })
+      if (pr) root.setArchived(pr, Qt.formatDate(new Date(), "yyyy-MM-dd"))
+      return true
+    }
+    if (seq === "Esc") { root.showHint("kept #" + tag); return true }
+    // ↑↓ keep it and move on; anything else keeps it and does nothing more.
+    return seq !== "Up" && seq !== "Down"
+  }
+  // The keys on a row before the walk takes the arrows: Del, and ← on the
+  // open fold (or one of its rows) closing it where it is.
+  function projectsPreKey(event) {
+    if (Sc.hit(event, "listArchive")) {
+      var pr = root.projectAt(root.projFocus)
+      if (pr) root.askArchive(pr)
+      else if (root.projFocus === root.projects.length) root.showHint("archive a project: Del on its row")
+      return true
+    }
+    if (event.key === Qt.Key_Left && root.archiveOpen && root.foldRow >= 0 && root.projFocus >= root.foldRow) {
+      root.archiveOpen = false
+      root.projFocus = root.foldRow
+      return true
+    }
+    return false
+  }
+
+  // Archive (day "YYYY-MM-DD") or bring back (""): the list changes at
+  // once, the runner writes the file's line, and the list is read again.
+  // `quietly`, from Ctrl+Z: no new undo for the undo.
+  function setArchived(pr, day, quietly) {
+    if (!pr || !pr.tag) return
+    var was = pr.archived || ""
+    if (was === day) return
+    var listed = root.projectsListed.map(function (p) {
+      return p.tag === pr.tag ? Object.assign({}, p, { archived: day }) : p
+    })
+    var onIt = root.projectAt(root.projFocus)
+    var keysOnIt = onIt && onIt.tag === pr.tag
+    var at = root.projFocus
+    root.projectsListed = listed
+    root.orderProjects(true)
+    if (keysOnIt) {
+      // Archived: the keys stay where the row was, on the next current one
+      // (the numbers close up). Brought back: they follow it to its place.
+      if (day !== "") root.projFocus = Math.min(at, root.projects.length > 0 ? root.projects.length - 1 : 0)
+      else root.projFocus = Math.max(0, root.projects.findIndex(function (p) { return p.tag === pr.tag }))
+    }
+    if (root.archivedProjects.length === 0) root.archiveOpen = false
+    var want = Object.assign({}, root.archiveWant)
+    want[pr.tag] = day
+    root.archiveWant = want
+    root.archiveAsked++
+    archiveQueue.push(day !== "" ? [svc.runner, "project", "--tag", pr.tag, "--archive", "--day", day]
+                                 : [svc.runner, "project", "--tag", pr.tag, "--restore"])
+    root.nextArchive()
+    root.used("archive", day !== "" ? "archive" : "restore")
+    if (!quietly) {
+      root.tickHistory = root.tickHistory.concat([{ archive: pr.tag, was: was, say: (day !== "" ? "archiving #" : "bringing back #") + pr.tag }])
+      var said = day !== "" ? "#" + pr.tag + " archived · " + root.keyName("dashUndo") + " puts it back"
+                            : "#" + pr.tag + " is current again · " + root.keyName("dashUndo") + " archives it again"
+      root.showHint(said)
+      root.archiveUndoHint = said
+    }
+  }
+  property var archiveQueue: []
+  // A read of the list that began before the last write landed would put
+  // back what was just changed: until a read begins after every write has,
+  // what was asked is laid over what the runner says.
+  property var archiveWant: ({})     // { tag: day ("" brought back) }
+  property int archiveAsked: 0
+  property int archiveDone: 0
+  function withArchiveWant(listed, trusted) {
+    if (trusted) { root.archiveWant = ({}); return listed }
+    var want = root.archiveWant
+    return listed.map(function (p) { return want[p.tag] !== undefined ? Object.assign({}, p, { archived: want[p.tag] }) : p })
+  }
+  function nextArchive() {
+    if (archiveProc.running || root.archiveQueue.length === 0) return
+    archiveProc.command = root.archiveQueue.shift()
+    archiveProc.running = true
+  }
+  // The undo from the mouse: the fold's "undo" while the hint shows.
+  readonly property bool archiveUndoShown: root.archiveUndoHint !== "" && root.hint === root.archiveUndoHint
 
   // ---------------------------------------- reaching a project (plan.md item 19)
 
@@ -8914,7 +9069,7 @@ Item {
   }
   // How many rows a list has; the projects' last is the one that makes a new one.
   function sideRows(list) {
-    return list === "due" ? root.focusDue.length : list === "read" ? root.readToday.rows.length : root.projects.length + 1
+    return list === "due" ? root.focusDue.length : list === "read" ? root.readToday.rows.length : root.projRowCount()
   }
   // Where the keys are under the calendar ("" in the calendar itself).
   readonly property string sideList: root.dueFocus >= 0 ? "due" : root.readToday.at >= 0 ? "read" : root.projFocus >= 0 ? "proj" : ""
@@ -8962,9 +9117,9 @@ Item {
     if (l === "") return
     var day = Days.key(root.calFocus)
     if (l === "proj") {
-      if (root.projects.length === 0) return
-      var pr = root.projects[root.projFocus]
-      root.sideLast = { list: l, key: pr ? pr.tag : "+", day: day }
+      if (root.projects.length === 0 && root.archivedProjects.length === 0) return
+      var pr = root.projectAt(root.projFocus)
+      root.sideLast = { list: l, key: pr ? pr.tag : root.projFocus === root.foldRow ? "\u0001fold" : "+", day: day }
     } else if (l === "due") {
       var d = root.focusDue[root.dueFocus]
       if (d) root.sideLast = { list: l, key: d.id, day: day }
@@ -8980,7 +9135,7 @@ Item {
     var s = root.sideLast
     if (!s) return
     if (s.list === "proj") {
-      var i = s.key === "+" ? root.projects.length : root.projects.findIndex(function (p) { return p.tag === s.key })
+      var i = s.key === "+" ? root.projects.length : s.key === "\u0001fold" ? root.foldRow : root.projectIndex(s.key)
       if (i >= 0) root.sidePut("proj", i)
       return
     }
@@ -8999,19 +9154,25 @@ Item {
   property var projectUses: ({})     // projects-used.json: { tag: [epoch seconds] }
   // A project just made from the sidebar: the keys land on it.
   property string projectToFocus: ""
-  function orderProjects() {
-    var on = root.projects[root.projFocus]
+  // `settling`: the list changed by an archive here, the keys put by it.
+  function orderProjects(settling) {
+    var on = root.projectAt(root.projFocus)
     var tag = root.projectToFocus !== "" ? root.projectToFocus : root.projFocus >= 0 && on ? on.tag : ""
     // On "+ new project" before the list was read (Tab at once): the
     // first project once it is, not the new row.
     var wasNew = root.projFocus >= 0 && root.projFocus === root.projects.length && root.projects.length > 0
-    root.projects = Tags.byUse(root.projectsListed, root.projectUses, Math.floor(Date.now() / 1000))
+    var wasFold = root.projFocus >= 0 && root.projFocus === root.foldRow
+    root.projects = Tags.byUse(Tags.current(root.projectsListed), root.projectUses, Math.floor(Date.now() / 1000))
+    root.archivedProjects = Tags.archived(root.projectsListed)
     if (tag !== "") {
-      var i = root.projects.findIndex(function (p) { return p.tag === tag })
+      var i = root.projectIndex(tag)
       if (i >= 0 && tag === root.projectToFocus) root.projectToFocus = ""
-      root.projFocus = i >= 0 ? i : Math.min(root.projFocus, root.projects.length)
+      // On an archived one: its fold open, so the keys are on a row that shows.
+      if (i > root.foldRow && root.foldRow >= 0 && !root.sideTyping && !settling) root.archiveOpen = true
+      root.projFocus = i >= 0 ? i : Math.min(root.projFocus, root.projRowCount() - 1)
     } else if (wasNew) root.projFocus = root.projects.length
-    else root.projFocus = Math.min(root.projFocus, root.projects.length)
+    else if (wasFold && root.foldRow >= 0) root.projFocus = root.foldRow
+    else root.projFocus = Math.min(root.projFocus, root.projRowCount() - 1)
   }
   // One more use of a project, whichever way it was reached. The order
   // moves the next time the list is read (the sidebar opened), never under
@@ -9052,11 +9213,23 @@ Item {
   // Enter opens, Esc or Backspace past the # stops where it is.
   property bool sideTyping: false
   property string sideTyped: ""
-  readonly property var sideMatches: root.sideTyping ? Tags.reach(root.projects, root.sideTyped) : []
+  // The archived after the current, under the fold (2026-12-06).
+  readonly property var sideMatchesNow: root.sideTyping ? Tags.reach(root.projects, root.sideTyped) : []
+  readonly property var sideMatchesAway: root.sideTyping && root.sideTyped !== "" ? Tags.reach(root.archivedProjects, root.sideTyped) : []
+  readonly property var sideMatches: root.sideMatchesNow.concat(root.sideMatchesAway)
   // By tag: a project handed to QML (a row's modelData) is a copy, never
   // the same object as the list's.
   readonly property var sideMatchTags: root.sideMatches.map(function (p) { return p.tag })
-  function projectIndex(tag) { return root.projects.findIndex(function (p) { return p.tag === tag }) }
+  // A project's row in the list (an archived one's under the fold, whether
+  // or not it is open); -1 for none. currentIndex: its place among the
+  // current ones, which Alt+digit goes by.
+  function projectIndex(tag) {
+    var i = root.currentIndex(tag)
+    if (i >= 0) return i
+    var j = root.archivedProjects.findIndex(function (p) { return p.tag === tag })
+    return j >= 0 ? root.projects.length + 2 + j : -1
+  }
+  function currentIndex(tag) { return root.projects.findIndex(function (p) { return p.tag === tag }) }
   function sideReachStart() {
     root.sideTyping = true
     root.sideTyped = ""
@@ -9064,11 +9237,16 @@ Item {
     // It went to the first project, and so off the row it was on whenever
     // the order by use had moved it (plan.md item 19; the live check
     // "letters nothing has keep the row" failed so, 2026-11-17).
-    if (!root.projects[root.projFocus]) root.sideToMatch(0)
+    if (!root.projectAt(root.projFocus)) root.sideToMatch(0)
   }
   function sideToMatch(i) {
     var m = root.sideMatches[i]
     if (m) root.sidePut("proj", root.projectIndex(m.tag))
+  }
+  // Typing stopped on an archived match: its fold opens, so the keys stay
+  // on a row that shows.
+  function archiveSeen() {
+    if (root.foldRow >= 0 && root.projFocus > root.foldRow) root.archiveOpen = true
   }
   // Find by typing (2026-11-22, the student: "easier to make searches
   // while typing, instead of first having to press tab and then #"): in
@@ -9089,9 +9267,9 @@ Item {
   function sideTypeKey(event) {
     var mods = !root.typing(event)
     var ch = event.text || ""
-    var on = root.projects[root.projFocus]
+    var on = root.projectAt(root.projFocus)
     var at = on ? root.sideMatchTags.indexOf(on.tag) : -1
-    if (event.key === Qt.Key_Escape) { root.sideTyping = false; return true }
+    if (event.key === Qt.Key_Escape) { root.sideTyping = false; root.archiveSeen(); return true }
     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
       var pr = at >= 0 ? root.sideMatches[at] : root.sideMatches[0]
       var typed = root.sideTyped
@@ -9106,7 +9284,7 @@ Item {
       return true
     }
     if (event.key === Qt.Key_Backspace) {
-      if (root.sideTyped === "") root.sideTyping = false
+      if (root.sideTyped === "") { root.sideTyping = false; root.archiveSeen() }
       else { root.sideTyped = root.sideTyped.slice(0, -1); root.sideToMatch(0) }
       return true
     }
@@ -9284,14 +9462,14 @@ Item {
     }
     // Full-text search across all user notes (`? <words>`).
     if (raw.charAt(0) === "?") return root.switcherFindHits
-    // `#` prefix: projects only.
+    // `#` prefix: projects only; the archived after the current (2026-12-06).
     if (raw.charAt(0) === "#") {
-      return Tags.reach(root.projects, raw).map(function (p) {
+      return Tags.reach(root.projects, raw).concat(raw.length > 1 ? Tags.reach(root.archivedProjects, raw) : []).map(function (p) {
         return Object.assign({ kind: "project" }, p)
       })
     }
     var out = []
-    var projs = Tags.reach(root.projects, raw)
+    var projs = Tags.reach(root.projects, raw).concat(Tags.reach(root.archivedProjects, raw))
     for (var i = 0; i < projs.length && i < 6; i++) out.push(Object.assign({ kind: "project" }, projs[i]))
     var views = root.switcherViews()
     var vcount = 0
@@ -9499,8 +9677,8 @@ Item {
     root.docFocus = -1
     root.projectPaperFocus = -1
     root.sections = []
-    var i = -1
-    for (var k = 0; k < root.projects.length; k++) if (root.projects[k].tag === root.projectTag) i = k
+    var i = root.projectIndex(root.projectTag)
+    if (i > root.foldRow && root.foldRow >= 0) root.archiveOpen = true
     root.projFocus = Math.max(0, i)
     sidebar.sidebarKeysRef.forceActiveFocus()
   }
@@ -9514,8 +9692,9 @@ Item {
   // The open project's documents, as the runner listed them with the
   // projects; opened in the PDF viewer, never in the page.
   function projectDocs() {
-    for (var k = 0; k < root.projects.length; k++)
-      if (root.projects[k].tag === root.projectTag) return root.projects[k].docs || []
+    var all = root.allProjects
+    for (var k = 0; k < all.length; k++)
+      if (all[k].tag === root.projectTag) return all[k].docs || []
     return []
   }
 
@@ -9673,7 +9852,7 @@ Item {
     root.focusOn(tag)
   }
 
-  readonly property string focusName: editor.focusTag === "" ? "" : Say.courseLabel(editor.focusTag, root.projects)
+  readonly property string focusName: editor.focusTag === "" ? "" : Say.courseLabel(editor.focusTag, root.allProjects)
 
   // By its words, not its line number: the note may have been written in
   // since the list was gathered (the same reason tasks are found by words).
@@ -9710,7 +9889,7 @@ Item {
 
   // A deadline row's second line (Say.deadlineWhere).
   function deadlineWhere(d) {
-    return Say.deadlineWhere(d, root.taskOfAnchor(d.id), root.projects, root.origins[String(d.id)], root.dueDates[String(d.id)],
+    return Say.deadlineWhere(d, root.taskOfAnchor(d.id), root.allProjects, root.origins[String(d.id)], root.dueDates[String(d.id)],
                              new Date(root.dashNow))
   }
 
@@ -11880,6 +12059,12 @@ Item {
     if (t.retitle) { dl.set(t.retitle, ["--title", t.arg]); return }
     if (t.regrade) { dl.grade(t.regrade, t.arg); return }
     if (t.shelfRestore) { root.restoreRemovedDoc(t.shelfRestore); return }
+    if (t.archive) {
+      var pr = root.allProjects.find(function (p) { return p.tag === t.archive })
+      if (pr) root.setArchived(pr, t.was, true)
+      root.archiveUndoHint = ""
+      return
+    }
     root.editTask(t.tick || t, "undone", "")
   }
   // A document filed — from its row, or asked for in a chat — moved back
@@ -12303,7 +12488,7 @@ Item {
   }
 
   function submitSidebarProject(text) {
-    var f = Tags.fromField(text, root.projects)
+    var f = Tags.fromField(text, root.allProjects)
     if (f.tag === "") { root.showHint("a name, and its #tag when not the name's words"); return }
     if (f.taken) { root.showHint("#" + f.tag + " is a project already"); return }
     if (newProjectProc.running) { root.showHint("still making the last one"); return }
@@ -12822,6 +13007,9 @@ Item {
   property bool projectsAgain: false
   function refreshProjects() {
     if (projectsProc.running) { root.projectsAgain = true; return }
+    // Trusted whole only if every archive asked was written before it began.
+    projectsProc.trusted = root.archiveDone === root.archiveAsked
+    projectsProc.asked = root.archiveAsked
     projectsProc.command = [svc.runner, "projects"]
     projectsProc.running = true
   }
@@ -13633,6 +13821,20 @@ Item {
   // The sessions move on while the sidebar stays open.
   Timer { interval: 300000; repeat: true; running: root.sidebarOpen && root.showing; onTriggered: root.refreshProjects() }
 
+  // The runner writes or takes out a project's `Archived:` line, one at a
+  // time; the list is read again after the last.
+  Process {
+    id: archiveProc
+    stderr: StdioCollector {
+      onStreamFinished: if (text.trim() !== "") root.showHint(text.trim().replace(/^longhand-agent: /, ""))
+    }
+    onExited: function (code, status) {
+      root.archiveDone++
+      if (root.archiveQueue.length > 0) root.nextArchive()
+      else root.refreshProjects()
+    }
+  }
+
   // The runner makes the project's file; the list is read again for it.
   Process {
     id: newProjectProc
@@ -13657,12 +13859,14 @@ Item {
 
   Process {
     id: projectsProc
+    property bool trusted: true
+    property int asked: 0
     stdout: StdioCollector {
       onStreamFinished: {
         // A read cut short (asked again while running) says nothing; it
         // never empties the list under the keys.
         if (text.trim() === "") return
-        try { root.projectsListed = JSON.parse(text) || [] } catch (e) { return }
+        try { root.projectsListed = root.withArchiveWant(JSON.parse(text) || [], projectsProc.trusted && projectsProc.asked === root.archiveAsked) } catch (e) { return }
         root.orderProjects()
       }
     }

@@ -17,6 +17,13 @@ from pathlib import Path
 TAG = re.compile(r"[\w/-]{1,40}")
 TAG_LINE = re.compile(r"Tag:\s*`?#([\w/-]+)")
 DOCS_LINE = re.compile(r"^\s*-?\s*Docs:.*$", re.M)     # its documents' folder (documents.py), the person's
+# Put away (2026-12-06, docs/explorations/archive): `- Archived: 2026-12-06`.
+# The person's line, as Tag: and Docs: are: the page writes it when they
+# archive a project and takes it out when they bring it back; the agent
+# can neither add it nor take it out (keep_identity).
+# Only a line that says nothing else: "- Archived: the old chapter 2" in a
+# project's notes is a note, not the project archived.
+ARCHIVED_LINE = re.compile(r"^[ \t]*-?[ \t]*Archived:[ \t]*(\d{4}-\d{2}-\d{2})?[ \t]*$", re.M)
 NAME_MAX = 80
 
 
@@ -49,15 +56,48 @@ def files(folder: Path) -> list[Path]:
 
 
 def read(folder: Path) -> list[dict]:
-    """Every project file: its file, name and tag."""
+    """Every project file: its file, name, tag, and the day it was
+    archived ("" while it is current)."""
     out = []
     for f in files(folder):
         try:
             text = f.read_text()
         except OSError:
             continue
-        out.append({"file": f.name, "name": name_of(text, f.stem), "tag": tag_of(text, f.stem)})
+        out.append({"file": f.name, "name": name_of(text, f.stem), "tag": tag_of(text, f.stem),
+                    "archived": archived_of(text)})
     return out
+
+
+def archived_of(text: str) -> str:
+    """The day an archived project was put away (YYYY-MM-DD as written);
+    "yes" for an `Archived:` line with no day on it (written by hand); ""
+    for a current project."""
+    m = ARCHIVED_LINE.search(text)
+    return "" if not m else (m.group(1) or "yes")
+
+
+def set_archived(text: str, day: str) -> str:
+    """The file's text archived on `day` (YYYY-MM-DD), or brought back
+    when `day` is "". Only the one line changes: put after the Tag:, Docs:
+    and other `- Key:` lines under the name, so it reads with them."""
+    lines = [l for l in text.split("\n") if not ARCHIVED_LINE.fullmatch(l)]
+    if not day:
+        return "\n".join(lines)
+    at = next((i for i, l in enumerate(lines) if TAG_LINE.search(l)), -1)
+    if at < 0:
+        at = next((i for i, l in enumerate(lines) if l.startswith("# ")), -1)
+        if at < 0:
+            lines[0:0] = [f"- Archived: {day}", ""]
+            return "\n".join(lines)
+        lines[at + 1:at + 1] = ["", f"- Archived: {day}"]
+        return "\n".join(lines)
+    # Past the run of `- Key: value` lines the tag's line starts.
+    end = at + 1
+    while end < len(lines) and re.match(r"^\s*-\s*[A-Z][\w ]{0,30}:", lines[end]):
+        end += 1
+    lines[end:end] = [f"- Archived: {day}"]
+    return "\n".join(lines)
 
 
 def name_of(text: str, stem: str) -> str:
@@ -101,4 +141,12 @@ def keep_identity(old: str, new: str, stem: str) -> str:
         lines = [l for l in lines if not DOCS_LINE.fullmatch(l)]
         at = next((i for i, l in enumerate(lines) if TAG_LINE.search(l)), h1)
         lines[at + 1:at + 1] = [docs.group(0)]
+    # And whether it is archived: as it was, whatever the rewrite says.
+    lines = [l for l in lines if not ARCHIVED_LINE.fullmatch(l)]
+    was = ARCHIVED_LINE.search(old)
+    if was:
+        at = next((i for i, l in enumerate(lines) if DOCS_LINE.fullmatch(l)), -1)
+        if at < 0:
+            at = next((i for i, l in enumerate(lines) if TAG_LINE.search(l)), h1)
+        lines[at + 1:at + 1] = [was.group(0)]
     return "\n".join(lines)

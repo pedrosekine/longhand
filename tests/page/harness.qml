@@ -842,6 +842,21 @@ ShellRoot {
     // Inside one line, the way a drag selects: the field's own selection.
     function selectInLine(a: int, b: int): void { page.editorItem.select(a, b) }
     function projects(): string { return JSON.stringify(page.projects.map(function (p) { return p.tag + "|" + page.sessionLabel(p.next) })) }
+    // Archived projects (2026-12-06): the list as the sidebar has it, the
+    // question Del asks, the fold, the keys' row, the quiet ones.
+    function archiveState(): string {
+      var on = page.projectAt(page.projFocus)
+      return JSON.stringify({ current: page.projects.map(function (p) { return p.tag }),
+                              archived: page.archivedProjects.map(function (p) { return p.tag + "|" + p.archived }),
+                              open: page.archiveOpen, asking: page.archiveAsking, fold: page.foldRow, focus: page.projFocus,
+                              at: on ? on.tag : "", undo: page.archiveUndoShown, cost: page.archiveAskCost,
+                              quiet: page.projects.filter(function (p) { return page.quietHere(p) }).map(function (p) { return p.tag }),
+                              matches: page.sideMatches.map(function (p) { return p.tag }), sidebar: page.sidebarOpen })
+    }
+    function sidePut(i: int): void { page.sidePut("proj", i) }
+    function archiveSet(tag: string, day: string): void { page.setArchived(page.allProjects.find(function (p) { return p.tag === tag }), day) }
+    function dashTitles(): string { return JSON.stringify(page.taskRows.filter(function (r) { return r.kind === "task" }).map(function (r) { return r.task.title })) }
+    function switcherOpen(text: string): void { page.openSwitcher(text) }
     function startClass(i: int): void { page.startClass(page.projects[i]) }
     function openProject(i: int): void { page.openProject(page.projects[i]) }
     // The project's view as one list (ProjectView.js): its rows, the one

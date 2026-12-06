@@ -18,10 +18,12 @@ function inText(text) {
 }
 
 // [{ tag, name, project }]: the projects first, in their order; then the
-// other tags by how often they are written.
-function known(projects, tasks, noteText) {
+// other tags by how often they are written. `hide`, the tags never offered
+// (an archived project's, 2026-12-06: typed whole it still works).
+function known(projects, tasks, noteText, hide) {
   var out = []
   var seen = {}
+  for (var h = 0; h < (hide || []).length; h++) seen[String(hide[h]).toLowerCase()] = true
   for (var i = 0; i < (projects || []).length; i++) {
     var p = projects[i]
     if (!p || !p.tag || seen[p.tag.toLowerCase()]) continue
@@ -150,4 +152,77 @@ function used(uses, tag, nowSec) {
   }
   if (tag) out[tag] = (out[tag] || []).concat([nowSec])
   return out
+}
+
+// ------------------------------------------------ archived projects
+
+// Archived projects (2026-12-06, docs/explorations/archive): a project
+// file with an `Archived:` line. The runner lists them with the rest, so
+// their tags keep their names; the sidebar, `#`, `@` and the dashboard
+// leave them out, and they wait in one fold at the end of the list.
+function current(projects) {
+  return (projects || []).filter(function (p) { return p && p.tag && !p.archived })
+}
+
+// The archived, the most recently put away first ("yes", a line with no
+// day, last); ties by name.
+function archived(projects) {
+  var list = (projects || []).filter(function (p) { return p && p.tag && p.archived })
+  return list.sort(function (a, b) {
+    var x = a.archived === "yes" ? "" : a.archived, y = b.archived === "yes" ? "" : b.archived
+    return x < y ? 1 : x > y ? -1 : String(a.name || a.tag).localeCompare(String(b.name || b.tag))
+  })
+}
+
+// { tag (lowercased): true } for the archived.
+function archivedSet(projects) {
+  var out = {}
+  archived(projects).forEach(function (p) { out[String(p.tag).toLowerCase()] = true })
+  return out
+}
+
+// A quiet project only offers itself to be archived; it is never archived
+// for the person. The runner says when nothing was written under its tag
+// for 60 days with no session ahead (`quiet`); here, also no open
+// deadline for it, and not reached in the sidebar within the use window.
+function isQuiet(p, deadlines, uses, nowSec) {
+  if (!p || !p.quiet || p.archived) return false
+  var low = String(p.tag).toLowerCase()
+  if ((deadlines || []).some(function (d) { return d.status === "open" && String(d.project || "").toLowerCase() === low }))
+    return false
+  var since = nowSec - USE_WINDOW
+  return !((uses || {})[p.tag] || []).some(function (t) { return t > since })
+}
+
+// What archiving one takes off the dashboard and what stays, for the
+// question Del asks first: { boxes, deadlines } open for the tag. Its
+// undated boxes leave; its deadlines and dated boxes stay.
+function archiveCost(tag, tasks, deadlines) {
+  var low = String(tag || "").toLowerCase()
+  var mine = function (x) { return String(x.project || "").toLowerCase() === low }
+  return {
+    boxes: (tasks || []).filter(function (t) { return mine(t) && !t.done && !t.cancelled && t.anchor <= 0 && t.when === "" && t.due === "" }).length,
+    deadlines: (deadlines || []).filter(function (d) { return mine(d) && d.status === "open" }).length
+      + (tasks || []).filter(function (t) { return mine(t) && !t.done && !t.cancelled && t.anchor <= 0 && (t.when !== "" || t.due !== "") }).length
+  }
+}
+
+// The question's second line: what goes, and what stays.
+function sayCost(c) {
+  var parts = []
+  if (c.boxes > 0) parts.push(c.boxes + (c.boxes === 1 ? " undated box leaves" : " undated boxes leave") + " the dashboard")
+  if (c.deadlines > 0) parts.push(c.deadlines + (c.deadlines === 1 ? " dated item stays" : " dated items stay") + (c.boxes > 0 ? "" : " on the dashboard"))
+  return parts.length > 0 ? parts.join(" · ") : "Nothing open on the dashboard goes with it"
+}
+
+// "archived today", "archived 14 Feb", "archived Jul 2025".
+var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+function archivedLabel(day, now) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || ""))
+  if (!m) return "archived"
+  now = now || new Date()
+  var y = +m[1], mo = +m[2] - 1, d = +m[3]
+  if (y === now.getFullYear() && mo === now.getMonth() && d === now.getDate()) return "archived today"
+  if (y === now.getFullYear()) return "archived " + d + " " + MONTHS[mo]
+  return "archived " + MONTHS[mo] + " " + y
 }

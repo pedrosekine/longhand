@@ -1621,7 +1621,7 @@ BorderSurface {
                     elide: Text.ElideRight
                     text: dashRow.kind === "proposal" || dashRow.kind === "told" ? (modelData.item.why || "")
                       : dashRow.kind === "question" ? "recommended: " + modelData.item.recommended
-                      : dashRow.kind === "task" ? Say.taskWhere(modelData.task, modelData.under, page.projects)
+                      : dashRow.kind === "task" ? Say.taskWhere(modelData.task, modelData.under, page.allProjects)
                       : dashRow.kind === "deadline" ? page.deadlineWhere(modelData.deadline)
                       : dashRow.kind === "raised" ? (modelData.item.evidence || "")
                       : ""
@@ -1747,7 +1747,7 @@ BorderSurface {
         anchors.baseline: dashHint.baseline
         elide: Text.ElideRight
         textFormat: Text.PlainText
-        text: !row ? "" : row.kind === "task" ? Say.taskWhere(row.task, row.under, page.projects)
+        text: !row ? "" : row.kind === "task" ? Say.taskWhere(row.task, row.under, page.allProjects)
           : row.kind === "deadline" ? page.deadlineWhere(row.deadline) : ""
         color: page.dim
         font.family: page.fontFamily
