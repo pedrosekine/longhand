@@ -24,13 +24,35 @@ Item {
   // waiting ones first); Ctrl+Enter asks every waiting question at once.
   // `^` in the box attaches a mark, as `@` points at a block.
   readonly property bool shown: page.pdfShown && page.pdfRel !== "" && !Links.isAbs(page.pdfRel)
-  readonly property bool askable: pp.shown && !!page.pdfItem && page.pdfItem.read.text !== false && !page.pdfItem.read.private
+  // A paper on its tab beside the note (2026-12-06, Pedro: "how to see the
+  // notes that a person made about an article while in this
+  // visualization"): the pane's chat held to it is its room too, its marks
+  // listed as the paper in the middle has them. `item` and `rel` are the
+  // paper the room is about, whichever place it is in.
+  readonly property Item besideItem: page.besideSheetRef ? page.besideSheetRef.pdfItem : null
+  readonly property bool besideOn: !!page.beside && page.beside.kind === "pdf" && !Links.isAbs(page.beside.rel)
+    && page.noteRoom && page.paneHeld === page.beside.rel && !!pp.besideItem
+  readonly property Item item: pp.besideOn ? pp.besideItem : page.pdfItem
+  readonly property string rel: pp.besideOn ? page.beside.rel : page.pdfRel
+  readonly property bool askable: (pp.shown || pp.besideOn) && pp.paneAskable(pp.item)
+  function paneAskable(pane) {
+    return !!pane && !Links.isAbs(pane.rel) && pane.read.text !== false && !pane.read.private
+  }
   // Why a PDF open is not the agent's to read, said where it is asked.
   // One outside the vault (Zotero's, 2026-12-06) is read and marked here,
   // never given to the agent: the vault is what it sees.
-  readonly property string unaskable: !page.pdfItem ? "" : page.pdfItem.read.private ? "a private PDF is never sent to the agent"
-    : Links.isAbs(page.pdfRel) ? "a PDF outside the vault is never sent to the agent" : "this PDF has no words to ask about"
-  readonly property bool room: page.noteRoom && pp.shown && page.paneHeld === ""
+  function unaskableOf(pane) {
+    return !pane ? "" : pane.read.private ? "a private PDF is never sent to the agent"
+      : Links.isAbs(pane.rel) ? "a PDF outside the vault is never sent to the agent" : "this PDF has no words to ask about"
+  }
+  readonly property string unaskable: pp.unaskableOf(pp.item)
+  readonly property bool room: page.noteRoom && ((pp.shown && page.paneHeld === "") || pp.besideOn)
+  // The room of the paper a pane shows, before asking from it: the beside
+  // paper's chat held to it, else the middle's.
+  function toRoom(pane) {
+    if (pane && pane.beside) { page.openPaperChat(pane.rel); return }
+    if (!pp.room || pp.besideOn) page.openRoom("", true)
+  }
   property var marks: []          // attached to the next message
   property bool listing: true        // the list, or the chat
   property string filter: "all"   // "all", "h", "q"
@@ -41,12 +63,15 @@ Item {
   property var kept: []           // Space on rows: kept, to attach together
   Connections {
     target: pp.page
-    function onPdfRelChanged() { pp.marks = []; pp.kept = []; pp.at = -1; pp.listing = true; pp.filter = "all" }
+    function onPdfRelChanged() { pp.reset() }
   }
+  // Another paper in the room: its list, from the top.
+  onRelChanged: pp.reset()
+  function reset() { pp.marks = []; pp.kept = []; pp.at = -1; pp.listing = true; pp.filter = "all" }
   // Which marks have had an answer: pointed at by a message answered.
   readonly property var answered: {
     var out = ({})
-    var t = pp.shown && page.noteTalk && page.noteTalk.turns ? page.noteTalk.turns : []
+    var t = (pp.shown || pp.besideOn) && page.noteTalk && page.noteTalk.turns ? page.noteTalk.turns : []
     for (var i = 0; i + 1 < t.length; i++)
       if (t[i].role === "student" && t[i].marks && t[i + 1].role === "agent" && !t[i + 1].error)
         for (var k = 0; k < t[i].marks.length; k++) out[t[i].marks[k]] = true
@@ -54,7 +79,7 @@ Item {
   }
   // The paper's answers so far: the agent's turns that came back.
   readonly property int answers: {
-    var t = pp.shown && page.noteTalk && page.noteTalk.turns ? page.noteTalk.turns : []
+    var t = (pp.shown || pp.besideOn) && page.noteTalk && page.noteTalk.turns ? page.noteTalk.turns : []
     return t.filter(function (x) { return x.role === "agent" && !x.error && !!x.text }).length
   }
   function markState(m) {
@@ -64,20 +89,20 @@ Item {
   // The rows, as the strip shows them: in page order; questions with the
   // waiting ones first.
   readonly property var rows: {
-    var ms = (page.pdfItem && page.pdfItem.read && page.pdfItem.read.marks) ? page.pdfItem.read.marks : []
+    var ms = (pp.item && pp.item.read && pp.item.read.marks) ? pp.item.read.marks : []
     var f = pp.filter
     var rows = ms.filter(function (m) { return f === "all" || m.kind === f })
     if (f === "q") rows = rows.filter(function (m) { return pp.markState(m) === "waiting" })
       .concat(rows.filter(function (m) { return pp.markState(m) !== "waiting" }))
     return rows
   }
-  readonly property var waiting: ((page.pdfItem && page.pdfItem.read && page.pdfItem.read.marks) ? page.pdfItem.read.marks : [])
+  readonly property var waiting: ((pp.item && pp.item.read && pp.item.read.marks) ? pp.item.read.marks : [])
     .filter(function (m) { return m.kind === "q" && !pp.answered[m.id] })
   function count(kind) {
-    var ms = (page.pdfItem && page.pdfItem.read && page.pdfItem.read.marks) ? page.pdfItem.read.marks : []
+    var ms = (pp.item && pp.item.read && pp.item.read.marks) ? pp.item.read.marks : []
     return ms.filter(function (m) { return kind === "all" || m.kind === kind }).length
   }
-  function markById(id) { return page.pdfItem ? page.pdfItem.markById(id) : null }
+  function markById(id) { return pp.item ? pp.item.markById(id) : null }
   function head(id) {
     var m = pp.markById(id)
     // Removed since (its chat still says it): said so, not by its bare name.
@@ -98,9 +123,10 @@ Item {
     Qt.callLater(function () { page.dayPaneItem.dayFieldRef.forceActiveFocus() })
   }
   // A question just marked: its chat, with it attached, the words to come.
-  function askAbout(id) {
-    if (!pp.askable) return
-    if (!pp.room) page.openRoom("", true)
+  function askAbout(id, pane) {
+    pane = pane || pp.item
+    if (!pp.paneAskable(pane)) return
+    pp.toRoom(pane)
     pp.marks = [id]
     pp.showChat()
   }
@@ -110,9 +136,11 @@ Item {
   function answerOf(id) {
     return Answers.forMark(page.noteTalk && page.noteTalk.turns ? page.noteTalk.turns : [], id)
   }
-  function showAnswer(id) {
+  function showAnswer(id, pane) {
+    pane = pane || pp.item
+    if (pane && pane.beside && !pp.besideOn) pp.toRoom(pane)
     var a = pp.answerOf(id)
-    if (!a || !pp.shown) return false
+    if (!a || !(pp.shown || pp.besideOn)) return false
     if (!pp.room) page.openRoom("", true)
     pp.marks = []
     pp.listing = false
@@ -123,9 +151,10 @@ Item {
   // An acronym the paper never spells out (plan.md item 18): asked in the
   // paper's chat, as a guess. Asked because the person pressed for it, on
   // the acronym, never by hovering.
-  function askAcronym(short) {
-    if (!pp.askable) { page.showHint(pp.unaskable); return false }
-    if (!pp.room) page.openRoom("", true)
+  function askAcronym(short, pane) {
+    pane = pane || pp.item
+    if (!pp.paneAskable(pane)) { page.showHint(pp.unaskableOf(pane)); return false }
+    pp.toRoom(pane)
     pp.marks = []
     pp.listing = false
     Qt.callLater(function () {
@@ -138,9 +167,9 @@ Item {
   function pick(i) {
     var n = pp.rows.length
     pp.at = Math.max(-1, Math.min(n - 1, i))
-    if (page.pdfItem) {
-      if (pp.at >= 0) page.pdfItem.showMark(pp.rows[pp.at].id)
-      else page.pdfItem.picked = ""
+    if (pp.item) {
+      if (pp.at >= 0) pp.item.showMark(pp.rows[pp.at].id)
+      else pp.item.picked = ""
     }
   }
   // To the mark in the PDF (2026-11-16): picked there, and the keys with
@@ -149,7 +178,7 @@ Item {
   function edit(i) {
     pp.pick(i)
     if (pp.at < 0) return
-    Qt.callLater(function () { if (page.pdfItem) page.pdfItem.keysRef.forceActiveFocus() })
+    Qt.callLater(function () { if (pp.item) pp.item.keysRef.forceActiveFocus() })
   }
   // Every waiting question in one message, each by its name, the answer
   // to come back question by question (the runner asks for that).
@@ -222,7 +251,7 @@ Item {
       // and tasks even if the dashboard has not been opened yet.
       if (!page.dayMention) { page.loadRefFiles(); if (!page.tasksRead) page.refreshTasks() }
       var aq = at[2].toLowerCase()
-      var files = page.refFiles.filter(function (x) { return x.rel !== page.pdfRel && page.refMatches(x, aq) })
+      var files = page.refFiles.filter(function (x) { return x.rel !== pp.rel && page.refMatches(x, aq) })
         .sort(function (a, b) { return a.kind === b.kind ? 0 : a.kind === "paper" ? -1 : 1 })
       var tasks = page.mentionTasks(aq, 8, false)
       var some = files.slice(0, Math.max(4, 8 - tasks.length))
@@ -234,7 +263,7 @@ Item {
     var m = before.match(/(^|\s)\^([^\s^]*)$/)
     if (!m) { page.dayMention = null; return }
     var q = m[2].toLowerCase()
-    var ms = (page.pdfItem && page.pdfItem.read && page.pdfItem.read.marks) ? page.pdfItem.read.marks : []
+    var ms = (pp.item && pp.item.read && pp.item.read.marks) ? pp.item.read.marks : []
     var items = ms.filter(function (x) { return q === "" || x.text.toLowerCase().indexOf(q) >= 0 || x.id === q })
       .slice(0, 8).map(function (x) { return { mark: x.id, head: pp.head(x.id) } })
     page.dayMention = { start: f.cursorPosition - m[2].length - 1, query: m[2], sigil: "^", items: items }

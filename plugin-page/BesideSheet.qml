@@ -21,6 +21,8 @@ BorderSurface {
   readonly property bool hasKeys: (pdfLoader.item && (pdfLoader.item.keysRef.activeFocus || pdfLoader.item.findRef.activeFocus)) || noteKeys.activeFocus
   // One at a time (too narrow for both): shown while the keys are in it.
   property bool front: false
+  // The paper's reader, for its room in the agent's pane (Paper.qml).
+  readonly property Item pdfItem: pdfLoader.item
   // It stays in front while the keys go on to the agent's pane (paper and
   // chat, the laptop's reading pair); the keys back in the note bring the
   // note.

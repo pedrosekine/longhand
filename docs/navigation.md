@@ -270,6 +270,16 @@ whenever I want to have the chat open"). Tried in the real app:
   whose (CHAT · THE DAY, CHAT · MOSER ET AL. 2023), and each keeps what
   was being written in it (`chatDrafts`). A chat chosen otherwise (a note
   from Files) is left as it is.
+- **Your marks on a paper's tab** (2026-12-06, Pedro's pick of three:
+  "Marks list in the paper's chat"): the paper's chat opens on its marks,
+  as the paper in the middle always has (MARKS · MOSER ET AL. 2023): each
+  highlight with its note, each question with its answer or "waiting".
+  ↑/↓ show the mark in the paper beside, Enter asks about it, Tab is the
+  chat; words left in the paper's box open it on the chat instead. Enter
+  on a mark in the paper itself goes to the same chat, the mark attached;
+  side by side (no tabs), Ctrl+Alt+3 from the paper opens it. `Paper.qml`
+  `item`/`rel` are the paper the room is about, in the middle or beside.
+  Not chosen: the reading note as a tab, dots in the paper's margin.
 
 ## Esc: let go, then close
 

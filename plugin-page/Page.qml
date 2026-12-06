@@ -982,7 +982,7 @@ Item {
   // What the middle is decides it only once it is known (the paper read,
   // the note loaded): until then the pane is left as it was.
   readonly property string paneFits: root.pdfShown
-    ? (!root.paper.shown ? "day" : !pdfPane || pdfPane.read.pdf !== root.pdfRel ? "" : root.paper.askable ? "room" : "day")
+    ? (!root.paper.shown ? "day" : !pdfPane || pdfPane.read.pdf !== root.pdfRel ? "" : root.paper.paneAskable(pdfPane) ? "room" : "day")
     : root.dayNote ? "day" : !svc.ready || root.noteRel === "" ? "" : "day"      // a note has no chat of its own (2026-12-01)
   property bool paneFollows: false      // the middle moved with the pane open: it follows once paneFits is known
   // A paper's or note's chat with words in its box, the middle moved
@@ -2713,7 +2713,7 @@ Item {
   // one chat, attached on purpose — any note from Files (asking is the
   // consent, as its own chat was), a day before the horizon when Settings
   // allows it; a private note never ("no agentic access").
-  readonly property bool noteAskable: root.paper.shown ? root.paper.askable
+  readonly property bool noteAskable: root.paper.shown ? root.paper.paneAskable(pdfPane)
     : svc.ready && root.noteRel !== "" && !root.pageOutside && !svc.notePrivate
       && (!root.dayNote || (root.beforeHorizon && root.horizonAttach))
   // …and the chip that follows the cursor only for a note the agent may see
@@ -2859,7 +2859,7 @@ Item {
   // The one chat, whatever the middle shows; only a paper has a chat of
   // its own beside it (2026-12-01).
   function openDay(block) {
-    root.openRoom(block, root.paper.shown && root.paper.askable)
+    root.openRoom(block, root.paper.shown && root.paper.paneAskable(pdfPane))
   }
   // A note in the one chat, as its chip: a note from Files, or a day before
   // the horizon whole (the header's "chat about this note").
@@ -5139,8 +5139,13 @@ Item {
       if (row && ["task", "deadline", "proposal", "question", "told"].indexOf(row.kind) >= 0) root.talkFocused()
       else root.showHint("this row has no chat")
     } else if (root.paper.shown) {
-      if (!root.paper.askable) root.showHint(root.paper.unaskable)
+      if (!root.paper.paneAskable(pdfPane)) root.showHint(root.paper.unaskableOf(pdfPane))
       else root.openRoom("", true)
+    } else if (root.beside && root.beside.kind === "pdf" && (root.here === "beside" || root.tabsFront === "beside")) {
+      // The paper beside, its own chat (on its marks), as the paper in the middle.
+      var pb = root.besideSheetRef ? root.besideSheetRef.pdfItem : null
+      if (!root.paper.paneAskable(pb)) root.showHint(root.paper.unaskableOf(pb))
+      else { root.openPaperChat(root.beside.rel); root.paper.listing = true; Qt.callLater(function () { root.dayKeysItem().forceActiveFocus() }) }
     } else if (root.centerView === "note" && !root.pdfShown) root.chatAboutBlock()
     else root.showHint("nothing here has a chat of its own")
   }
@@ -5165,7 +5170,7 @@ Item {
     if (d > 0 && root.here === "center" && root.centerView === "note"
         && root.currentHash !== "" && root.marginWidth > 0 && !root.pdfShown) { root.chatAboutBlock(); return }
     // Beside a paper, Alt+→ opens its room, as a block's chat beside a note.
-    if (d > 0 && root.here === "center" && root.paper.askable && root.marginWidth > 0) { root.openRoom("", true); return }
+    if (d > 0 && root.here === "center" && root.paper.shown && root.paper.paneAskable(pdfPane) && root.marginWidth > 0) { root.openRoom("", true); return }
     root.showHint(d < 0 ? "nothing to the left · " + root.keyName("pane1") + " opens the sidebar"
                         : "nothing to the right · " + root.keyName("pane3") + " opens the agent's pane")
   }
@@ -6871,6 +6876,21 @@ Item {
       root.paneTo(false)
     }
     f.text = d[want === "" ? "day" : want] || ""
+    // A paper's tab opens its chat on its marks (2026-12-06, Pedro's pick:
+    // "Marks list in the paper's chat"), each highlight with its note,
+    // each question with its answer; on the words left in its box when
+    // there are some.
+    if (paperTab) root.paper.listing = f.text === ""
+    if (root.here === "right") Qt.callLater(function () { root.dayKeysItem().forceActiveFocus() })
+  }
+  // The chat of a paper on its tab, from the paper itself (a question
+  // marked, Enter on a mark): the pane opened and held to it.
+  function openPaperChat(rel) {
+    if (root.paper.besideOn && root.paneHeld === rel) return
+    if (!root.dayOpen || root.rightView !== "day") root.openRoom("", false)
+    root.paneHeld = rel
+    root.paneTo(true)
+    root.paneSubject = rel
   }
   onTabsFrontChanged: Qt.callLater(root.chatFollowTab)
   onBesideChanged: Qt.callLater(root.chatFollowTab)
@@ -8524,7 +8544,7 @@ Item {
     // words lit a moment. The paper whose room this is: its own quote,
     // shown on its page and beside the answer.
     t = t.replace(/“([^”\n]{3,300})”\s*\(`([^`\n]+\.pdf)`,?\s*p\.\s*(\d+)\)/g, function (m, words, path, n) {
-      if (root.paper.room && path === root.pdfRel)
+      if (root.paper.room && path === root.paper.rel)
         return "[“" + words + "” (p. " + n + ")](quote:" + n + ":" + root.linkPart(words) + ")"
       return "[“" + words + "” (" + root.fileName(path) + ", p. " + n + ")](pquote:"
         + n + ":" + root.linkPart(path) + ":" + root.linkPart(words) + ")"
@@ -8544,12 +8564,13 @@ Item {
   property int pendingLine: -1
   function openCitation(link) {
     var q = /^quote:(\d+):(.*)$/.exec(String(link))
-    if (q) { root.used("paper-talk", "quote"); pdfPane.flash(parseInt(q[1]), decodeURIComponent(q[2])); return }
+    if (q) { root.used("paper-talk", "quote"); if (root.paper.item) root.paper.item.flash(parseInt(q[1]), decodeURIComponent(q[2])); return }
     var pq = /^pquote:(\d+):([^:]+):(.*)$/.exec(String(link))
     if (pq) {
       var prel = decodeURIComponent(pq[2]), ppage = parseInt(pq[1]), pwords = decodeURIComponent(pq[3])
       root.used("paper-talk", "quote-other")
       if (root.pdfShown && prel === root.pdfRel) { pdfPane.flash(ppage, pwords); return }
+      if (root.paper.besideOn && prel === root.paper.rel) { root.paper.item.flash(ppage, pwords); return }
       root.openPdf(prel)
       pdfPane.flashAfter = { page: ppage, words: pwords }
       return
@@ -8585,7 +8606,8 @@ Item {
   }
 
   function jumpToMark(id) {
-    if (id && root.pdfShown) pdfPane.showMark(id)
+    if (id && root.paper.besideOn) root.paper.item.showMark(id)
+    else if (id && root.pdfShown) pdfPane.showMark(id)
   }
 
   function jumpToRef(r) {

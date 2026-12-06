@@ -358,9 +358,9 @@ BorderSurface {
       // A mark picked in the PDF: its row brought into view, lit (2026-11-27:
       // lit, it could be twenty rows out of sight).
       Connections {
-        target: page.pdfItem
+        target: page.paper.item
         function onPickedChanged() {
-          var id = page.pdfItem ? page.pdfItem.picked : "", rows = page.paper.rows
+          var id = page.paper.item ? page.paper.item.picked : "", rows = page.paper.rows
           for (var i = 0; id !== "" && i < rows.length; i++)
             if (rows[i].id === id) { paperListView.positionViewAtIndex(i, ListView.Contain); return }
         }
@@ -372,7 +372,7 @@ BorderSurface {
         readonly property bool hot: index === page.paper.at && paperKeys.activeFocus
         // Picked in the PDF, the keys there: lit still, so the row and the
         // mark being changed are seen as one.
-        readonly property bool shown: !!(page.pdfItem && page.pdfItem.picked === modelData.id)
+        readonly property bool shown: !!(page.paper.item && page.paper.item.picked === modelData.id)
         readonly property bool kept: page.paper.kept.indexOf(modelData.id) >= 0
         readonly property string state_: page.paper.markState(modelData)
         // Its "chat": on the lit row, and on the one under the hand.

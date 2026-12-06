@@ -178,7 +178,7 @@ Item {
     pane.pendingAskMark = ""
     pane.pendingCommentMark = ""
     if (away) return
-    if (ask !== "") Qt.callLater(function () { page.paper.askAbout(ask) })
+    if (ask !== "") Qt.callLater(function () { page.paper.askAbout(ask, pane) })
     else if (comment !== "") Qt.callLater(function () { pane.picked = comment; pane.startNote() })
     else keys.forceActiveFocus()
   }
@@ -278,7 +278,7 @@ Item {
     var m = pane.markById(id)
     if (!m) return null
     if (m.kind !== "q") return m.note ? { line: pane.esc(m.note), more: "your comment · " + page.keyName("pdfNote") + " edits it"
-      + (page.paper.askable ? " · " + page.keyName("pdfGo") + " talks about it in the paper's chat" : "") } : null
+      + (page.paper.paneAskable(pane) ? " · " + page.keyName("pdfGo") + " talks about it in the paper's chat" : "") } : null
     var a = Answers.forMark(page.noteTalk && page.noteTalk.turns ? page.noteTalk.turns : [], id)
     if (a) {
       var g = Answers.gist(a.text, 260)
@@ -286,7 +286,7 @@ Item {
         + (a.more > 0 ? " · " + a.more + (a.more === 1 ? " more answer" : " more answers") + " after it" : "") }
     }
     if (page.dayPending && (page.dayPending.marks || []).indexOf(id) >= 0) return { line: "<i>being answered…</i>", more: "" }
-    if (!page.paper.askable) return { line: "<i>your question</i>", more: pane.read.private || Links.isAbs(pane.rel) ? page.paper.unaskable : "" }
+    if (!page.paper.paneAskable(pane)) return { line: "<i>your question</i>", more: pane.read.private || Links.isAbs(pane.rel) ? page.paper.unaskableOf(pane) : "" }
     return { line: "<i>your question, not asked yet</i>", more: page.keyName("pdfGo") + " asks it" }
   }
   // Enter on a mark: an answered question's exchange in the chat; else the
@@ -300,12 +300,12 @@ Item {
     if (!m) return false
     pane.tipOn = false
     pane.markHovers = []
-    if (m.kind === "q" && page.paper.showAnswer(id)) return true
-    if (!page.paper.askable) {
-      pane.readError = page.paper.unaskable
+    if (m.kind === "q" && page.paper.showAnswer(id, pane)) return true
+    if (!page.paper.paneAskable(pane)) {
+      pane.readError = page.paper.unaskableOf(pane)
       return true
     }
-    page.paper.askAbout(id)
+    page.paper.askAbout(id, pane)
     return true
   }
   Timer {
@@ -340,7 +340,7 @@ Item {
     if (!d) return
     pane.hoverAcro = null
     pane.tipOn = false
-    if (!d.defined) { page.paper.askAcronym(a); return }
+    if (!d.defined) { page.paper.askAcronym(a, pane); return }
     var box = { page: d.page - 1, rects: d.rects }
     pane.flashMissed = ""
     pane.flashBoxes = [box]
@@ -894,7 +894,7 @@ Item {
       // Wait for the project picker when this first mark opened it.
       if (fresh.length === 1 && fresh[0].kind === "q" && job.ask) {
         if (askedProj) pane.pendingAskMark = fresh[0].id
-        else Qt.callLater(function () { page.paper.askAbout(fresh[0].id) })
+        else Qt.callLater(function () { page.paper.askAbout(fresh[0].id, pane) })
       }
       if (commenting && fresh.length === 1) {
         var made = fresh[0].id
@@ -1235,7 +1235,7 @@ Item {
     var m = pane.markById(pane.picked)
     if (!m) return []
     var out = []
-    if (page.paper.askable) out.push({ word: "chat", act: "pdfGo", dot: "",
+    if (page.paper.paneAskable(pane)) out.push({ word: "chat", act: "pdfGo", dot: "",
       does: m.kind === "q" ? "Its question in the paper's chat" : "Talk about it in the paper's chat" })
     out.push(m.kind === "q" ? { word: "highlight", act: "pdfMark", dot: "h", does: "Make it a highlight" }
                             : { word: "question", act: "pdfQuestion", dot: "q", does: "Make it a question" })
@@ -1704,7 +1704,7 @@ Item {
         id: acroTipMore
         textFormat: Text.PlainText
         text: acroTipBox.m ? acroTipBox.m.more : !acroTipBox.d ? ""
-          : !acroTipBox.d.defined ? (page.paper.askable ? "Enter or a click asks the paper's chat, as a guess" : "")
+          : !acroTipBox.d.defined ? (page.paper.paneAskable(pane) ? "Enter or a click asks the paper's chat, as a guess" : "")
           : acroTipBox.here ? "spelled out here"
           : "p. " + acroTipBox.d.page + " · Enter or a click goes there"
         visible: text !== ""
@@ -2356,7 +2356,7 @@ Item {
         : pane.flashMissed !== "" ? "those words are " + pane.flashMissed
         : pane.ocrProgress ? "page " + (pane.current + 1) + " of " + pane.pages + " · reading the scan, page " + Math.max(1, pane.ocrProgress.page) + " of " + (pane.ocrProgress.pages || pane.pages) + "…"
         : "page " + (pane.current + 1) + " / " + pane.pages + "   "
-          + (page.paper.askable ? page.keyName("pdfGo") + " chat · " : "")
+          + (page.paper.paneAskable(pane) ? page.keyName("pdfGo") + " chat · " : "")
           + page.keyName("pdfMark") + "/" + page.keyName("pdfQuestion") + " kind · "
           + page.keyName("pdfNote") + " comment · " + page.keyName("pdfRemove") + " remove · " + page.keyName("pdfClose") + " done"
       color: pane.error !== "" || pane.readError !== "" ? page.urgent : page.faint

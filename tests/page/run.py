@@ -2227,9 +2227,17 @@ def laptop_pass() -> None:
                   "  title = {Geo-social Media and Emotions},\n  journal = {Cities},\n  year = {2024},\n}\n")
     text_pdf(lit / "pdf" / "resch2024geosocial.pdf", "Geo-social Media and Emotions", pages=4)
     (p.vault / "Readings").mkdir(exist_ok=True)
+    # Marks on the paper, in its reading note (2026-12-06, Pedro: "how to
+    # see the notes that a person made about an article"): a highlight with
+    # its note, a question waiting, another highlight.
+    mp = "projects/thesis/pdf/moser2023individual.pdf"
     (p.vault / "Readings" / "moser2023individual.md").write_text(
-        '---\npdf: "[[projects/thesis/pdf/moser2023individual.pdf]]"\n---\n#thesis\n\n'
-        "> ten acoustic stressors, created through an airhorn sound — [[projects/thesis/pdf/moser2023individual.pdf#page=1|p. 1]] · 2026-11-22 ^h1\n")
+        f'---\npdf: "[[{mp}]]"\n---\n#thesis\n\n'
+        f"> An Individual-Oriented Algorithm for Stress Detection\n> — [[{mp}#page=1|p. 1]] · 2026-11-22 ^h1\n\n"
+        "the stressor design, for the method chapter\n\n"
+        f"> [!question]\n> It has lines of words\n> — [[{mp}#page=2|p. 2]] · 2026-11-23 ^h2\n\n"
+        "why a four second window?\n\n"
+        f"> This page stands in for a paper\n> — [[{mp}#page=3|p. 3]] · 2026-11-23 ^h3\n")
     try:
         (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Method #thesis\n\n"
             "Stress shows in the skin before it shows anywhere else [@moser2023individual], and the individual baseline is what "
@@ -2297,6 +2305,19 @@ def laptop_pass() -> None:
             r = room()
             check(r["room"] and r["held"].endswith("moser2023individual.pdf") and r["label"] == "Moser et al. 2023",
                   f"…the chat follows the tab: on the paper's, the paper's own chat ({r})")
+            # …opened on the paper's marks, each with its note (Pedro's pick,
+            # 2026-12-06: "Marks list in the paper's chat").
+            pa = lambda: json.loads(p.call("paper"))  # noqa: E731
+            check(p.wait(lambda: pa()["room"] and pa()["list"] and pa()["rows"] == ["h1", "h2", "h3"], 4),
+                  f"…opened on the paper's marks, in page order ({pa()})")
+            check(pa()["waiting"] == ["h2"] and pa()["askable"], f"…its question waiting, the paper askable ({pa()})")
+            check(p.wait(lambda: p.call("paperListHasKeys") == "true", 3), "…the keys on the list")
+            p.call("paperKey", 0x01000015, 0)          # ↓: the first mark, shown in the paper beside
+            check(p.wait(lambda: pa()["picked"] == "h1", 3), f"…↓ picks the first mark in the paper beside ({pa()})")
+            shot("5a-tabs-paper-marks")
+            p.call("besideKey", ENTER, 0)              # Enter on it in the paper: its chat, the mark attached
+            check(p.wait(lambda: pa()["marks"] == ["h1"] and not pa()["list"], 3),
+                  f"…Enter on the mark in the paper: the paper's chat, the mark attached ({pa()})")
             p.call("typeDay", "what window did they use?")
             p.call("movePane", -1)                     # back into the paper
             p.call("movePane", -1)                     # the note's tab: the day's chat, the paper's words kept

@@ -590,7 +590,7 @@ ShellRoot {
     }
     // A paper's room (plan.md item 15, step 2): what the agent's pane shows.
     function paper(): string {
-      var p = page.pdfItem, d = page.dayPaneItem
+      var p = page.paper.item, d = page.dayPaneItem
       return JSON.stringify({ room: page.paper.room, shown: page.dayShown, list: page.paper.listing, filter: page.paper.filter,
         focus: page.paper.at, rows: page.paper.rows.map(function (m) { return m.id }), marks: page.paper.marks,
         waiting: page.paper.waiting.map(function (m) { return m.id }), answered: Object.keys(page.paper.answered),
@@ -598,6 +598,7 @@ ShellRoot {
         flash: p ? p.flashBoxes.length : 0, missed: p ? p.flashMissed : false, hint: page.hint,
         pin: d ? d.pinTurn : -1, lit: d ? d.litTurn : -1 })
     }
+    function paperListHasKeys(): bool { return !!(page.dayPaneItem && page.dayPaneItem.paperKeysRef.activeFocus) }
     function paperKey(key: int, mods: int): bool { return page.paper.keyPressed({ key: key, text: "", modifiers: mods }) }
     function paperLinks(text: string): string { return page.linkCitations(text) }
     function openLink(link: string): void { page.openCitation(link) }
