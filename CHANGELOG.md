@@ -79,6 +79,9 @@ A clearer way to update
   paper has shows faint, and with the cursor in one it shows as written,
   with the paper named under the line. A paper's key never changes
   once given, even when Zotero gets a paper with the same author and year.
+- **One `@` for everything.** `@` in a note lists your projects, then
+  papers, then notes by that name. `Enter` writes a project's `#tag`, a
+  paper's `[@key]` or a note's `[[link]]`; `Tab` on a paper adds the page.
 
 ### Keys
 - **`Del` on a project archives it,** asking first; on an archived one it

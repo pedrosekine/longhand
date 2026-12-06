@@ -1929,6 +1929,35 @@ def cite_pass() -> None:
         p.call("pageKey", ENTER, ALT)
         check(p.wait(lambda: p.call("pdfOpen") == paper.as_posix()),
               f"Alt+Enter on it opens its PDF ({p.call('pdfOpen')})")
+
+        # One `@` for everything (2026-12-06, Pedro: "@, [@ and [[ … isn't
+        # that a really bad experience?"): `@` lists projects, then papers,
+        # then notes; Enter writes each the way the file keeps it.
+        (p.vault / "Gero reading notes.md").write_text("# Gero\n")
+        time.sleep(0.5)
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Method #adaptable\n\n")
+        p.open_fresh()
+        p.call("cursorEnd")
+        p.call("type", "As @ada")
+        mention = lambda: json.loads(p.call("mention") or "null")  # noqa: E731
+        check(p.wait(lambda: mention() == ["adaptable"]), f"@ still offers a project first ({mention()})")
+        p.call("backspace", 3)
+        p.call("type", "ger")
+        check(p.wait(lambda: mention() == ["@gero1996design", "@gero2002theory", "[[Gero reading notes", "+ger"]),
+              f"…and the papers and notes by that name, no [@ or [[ to remember; a new project last ({mention()})")
+        shot("4-one-at")
+        check(p.call("pageKey", ENTER, 0) == "true", "Enter on a paper cites it")
+        check(p.wait(lambda: p.lines()[-1] == "As [@gero1996design]"), f"…written [@key], as [@ would ({p.lines()[-1]!r})")
+        p.call("type", " argues, see @gero")
+        p.wait(lambda: "[[Gero reading notes" in (mention() or []))
+        p.call("mentionPick", mention().index("[[Gero reading notes"), "false")
+        check(p.wait(lambda: p.lines()[-1] == "As [@gero1996design] argues, see [[Gero reading notes]]"),
+              f"…and Enter on a note links it, [[note]] ({p.lines()[-1]!r})")
+        p.call("type", " @dor")
+        p.wait(lambda: mention() == ["@dorst2011core"])
+        check(p.call("pageKey", TAB, 0) == "true", "Tab on a paper cites it at a page")
+        p.call("type", "7")
+        check(p.wait(lambda: p.lines()[-1].endswith("[@dorst2011core, p. 7]")), f"…the page typed in place ({p.lines()[-1]!r})")
     finally:
         p.close()
 

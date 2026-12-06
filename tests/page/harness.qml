@@ -257,7 +257,9 @@ ShellRoot {
     function chatHasKeys(): bool { return !!(page.marginItem && page.marginItem.chatFieldRef.activeFocus) }
     function agentOn(): bool { return page.agentOn }
     // `@` calling a project
-    function mention(): string { return JSON.stringify(page.mention ? page.mention.items.map(function (p) { return (p.make ? "+" : "") + p.tag }) : null) }
+    // `@`'s one list: a project by its tag (+tag to make one), a paper as
+    // @key, a note as [[name.
+    function mention(): string { return JSON.stringify(page.mention ? page.mention.items.map(function (p) { return p.paper ? "@" + p.paper.key : p.note ? "[[" + p.name : (p.make ? "+" : "") + p.tag }) : null) }
     function mentionFocus(): int { return page.mentionFocus }
     // Making a project: the note's "name?", and the sidebar's field.
     function askingName(): string { return JSON.stringify(page.newProject) }

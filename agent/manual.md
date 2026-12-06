@@ -318,7 +318,7 @@ never given a PDF outside the vault, so a Zotero paper has no chat of its
 own yet. Settings → Notes → Zotero says whether Zotero answers and which
 collection feeds which project.
 
-Citing: `[@` in a note lists the library's papers under the line (the
+One `@` finds everything: in a note it lists the projects, then the papers, then the notes by that name; Enter writes `#tag`, `[@key]` or `[[note]]`. Citing: `[@` in a note lists the library's papers under the line (the
 note's projects' first), narrowed by the key, an author, the year or the
 title; Enter writes `[@key]`, Tab `[@key, p. ]`. A citation is Pandoc's
 bracketed form (`[@a, p. 3; @b]`, `[-@a]` for the year alone), drawn in

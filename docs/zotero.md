@@ -109,6 +109,16 @@ readability (2026-12-06).
   writes the key and closes the bracket when it was left open; Tab writes
   `, p. ` after it and stands there; Esc leaves the words as typed. Only
   typing opens it: the cursor walking into a citation does not.
+- **One `@` for everything** (Pedro, 2026-12-06: "@, [@ and [[ … isn't
+  that a really bad experience?"; "I would have @ for everything"). `@`
+  lists the projects, then the papers (one letter typed; the note's
+  projects' first), then the notes (two letters; not this note, not a
+  project's own file), then "+ make #… a project". Enter writes each the
+  way the file keeps it: `#tag`, `[@key]`, `[[note]]` (its path when two
+  notes share the name); Tab on a paper writes `[@key, p. ]`. The file
+  keeps the three apart, so the export and Obsidian read it as before;
+  `[@` and `[[` still work for those who type them. Next: ranking that
+  finds the right thing at the right time (recently used, cited nearby).
 - **Drawn** (Pedro's pick, sketch C, 2026-12-06), a citation reads as the
   paper will print it: "(Eckert and Clarkson 2003, p. 3)", "(see Gero
   1996; Dorst 2011)", the year alone for `-@`, in the citation colour (the
