@@ -257,7 +257,19 @@ whenever I want to have the chat open"). Tried in the real app:
 - The carousel stays for the middle and the chat when even those two do
   not fit (a narrow window); with a sheet beside there too, the strip's
   first column holds the tabs.
-- Open: which chat it is on the paper's tab (the day's, or the paper's).
+- **Every sheet opened beside is a tab** (Pedro: "I tried to open a second
+  paper and nothing happens"): a second paper adds a tab and shows it,
+  one already open is shown again at its page. With more than one, the
+  tabs show while side by side too, over the note and the sheet; the
+  note's head then leaves the date to its tab. Alt+←/→ walk the tabs in
+  order (note, each sheet, then the chat). Esc (close) closes the tab
+  shown and shows the next; the last closed, the keys go back to the note.
+- **The chat follows the tab** (Pedro: "make the chat change modes"): on
+  a paper's tab, that paper's own chat (`note --file` on its PDF, as the
+  paper in the middle has); on the note's, the one chat. Its head says
+  whose (CHAT · THE DAY, CHAT · MOSER ET AL. 2023), and each keeps what
+  was being written in it (`chatDrafts`). A chat chosen otherwise (a note
+  from Files) is left as it is.
 
 ## Esc: let go, then close
 

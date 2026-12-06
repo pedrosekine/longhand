@@ -2096,7 +2096,7 @@ def peek_pass() -> None:
         p.wait(lambda: (peeked() or {}).get("kind") == "paper")
         p.call("pageKey", ENTER, SHIFT)
         check(p.wait(lambda: (beside() or {}).get("kind") == "pdf") and p.call("pdfOpen") == "",
-              f"the paper beside, in the note's stead beside it; the middle still the note ({beside()})")
+              f"the paper beside, a tab beside the note shown there; the middle still the note ({beside()})")
         check("beside" in panes()["panes"], f"…a pane of its own ({panes()})")
         time.sleep(1.5)
         shot("4-beside-paper")
@@ -2104,7 +2104,10 @@ def peek_pass() -> None:
         check(p.wait(lambda: panes()["here"] == "beside"), f"Alt+→ moves the keys into it ({panes()})")
         shot("5-keys-beside")
         p.call("besideKey", ESC, 0)
-        check(p.wait(lambda: beside() is None and panes()["here"] == "center"), f"Esc there closes it, the keys back in the note ({panes()})")
+        check(p.wait(lambda: (beside() or {}).get("kind") == "note" and panes()["here"] == "beside"),
+              f"Esc there closes its tab: the note's tab beside shown, the keys in it ({beside()}, {panes()})")
+        p.call("besideKey", ESC, 0)
+        check(p.wait(lambda: beside() is None and panes()["here"] == "center"), f"…Esc on the last closes it, the keys back in the note ({panes()})")
         # Alt+Enter twice: here. Then the header says the way back.
         p.call("cursor", cite_at)
         p.call("pageKey", ENTER, ALT)
@@ -2183,6 +2186,10 @@ def laptop_pass() -> None:
         "@article{moser2023individual,\n  author = {Moser, Martin and Resch, Bernd and Ehrhart, Max},\n"
         "  title = {An Individual-Oriented Algorithm for Stress Detection},\n  journal = {Sensors},\n  year = {2023},\n}\n")
     text_pdf(lit / "pdf" / "moser2023individual.pdf", "An Individual-Oriented Algorithm for Stress Detection", pages=6)
+    with open(lit / "references.bib", "a") as bib:
+        bib.write("@article{resch2024geosocial,\n  author = {Resch, Bernd and Kolokoussis, Polychronis},\n"
+                  "  title = {Geo-social Media and Emotions},\n  journal = {Cities},\n  year = {2024},\n}\n")
+    text_pdf(lit / "pdf" / "resch2024geosocial.pdf", "Geo-social Media and Emotions", pages=4)
     (p.vault / "Readings").mkdir(exist_ok=True)
     (p.vault / "Readings" / "moser2023individual.md").write_text(
         '---\npdf: "[[projects/thesis/pdf/moser2023individual.pdf]]"\n---\n#thesis\n\n'
@@ -2191,7 +2198,8 @@ def laptop_pass() -> None:
         (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Method #thesis\n\n"
             "Stress shows in the skin before it shows anywhere else [@moser2023individual], and the individual baseline is what "
             "makes it readable at all: the mean and spread of each person's own signal.\n\n"
-            "The detection window of four seconds after a stressor was chosen because\n")
+            "The detection window of four seconds after a stressor was chosen because\n\n"
+            "Emotions in place are read from geo-social media [@resch2024geosocial].\n")
         p.open_fresh()
         p.resize(W, H)
         p.call("loadCites", "true")
@@ -2248,6 +2256,22 @@ def laptop_pass() -> None:
         if small:
             check(t3["here"] == "right" and t3["front"] == "beside" and t3["besideShown"],
                   f"…Alt+→ again: the chat, the paper still shown ({t3})")
+        room = lambda: json.loads(p.call("chatRoom"))  # noqa: E731
+        if small:
+            r = room()
+            check(r["room"] and r["held"].endswith("moser2023individual.pdf") and r["label"] == "Moser et al. 2023",
+                  f"…the chat follows the tab: on the paper's, the paper's own chat ({r})")
+            p.call("typeDay", "what window did they use?")
+            p.call("movePane", -1)                     # back into the paper
+            p.call("movePane", -1)                     # the note's tab: the day's chat, the paper's words kept
+            p.wait(lambda: not room()["room"], 3)
+            r = room()
+            check(not r["room"] and r["draft"] == "", f"…on the note's tab, the day's chat ({r})")
+            p.call("movePane", 1)
+            p.wait(lambda: room()["room"], 3)
+            check(room()["draft"] == "what window did they use?", f"…and back on the paper's, what was written there ({room()})")
+            p.call("movePane", 1)
+            time.sleep(0.6)
         shot("5-tabs-paper-chat")
         p.call("sidebar")
         time.sleep(1.0)
@@ -2259,6 +2283,41 @@ def laptop_pass() -> None:
         check(not t4["on"] and t4["besideShown"] and not t4["place"]["alone"],
               f"the chat closed: the note and the paper side by side again ({t4})")
         shot("7-chat-closed")
+        # A second paper (2026-12-06, Pedro: "I tried to open a second paper
+        # and nothing happens"): a tab beside the first, shown.
+        bs = lambda: json.loads(p.call("besides"))  # noqa: E731
+        p.call("focusCenter")
+        p.call("cursor", text().index("[@resch2024geosocial]") + 4)
+        p.call("pageKey", ENTER, ALT)
+        p.wait(lambda: p.call("peek") != "null", 6)
+        p.call("pageKey", ENTER, SHIFT)
+        p.wait(lambda: len(bs()["list"]) == 2, 6)
+        time.sleep(1.5)
+        b = bs()
+        check(len(b["list"]) == 2 and b["shown"].endswith("resch2024geosocial.pdf") and b["bar"] and len(b["tabs"]) == 3
+              and b["lit"] == ["middle", b["list"][1]],
+              f"a second paper beside: a tab of its own, shown; the first a tab away ({b})")
+        shot("7b-two-papers")
+        p.call("movePane", 1)                          # Alt+→ into the second paper
+        p.wait(lambda: bs()["here"] == "beside", 3)
+        p.call("movePane", -1)                         # Alt+←: the first paper's tab
+        p.wait(lambda: bs()["shown"].endswith("moser2023individual.pdf"), 3)
+        check(bs()["shown"].endswith("moser2023individual.pdf") and bs()["here"] == "beside",
+              f"…Alt+← from it: the first paper's tab, the keys in it ({bs()})")
+        p.call("pageKey", KEY_3, CTRL)                 # the chat: one tab at a time
+        p.wait(lambda: p.call("dayShown") == "true", 6)
+        time.sleep(1.2)
+        b = bs()
+        check(tb()["on"] and len(b["tabs"]) == 3 and b["lit"] == [b["list"][0]], f"…the chat open: three tabs, the paper's shown ({b})")
+        shot("7c-two-papers-chat")
+        p.call("closePanes")
+        time.sleep(0.6)
+        p.call("focusPane", "beside")
+        p.call("closeBeside")                          # Esc on a paper: its tab closes, the other shown
+        time.sleep(0.8)
+        b = bs()
+        check(len(b["list"]) == 1 and b["shown"].endswith("resch2024geosocial.pdf") and not b["bar"],
+              f"…closing one: the other shown, no tabs for one ({b})")
         p.call("closeBeside")
         p.call("pageKey", 0x01000000, 0)
         time.sleep(0.6)

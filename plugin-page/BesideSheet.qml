@@ -30,6 +30,16 @@ BorderSurface {
     // can pass through the note.
     function onHereChanged() { if (bs.page.here === "center") Qt.callLater(bs.backToNote) }
   }
+  // The page the paper shown is at, from 1 (0: none).
+  function currentPage() { return pdfLoader.item && bs.b && bs.b.kind === "pdf" ? pdfLoader.item.current + 1 : 0 }
+  // Another tab shown in the same reader: at its own page.
+  Connections {
+    target: bs.page
+    function onBesideChanged() {
+      var b = bs.page.beside
+      if (b && b.kind === "pdf" && pdfLoader.item) pdfLoader.item.pageAfter = { page: Math.max(0, (b.page || 1) - 1), y: 0 }
+    }
+  }
   function backToNote() {
     if (bs.page.here === "center") bs.front = false
   }

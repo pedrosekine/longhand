@@ -2733,7 +2733,8 @@ Item {
   // step 2), else the note.
   readonly property string roomRel: root.paneHeld !== "" ? root.paneHeld : root.paper.shown ? root.pdfRel : root.noteRel
   // The room's name in the pane: the middle's, or the one held there.
-  readonly property string roomLabel: root.paneHeld === "" ? root.noteLabel : root.paneHeld.replace(/^.*\//, "").replace(/\.(md|pdf)$/i, "")
+  readonly property string roomLabel: root.paneHeld === "" ? root.noteLabel
+    : (root.besides.filter(function (b) { return b.rel === root.paneHeld })[0] || { name: root.paneHeld.replace(/^.*\//, "").replace(/\.(md|pdf)$/i, "") }).name
   readonly property string noteTalkPath: svc.agentDir !== "" && root.roomRel !== ""
     ? svc.agentDir + "/notes/" + Qt.md5(root.roomRel).slice(0, 16) + ".json" : ""
   property var noteTalk: null
@@ -5149,6 +5150,12 @@ Item {
   function movePane(d) {
     // As tabs, from the chat Alt+← goes back into the tab shown.
     if (d < 0 && root.tabsOn && root.here === "right") { if (root.tabsFront === "beside") root.focusPane("beside"); else root.focusCenter(); return }
+    // From one sheet's tab to the next, before the chat or the note.
+    if (root.here === "beside" && root.beside && root.besides.length > 1) {
+      var bi = -1
+      for (var k = 0; k < root.besides.length; k++) if (root.besides[k].rel === root.beside.rel) bi = k
+      if (bi + d >= 0 && bi + d < root.besides.length) { root.showBeside(root.besides[bi + d].rel, true); return }
+    }
     var i = root.panes.indexOf(root.here) + d
     if (i >= 0 && i < root.panes.length) { root.focusPane(root.panes[i]); return }
     // The one opening: at the right edge, in the note, Alt+→ steps into the
@@ -6796,8 +6803,18 @@ Item {
     }
     return noteW < root.sp(520) || bw < root.sp(600)
   }
-  readonly property int tabsH: root.tabsOn ? root.sp(34) : 0
+  // The tabs also while side by side once more than one sheet is open.
+  readonly property bool tabsBar: root.tabsOn || (root.besideOn && root.besides.length > 1 && !root.wideOpen)
+  readonly property int tabsH: root.tabsBar ? root.sp(34) : 0
   // The pane the tabs share: left of the chat, or the strip's first column.
+  // Where the tab bar stands: over the shared pane, or over the note and
+  // the sheet side by side.
+  readonly property var tabsSpan: {
+    if (root.tabsPane) return root.tabsPane
+    var bp = root.besidePlace
+    if (!root.tabsBar || !bp || bp.alone) return null
+    return { x: bp.noteX, width: bp.x + bp.width - bp.noteX }
+  }
   readonly property var tabsPane: {
     if (!root.tabsOn) return null
     if (root.carouselCols) return { x: root.carouselX("middle"), width: root.carouselW("middle") }
@@ -6805,6 +6822,47 @@ Item {
     return { x: left, width: content.width - root.edge - root.rightSpace - left }
   }
   readonly property string tabsFront: root.tabsOn && besideSheet.front ? "beside" : "middle"
+  // The tabs, in order: the note, then each sheet beside.
+  readonly property var tabsList: {
+    var out = [{ id: "middle", name: root.noteLabel }]
+    for (var i = 0; i < root.besides.length; i++) out.push({ id: root.besides[i].rel, name: root.besides[i].name, sheet: true })
+    return out
+  }
+  function tabShown(t) {
+    if (!t.sheet) return !root.tabsOn || root.tabsFront === "middle"
+    return !!root.beside && root.beside.rel === t.id && (!root.tabsOn || root.tabsFront === "beside")
+  }
+
+  // The chat follows the tab (2026-12-06, Pedro: "now we can make the
+  // chat change modes if we are between note and paper"): on a paper's tab
+  // the paper's own chat (as the paper in the middle has), on the note's
+  // the one chat. Each keeps what was being written in it.
+  property var chatDrafts: ({})
+  function chatFollowTab() {
+    if (!root.tabsOn || !root.dayOpen || !dayPane) return
+    var b = root.beside
+    var paperTab = root.tabsFront === "beside" && !!b && b.kind === "pdf"
+    var ours = root.besides.some(function (x) { return x.rel === root.paneHeld })
+    var want = paperTab ? b.rel : ""
+    var now = root.noteRoom && ours ? root.paneHeld : root.noteRoom ? null : ""
+    if (now === null || now === want) return          // a chat chosen otherwise: left as it is
+    var f = dayPane.dayFieldRef
+    var d = Object.assign({}, root.chatDrafts)
+    d[now === "" ? "day" : now] = f.text
+    root.chatDrafts = d
+    if (paperTab) {
+      root.paneTo(true)
+      root.paneHeld = want
+      root.paneSubject = want
+    } else {
+      root.paneTo(false)
+    }
+    f.text = d[want === "" ? "day" : want] || ""
+  }
+  onTabsFrontChanged: Qt.callLater(root.chatFollowTab)
+  onBesideChanged: Qt.callLater(root.chatFollowTab)
+  onTabsOnChanged: Qt.callLater(root.chatFollowTab)
+  onDayOpenChanged: Qt.callLater(root.chatFollowTab)
 
   readonly property var carouselCols: {
     if (root.rightView === "" || !root.paneSizable || root.wideOpen) return null
@@ -6943,23 +7001,69 @@ Item {
       return
     }
     var kind = t.kind === "note" ? "note" : "pdf"
+    // Each sheet opened beside is a tab (2026-12-06, Pedro: "I tried to open
+    // a second paper and nothing happens"): a new one is added and shown,
+    // one already open shown again, where it was.
+    root.keepBesidePage()
+    var have = root.besides.filter(function (x) { return x.rel === t.rel })[0]
+    var b = have ? (t.page ? Object.assign({}, have, { page: t.page }) : have)
+      : { kind: kind, rel: t.rel, name: t.name, page: t.page || 0, heading: t.heading || "" }
+    if (have) root.besides = root.besides.map(function (x) { return x.rel === b.rel ? b : x })
+    else root.besides = root.besides.concat([b])
     root.besideText = ""
-    root.beside = { kind: kind, rel: t.rel, name: t.name, page: t.page || 0, heading: t.heading || "" }
+    root.beside = b
     root.used("beside", kind)
-    root.showHint("beside · " + root.keyName("paneRight") + " moves in")
+    // As tabs the note's tab hides it: the keys go to it, so it shows.
+    if (root.tabsOn) Qt.callLater(function () { if (root.besideSheetRef) root.besideSheetRef.takeKeys() })
+    else root.showHint(root.besides.length > 1 ? b.name + " · a tab beside the others" : "beside · " + root.keyName("paneRight") + " moves in")
+  }
+  property var besides: []             // the sheets opened beside, as tabs: [{ kind, rel, name, page, heading }]
+  // The page the shown sheet is at, kept in its tab for when it is shown again.
+  function keepBesidePage() {
+    var b = root.beside
+    if (!b || b.kind !== "pdf" || !root.besideSheetRef) return
+    var pg = root.besideSheetRef.currentPage()
+    if (pg <= 0) return
+    root.besides = root.besides.map(function (x) { return x.rel === b.rel ? Object.assign({}, x, { page: pg }) : x })
+  }
+  // Show one of the tabs beside (its keys with it when `keys`).
+  function showBeside(rel, keys) {
+    var b = root.besides.filter(function (x) { return x.rel === rel })[0]
+    if (!b) return
+    if (!root.beside || root.beside.rel !== rel) {
+      root.keepBesidePage()
+      b = root.besides.filter(function (x) { return x.rel === rel })[0]
+      root.besideText = ""
+      root.beside = b
+    }
+    if (keys) Qt.callLater(function () { if (root.besideSheetRef) root.besideSheetRef.takeKeys() })
+  }
+  // The shown tab gone from the list: the one after it shown, else before.
+  function dropBeside() {
+    var b = root.beside
+    if (!b) return null
+    var i = -1
+    for (var k = 0; k < root.besides.length; k++) if (root.besides[k].rel === b.rel) i = k
+    var rest = root.besides.filter(function (x) { return x.rel !== b.rel })
+    root.besides = rest
+    var next = rest.length === 0 ? null : rest[Math.min(Math.max(i, 0), rest.length - 1)]
+    root.besideText = ""
+    root.beside = next
+    return next
   }
   function closeBeside() {
     if (!root.beside) return
     var had = root.besideKeys
-    root.beside = null
+    var next = root.dropBeside()
     root.used("beside", "close")
-    if (had) Qt.callLater(root.focusCenter)
+    if (had && next) Qt.callLater(function () { if (root.besideSheetRef) root.besideSheetRef.takeKeys() })
+    else if (had) Qt.callLater(root.focusCenter)
   }
   // What is beside, into the note's place (Back returns to the note).
   function besideHere() {
     var b = root.beside
     if (!b) return
-    root.beside = null
+    root.dropBeside()
     root.remember()
     if (b.kind === "pdf") {
       root.openPdf(b.rel)
@@ -16093,7 +16197,7 @@ Item {
             id: dateText
             // The status line takes the date's place while it speaks; under
             // the tabs, which name the note, it is not said twice.
-            opacity: root.status === "" && !root.tabsOn ? 1 : 0
+            opacity: root.status === "" && !root.tabsBar ? 1 : 0
             anchors.left: backChip.visible ? backChip.right : sideDoor.visible ? sideDoor.right : parent.left
             anchors.leftMargin: backChip.visible || sideDoor.visible ? root.sp(10) : 0
             // A file's name can be long: it stops short of the seal, leaving
@@ -17769,10 +17873,10 @@ Item {
     // other (the keys with it).
     Rectangle {
       id: tabsBar
-      visible: root.tabsOn && !!root.tabsPane
-      x: root.tabsPane ? root.tabsPane.x : 0
+      visible: root.tabsBar && !!root.tabsSpan
+      x: root.tabsSpan ? root.tabsSpan.x : 0
       y: root.alongside ? 0 : root.sheetMargin
-      width: root.tabsPane ? root.tabsPane.width : 0
+      width: root.tabsSpan ? root.tabsSpan.width : 0
       height: root.tabsH
       z: 44
       color: root.sunk
@@ -17783,28 +17887,28 @@ Item {
         height: parent.height
         spacing: root.sp(4)
         Repeater {
-          model: ["middle", "beside"]
+          model: root.tabsList
           Rectangle {
-            required property string modelData
-            readonly property bool on: root.tabsFront === modelData
+            required property var modelData
+            readonly property bool on: root.tabShown(modelData)
             height: tabsRow.height
-            width: tabWord.implicitWidth + root.sp(24)
-            color: on ? (modelData === "beside" && root.beside && root.beside.kind === "pdf" ? root.sunk : root.sheetColor) : "transparent"
+            width: tabWord.width + root.sp(24)
+            color: on ? (modelData.sheet && root.beside && root.beside.kind === "pdf" ? root.sunk : root.sheetColor) : "transparent"
             Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 2; color: root.accent; visible: parent.on }
             Text {
               id: tabWord
               anchors.centerIn: parent
               textFormat: Text.PlainText
               elide: Text.ElideRight
-              width: Math.min(implicitWidth, root.sp(260))
-              text: parent.modelData === "beside" ? (root.beside ? root.beside.name : "") : root.noteLabel
+              width: Math.min(implicitWidth, root.sp(root.tabsList.length > 3 ? 150 : 260))
+              text: parent.modelData.name
               color: tabArea.containsMouse && root.handOn ? root.accent : parent.on ? root.foreground : root.dim
               font.family: root.fontFamily
               font.styleName: root.fontStyle
               font.pixelSize: root.fs(Style.font.bodySmall)
             }
             MouseArea { id: tabArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-              onClicked: if (parent.modelData === "beside") root.focusPane("beside"); else root.focusCenter() }
+              onClicked: if (parent.modelData.sheet) root.showBeside(parent.modelData.id, true); else root.focusCenter() }
           }
         }
       }

@@ -211,7 +211,10 @@ BorderSurface {
     // (2026-12-01). A paper's chat still says whose it is.
     visible: text !== ""
     text: page.paper.room ? (dayPane.listing ? "MARKS · " : "CHAT · ") + (page.roomLabel || "").toUpperCase()
+      : page.noteRoom && page.tabsOn ? "CHAT · " + (page.roomLabel || "").toUpperCase()
       : page.noteRoom ? "ABOUT " + (page.roomLabel || "").toUpperCase()
+      // Under the tabs, whose chat it is, as the paper's says.
+      : page.tabsOn ? "CHAT · THE DAY"
       : ""
     color: page.dim
     font.family: page.fontFamily
@@ -1049,6 +1052,8 @@ BorderSurface {
         wrapMode: Text.WordWrap
         text: page.paper.room
           ? "Chat about this paper. Asking shares what you marked and the passages you attach; the paper whole only when the agent needs it. Attach a mark with ^."
+          : page.noteRoom && /\.pdf$/i.test(page.roomRel)
+          ? "Chat about this paper, the one on its tab. Asking shares the passages you attach; the paper whole only when the agent needs it."
           : page.noteRoom
           ? "Chat about this note. Chatting shares it with the agent, for this chat only; the note itself is never written. Point at a part with @."
           : page.dayCanSend

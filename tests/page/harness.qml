@@ -324,6 +324,11 @@ ShellRoot {
     // The carousel: on the strip or not, where it is, its columns.
     function closeBeside(): void { page.closeBeside() }
     function paneStrip(): int { return page.paneStrip }
+    function besides(): string { return JSON.stringify({ list: page.besides.map(function (b) { return b.rel }), pages: page.besides.map(function (b) { return b.page }), shown: page.beside ? page.beside.rel : "",
+                                                         bar: page.tabsBar, tabs: page.tabsList.map(function (t) { return t.id }), lit: page.tabsList.filter(function (t) { return page.tabShown(t) }).map(function (t) { return t.id }),
+                                                         here: page.here, span: page.tabsSpan }) }
+    function typeDay(text: string): void { page.dayPane.dayFieldRef.text = text }
+    function chatRoom(): string { return JSON.stringify({ room: page.noteRoom, held: page.paneHeld, label: page.roomLabel, draft: page.dayPane ? page.dayPane.dayFieldRef.text : null }) }
     function tabs(): string { return JSON.stringify({ on: page.tabsOn, front: page.tabsFront, pane: page.tabsPane, h: page.tabsH, here: page.here,
                                                       place: page.besidePlace, note: page.notePlace, besideShown: page.besideSheetRef.visible, chatX: page.paneItem("right") ? page.paneItem("right").x : -1 }) }
     function carousel(): string { return JSON.stringify({ on: page.chatCarousel, at: page.carouselAt, offset: page.carouselOffset, cols: page.carouselCols, here: page.here,
@@ -1260,6 +1265,7 @@ ShellRoot {
                               left: sb && sb.visible ? sb.x : null, leftEnd: sb && sb.visible ? sb.x + sb.width : null,
                               right: dp && dp.visible ? dp.x : null, rightEnd: dp && dp.visible ? dp.x + dp.width : null })
     }
+    function focusPane(p: string): void { page.focusPane(p) }
     function closePanes(): void { if (page.sidebarOpen) page.toggleSidebar(); page.closeRight(); if (page.dashOpen) page.toggleDash() }
     // As the dashboard's own handler does: the global keys first.
     function dashKey(key: int, mods: int): bool { var e = { key: key, text: "", modifiers: mods }; return page.anywhereKey(e) || page.dashKey(e) }
