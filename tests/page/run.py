@@ -335,6 +335,10 @@ if cmd == "projects":
     rc = run([sys.executable, agent, *argv])
     log(f"{time.time():.6f} end {cmd}\\n")
     sys.exit(rc)
+# The days' tasks read slowly, as on a busy Windows runner: what the page
+# does with a list read before its last write landed (2026-12-07).
+if cmd == "next" and os.path.exists(os.path.join(stub, "slow-next")):
+    time.sleep(2)
 LOCAL = {"accept", "projects", "project", "project-page", "sections", "next", "dated", "tasks", "box", "timetable",
          "plan", "proposals", "proposal", "talk", "thread", "rate", "notebook", "autonomy", "day", "search", "horizon",
          "note", "export", "checkin", "conversation", "find", "shelf"}
@@ -454,6 +458,7 @@ if [ "$1" = projects ]; then
   echo "$(date +%s.%N) end $1" >> "{self.calls}"
   exit $rc
 fi
+[ "$1" = next ] && [ -e "{self.stub}/slow-next" ] && sleep 2
 case "$1" in
   accept|projects|project|project-page|sections|next|dated|tasks|box|timetable|plan|proposals|proposal|talk|thread|rate|notebook|autonomy|day|search|horizon|note|export|checkin|conversation|find|shelf) exec "{ROOT}/agent/longhand-agent" "$@" ;;
   run) sleep 2; exec python3 "{runstub}" "{self.vault}/agents/longhand/daily" "$@" ;;
@@ -6461,6 +6466,7 @@ def checks() -> int:
         p.call("dashFocus", next(n for n, r in enumerate(json.loads(p.call("dashRows"))) if r.get("text") == "write the intro"))
         check(p.call("dashKey", KEY_3, CTRL) == "true" and panes()["here"] == "right" and panes()["right"] == "day",
               f"Ctrl+3 from the dashboard: the keys to the day beside it ({panes()})")
+        (p.stub / "slow-next").write_text("")      # the days' tasks read slowly, until C below
         check(p.call("dayKey", KEY_3, CTRL | 0x08000000) == "true" and p.wait(lambda: panes()["right"] == "talk", 2),
               f"…Ctrl+Alt+3 in it: the selected task's chat ({panes()})")
         # (The margin asks the page's global keys first, as every place does;
@@ -6470,9 +6476,20 @@ def checks() -> int:
         p.call("pageKey", KEY_2, CTRL)
         check(p.wait(lambda: panes()["here"] == "center" and panes()["center"] == "dash", 2),
               f"Ctrl+2: back on the rows ({panes()})")
+        # Before C the list is read again since Ctrl+Alt+3 gave the task its
+        # id (the race of Windows CI's slow runner, here on every system):
+        # C then has the task as it was read, id-less, and opened its card
+        # for a second id, never written — no title, and nothing sent in it
+        # (2026-12-07: the card's checks below failed on most Windows runs).
+        check(p.call("taskTids", "write the intro") == '[""]',
+              f"…the list not yet read again since the task was given its id ({p.call('taskTids', 'write the intro')})")
         check(p.call("dashKey", 0x43, 0) == "true" and p.wait(lambda: panes()["right"] == "talk" and panes()["here"] == "right", 2)
               and json.loads(p.call("card"))["open"] and json.loads(p.call("card"))["dayShown"],
               f"C on a task: its card, today's chat still in the pane under it ({panes()}, {p.call('card')})")
+        (p.stub / "slow-next").unlink()
+        check(p.wait(lambda: json.loads(p.call("card"))["title"] == "write the intro", 6)
+              and len(re.findall(r"\^t[a-z0-9]{6}", next(l for l in p.call("text").splitlines() if "write the intro" in l))) == 1,
+              f"…the task's own card, by the id its line has ({p.call('card')}, {[l for l in p.call('text').splitlines() if 'write the intro' in l]})")
         # Today's chat hands the task to its card (2026-12-01): with one
         # task attached, Ctrl+Enter in today's box opens its card and what
         # was written is sent there, not in today's chat.

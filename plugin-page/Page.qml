@@ -11304,11 +11304,21 @@ Item {
     // (docs/tasks.md, a task's lasting id): written on its line, once.
     var key = t.key
     root.cardPendingTid = ""
-    if (!t.tid) {
+    // A task read before the list caught up with an id given a moment ago
+    // (C, Esc, then Ctrl+Enter from today's chat, 2026-12-07) keeps that
+    // id: the line has it now, or it is on its way to an older day's file.
+    // A second one was never written (the line has one), so the card was
+    // opened for an id no task has: no title, and nothing sent in it.
+    var given = t.tid ? "" : t.date === svc.noteDate ? ((root.rowOfTask(t) || {}).tid || "")
+      : (root.tidsGiven[t.date + "\n" + t.key] || "")
+    if (given !== "") {
+      if (t.date === svc.noteDate) key = "^t" + given
+      else root.cardPendingTid = given
+    } else if (!t.tid) {
       var id = Task.newTaskId()
       root.editTask(t, "tid", id)
       if (t.date === svc.noteDate) key = "^t" + id
-      else root.cardPendingTid = id
+      else { root.cardPendingTid = id; root.tidsGiven[t.date + "\n" + t.key] = id }
     }
     root.talkId = -1
     root.talkTask = key
@@ -11631,6 +11641,7 @@ Item {
   }
   property var cardCarry: null        // { words, refs, serial }: from the box, sent in the card opened for them, once it is read
   property string cardPendingTid: ""  // a tid just queued for an older-day task, before editFile writes it
+  property var tidsGiven: ({})         // day + key of an older day's id-less task → the tid queued for it (openTaskTalk)
   property int talkSerial: 0          // one more with every talk opened or closed
   function dayToCard() {
     var t = root.dayCardTask
