@@ -2094,8 +2094,8 @@ def peek_pass() -> None:
     citation or a link opens its card under the line, nothing opened; Esc
     closes it; Shift+Enter opens it beside the note, a second sheet in the
     middle, the note narrowed beside it; Alt+→ moves the keys into it, Esc
-    there closes it and gives them back to the note; Alt+Enter twice opens
-    it here, and the header then says the way back and its key; Ctrl and a
+    there closes it and gives them back to the note; Alt+Enter twice opens it in a tab, Enter in
+    its card here, and the header then says the way back and its key; Ctrl and a
     click opens straight away."""
     ENTER, ESC, ALT, SHIFT, CTRL = 0x01000004, 0x01000000, 0x08000000, 0x02000000, 0x04000000
     BRACKET = 0x5b
@@ -2189,7 +2189,7 @@ def peek_pass() -> None:
         p.wait(lambda: (beside() or {}).get("kind") == "note")
         p.call("besideKey", 0x57, CTRL)
         check(p.wait(lambda: beside() is None and panes()["here"] == "center"), f"…Ctrl+W on the last closes it, the keys back in the note ({panes()})")
-        # Alt+Enter twice: here. Then the header says the way back.
+        # Alt+Enter twice: a tab. Then the header says the way back.
         # A paper opens one way, as a tab (2026-12-06, Pedro: "open here
         # seems unnecessary"): Alt+Enter twice, Enter in its card, Ctrl and a click.
         p.call("cursor", cite_at)
@@ -7825,13 +7825,14 @@ def checks() -> int:
         check(img()["width"] == 2, f"…and never drawn larger than it is ({img()})")
         at = p.call("text").index("how themes")
         p.call("cursor", at)
-        # Alt+Enter peeks first (1A, 2026-12-06); again opens it here.
+        # Alt+Enter peeks first (1A, 2026-12-06); Enter in its card opens it
+        # here (Alt+Enter again: in a tab, the peek pass, 2026-12-07).
         p.call("pageKey", KEY_RETURN, 0x08000000)          # Alt+Enter
         check(p.wait(lambda: (json.loads(p.call("peek") or "null") or {}).get("name") == "Themes"),
               f"Alt+Enter peeks at the link's note ({p.call('peek')})")
-        p.call("pageKey", KEY_RETURN, 0x08000000)          # Alt+Enter again
+        p.call("pageKey", KEY_RETURN, 0)                   # Enter in the card
         check(p.wait(lambda: fs()["filePath"] == "Studies/Course A/Themes.md" and p.call("cursorLine") == "2"),
-              f"…again follows the link, to its heading ({fs()['filePath']}, line {p.call('cursorLine')})")
+              f"…Enter in its card follows the link, to its heading ({fs()['filePath']}, line {p.call('cursorLine')})")
         p.call("pageKey", 0x01000012, CTRL | 0x08000000)    # Ctrl+Alt+Left
         check(p.wait(lambda: fs()["filePath"] == "Studies/Course A/Links.md" and p.call("cursorAt") == str(at)),
               f"Ctrl+Alt+←: back where the link was, the cursor at it ({fs()['filePath']}, {p.call('cursorAt')})")
