@@ -2357,9 +2357,11 @@ Item {
         : pane.flashMissed !== "" ? "those words are " + pane.flashMissed
         : pane.ocrProgress ? "page " + (pane.current + 1) + " of " + pane.pages + " · reading the scan, page " + Math.max(1, pane.ocrProgress.page) + " of " + (pane.ocrProgress.pages || pane.pages) + "…"
         : "page " + (pane.current + 1) + " / " + pane.pages + "   "
+          // Two keys and the sheet of the rest (2026-12-07, the review: five
+          // in a line too small to read); the mark's kind and removing it
+          // are in the keys sheet, and on its hover.
           + (page.paper.paneAskable(pane) ? page.keyName("pdfGo") + " chat · " : "")
-          + page.keyName("pdfMark") + "/" + page.keyName("pdfQuestion") + " kind · "
-          + page.keyName("pdfNote") + " comment · " + page.keyName("pdfRemove") + " remove · " + page.keyName("pdfClose") + " done"
+          + page.keyName("pdfNote") + " comment · " + page.keyName("keys") + " keys"
       color: pane.error !== "" || pane.readError !== "" ? page.urgent : page.faint
       font.family: page.fontFamily
       font.styleName: page.fontStyle
