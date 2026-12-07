@@ -561,7 +561,7 @@ BorderSurface {
         + (page.paper.at >= 0 ? page.keyName("paperEdit") + " or a click edits it in the PDF · " : "")
         + "1 2 3 filter"
         + (page.paper.waiting.length > 0 ? " · " + page.keyName("paperAskWaiting") + " asks the " + page.paper.waiting.length + " waiting" : "")
-        + " · " + page.keyName("paperBack") + " closes"
+        + " · " + page.keyName("paperBack") + " closes the chat"
       color: page.faint
       font.family: page.fontFamily
       font.styleName: page.fontStyle

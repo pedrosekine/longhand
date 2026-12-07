@@ -6287,8 +6287,13 @@ Item {
           if (!items.some(function (x) { return !x.paper && !x.note && x.tag === pr.tag })) items.push(pr)
         }
       }
-      // A new project is offered last, so Enter on a paper's name cites it.
-      if (make && !items.some(function (x) { return !x.paper && !x.note })) items.push(make)
+      // A new project is offered last, so Enter on a paper's name cites it;
+      // first when nothing has more than its letters in order (2026-12-07:
+      // "@thes" on a real library listed eight loose papers above "+thes").
+      if (make && !items.some(function (x) { return !x.paper && !x.note })) {
+        if (items.every(function (x) { return x.loose })) items = [make].concat(items.slice(0, 7))
+        else items.push(make)
+      }
       if (items.length === 0) { root.mention = null; return }
     }
     var start = pos - m[3].length - 1
@@ -6358,9 +6363,10 @@ Item {
     }
     return Mention.rank(cands, query, root.mentionContext(), max).map(function (r) {
       var c = r.item
-      if (c.kind === "paper") return { paper: c.paper, mine: r.why !== "", why: r.why }
-      if (c.kind === "note") return { note: true, rel: c.rel, name: c.name, why: r.why }
-      return Object.assign({}, c.project, { why: r.why })
+      var loose = r.m >= 3          // only its letters, in order
+      if (c.kind === "paper") return { paper: c.paper, mine: r.why !== "", why: r.why, loose: loose }
+      if (c.kind === "note") return { note: true, rel: c.rel, name: c.name, why: r.why, loose: loose }
+      return Object.assign({}, c.project, { why: r.why, loose: loose })
     })
   }
   // A note as a link names it: its name, else its path when two notes

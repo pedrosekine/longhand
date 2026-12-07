@@ -477,6 +477,10 @@ esac
             "longhand": (ROOT / ("windows/longhand_host.py" if self.qt and (os.name == "nt" or sys.platform == "darwin")
                                  else "cli/longhand")).as_posix(),
             "inbox": (self.tmp / "Downloads").as_posix(),
+            # No Zotero but the test's own (2026-12-07: on a machine with
+            # Zotero running, the real library filled the @ list): a dead
+            # local API and an empty data folder, unless a pass gives one.
+            "zotero": {"url": "http://127.0.0.1:9/api", "dir": (self.tmp / "no-zotero").as_posix()},
             "export": {"author": "A. Student", "dir": (self.tmp / "Downloads").as_posix()}}))
         (self.tmp / "Downloads").mkdir()
         # Hyprland, played over a throwaway hypr folder: the keys sheet's
@@ -2233,8 +2237,16 @@ def peek_pass() -> None:
         p.call("cursorEnd")
         p.call("type", "\n\n")
         p.call("cursorEnd")
-        p.call("type", "As @moser")
         mention = lambda: json.loads(p.call("mention") or "null") or []  # noqa: E731
+        # Only letters in order (2026-12-07: on a real library "@thes" listed
+        # eight such papers above "+thes"): making the project comes first.
+        p.call("type", "@grsg")
+        check(p.wait(lambda: mention()[:2] == ["+grsg", "@gero1996design"], 8),
+              f"@ matching only letters in order: making it first, the loose paper after ({mention()})")
+        for _ in range(5):
+            p.call("noteKey", 0x01000003, 0)
+        p.call("pageKey", 0x01000000, 0)
+        p.call("type", "As @moser")
         check(p.wait(lambda: mention()[:1] == ["@moser2023individual"], 8)
               and "[[moser2023individual" not in mention() and not any("Motivation" in m for m in mention()),
               f"@moser offers the bibliography's paper, not its reading notes nor letters merely in order ({mention()})")
