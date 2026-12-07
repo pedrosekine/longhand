@@ -7,9 +7,10 @@ import "Shortcuts.js" as Sc
 // The sheet beside the note (2026-12-06, Pedro's pick 2A on the canvas,
 // docs/explorations/peek-beside): a paper or a note opened from a peek
 // (Shift+Enter) or with Alt+Shift+Enter, in a second sheet in the middle,
-// the note kept where it is. A pane of its own while it is open: Alt+←/→
-// move into it and out, Esc in it closes it and the keys go back to the
-// note, Alt+Enter puts what it shows in the note's place.
+// the note kept where it is, each one a tab (Page.qml, tabs). A pane of
+// its own while it is open: Alt+←/→ move into it and out, Esc in it goes
+// back to the note (it stays open as its tab), Ctrl+W or its tab's ×
+// closes it, and Back opens it again.
 //
 // A paper is the reader itself (PdfPane, `beside`). A note is shown to
 // read, not yet to write in: the prototype's one editor is the note's.
@@ -67,8 +68,7 @@ BorderSurface {
   color: b && b.kind === "pdf" ? page.sunk : page.sheetColor
   borderSpec: page.cardSpec
   padding: page.sp(18)
-  // On the strip (the carousel) the strip's own glide moves it, alone.
-  Behavior on x { enabled: !(bs.place && bs.place.carousel); NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+  Behavior on x { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
 
   // A click anywhere on it is the keys into it.
   MouseArea {
@@ -96,7 +96,7 @@ BorderSurface {
     anchors.right: parent.right
     anchors.leftMargin: page.sp(16)
     anchors.rightMargin: page.sp(16)
-    height: Math.max(nameText.implicitHeight, closeBtn.height) + page.sp(10)
+    height: Math.max(nameText.implicitHeight, page.sp(24)) + page.sp(10)
 
     Text {
       id: nameText
@@ -105,8 +105,10 @@ BorderSurface {
       width: Math.min(implicitWidth, buttons.x - page.sp(12))
       elide: Text.ElideRight
       textFormat: Text.PlainText
-      text: b ? b.name + (b.kind === "pdf" && pdfLoader.item && pdfLoader.item.pages > 0
-                                           ? " · p. " + (pdfLoader.item.current + 1) + " of " + pdfLoader.item.pages : "") : ""
+      // Its name is on its tab (2026-12-07, the review: it was said twice):
+      // here only where it is in it. A note beside is to read.
+      text: !b ? "" : b.kind === "pdf" ? (pdfLoader.item && pdfLoader.item.pages > 0 ? "p. " + (pdfLoader.item.current + 1) + " of " + pdfLoader.item.pages : "")
+        : "to read · opened from its link with Enter, it can be written in"
       color: bs.hasKeys ? page.foreground : page.dim
       font.family: page.fontFamily
       font.styleName: page.fontStyle
@@ -127,16 +129,7 @@ BorderSurface {
         key: bs.page.keyName("paneLeft")
         onClicked: bs.page.focusCenter()
       }
-      // No "open here" (2026-12-06, Pedro: it "seems unnecessary"): with
-      // tabs, a paper alone is its tab with the chat closed.
-      PageButton {
-        id: closeBtn
-        page: bs.page
-        small: true
-        text: "close"
-        key: bs.page.keyName("besideClose")
-        onClicked: bs.page.closeBeside()
-      }
+      // Closing is the tab's × (or Ctrl+W), one place for it.
     }
     // The keys' mark is the panes' frame (Page.qml), as on the chat; the
     // middle draws none, the note's own is its cursor.
@@ -205,6 +198,7 @@ BorderSurface {
     var step = page.sp(60), screen = Math.max(step, noteFlick.height - page.sp(60))
       var most = Math.max(0, noteFlick.contentHeight - noteFlick.height)
     if (Sc.hit(event, "besideClose")) bs.page.closeBeside()
+    else if (Sc.hit(event, "besideOut")) bs.page.besideOut()
     else if (Sc.hit(event, "besideDown")) noteFlick.contentY = Math.min(most, noteFlick.contentY + step)
     else if (Sc.hit(event, "besideUp")) noteFlick.contentY = Math.max(0, noteFlick.contentY - step)
     else if (Sc.hit(event, "besidePageDown")) noteFlick.contentY = Math.min(most, noteFlick.contentY + screen)

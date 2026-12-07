@@ -83,8 +83,9 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | The day before, with a note | `Alt+[` · `Ctrl+PgUp` | in the note, in the dashboard |
 | The day after, with a note (and then today) | `Alt+]` · `Ctrl+PgDn` | in the note, in the dashboard |
 | Find in the note (in find: select the words) | `Ctrl+F` | in the note, in find (the note's, or a PDF's) |
-| Peek at the link or citation the cursor is in; again: open it here | `Alt+Enter` | in the note |
-| Open the link or citation the cursor is in beside the note | `Alt+Shift+Enter` | in the note |
+| Peek at the link or citation the cursor is in; again: open it (a paper as a tab beside the note) | `Alt+Enter` | in the note |
+| Open the link or citation the cursor is in, in a tab beside the note | `Alt+Shift+Enter` | in the note |
+| Edit the citation at the cursor: written out, the cursor in it, until it leaves (Alt+click too) | `F2` | in the note, in a peek (the card under a citation or link) |
 | Back: where the middle was before (a link, a day, the dashboard, a file) | `Ctrl+[` · `Ctrl+Alt+←` | everywhere |
 | On again, after going back | `Ctrl+]` · `Ctrl+Alt+→` | everywhere |
 
@@ -127,12 +128,13 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 
 | | Keys | Works |
 |---|---|---|
-| Open it: a paper as a tab beside the note, a note here in the note's place (Back returns) | `Enter` · `Alt+Enter` | in a peek (the card under a citation or link) |
-| Open it beside the note | `Shift+Enter` · `Alt+Shift+Enter` | in a peek (the card under a citation or link) |
+| Open it: a paper in a tab beside the note, a note here in the note's place (Back returns) | `Enter` · `Alt+Enter` | in a peek (the card under a citation or link) |
+| Open it in a tab beside the note | `Shift+Enter` · `Alt+Shift+Enter` | in a peek (the card under a citation or link) |
 | Scroll the card up | `↑` | in a peek (the card under a citation or link) |
 | Scroll the card down | `↓` | in a peek (the card under a citation or link) |
 | Close the card, the cursor where it was (typing closes it too) | `Esc` | in a peek (the card under a citation or link) |
-| Close the sheet beside, the keys back in the note | `Esc` | in the sheet beside the note |
+| Back to the note; the sheet stays open as its tab | `Esc` | in the sheet beside the note |
+| Close this tab (Back opens it again) | `Ctrl+W` | in the sheet beside the note |
 | Scroll up (a note beside) | `↑` | in the sheet beside the note |
 | Scroll down (a note beside) | `↓` | in the sheet beside the note |
 | A screenful up (a note beside) | `PgUp` | in the sheet beside the note |
@@ -313,7 +315,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Bring back the mark just removed, with its note and name | `u` · `Ctrl+Z` | in a PDF |
 | The paper's acronyms: each underlined on the pages, and a list to find one by its letters or words | `a` | in a PDF |
 | On what is under the pointer (or the mark clicked): an acronym, to where the paper spells it out (back: the back key); a question, its answer in the paper's chat; else (a highlight, a question not asked) the paper's chat with it attached | `Enter` | in a PDF |
-| Let go of the mark clicked (a click on the page away from it does too) or the words selected; then close it, back to the note | `Esc` | in a PDF |
+| Let go of the mark clicked (a click on the page away from it does too) or the words selected; then close it, back to the note (beside the note: back to the note, the paper kept as its tab) | `Esc` | in a PDF |
 
 ## A paper's marks and chat
 

@@ -15,7 +15,8 @@ import qs.Commons
 //     notes hold, how often this note cites it; beside its first page, its
 //     whole title when the head cut it short, and its marks.
 //   Any other note: its folder and #tags, its first lines as words.
-// Enter opens it here, Shift+Enter beside the note, Esc closes it, ↑↓
+// Enter opens it here (a paper: in a tab), Shift+Enter in a tab beside the
+// note, F2 edits a citation, Esc closes it, ↑↓
 // scroll what is longer than the card; the keys stay in the note (Page.qml,
 // peekKey), so typing on closes it.
 Rectangle {
@@ -245,8 +246,12 @@ Rectangle {
         model: {
           // A paper opens one way, as a tab; a note here or beside.
           var paperHere = !!card.t && card.t.kind === "paper" && card.t.rel !== ""
-          var out = [{ act: "peekHere", words: paperHere ? "open as a tab" : "open here" }]
-          if (!paperHere && (!card.t || card.t.kind !== "paper")) out.push({ act: "peekBeside", words: "open beside" })
+          // One verb for a sheet beside the note, a tab (2026-12-07, the
+          // review: "as a tab", "beside" and "here" named the same thing).
+          var out = [{ act: "peekHere", words: paperHere ? "open in a tab" : "open here" }]
+          if (!paperHere && (!card.t || card.t.kind !== "paper")) out.push({ act: "peekBeside", words: "open in a tab" })
+          // A citation's card: the way to edit it (it is one piece to the arrows).
+          if (card.t && card.t.link && card.t.link.kind === "cite") out.push({ act: "citeEdit", words: "edit" })
           if (inner.implicitHeight > room.height + 2) out.push({ act: "scroll", words: "scroll" })
           out.push({ act: "peekClose", words: "close" })
           return out
@@ -286,6 +291,7 @@ Rectangle {
             onClicked: {
               if (hint.modelData.act === "peekHere") card.page.peekGo(false)
               else if (hint.modelData.act === "peekBeside") card.page.peekGo(true)
+              else if (hint.modelData.act === "citeEdit") card.page.peekEditCite()
               else card.page.peek = null
             }
           }

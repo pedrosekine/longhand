@@ -110,8 +110,8 @@ Item {
   // Arriving, it is put there at once (arrive); already open, glided to,
   // the back key returning.
   property var pageAfter: null
-  // In the sheet beside the note (Page.qml, besideOn): Esc closes the
-  // sheet, Alt+Enter opens the paper in the note's place.
+  // In the sheet beside the note (Page.qml, besideOn): Esc goes back to
+  // the note, the paper kept as its tab; Ctrl+W closes the tab.
   property bool beside: false
   onPageAfterChanged: if (pageAfter) Qt.callLater(pane.showPending)
   function showPending() {
@@ -1537,6 +1537,7 @@ Item {
     if (Sc.hit(event, "keysHere")) { page.toggleKeys(); return true }
     if (Sc.hit(event, "pdfDark")) { pane.toggleDark(); return true }
     if (Sc.hit(event, "pdfOcr")) { if (pane.ocrable) pane.readScan(); else pane.readError = pane.read.ocr ? "this scan was read already" : "this PDF has words of its own"; return true }
+    if (pane.beside && Sc.hit(event, "besideClose")) { page.closeBeside(); return true }
     if (Sc.hit(event, "pdfClose")) {
       // Esc lets go of what is picked or selected first.
       if (pane.picked !== "") { pane.picked = ""; return true }
@@ -1560,7 +1561,7 @@ Item {
     else if (Sc.hit(event, "pdfFit")) pane.fitToggle()
     else if (Sc.hit(event, "pdfFind")) pane.openFind()
     else if (Sc.hit(event, "pdfOpen")) { page.used("pdf", "open-elsewhere"); Qt.openUrlExternally(pane.url()) }
-    else if (Sc.hit(event, "pdfClose")) { if (pane.beside) page.closeBeside(); else page.closePdf() }
+    else if (Sc.hit(event, "pdfClose")) { if (pane.beside) page.besideOut(); else page.closePdf() }
     else return false
     return true
   }

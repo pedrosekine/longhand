@@ -236,8 +236,12 @@ var actions = [
   // Peek first (2026-12-06, Pedro's pick 1A, docs/explorations/peek-beside):
   // Alt+Enter or a click on a citation or a link opens its card under the
   // line; again, it opens here. Ctrl and a click opens straight away.
-  { id: "followLink", group: "move", places: ["note"], does: "Peek at the link or citation the cursor is in; again: open it here", keys: ["Alt+Enter"] },
-  { id: "followBeside", group: "move", places: ["note"], does: "Open the link or citation the cursor is in beside the note", keys: ["Alt+Shift+Enter"] },
+  { id: "followLink", group: "move", places: ["note"], does: "Peek at the link or citation the cursor is in; again: open it (a paper as a tab beside the note)", keys: ["Alt+Enter"] },
+  { id: "followBeside", group: "move", places: ["note"], does: "Open the link or citation the cursor is in, in a tab beside the note", keys: ["Alt+Shift+Enter"] },
+  // A citation is one piece to the arrows (2026-12-06); written out to be
+  // edited on purpose (2026-12-07, the review: there was no way), as a
+  // name is renamed elsewhere in Longhand.
+  { id: "citeEdit", group: "move", places: ["note", "peek"], does: "Edit the citation at the cursor: written out, the cursor in it, until it leaves (Alt+click too)", keys: ["F2"] },
   // One history for whatever the middle shows (2026-10-27): a link
   // followed, the note ↔ the dashboard, a day before or after, a file
   // opened. Ctrl+[ ] are Notion's and Craft's back and forward, free since
@@ -285,12 +289,17 @@ var actions = [
   { id: "citeClose", group: "cite", places: ["cite"], does: "Close the list", keys: ["Esc"] },
   // The peek and the sheet beside (2026-12-06, 1A + 2A): Enter opens here,
   // Shift+Enter beside, as Ctrl+O's Enter and Shift+Enter open two ways.
-  { id: "peekHere", group: "peek", places: ["peek"], does: "Open it: a paper as a tab beside the note, a note here in the note's place (Back returns)", keys: ["Enter", "Alt+Enter"] },
-  { id: "peekBeside", group: "peek", places: ["peek"], does: "Open it beside the note", keys: ["Shift+Enter", "Alt+Shift+Enter"] },
+  { id: "peekHere", group: "peek", places: ["peek"], does: "Open it: a paper in a tab beside the note, a note here in the note's place (Back returns)", keys: ["Enter", "Alt+Enter"] },
+  { id: "peekBeside", group: "peek", places: ["peek"], does: "Open it in a tab beside the note", keys: ["Shift+Enter", "Alt+Shift+Enter"] },
   { id: "peekUp", group: "peek", places: ["peek"], does: "Scroll the card up", keys: ["Up"] },
   { id: "peekDown", group: "peek", places: ["peek"], does: "Scroll the card down", keys: ["Down"] },
   { id: "peekClose", group: "peek", places: ["peek"], does: "Close the card, the cursor where it was (typing closes it too)", keys: ["Esc"] },
-  { id: "besideClose", group: "peek", places: ["beside"], does: "Close the sheet beside, the keys back in the note", keys: ["Esc"] },
+  // Esc backs out one level (docs/navigation.md), so in a sheet beside it
+  // goes to the note and the sheet stays as its tab (2026-12-07, the
+  // review); closing a tab is a key of its own, as a browser's, and Back
+  // opens it again.
+  { id: "besideOut", group: "peek", places: ["beside"], does: "Back to the note; the sheet stays open as its tab", keys: ["Esc"] },
+  { id: "besideClose", group: "peek", places: ["beside"], does: "Close this tab (Back opens it again)", keys: ["Ctrl+W"] },
   { id: "besideUp", group: "peek", places: ["beside"], does: "Scroll up (a note beside)", keys: ["Up"] },
   { id: "besideDown", group: "peek", places: ["beside"], does: "Scroll down (a note beside)", keys: ["Down"] },
   { id: "besidePageUp", group: "peek", places: ["beside"], does: "A screenful up (a note beside)", keys: ["PgUp"] },
@@ -519,7 +528,7 @@ var actions = [
   { id: "pdfUndo", group: "pdf", places: ["pdf"], does: "Bring back the mark just removed, with its note and name", keys: ["U", "Ctrl+Z"] },
   { id: "pdfAcronyms", group: "pdf", places: ["pdf"], does: "The paper's acronyms: each underlined on the pages, and a list to find one by its letters or words", keys: ["A"] },
   { id: "pdfGo", group: "pdf", places: ["pdf"], does: "On what is under the pointer (or the mark clicked): an acronym, to where the paper spells it out (back: the back key); a question, its answer in the paper's chat; else (a highlight, a question not asked) the paper's chat with it attached", keys: ["Enter"] },
-  { id: "pdfClose", group: "pdf", places: ["pdf"], does: "Let go of the mark clicked (a click on the page away from it does too) or the words selected; then close it, back to the note", keys: ["Esc"] },
+  { id: "pdfClose", group: "pdf", places: ["pdf"], does: "Let go of the mark clicked (a click on the page away from it does too) or the words selected; then close it, back to the note (beside the note: back to the note, the paper kept as its tab)", keys: ["Esc"] },
   { id: "paperUp", group: "paper", places: ["paper"], does: "The mark above (the PDF goes to it)", keys: ["Up", "K"] },
   { id: "paperDown", group: "paper", places: ["paper"], does: "The mark below (the PDF goes to it)", keys: ["Down", "J"] },
   { id: "paperOpen", group: "paper", places: ["paper"], does: "To the paper's chat: on the first row, about the paper as a whole; on a mark, with it attached (or the ones kept)", keys: ["Enter"] },
@@ -783,6 +792,8 @@ var macDefaults = {
   paneWider: ["Ctrl+Alt+Shift+Left"],
   paneNarrower: ["Ctrl+Alt+Shift+Right"],
   linkBack: ["Ctrl+["],
+  // Cmd+W puts the page away on a Mac (closeWindow).
+  besideClose: ["Ctrl+Shift+W"],
   linkForward: ["Ctrl+]"],
   blockStart: ["Ctrl+Alt+Up"],
   blockEnd: ["Ctrl+Alt+Down"],

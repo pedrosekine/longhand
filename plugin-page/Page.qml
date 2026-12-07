@@ -247,6 +247,7 @@ Item {
   // One note, other lines, are two places: a jump inside a note (a
   // heading's link, a task of the day's) is gone back from too.
   function samePlace(a, b) {
+    if (a.beside || b.beside) return !!a.beside && !!b.beside && a.beside.rel === b.beside.rel
     return a.stem === b.stem && a.file === b.file && (a.pdf || "") === (b.pdf || "") && !!a.dash === !!b.dash
       && (a.pdf || a.dash || a.line === b.line)
   }
@@ -263,7 +264,7 @@ Item {
   // A file or paper of the vault that is not among its names: moved or
   // deleted since it was a place (a day is always a place, written or not).
   function placeGone(place) {
-    var rel = place.pdf || (place.stem === "" ? place.file : "")
+    var rel = place.beside ? place.beside.rel : place.pdf || (place.stem === "" ? place.file : "")
     if (!rel || root.vaultIndex === null || Links.isAbs(rel) || !/\.(md|pdf)$/i.test(rel)) return false
     return !root.vaultIndex.all[rel]
   }
@@ -292,6 +293,14 @@ Item {
     Qt.callLater(function () { root.stepNoted = false })
   }
   function goTo(place) {
+    // A sheet closed beside (its tab): opened again where it was, the
+    // keys in it; the middle stays as it is.
+    if (place.beside) {
+      var b = place.beside
+      root.openBeside({ kind: b.kind === "pdf" ? "paper" : "note", rel: b.rel, name: b.name, page: b.page || 0, heading: b.heading || "" })
+      Qt.callLater(function () { if (root.besideSheetRef) root.besideSheetRef.takeKeys() })
+      return
+    }
     root.travelling = true
     if (place.pdf) { root.openPdf(place.pdf); root.travelling = false; return }
     // Off a paper onto the note under it opens nothing, yet the middle moved.
@@ -383,7 +392,10 @@ Item {
       if (from.length > 1) root.goBack(d, true)
       return
     }
-    if (d < 0) { root.backStack = from.slice(0, -1); root.foreStack = root.foreStack.concat([root.placeNow()]) }
+    // Back to a sheet closed beside reopens its tab: the middle did not
+    // move, so there is nothing on to go to.
+    if (place.beside) { if (d < 0) root.backStack = from.slice(0, -1); else root.foreStack = from.slice(0, -1) }
+    else if (d < 0) { root.backStack = from.slice(0, -1); root.foreStack = root.foreStack.concat([root.placeNow()]) }
     else { root.foreStack = from.slice(0, -1); root.backStack = root.backStack.concat([root.placeNow()]) }
     root.used("link", d < 0 ? "back" : "forward")
     root.goTo(place)
@@ -708,7 +720,6 @@ Item {
   readonly property int pdfFor: Math.round(root.sheetFor * 1.8)
   // With a sheet beside it (2A), the note and it are centred together.
   readonly property var notePlace: root.besidePlace && !root.besidePlace.alone ? { x: root.besidePlace.noteX, width: root.besidePlace.noteW }
-    : root.carouselMiddle ? root.carouselMiddle
     : Layout.note(content.width, root.pdfShown ? root.pdfFor : root.sheetFor, root.edge, root.sideSpace, root.rightSpace)
   readonly property int sheetWidth: root.notePlace.width
   readonly property int sheetX: root.notePlace.x
@@ -810,13 +821,11 @@ Item {
   function flipPane() {
     if (root.rightView === "" || !root.paneSizable) { root.showHint("the agent's pane is not open"); return }
     root.used("pane", "flip")
-    // One at a time, the side shown follows the keys (onHereChanged).
-    // Alt+Z is the split's alone (2026-12-06, Pedro: "why would we have
-    // Alt+Z and Ctrl+3 for essentially the same thing?"): on the strip
-    // there is none, and the chat is Ctrl+3's, the way along Alt+←/→.
-    if (root.chatCarousel) { root.showHint(root.keyName("paneLeft") + " / " + root.keyName("paneRight") + " moves along the strip"); return }
+    // One at a time, the side shown follows the keys (onHereChanged), and
+    // there is no split: Alt+Z is the split's alone (2026-12-06, Pedro: "why
+    // would we have Alt+Z and Ctrl+3 for essentially the same thing?").
     if (root.paneAlone) {
-      if (root.here === "right") root.focusCenter(); else root.focusPane("right")
+      root.showHint(root.keyName("paneLeft") + " the middle · " + root.keyName("pane3") + " the chat")
       return
     }
     root.paneKeep(root.paneSplit === "reading" ? "discussing" : "reading", 0)
@@ -5110,7 +5119,7 @@ Item {
     } else if (root.paper.shown) {
       if (!root.paper.paneAskable(pdfPane)) root.showHint(root.paper.unaskableOf(pdfPane))
       else root.openRoom("", true)
-    } else if (root.beside && root.beside.kind === "pdf" && (root.here === "beside" || root.tabsFront === "beside")) {
+    } else if (root.beside && root.beside.kind === "pdf" && root.chatSide === "beside") {
       // The paper beside, its own chat (on its marks), as the paper in the middle.
       var pb = root.besideSheetRef ? root.besideSheetRef.pdfItem : null
       if (!root.paper.paneAskable(pb)) root.showHint(root.paper.unaskableOf(pb))
@@ -5348,6 +5357,8 @@ Item {
 
   onHereChanged: {
     root.dayTaskAt = -1                // the band's row is the note's keys
+    if (root.here === "beside") root.readingSide = "beside"
+    else if (root.here === "center") root.readingSide = "middle"
     if (root.paneAlone) root.paneTucked = root.here !== "right"
     if (root.pointerMode !== "off") warpTimer.restart()
   }
@@ -6620,6 +6631,12 @@ Item {
   }
   // The card's own keys, ahead of the note's: anything else closes it and
   // goes on to the note (typing on closes it as it types).
+  // From a citation's card, F2 or its word: the citation written out to edit.
+  function peekEditCite() {
+    var t = root.peek
+    root.peek = null
+    if (t && t.link) editor.editCite(t.line, t.link.at)
+  }
   function peekKey(event) {
     if (!root.peek) return false
     if (Sc.hit(event, "peekBeside")) { root.peekGo(true); return true }
@@ -6627,6 +6644,7 @@ Item {
     if (Sc.hit(event, "peekUp")) { root.peekScroll = Math.max(0, root.peekScroll - root.sp(40)); return true }
     if (Sc.hit(event, "peekDown")) { root.peekScroll += root.sp(40); return true }
     if (Sc.hit(event, "peekClose")) { root.peek = null; return true }
+    if (Sc.hit(event, "citeEdit") && root.peek.link && root.peek.link.kind === "cite") { root.peekEditCite(); return true }
     var mod = event.key === Qt.Key_Shift || event.key === Qt.Key_Control || event.key === Qt.Key_Alt || event.key === Qt.Key_Meta
     if (!mod) root.peek = null
     return false
@@ -6725,11 +6743,6 @@ Item {
       var tp = root.tabsPane, tw = Math.min(tp.width, root.beside.kind === "pdf" ? root.pdfFor : root.sheetFor)
       return { alone: true, tabs: true, x: tp.x + Math.round((tp.width - tw) / 2), width: tw }
     }
-    // On the strip (the carousel, below): each at its own width.
-    if (root.carouselCols) {
-      var c = root.carouselCols
-      return { alone: false, carousel: true, noteX: root.carouselX("middle"), noteW: root.carouselW("middle"), x: root.carouselX("beside"), width: root.carouselW("beside") }
-    }
     var left = root.edge + root.sideSpace, right = content.width - root.edge - root.rightSpace
     var room = right - left, gap = root.besideGap
     var want = root.beside.kind === "pdf" ? root.pdfFor : root.sheetFor
@@ -6743,40 +6756,58 @@ Item {
       var w = Math.min(room, root.beside.kind === "pdf" ? root.pdfFor : root.sheetFor)
       return { alone: true, x: left + Math.round((room - w) / 2), width: w }
     }
+    // The edge between them dragged (2026-12-07, the review): the two
+    // fill the room, the note as wide as the hand left it.
+    var hand = root.besideLive > 0 ? root.besideLive : root.besideKept
+    if (hand > 0) {
+      noteW = Math.round(Math.max(root.sp(380), Math.min(hand, room - gap - root.sp(400))))
+      return { alone: false, noteX: left, noteW: noteW, x: left + noteW + gap, width: room - noteW - gap, dragged: true }
+    }
     var x0 = left + Math.round((room - noteW - gap - bw) / 2)
     return { alone: false, noteX: x0, noteW: noteW, x: x0 + noteW + gap, width: bw }
   }
+  // The note's width beside a sheet, by hand: while dragged, and as kept
+  // for this screen (pane-widths.json, "beside").
+  property int besideLive: 0
+  readonly property int besideKept: {
+    var s = root.paneWidths[root.paneScreen]
+    return s && s.beside && s.beside.note > 0 ? s.beside.note : 0
+  }
+  function dragBeside(x) {
+    var bp = root.besidePlace
+    if (!bp || bp.alone) return
+    root.besideLive = Math.max(1, Math.round(x - (root.edge + root.sideSpace)))
+  }
+  function endBesideDrag() {
+    if (root.besideLive <= 0) return
+    root.used("beside", "drag")
+    var w = root.besidePlace ? root.besidePlace.noteW : root.besideLive
+    root.keepBeside(w)
+    root.besideLive = 0
+  }
+  function keepBeside(w) {
+    var all = JSON.parse(JSON.stringify(root.paneWidths))
+    var scr = all[root.paneScreen] = all[root.paneScreen] || {}
+    if (w > 0) scr.beside = { note: Math.round(w) }
+    else delete scr.beside
+    root.paneWidths = all
+    paneWidthsFile.setText(JSON.stringify(all, null, 1) + "\n")
+  }
 
-  // ------------------------------------------------------------ the carousel
-  //
-  // (2026-12-06, Pedro, on the laptop: "I love the carousel, that is the
-  // design we are going to go for", after Omarchy's scrolling layout.)
-  // When the middle, a sheet beside it and the agent's pane do not fit
-  // side by side without squeezing one past reading, or the middle and the
-  // pane alone do not (Layout.paneRange's one at a time), nothing folds,
-  // floats or narrows: they stand on one strip and the window shows the
-  // part of it the keys are in. Alt+←/→ moves the keys along it (Ctrl+3
-  // to the chat), and the strip scrolls only when the column they reach is
-  // not wholly in view, as Hyprland's does (focus_fit_method "fit"), at
-  // Omarchy's pace for a window moving.
-  //
-  // The columns are sized so that every view is whole columns: the note
-  // and the paper, or the paper and the chat (each two of three), or one
-  // of two. What is off at an edge is the pane strip Longhand already
-  // has there, named with its key, a dot on the chat's when an answer
-  // came while it was out of view.
   // ------------------------------------------------------------ tabs
   //
-  // (2026-12-06, Pedro, an exploration after the carousel: "something like
-  // a tab system whenever I want to have the chat open".) The chat open, a
-  // sheet beside the note and no room for the three without one going under
-  // reading: the note and the sheet become one pane with a tab for each
-  // over it (as Omarchy's window groups), the chat on the right as ever.
-  // The chat closed, they stand side by side again. Alt+←/→ go note → sheet
-  // → chat; the keys' tab is the one shown, and it stays shown while the
-  // keys are in the chat.
+  // (2026-12-06, Pedro: "something like a tab system whenever I want to
+  // have the chat open"; 2026-12-07, after the review, always.) Each sheet
+  // beside the note is a tab, the note's the first. Where the note, the
+  // sheet and the chat fit side by side at reading widths (a big screen)
+  // the tabs stand over them side by side; where they do not (the laptop)
+  // the note and the sheets share one pane and one tab is shown. Which of
+  // the two is decided as if the chat were open, so opening or closing it
+  // (Ctrl+3) never rearranges the middle. Alt+←/→ go note → sheet → chat;
+  // the keys' tab is the one shown, and it stays shown while the keys are
+  // in the chat.
   readonly property bool tabsOn: {
-    if (!root.besideOn || root.rightView === "" || !root.paneSizable || root.wideOpen) return false
+    if (!root.besideOn || root.wideOpen) return false
     if (root.paneAlone) return true
     var left = root.edge + root.sideSpace, view = content.width - root.edge - left
     var room = view - root.marginWidth - root.marginGap, gap = root.besideGap
@@ -6786,12 +6817,13 @@ Item {
       noteW = Math.min(root.sheetFor, Math.max(root.sp(380), Math.round(room * 0.46)))
       bw = room - noteW - gap
     }
-    return noteW < root.sp(520) || bw < root.sp(600)
+    // A note's reading width, and a paper's (its text still about 11 px).
+    return noteW < root.sp(520) || bw < root.sp(root.beside.kind === "pdf" ? 600 : 520)
   }
-  // The tabs also while side by side once more than one sheet is open.
-  readonly property bool tabsBar: root.tabsOn || (root.besideOn && root.besides.length > 1 && !root.wideOpen)
+  readonly property bool tabsBar: root.besideOn && !root.wideOpen
   readonly property int tabsH: root.tabsBar ? root.sp(34) : 0
-  // The pane the tabs share: left of the chat, or the strip's first column.
+  // The middle of the note's head, for the heads beside it to sit on.
+  readonly property real headMid: sheet.y + sheet.contentTopInset + header.height / 2
   // Where the tab bar stands: over the shared pane, or over the note and
   // the sheet side by side.
   readonly property var tabsSpan: {
@@ -6800,9 +6832,9 @@ Item {
     if (!root.tabsBar || !bp || bp.alone) return null
     return { x: bp.noteX, width: bp.x + bp.width - bp.noteX }
   }
+  // The pane the note and the sheets share, left of the chat.
   readonly property var tabsPane: {
     if (!root.tabsOn) return null
-    if (root.carouselCols) return { x: root.carouselX("middle"), width: root.carouselW("middle") }
     var left = root.edge + root.sideSpace
     return { x: left, width: content.width - root.edge - root.rightSpace - left }
   }
@@ -6822,20 +6854,40 @@ Item {
   // chat change modes if we are between note and paper"): on a paper's tab
   // the paper's own chat (as the paper in the middle has), on the note's
   // the one chat. Each keeps what was being written in it.
+  // Side by side (a big screen) the same (2026-12-07, the review: the same
+  // Alt+→ gave a different chat on each screen): the one of the sheet the
+  // keys were last in.
+  property string readingSide: "middle"
+  readonly property string chatSide: root.tabsOn ? root.tabsFront : root.besideOn ? root.readingSide : "middle"
+  // What is being written in each chat stays with it (2026-12-07: a
+  // question typed in a paper's chat showed in the day's after Ctrl+|):
+  // whichever way the chat changes, its box is swapped once it settles.
   property var chatDrafts: ({})
+  readonly property string chatKey: root.noteRoom ? "room:" + root.roomRel : "day"
+  property string chatKeyWas: "day"
+  onChatKeyChanged: Qt.callLater(root.swapDraft)
+  function swapDraft() {
+    if (root.chatKey === root.chatKeyWas) return
+    if (!dayPane) { root.chatKeyWas = root.chatKey; return }
+    var f = dayPane.dayFieldRef
+    var d = Object.assign({}, root.chatDrafts)
+    d[root.chatKeyWas] = f.text
+    f.text = d[root.chatKey] || ""
+    f.cursorPosition = f.text.length
+    root.chatDrafts = d
+    root.chatKeyWas = root.chatKey
+    if (root.chatKey !== "day" && f.text !== "" && root.paper.besideOn) root.paper.listing = false
+  }
   function chatFollowTab() {
-    if (!root.tabsOn || !root.dayOpen || !dayPane) return
+    if (!root.besideOn && root.readingSide === "beside") root.readingSide = "middle"
+    if (!root.dayOpen || !dayPane) return
     var b = root.beside
-    var paperTab = root.tabsFront === "beside" && !!b && b.kind === "pdf"
+    var paperTab = root.chatSide === "beside" && !!b && b.kind === "pdf"
     var ours = root.besides.some(function (x) { return x.rel === root.paneHeld })
     var want = paperTab ? b.rel : ""
     var now = root.noteRoom && ours ? root.paneHeld : root.noteRoom ? null : ""
     if (now === null || now === want) return          // a chat chosen otherwise: left as it is
-    var f = dayPane.dayFieldRef
     if (now !== "" && root.paper.besideOn) root.paper.stash()
-    var d = Object.assign({}, root.chatDrafts)
-    d[now === "" ? "day" : now] = f.text
-    root.chatDrafts = d
     if (paperTab) {
       root.paneTo(true)
       root.paneHeld = want
@@ -6843,12 +6895,10 @@ Item {
     } else {
       root.paneTo(false)
     }
-    f.text = d[want === "" ? "day" : want] || ""
     // A paper's tab opens its chat on its marks the first time (2026-12-06,
     // Pedro's pick: "Marks list in the paper's chat"), then where it was
     // left (Paper.qml, seen); on the words left in its box when there are
-    // some.
-    if (paperTab && f.text !== "") root.paper.listing = false
+    // some (swapDraft).
     if (root.here === "right") Qt.callLater(function () { root.dayKeysItem().forceActiveFocus() })
   }
   // The chat of a paper on its tab, from the paper itself (a question
@@ -6861,137 +6911,11 @@ Item {
     root.paneSubject = rel
   }
   onTabsFrontChanged: Qt.callLater(root.chatFollowTab)
+  onChatSideChanged: Qt.callLater(root.chatFollowTab)
   onBesideChanged: Qt.callLater(root.chatFollowTab)
   onTabsOnChanged: Qt.callLater(root.chatFollowTab)
   onDayOpenChanged: Qt.callLater(root.chatFollowTab)
 
-  readonly property var carouselCols: {
-    if (root.rightView === "" || !root.paneSizable || root.wideOpen) return null
-    var left = root.edge + root.sideSpace, view = content.width - root.edge - left
-    // A gutter between columns, as Omarchy's gaps between windows; the
-    // hairline at each column's inner edge stands in it.
-    var s = root.paneStrip, gap = root.sp(8)
-    // A sheet beside and the chat with no room for all three: the note
-    // and the sheet share one pane, as tabs (below); the strip only when
-    // the middle and the chat do not fit either.
-    var three = false
-    // The columns keep the widths the whole window gives them: the
-    // sidebar opening is one more column at the strip's head (as a window
-    // opened in Omarchy's scrolling layout), never the paper narrowing.
-    var full = content.width - 2 * root.edge
-    var cols
-    if (three) {
-      // Two whole columns and a strip: note + paper = paper + chat.
-      var note = Math.max(root.sp(380), Math.min(root.sheetFor, full - s - gap - root.sp(600)))
-      var paper = full - s - gap - note
-      cols = [{ id: "middle", w: note }, { id: "beside", w: paper }, { id: "chat", w: note }]
-    } else if (root.paneAlone) {
-      // The middle and the chat: one whole column and a strip.
-      var one = full - s - gap
-      cols = [{ id: "middle", w: one }, { id: "chat", w: one }]
-    } else return null
-    if (root.sideSpace > 0) cols.unshift({ id: "side", w: root.sidebarWidth })
-    var a = 0
-    for (var i = 0; i < cols.length; i++) {
-      cols[i].a = a
-      a += cols[i].w + (cols[i].id === "side" ? root.marginGap : gap)
-    }
-    var at = {}
-    for (var j = 0; j < cols.length; j++) at[cols[j].id] = j
-    return { left: root.edge, view: full, total: a - gap, cols: cols, at: at }
-  }
-  readonly property bool chatCarousel: !!root.carouselCols
-  // The middle of the note's head, for the heads beside it to sit on.
-  readonly property real headMid: sheet.y + sheet.contentTopInset + header.height / 2
-  property real carouselAt: 0                     // where the strip is going
-  property real carouselOffset: root.carouselAt   // where it is drawn
-  // At Omarchy's own pace for a window moving (easeOutQuint, about 0.3 s),
-  // when the keys move; a window resized or the sidebar opened snaps it.
-  property bool carouselGlide: false
-  Behavior on carouselOffset { enabled: root.carouselGlide; NumberAnimation { duration: 300; easing.type: Easing.OutQuint } }
-  function carouselCol(id) { var c = root.carouselCols; return c && c.at[id] !== undefined ? c.cols[c.at[id]] : null }
-  function carouselX(id) { var k = root.carouselCol(id); return k ? root.carouselCols.left - root.carouselOffset + k.a : 0 }
-  function carouselW(id) { var k = root.carouselCol(id); return k ? k.w : 0 }
-  readonly property real carouselChatX: root.carouselX("chat")
-  readonly property real carouselChatW: root.carouselW("chat")
-  readonly property real carouselSideX: root.carouselX("side")
-  // The middle's column, the sheet centred in it at its own width.
-  readonly property var carouselMiddle: {
-    var c = root.carouselCols
-    if (!c) return null
-    var cw = root.carouselW("middle")
-    var want = root.pdfShown ? root.pdfFor : root.sheetFor, w = Math.min(want, cw)
-    return { x: root.carouselX("middle") + Math.round((cw - w) / 2), width: w }
-  }
-  // What is off at each edge, for its strip: the column just past it.
-  readonly property bool carouselLeftOff: root.carouselLeftId !== ""
-  readonly property bool carouselRightOff: root.carouselRightId !== ""
-  function carouselGlideTo() { root.carouselFollow(true) }
-  function carouselFollow(glide) {
-    root.carouselGlide = glide === true
-    var c = root.carouselCols
-    if (!c) { root.carouselAt = 0; return }
-    var id = root.here === "right" ? "chat" : root.here === "beside" ? "beside" : root.here === "left" && c.at.side !== undefined ? "side" : "middle"
-    var i = c.at[id], k = c.cols[i], s = root.paneStrip, last = c.cols.length - 1
-    var most = c.total - c.view
-    // Where the strip may stop: against the window's edges, or a column
-    // against one edge's strip. Of those that show this column whole, the
-    // one with least of any other column cut or under a strip (whole
-    // columns, as Omarchy's fit leaves them when they fit), then the
-    // nearest (Hyprland's focus_fit_method fit: no further than it takes).
-    var stops = [0, most, root.carouselAt]
-    for (var j = 0; j < c.cols.length; j++) {
-      if (j > 0) stops.push(c.cols[j].a - s)
-      stops.push(c.cols[j].a + c.cols[j].w + (j < last ? s : 0) - c.view)
-    }
-    var best = -1, bestMess = 0
-    for (var n = 0; n < stops.length; n++) {
-      var at = Math.max(0, Math.min(stops[n], most))
-      var lOff = false, rOff = false
-      for (var m = 0; m < c.cols.length; m++) {
-        if (c.cols[m].a < at - 0.5) lOff = true
-        if (c.cols[m].a + c.cols[m].w > at + c.view + 0.5) rOff = true
-      }
-      var from = at + (lOff ? s : 0), to = at + c.view - (rOff ? s : 0)
-      if (k.a < from - 0.5 || k.a + k.w > to + 0.5) continue
-      var mess = 0
-      for (m = 0; m < c.cols.length; m++) {
-        var seen = Math.min(c.cols[m].a + c.cols[m].w, to) - Math.max(c.cols[m].a, from)
-        if (seen > 0 && seen < c.cols[m].w - 0.5) mess += seen
-      }
-      if (best < 0 || mess < bestMess - 0.5 || (Math.abs(mess - bestMess) <= 0.5 && Math.abs(at - root.carouselAt) < Math.abs(best - root.carouselAt))) { best = at; bestMess = mess }
-    }
-    // Wider than the window (never, as the columns are sized): its start.
-    if (best < 0) best = Math.max(0, Math.min(k.a - (i > 0 ? s : 0), most))
-    root.carouselAt = best
-  }
-  // The column off at each edge, named on its strip.
-  readonly property string carouselLeftId: {
-    var c = root.carouselCols
-    if (!c || root.carouselAt <= 0) return ""
-    var id = ""
-    for (var i = 0; i < c.cols.length; i++) if (c.cols[i].a < root.carouselAt - 0.5) id = c.cols[i].id
-    return id
-  }
-  readonly property string carouselRightId: {
-    var c = root.carouselCols
-    if (!c) return ""
-    for (var i = 0; i < c.cols.length; i++)
-      if (c.cols[i].a + c.cols[i].w > root.carouselAt + c.view + 0.5) return c.cols[i].id
-    return ""
-  }
-  onChatCarouselChanged: {
-    Qt.callLater(root.carouselFollow)
-    if (root.chatCarousel) root.showHint(root.keyName("paneLeft") + " / " + root.keyName("paneRight") + " moves along the strip")
-  }
-  onCarouselColsChanged: Qt.callLater(root.carouselFollow)
-  onCarouselRightIdChanged: if (root.carouselRightId === "chat") root.paneSeen = root.dayTurns.length
-  Connections {
-    target: root
-    // Once the keys have settled: a move along the strip can pass them
-    // through the note (Alt+← from the chat to the paper).
-    function onHereChanged() { if (root.carouselCols) Qt.callLater(root.carouselGlideTo) }
-  }
   readonly property bool besideKeys: !!besideSheetRef && besideSheetRef.hasKeys
   readonly property Item besideSheetRef: besideSheet
   function openBeside(t) {
@@ -7016,7 +6940,7 @@ Item {
     root.used("beside", kind)
     // As tabs the note's tab hides it: the keys go to it, so it shows.
     if (root.tabsOn) Qt.callLater(function () { if (root.besideSheetRef) root.besideSheetRef.takeKeys() })
-    else root.showHint(root.besides.length > 1 ? b.name + " · a tab beside the others" : "beside · " + root.keyName("paneRight") + " moves in")
+    else root.showHint(b.name + " in a tab · " + root.keyName("paneRight") + " moves in")
   }
   property var besides: []             // the sheets opened beside, as tabs: [{ kind, rel, name, page, heading }]
   // The page the shown sheet is at, kept in its tab for when it is shown again.
@@ -7052,13 +6976,42 @@ Item {
     root.beside = next
     return next
   }
-  function closeBeside() {
+  // A tab closed is a step in Back's history (2026-12-07, the review: Esc
+  // closed a tab and nothing brought it back): Back opens it again, at its
+  // page.
+  function closeBeside(rel) {
+    if (rel && (!root.beside || root.beside.rel !== rel)) {
+      var other = root.besides.filter(function (x) { return x.rel === rel })[0]
+      if (!other) return
+      root.noteClosed(other)
+      root.besides = root.besides.filter(function (x) { return x.rel !== rel })
+      root.used("beside", "close")
+      return
+    }
     if (!root.beside) return
     var had = root.besideKeys
+    root.keepBesidePage()
+    root.noteClosed(root.besides.filter(function (x) { return x.rel === root.beside.rel })[0] || root.beside)
     var next = root.dropBeside()
     root.used("beside", "close")
     if (had && next) Qt.callLater(function () { if (root.besideSheetRef) root.besideSheetRef.takeKeys() })
     else if (had) Qt.callLater(root.focusCenter)
+    if (root.closeHints < 3) {
+      root.closeHints++
+      Qt.callLater(function () { root.showHint(root.keyName("linkBack") + " opens it again") })
+    }
+  }
+  function noteClosed(b) {
+    var step = { beside: { kind: b.kind, rel: b.rel, name: b.name, page: b.page || 0, heading: b.heading || "" } }
+    var last = root.backStack[root.backStack.length - 1]
+    if (!last || !root.samePlace(last, step)) root.backStack = root.backStack.concat([step]).slice(-50)
+    root.foreStack = []
+  }
+  // Esc in a sheet beside: out one level, to the note (its tab shown); the
+  // sheet stays open as its tab. Closing is the tab's ×, or Ctrl+W.
+  function besideOut() {
+    root.used("beside", "out")
+    root.focusCenter()
   }
   FileView {
     id: besideFile
@@ -7071,6 +7024,7 @@ Item {
   // chip and its list.
   function placeLabel(place) {
     if (!place) return ""
+    if (place.beside) return place.beside.name
     if (place.dash) return "the dashboard"
     if (place.pdf) {
       var hit = (root.cites || []).filter(function (p) { return p.path === place.pdf })[0]
@@ -7083,8 +7037,9 @@ Item {
   // Back goes to today's note: the header's "today" would say it twice.
   readonly property bool backIsToday: {
     var t = root.backStack.length > 0 ? root.backStack[root.backStack.length - 1] : null
-    return !!t && !t.dash && !t.pdf && !t.file && t.stem !== "" && t.stem === svc.today
+    return !!t && !t.beside && !t.dash && !t.pdf && !t.file && t.stem !== "" && t.stem === svc.today
   }
+  property int closeHints: 0           // this run: "Back opens it again", the first few tabs closed
   property int backHints: 0            // this run: the hint under the page after a jump, the first few times
 
   // What the cursor's citation is, said under its line: the paper, or that
@@ -7200,6 +7155,7 @@ Item {
       return true
     }
     if (Sc.hit(event, "followBeside")) { root.followBeside(); return true }
+    if (Sc.hit(event, "citeEdit")) { if (!editor.editCiteAtCursor()) root.showHint("no citation here"); return true }
     // Emphasis, where every editor puts it. The sidebar moved to the
     // shifted pair on 2026-10-15 so that Ctrl+B could be bold.
     if (Sc.hit(event, "bold")) { editor.emphasise("**"); return true }
@@ -15964,7 +15920,7 @@ Item {
       // Recentring for a pane slides, quickly. The width snaps: text
       // reflowing every frame reads as shaking. While the pane's edge is
       // dragged the note follows the hand directly, with no lag behind it.
-      Behavior on x { enabled: root.paneLive <= 0 && !root.chatCarousel; NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+      Behavior on x { enabled: root.paneLive <= 0; NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
       height: (root.alongside ? content.height : content.height - root.sheetMargin * 2) - root.tabsH
       radius: root.alongside ? 0 : root.overlayRadius
       color: root.sheetColor
@@ -16293,7 +16249,9 @@ Item {
           // and cut short rather than wrapped (the whole of it on hover).
           Text {
             id: statusText
-            visible: root.status !== ""
+            // With tabs it speaks at the tab bar's end (2026-12-07, the
+            // review: it took the date's place and the seal cut it).
+            visible: root.status !== "" && !root.tabsBar
             anchors.left: dateText.left
             anchors.right: seal.left
             anchors.rightMargin: root.sp(16)
@@ -17267,15 +17225,15 @@ Item {
                     if (l.kind === "cite") {
                       var ck = Cites.keyAt(l, l.col !== undefined ? l.col : -1)
                       var cp = root.citeIndex[ck.key]
-                      if (root.cites !== null && !cp) return root.tips([["No paper has the key “" + ck.key + "”", ""], ["Edit it: " + (Sc.onMac ? "Opt" : "Alt") + "+click", ""]])
+                      var mod = Sc.onMac ? "Opt" : "Alt"
+                      if (root.cites !== null && !cp) return root.tips([["No paper has the key “" + ck.key + "”", ""], ["Edit it (" + mod + "+click)", "citeEdit"]])
                       // The way to open it, for the mouse and its keys
                       // (2026-12-06, Pedro: "the hover also shows the
-                      // keyboard shortcuts").
-                      var mod = Sc.onMac ? "Opt" : "Alt"
+                      // keyboard shortcuts"), in two lines under its name
+                      // (2026-12-07, the review: four were too many).
                       return root.tips([[cp ? cp.label + " · " + cp.title : ck.key, ""],
-                                        [cp && cp.state === "here" ? "Open it beside (" + (Sc.onMac ? "Cmd" : "Ctrl") + "+click)" : "Show it in Zotero", cp && cp.state === "here" ? "followBeside" : "followLink"],
-                                        ["Its card (click)", "followLink"],
-                                        ["Edit it: " + mod + "+click", ""]])
+                                        [cp && cp.state === "here" ? "In a tab (" + (Sc.onMac ? "Cmd" : "Ctrl") + "+click)" : "Show it in Zotero", cp && cp.state === "here" ? "followBeside" : "followLink"],
+                                        ["Its card (click) · edit it (" + mod + "+click, " + root.keyName("citeEdit") + ")", "followLink"]])
                     }
                     var to = l.url !== "" ? l.url : l.target !== "" ? l.target + (l.heading ? "#" + l.heading : "") : "#" + l.heading
                     // A note the vault does not have is drawn faint; the
@@ -17841,39 +17799,131 @@ Item {
         Repeater {
           model: root.tabsList
           Rectangle {
+            id: tabBox
             required property var modelData
             readonly property bool on: root.tabShown(modelData)
+            readonly property bool sheetTab: !!modelData.sheet
             height: tabsRow.height
-            width: tabWord.width + root.sp(24)
-            color: on ? (modelData.sheet && root.beside && root.beside.kind === "pdf" ? root.sunk : root.sheetColor) : "transparent"
+            width: tabWord.width + root.sp(24) + (sheetTab ? tabClose.width + root.sp(6) : 0)
+            color: on ? (sheetTab && root.beside && root.beside.kind === "pdf" ? root.sunk : root.sheetColor) : "transparent"
             Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 2; color: root.accent; visible: parent.on }
             Text {
               id: tabWord
-              anchors.centerIn: parent
+              x: root.sp(12)
+              anchors.verticalCenter: parent.verticalCenter
               textFormat: Text.PlainText
               elide: Text.ElideRight
               width: Math.min(implicitWidth, root.sp(root.tabsList.length > 3 ? 150 : 260))
               text: parent.modelData.name
-              color: tabArea.containsMouse && root.handOn ? root.accent : parent.on ? root.foreground : root.dim
+              color: tabArea.containsMouse && !tabCloseArea.containsMouse && root.handOn ? root.accent : parent.on ? root.foreground : root.dim
               font.family: root.fontFamily
               font.styleName: root.fontStyle
               font.pixelSize: root.fs(Style.font.bodySmall)
             }
-            MouseArea { id: tabArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-              onClicked: if (parent.modelData.sheet) root.showBeside(parent.modelData.id, true); else root.focusCenter() }
+            MouseArea {
+              id: tabArea
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+              onClicked: function (mouse) {
+                var m = parent.modelData
+                // A middle click closes a paper's tab, as a browser's does.
+                if (mouse.button === Qt.MiddleButton) { if (m.sheet) root.closeBeside(m.id); return }
+                if (m.sheet) root.showBeside(m.id, true); else root.focusCenter()
+              }
+            }
+            // Its ×: shown on the tab lit or under the hand (2026-12-07, the
+            // review: a mouse could not close a tab).
+            Text {
+              id: tabClose
+              objectName: "tabClose"
+              visible: parent.sheetTab
+              opacity: parent.on || tabArea.containsMouse ? 1 : 0
+              anchors.right: parent.right
+              anchors.rightMargin: root.sp(10)
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: "×"
+              color: tabCloseArea.containsMouse && root.handOn ? root.accent : root.dim
+              font.family: root.fontFamily
+              font.pixelSize: root.fs(Style.font.body)
+              MouseArea {
+                id: tabCloseArea
+                anchors.fill: parent
+                anchors.margins: -root.sp(4)
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.closeBeside(tabBox.modelData.id)
+              }
+              Tip { host: root; shown: tabCloseArea.containsMouse; text: root.tip("Close this tab (Back opens it again)", "besideClose") }
+            }
+            Tip {
+              host: root
+              shown: tabArea.containsMouse && !tabCloseArea.containsMouse
+              text: tabBox.sheetTab ? root.tips([["Show it, the keys in it", "paneRight"], ["Back to the note", "besideOut"], ["Close it (middle click too)", "besideClose"]])
+                : root.tips([["Show the note, the keys in it", "paneLeft"]])
+            }
           }
         }
       }
+      // The way between the tabs at rest; what the page says in passing
+      // while it speaks, quietly, where nothing else stands.
       Text {
+        id: tabsSays
+        objectName: "tabsSays"
         anchors.right: parent.right
         anchors.rightMargin: root.sp(14)
         anchors.verticalCenter: parent.verticalCenter
+        width: Math.min(implicitWidth, Math.max(0, parent.width - tabsRow.x - tabsRow.width - root.sp(30)))
+        elide: Text.ElideRight
+        horizontalAlignment: Text.AlignRight
         textFormat: Text.PlainText
-        text: root.keyName("paneLeft") + " / " + root.keyName("paneRight")
-        color: root.faint
+        text: root.status !== "" ? root.status : root.keyName("paneLeft") + " / " + root.keyName("paneRight")
+        color: root.status !== "" ? root.dim : root.faint
         font.family: root.fontFamily
         font.styleName: root.fontStyle
         font.pixelSize: root.fs(Style.font.caption)
+      }
+    }
+
+    // The edge between the note and the sheet beside it, side by side:
+    // dragged, the note takes what the hand leaves (kept for this screen);
+    // a double click gives back the widths they start at. Lit under the
+    // hand, as the chat's edge (PaneEdge.qml).
+    Item {
+      id: besideEdge
+      objectName: "besideEdge"
+      readonly property var bp: root.besidePlace
+      visible: !!bp && !bp.alone && besideSheet.visible
+      x: bp && !bp.alone ? bp.x - root.besideGap - root.sp(5) : 0
+      y: (root.alongside ? 0 : root.sheetMargin) + root.tabsH
+      width: root.besideGap + root.sp(10)
+      height: (root.alongside ? content.height : content.height - root.sheetMargin * 2) - root.tabsH
+      z: 46
+      Rectangle {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: root.sp(3)
+        color: root.accent
+        opacity: besideEdgeArea.pressed ? 0.9 : besideEdgeArea.containsMouse && root.handOn ? 0.6 : 0
+        Behavior on opacity { NumberAnimation { duration: 120 } }
+      }
+      MouseArea {
+        id: besideEdgeArea
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.SizeHorCursor
+        preventStealing: true
+        onPositionChanged: function (mouse) {
+          if (!pressed) return
+          var pt = mapToItem(content, mouse.x, mouse.y)
+          root.dragBeside(pt.x - root.besideGap / 2)
+        }
+        onReleased: root.endBesideDrag()
+        onCanceled: root.endBesideDrag()
+        onDoubleClicked: root.keepBeside(0)
       }
     }
 
@@ -17886,13 +17936,11 @@ Item {
       Rectangle {
         required property string modelData
         readonly property bool chat: modelData === "chat"
-        // On the strip (the carousel) the column off at that edge.
-        readonly property string off: root.chatCarousel ? (chat ? root.carouselRightId : root.carouselLeftId) : (chat ? "chat" : "middle")
-        visible: root.chatCarousel ? off !== ""
-          : root.paneAlone && root.paneSizable && root.rightView !== "" && root.paneTucked === chat
-        x: chat ? content.width - root.edge - root.paneStrip : root.edge + (root.canBothPanes && !root.chatCarousel ? root.sideSpace : 0)
+        readonly property string off: chat ? "chat" : "middle"
+        visible: root.paneAlone && root.paneSizable && root.rightView !== "" && root.paneTucked === chat
+        x: chat ? content.width - root.edge - root.paneStrip : root.edge + (root.canBothPanes ? root.sideSpace : 0)
         y: root.alongside ? 0 : root.sheetMargin
-        width: chat || root.chatCarousel ? root.paneStrip : root.paneStrip + root.marginGap
+        width: chat ? root.paneStrip : root.paneStrip + root.marginGap
         height: root.alongside ? content.height : content.height - root.sheetMargin * 2
         z: 45
         color: root.sunk
@@ -17916,8 +17964,7 @@ Item {
           // The chat's own key (Ctrl+3) on its strip; the way back to the
           // middle (Alt+←) on the middle's.
           text: parent.off === "chat" ? "THE CHAT  ·  " + root.keyName("pane3")
-            : parent.off === "side" ? "THE SIDEBAR  ·  " + root.keyName("pane1")
-            : parent.off === "beside" ? (root.beside && root.beside.kind === "note" ? "THE NOTE" : "THE PAPER") + "  ·  " + root.keyName(parent.chat ? "paneRight" : "paneLeft")
+            : root.tabsFront === "beside" ? (root.beside && root.beside.kind === "note" ? "THE NOTE" : "THE PAPER") + "  ·  " + root.keyName("paneLeft")
             : (root.paneKind === "paper" ? "THE PAPER" : "THE NOTE") + "  ·  " + root.keyName("paneLeft")
           color: stripArea.containsMouse && root.handOn ? root.accent : root.faint
           font.family: root.fontFamily
@@ -17927,10 +17974,8 @@ Item {
         // Lit under the hand, as every word that acts (2026-11-25, the mouse pass).
         MouseArea { id: stripArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
           onClicked: {
-            var o = parent.off
-            if (o === "chat") root.focusPane("right")
-            else if (o === "side") root.focusPane("left")
-            else if (o === "beside") root.focusPane("beside")
+            if (parent.chat) root.focusPane("right")
+            else if (root.tabsFront === "beside") root.focusPane("beside")
             else root.focusCenter()
           } }
       }

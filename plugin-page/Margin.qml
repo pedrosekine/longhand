@@ -90,8 +90,6 @@ BorderSurface {
   readonly property bool inCard: page.cardOpen
   readonly property rect cardRect: page.taskCardItem ? page.taskCardItem.chatRect : Qt.rect(0, 0, 0, 0)
   visible: talk || (page.marginWidth > 0 && page.problem === "" && page.marginOpen && !page.wideOpen)
-  // On the strip with the middle (and a sheet beside it): the carousel.
-  readonly property bool carousel: page.chatCarousel && !inCard && !talk
   z: inCard ? 97 : 0
   // A document read in the card takes the conversation's place for a while.
   opacity: inCard && (page.cardDoc || page.cardPicking) ? 0 : 1
@@ -99,12 +97,11 @@ BorderSurface {
   // Against the window's right edge, beside the note or the dashboard;
   // past it while one at a time the middle is shown (Page.paneTucked).
   x: inCard ? cardRect.x
-    : carousel ? page.carouselChatX
     : page.paneAlone && page.paneTucked && !talk ? page.contentItem.width + page.sp(40) : page.contentItem.width - page.edge - width
   y: inCard ? cardRect.y : talk ? (page.alongside ? 0 : page.sheetMargin) : sheet.y - page.tabsH
   height: inCard ? cardRect.height
     : talk ? (page.alongside ? page.contentItem.height : page.contentItem.height - page.sheetMargin * 2) : sheet.height + page.tabsH
-  width: inCard ? cardRect.width : talk ? page.talkWidth : carousel ? page.carouselChatW : page.marginWidth
+  width: inCard ? cardRect.width : talk ? page.talkWidth : page.marginWidth
   radius: inCard ? Style.cornerRadius : page.alongside ? 0 : page.overlayRadius
   color: inCard ? Qt.tint(page.background, Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.035)) : page.background
   borderSpec: page.cardSpec
@@ -114,7 +111,7 @@ BorderSurface {
   MouseArea { anchors.fill: parent; onClicked: page.focusPane("right") }
 
   // Its edge, dragged, and which split it is in (PaneEdge, PaneSplit).
-  PaneEdge { page: margin.page; visible: on && !margin.inCard && !margin.carousel }
+  PaneEdge { page: margin.page; visible: on && !margin.inCard }
 
   // The header's line, as the day's pane has it (2026-11-28): what this
   // chat is about, and the split's word at its right. It scrolled away with
@@ -156,7 +153,7 @@ BorderSurface {
   PaneSplit {
     id: paneSplit
     page: margin.page
-    visible: shown && !margin.talk && !margin.carousel
+    visible: shown && !margin.talk
     anchors.verticalCenter: titleRow.verticalCenter
     anchors.right: parent.right
     anchors.rightMargin: margin.contentRightInset

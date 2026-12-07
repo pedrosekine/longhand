@@ -177,10 +177,11 @@ longer only what the note leaves:
 - **The chat's most** is what it can use: its measure (580 px) and, beside
   a paper, the rail of quoted words. Past it the room stays with the
   middle; answers never run wider than the measure.
-- **The carousel** (2026-12-06, replacing *one at a time*; see below).
-  When the middle's least and the pane's 300 px do not fit side by side,
-  or a sheet beside the note would squeeze the three past reading, they
-  stand on a strip instead.
+- **One at a time.** When the middle's least and the pane's 300 px do not
+  fit side by side (a narrow window), the chat shows over the middle while
+  the keys are in it, the middle with the chat's strip at the right edge
+  otherwise. Alt+← / Ctrl+3 go between them; Alt+Z has no split there and
+  says so. (The carousel of 2026-12-06 stood here for a day; see below.)
 - **Kept per screen width** (`pane-widths.json` in the state folder), and
   beside a paper apart from beside a note, so the laptop and the big screen
   each keep their own.
@@ -192,94 +193,72 @@ longer only what the note leaves:
   tinted; a click flips, hovering names the three ways, the hint under the
   box names Alt+Z. Beside the dashboard the pane keeps its own width.
 
-### The carousel (2026-12-06)
+### Tabs, always (2026-12-07)
 
-On the laptop a note, a paper beside it and the chat did not fit (Pedro:
-"the laptop screen is way too small for that"). Four ways were built and
-tried in the real app (two at a time, the chat over the paper, the paper
-with its marks, a carousel); Pedro chose the carousel, after Omarchy's
-scrolling layout ("I love the carousel, that is the design we are going
-to go for").
+The laptop's layout went through two days of tries in the real app: two
+at a time, the chat as a drawer over the paper, the paper with its marks,
+a carousel after Omarchy's scrolling layout (Pedro: "I love the
+carousel"), then tabs when the chat is open (Pedro: "something like a tab
+system whenever I want to have the chat open"). A review of the whole
+before merging (2026-12-07) found one situation laid out three ways, the
+middle rearranged by Ctrl+3; Pedro: "go for your recommendation", tabs
+always:
 
-- **When.** The agent's pane is open and either the middle and the pane do
-  not fit side by side (what was *one at a time*), or a sheet is beside the
-  note and the note or the paper would go under reading (520 / 600 px).
-  Where everything fits, nothing changes: the panes stand as above.
-- **What.** The middle, the sheet beside it and the chat stand on one strip
-  (`Page.carouselCols`), each a column; the window shows the part the keys
-  are in. Nothing folds, floats or narrows.
-- **Whole columns.** Three columns are sized so that every view is two
-  whole ones: note + paper, or paper + chat (the chat as wide as the note);
-  two columns (the middle and the chat), one whole. An 8 px gutter between
-  columns, as Omarchy's gaps.
-- **The edge.** The column off at an edge is the pane strip at that edge,
-  named with its key: THE CHAT · Ctrl+3 at the right, THE NOTE (or PAPER)
-  · Alt+← at the left; a click goes there; the chat's carries a dot once an
-  answer came while it was out of view.
-- **Moving.** Alt+← / → move the keys along it, Ctrl+3 goes to the chat.
-  The strip scrolls only when the column reached is not wholly in view
-  (Hyprland's `focus_fit_method` fit): the first column and the last have
-  one place each, the paper between them is whole in both and the strip
-  stays. It glides at Omarchy's pace for a window (easeOutQuint, 300 ms),
-  only when the keys move; a window resized or the sidebar opened snaps it.
-- **Alt+Z** is the split's alone: on the strip there is none, and it says
-  the strip's keys. The drag edge and the split's word are not shown there.
-- **The sidebar** is the strip's first column while it is open: the
-  columns keep the widths the whole window gives them and the strip
-  scrolls, so the paper never narrows. With it, a view can show part of a
-  column (as Omarchy's fit does); the strip stops where the least of any
-  other column is cut, then where it moves least. THE SIDEBAR · Ctrl+1 on
-  the left strip when it is scrolled off.
-- **Heads and focus.** The paper's head sits on the note's head's row
-  (date, seal), and says its name and page only. The keys in the paper
-  show as the panes' frame, as in the chat; the middle has none (its
-  cursor says so). A citation's card under its line is not shown while
-  that paper is open beside.
-- **Not yet:** resizing a column with keys; a two-finger swipe to scroll;
-  columns sliding in and out as they open; which chat stands after a paper
-  (Pedro, 2026-12-06: Esc can no longer put the chat away, so one chat has
-  to host the day's and the paper's; to be designed).
-
-### Tabs when the chat is open (2026-12-06, exploration)
-
-Pedro, after the carousel: with a paper open, the chat always stood after
-it, so talking to the day hid the note ("something like a tab system
-whenever I want to have the chat open"). Tried in the real app:
-
-- The chat open, a sheet beside the note, and no room for the three
-  without one going under reading (`Page.tabsOn`): the note and the sheet
-  share one pane with a tab for each over it (as Omarchy's window groups),
-  the chat on the right as ever. The tab shown is lit; a click shows the
-  other, the keys with it.
-- Alt+→ goes note → sheet → chat; Alt+← from the chat goes back into the
-  tab shown. The tab shown stays shown while the keys are in the chat.
-- The chat closed (Ctrl+3, Esc), the two stand side by side again.
-- The carousel stays for the middle and the chat when even those two do
-  not fit (a narrow window); with a sheet beside there too, the strip's
-  first column holds the tabs.
-- **Every sheet opened beside is a tab** (Pedro: "I tried to open a second
-  paper and nothing happens"): a second paper adds a tab and shows it,
-  one already open is shown again at its page. With more than one, the
-  tabs show while side by side too, over the note and the sheet; the
-  note's head then leaves the date to its tab. Alt+←/→ walk the tabs in
-  order (note, each sheet, then the chat). Esc (close) closes the tab
-  shown and shows the next; the last closed, the keys go back to the note.
-- **The chat follows the tab** (Pedro: "make the chat change modes"): on
-  a paper's tab, that paper's own chat (`note --file` on its PDF, as the
-  paper in the middle has); on the note's, the one chat. Its head says
-  whose (CHAT · THE DAY, CHAT · MOSER ET AL. 2023), and each keeps what
-  was being written in it (`chatDrafts`). A chat chosen otherwise (a note
-  from Files) is left as it is.
+- **Every sheet beside the note is a tab**, the note's the first (a paper
+  from a citation, a note from a link). A second paper adds a tab and
+  shows it; one already open is shown again at its page.
+- **Side by side or one pane** is decided as if the chat were open
+  (`Page.tabsOn`): where the note, the sheet and the chat fit at reading
+  widths (a note 520 px, a paper 600 px) the note and the sheet stand side
+  by side under their tabs (a big screen); where they do not (the laptop)
+  they share one pane and one tab is shown. So opening or closing the chat
+  never moves the middle; only the window's width or the sidebar does.
+- **Side by side, the edge between them** drags (lit under the hand, as
+  the chat's): the note takes what the hand leaves, kept per screen width
+  (`pane-widths.json`, `beside`); a double click gives the widths back.
+- **Moving.** Alt+→ goes note → each sheet → chat; Alt+← from the chat goes
+  back into the tab shown, which stays shown while the keys are in the
+  chat. A click on a tab shows it, the keys with it.
+- **Leaving and closing** (the review: Esc closed a tab, and Back could not
+  bring it back). Esc in a sheet beside goes back to the note: out one
+  level, the sheet kept as its tab. Ctrl+W (Cmd+Shift+W on a Mac, where
+  Cmd+W puts the page away), the tab's × or a middle click closes it.
+  Closing is a step in Back's history: Ctrl+[ opens the tab again at its
+  page, the keys in it.
+- **Names.** The tab names the sheet; the sheet's head says only where it
+  is in it (p. 3 of 6), or that a note beside is to read (it opens to be
+  written in from its link with Enter). What the page says in passing
+  stands at the tab bar's right end, quietly, never in the date's place.
+- **The chat follows the sheet** (Pedro: "make the chat change modes"):
+  in a paper's tab, or side by side in the paper the keys were last in,
+  that paper's own chat (`note --file` on its PDF, as the paper in the
+  middle has); in the note's, the one chat. Its head says whose (CHAT ·
+  THE DAY, CHAT · MOSER ET AL. 2023). Each chat keeps what was being
+  written in it, whichever way the chat changes (`chatDrafts`, keyed by
+  the room: a question typed in a paper's chat once showed in the day's
+  after Ctrl+|). A chat chosen otherwise (a note from Files) is left as it
+  is.
 - **Your marks on a paper's tab** (2026-12-06, Pedro's pick of three:
   "Marks list in the paper's chat"): the paper's chat opens on its marks,
   as the paper in the middle always has (MARKS · MOSER ET AL. 2023): each
   highlight with its note, each question with its answer or "waiting".
   ↑/↓ show the mark in the paper beside, Enter asks about it, Tab is the
-  chat; words left in the paper's box open it on the chat instead. Enter
-  on a mark in the paper itself goes to the same chat, the mark attached;
-  side by side (no tabs), Ctrl+Alt+3 from the paper opens it. `Paper.qml`
-  `item`/`rel` are the paper the room is about, in the middle or beside.
-  Not chosen: the reading note as a tab, dots in the paper's margin.
+  chat, Esc in the chat the marks; words left in the paper's box open it
+  on the chat instead; where it was left in each paper is kept. Enter on a
+  mark in the paper itself goes to the same chat, the mark attached.
+  `Paper.qml` `item`/`rel` are the paper the room is about, in the middle
+  or beside. Not chosen: the reading note as a tab, dots in the margin.
+- **The carousel is gone**: a narrow window is one at a time (above).
+  Not built: a two-finger swipe between tabs; tabs sliding in.
+
+### Citations: one piece, edited on purpose (2026-12-07)
+
+A citation reads as the paper will print it, "(Moser et al. 2023)", and
+is one piece to the arrows, Backspace and Delete. To change it (a page),
+F2 at it, Alt+click on it, or "edit" in its card writes it out with the
+cursor before its `]`; once the cursor leaves it, it is drawn again. The
+mouse's tip on it: the paper, then "in a tab (Ctrl+click)" and "its card
+(click) · edit it (Alt+click, F2)" with their keys.
 
 ## Esc: let go, then close
 
@@ -290,7 +269,9 @@ pane never takes more than two (2026-12-05). In order:
    note, letters typed to find a project, the files' filter, an answer
    being written (it stops), a card picked in the agent's pane, a settings
    sub-view back to settings;
-2. in a paper's chat, the paper's marks (the room's list);
+2. in a paper's chat, the paper's marks (the room's list); in a sheet
+   beside the note, the note (the sheet stays as its tab: closing a tab
+   is Ctrl+W or its ×, never Esc);
 3. otherwise the pane you are in closes: the sidebar from any depth (the
    calendar, a list under it, inside a project), the agent's pane, the
    dashboard, keys, settings;

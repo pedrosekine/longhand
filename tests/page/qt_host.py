@@ -194,12 +194,12 @@ def main(argv: list[str]) -> int:
                     return True, ""
             return False, "no page window"
         # The mouse, for real, at (x, y) of the page's window: "move" (a
-        # hover), "click" (press and release), with Ctrl when asked.
+        # hover), "click" (press and release), with Ctrl or Alt when asked.
         if fn == "__mouse":
             from PySide6.QtCore import QPoint, Qt as _Qt
             from PySide6.QtTest import QTest
             what, x, y = args[0], int(float(args[1])), int(float(args[2]))
-            mods = _Qt.ControlModifier if len(args) > 3 and args[3] == "ctrl" else _Qt.NoModifier
+            mods = {"ctrl": _Qt.ControlModifier, "alt": _Qt.AltModifier}.get(args[3] if len(args) > 3 else "", _Qt.NoModifier)
             for w in app.allWindows():
                 if w.title() == "Page scratch":
                     QTest.mouseMove(w, QPoint(x, y))

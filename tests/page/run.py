@@ -2060,6 +2060,26 @@ def cite_pass() -> None:
         p.call("cursor", a0)
         p.call("noteKey", DEL, 0)
         check(p.wait(lambda: p.lines()[i] == "As  argues"), f"Delete before it deletes it whole ({p.lines()[i]!r})")
+        # Edited on purpose (2026-12-07, the review: "Edit it: Alt+click"
+        # did nothing): F2 at it writes it out, the cursor before its
+        # bracket; leaving it draws it again.
+        p.call("noteKey", 0x5a, 0x04000000)
+        p.wait(lambda: p.lines()[i] == "As [@gero1996design] argues")
+        p.call("cursor", b0)
+        p.call("pageKey", 0x01000031, 0)                # F2
+        check(p.wait(lambda: p.call("cursorAt") == str(b0 - 1) and json.loads(p.call("citeViews", i)) == [], 2),
+              f"F2 after a citation: written out, the cursor before its ] ({p.call('cursorAt')}, {p.call('citeViews', i)})")
+        p.call("type", ", p. 4")
+        check(p.wait(lambda: p.lines()[i] == "As [@gero1996design, p. 4] argues"), f"…typed into it ({p.lines()[i]!r})")
+        p.call("cursorEnd")
+        check(p.wait(lambda: json.loads(p.call("citeViews", i)) == ["(Gero 1996, p. 4)"], 2),
+              f"…the cursor gone from it: drawn again, with its page ({p.call('citeViews', i)})")
+        if HOST == "qt":
+            t7 = p.call("text")
+            mid = json.loads(p.call("windowAt", t7.index("[@gero1996design") + 5))
+            p.call("__mouse", "click", mid["x"], mid["y"], "alt")
+            check(p.wait(lambda: json.loads(p.call("citeViews", i)) == [] and p.call("peek") == "null", 2),
+                  f"Alt and a click on it: written out to edit, no card ({p.call('citeViews', i)})")
     finally:
         p.close()
 
@@ -2096,7 +2116,9 @@ def peek_pass() -> None:
             "Designers adapt the procedure to the task [@gero1996design], and the [[Method chapter notes]] say how.\n\n"
             "Prototypes carry what a project learned into the next one, so the second step is to\n")
         p.open_fresh()
-        p.resize(1500, 900)
+        # A big screen: room for the note, a sheet and the chat side by side
+        # (on the laptop they are tabs in one pane: the laptop pass).
+        p.resize(2400, 1300)
         text = lambda: p.call("text")  # noqa: E731
         cite_at = text().index("[@gero1996design]") + 5
         p.call("cursor", cite_at)
@@ -2141,11 +2163,24 @@ def peek_pass() -> None:
         p.call("movePane", 1)
         check(p.wait(lambda: panes()["here"] == "beside"), f"Alt+→ moves the keys into it ({panes()})")
         shot("5-keys-beside")
+        # Esc backs out one level (2026-12-07, the review): to the note,
+        # the paper kept as its tab; Ctrl+W closes the tab, Back opens it
+        # again at its page.
         p.call("besideKey", ESC, 0)
+        check(p.wait(lambda: (beside() or {}).get("kind") == "pdf" and panes()["here"] == "center"),
+              f"Esc there goes back to the note, the paper still open as its tab ({beside()}, {panes()})")
+        p.call("movePane", 1)
+        p.wait(lambda: panes()["here"] == "beside")
+        p.call("besideKey", 0x57, CTRL)
         check(p.wait(lambda: (beside() or {}).get("kind") == "note" and panes()["here"] == "beside"),
-              f"Esc there closes its tab: the note's tab beside shown, the keys in it ({beside()}, {panes()})")
-        p.call("besideKey", ESC, 0)
-        check(p.wait(lambda: beside() is None and panes()["here"] == "center"), f"…Esc on the last closes it, the keys back in the note ({panes()})")
+              f"Ctrl+W closes its tab: the note's tab beside shown, the keys in it ({beside()}, {panes()})")
+        p.call("pageKey", BRACKET, CTRL)
+        check(p.wait(lambda: (beside() or {}).get("kind") == "pdf" and panes()["here"] == "beside"),
+              f"…Back (Ctrl+[) opens the closed tab again, the keys in it ({beside()}, {panes()})")
+        p.call("besideKey", 0x57, CTRL)
+        p.wait(lambda: (beside() or {}).get("kind") == "note")
+        p.call("besideKey", 0x57, CTRL)
+        check(p.wait(lambda: beside() is None and panes()["here"] == "center"), f"…Ctrl+W on the last closes it, the keys back in the note ({panes()})")
         # Alt+Enter twice: here. Then the header says the way back.
         # A paper opens one way, as a tab (2026-12-06, Pedro: "open here
         # seems unnecessary"): Alt+Enter twice, Enter in its card, Ctrl and a click.
@@ -2283,19 +2318,25 @@ def laptop_pass() -> None:
         p.call("pageKey", ENTER, SHIFT)
         p.wait(lambda: p.call("beside") != "null", 6)
         time.sleep(1.5)
-        shot("2-note-paper-beside")
-        car = lambda: json.loads(p.call("carousel"))  # noqa: E731
-        check(not car()["on"], f"a note and a paper beside it, no chat: side by side as ever ({car()})")
         KEY_3 = 0x33
         tb = lambda: json.loads(p.call("tabs"))  # noqa: E731
         small = W < 1700
-        p.call("pageKey", KEY_3, CTRL)                 # Ctrl+3: the chat; note and paper become tabs
+        # Tabs always (2026-12-07, the review): on the laptop the note and
+        # the paper share one pane, the paper's tab shown, chat or no chat.
+        t = tb()
+        if small:
+            check(t["on"] and t["front"] == "beside" and t["besideShown"] and t["here"] == "beside",
+                  f"a paper beside on the laptop: a tab beside the note's, shown, the keys in it ({t})")
+        shot("2-note-paper-beside")
+        p.call("movePane", -1)                         # Alt+←: the note's tab
+        p.wait(lambda: tb()["front"] == "middle", 3)
+        p.call("pageKey", KEY_3, CTRL)                 # Ctrl+3: the chat, the middle as it was
         p.wait(lambda: p.call("dayShown") == "true", 6)
         time.sleep(1.2)
         t = tb()
         if small:
-            check(t["on"] and t["here"] == "right" and t["front"] == "middle" and not t["besideShown"] and not car()["on"],
-                  f"the chat open: the note and the paper one pane with tabs, the note's shown ({t})")
+            check(t["on"] and t["here"] == "right" and t["front"] == "middle" and not t["besideShown"],
+                  f"the chat open: still the one pane with tabs, the note's shown; nothing moved ({t})")
             check(t["pane"]["x"] + t["pane"]["width"] <= t["chatX"], f"…the chat on the right, beside the pane ({t})")
         shot("3-tabs-note-chat")
         p.call("paneFlip")                             # Alt+Z: the split, as ever
@@ -2371,11 +2412,12 @@ def laptop_pass() -> None:
         time.sleep(1.0)
         shot("6-tabs-sidebar")
         p.call("sidebar")
-        p.call("closePanes")                           # the chat closed: side by side again
+        p.call("closePanes")                           # the chat closed: the middle as it was
         time.sleep(1.0)
         t4 = tb()
-        check(not t4["on"] and t4["besideShown"] and not t4["place"]["alone"],
-              f"the chat closed: the note and the paper side by side again ({t4})")
+        if small:
+            check(t4["on"] and t4["pane"]["width"] > t["pane"]["width"],
+                  f"the chat closed: still tabs, the pane wider, nothing rearranged ({t4})")
         shot("7-chat-closed")
         # A second paper (2026-12-06, Pedro: "I tried to open a second paper
         # and nothing happens"): a tab beside the first, shown.
@@ -2389,7 +2431,7 @@ def laptop_pass() -> None:
         time.sleep(1.5)
         b = bs()
         check(len(b["list"]) == 2 and b["shown"].endswith("resch2024geosocial.pdf") and b["bar"] and len(b["tabs"]) == 3
-              and b["lit"] == ["middle", b["list"][1]],
+              and b["lit"] == ([b["list"][1]] if small else ["middle", b["list"][1]]),
               f"a second paper beside: a tab of its own, shown; the first a tab away ({b})")
         shot("7b-two-papers")
         p.call("movePane", 1)                          # Alt+→ into the second paper
@@ -2402,22 +2444,27 @@ def laptop_pass() -> None:
         p.wait(lambda: p.call("dayShown") == "true", 6)
         time.sleep(1.2)
         b = bs()
-        check(tb()["on"] and len(b["tabs"]) == 3 and b["lit"] == [b["list"][0]], f"…the chat open: three tabs, the paper's shown ({b})")
+        check(tb()["on"] == small and len(b["tabs"]) == 3 and b["lit"] == ([b["list"][0]] if small else ["middle", b["list"][0]]),
+              f"…the chat open: three tabs, the paper's shown (beside the note's on a big screen); nothing moved ({b})")
         shot("7c-two-papers-chat")
         p.call("closePanes")
         time.sleep(0.6)
         p.call("focusPane", "beside")
-        p.call("closeBeside")                          # Esc on a paper: its tab closes, the other shown
+        p.call("besideKey", 0x01000000, 0)             # Esc on a paper: back to the note, the tab kept
+        time.sleep(0.6)
+        b = bs()
+        check(len(b["list"]) == 2 and b["here"] == "center", f"…Esc on a paper: the note, both tabs kept ({b})")
+        shot("7d-tab-close")
+        p.call("closeTab", b["list"][0])               # its tab's ×
         time.sleep(0.8)
         b = bs()
-        check(len(b["list"]) == 1 and b["shown"].endswith("resch2024geosocial.pdf") and not b["bar"],
-              f"…closing one: the other shown, no tabs for one ({b})")
+        check(len(b["list"]) == 1 and b["shown"].endswith("resch2024geosocial.pdf") and b["bar"],
+              f"…the first tab's ×: the other kept, its tab still there ({b})")
         p.call("closeBeside")
         p.call("pageKey", 0x01000000, 0)
         time.sleep(0.6)
-        check(not car()["on"], f"…the chat and the paper closed: no strip ({car()})")
-        # A paper in the note's place and the chat: side by side when they
-        # fit (the laptop), on a strip of two when they do not.
+        # A paper's tab and the day's chat (Ctrl+|): what was written in the
+        # paper's chat stays in it (2026-12-07: it showed in the day's).
         p.call("cursor", at)
         p.call("pageKey", ENTER, ALT)
         p.wait(lambda: p.call("peek") != "null", 6)
@@ -2428,6 +2475,10 @@ def laptop_pass() -> None:
         p.call("pageKey", 0x7c, CTRL)
         p.wait(lambda: p.call("dayShown") == "true", 6)
         time.sleep(1.0)
+        if small:
+            ok_box = lambda r: (r["draft"] == "what window did they use?") == bool(r["room"])  # noqa: E731
+            check(p.wait(lambda: ok_box(room()), 3),
+                  f"…the chat opened on the paper's tab: the paper's words only in the paper's chat ({room()})")
         shot("9-paper-chat")
         p.call("sidebar")
         shot("10-paper-chat-sidebar")
@@ -7780,29 +7831,25 @@ def checks() -> int:
         p.call("splitPeek", "false")
         p.call("pageKey", KEY_Z, ALT)
         check(p.wait(lambda: ps()["split"] == "reading" and abs(pv()["now"] - back["at"]) <= 1), f"…and back ({pv()})")
-        # Too narrow for the paper's floor and the pane's least (2026-12-06,
-        # the carousel): the two on a strip, the window one of them whole
-        # and the other's strip at the edge, Alt+←/→ along it.
-        car = lambda: json.loads(p.call("carousel"))  # noqa: E731
+        # Too narrow for the paper's floor and the pane's least: one at a
+        # time, the other waiting in a strip at its edge (the carousel of
+        # 2026-12-06 went with the review of 2026-12-07: tabs are the one
+        # model, and here they take turns). Alt+Z has no split to flip.
         p.resize(701, 850)
         p.call("openFile", reading_rel, "false")
         p.wait(lambda: json.loads(p.call("pdf"))["settled"], 10)
         p.call("pageKey", KEY_3, CTRL)
-        check(p.wait(lambda: ps()["alone"] and ps()["right"] == "day" and car()["on"] and len(car()["cols"]["cols"]) == 2
-                     and car()["here"] == "right" and car()["leftOff"] and not car()["rightOff"]),
-              f"a narrow window beside a paper: paper and chat on a strip, the chat in view, the paper's strip at the left ({car()})")
-        p.wait(lambda: abs(car()["offset"] - car()["at"]) < 1, 3)      # the glide done
-        c = car()
-        check(abs(c["chatX"] + c["chatW"] - c["width"]) <= 1, f"…the chat whole, against the window's edge ({c})")
+        check(p.wait(lambda: ps()["alone"] and ps()["right"] == "day" and not ps()["tucked"] and panes()["here"] == "right"),
+              f"a narrow window beside a paper: the chat alone, over it ({ps()})")
         p.call("splitPeek", "true")
-        check(not json.loads(p.call("splitPreview"))["on"], "…its word pointed at draws no edge: there is no split on the strip")
+        check(not json.loads(p.call("splitPreview"))["on"], "…its word pointed at draws no edge: there is no split")
         p.call("splitPeek", "false")
-        check(p.call("pageKey", KEY_Z, ALT) == "true" and car()["here"] == "right" and "along the strip" in p.call("hint"),
-              f"Alt+Z: nothing moves, the strip's keys said ({p.call('hint')!r})")
-        check(p.call("pageKey", KEY_LEFT, ALT) == "true" and p.wait(lambda: car()["here"] == "center" and car()["at"] == 0 and car()["rightOff"]),
-              f"Alt+←: the paper, the chat's strip at the right ({car()})")
-        check(p.call("pageKey", KEY_3, CTRL) == "true" and p.wait(lambda: car()["here"] == "right" and car()["at"] > 0),
-              f"…and Ctrl+3: the chat again ({car()})")
+        check(p.call("pageKey", KEY_Z, ALT) == "true" and not ps()["tucked"] and "the chat" in p.call("hint"),
+              f"Alt+Z: nothing moves, the keys that do are said ({p.call('hint')!r})")
+        check(p.call("pageKey", KEY_LEFT, ALT) == "true" and p.wait(lambda: ps()["tucked"] and panes()["here"] == "center"),
+              f"Alt+←: the paper, the chat waiting in its strip ({ps()})")
+        check(p.call("pageKey", KEY_3, CTRL) == "true" and p.wait(lambda: not ps()["tucked"] and panes()["here"] == "right"),
+              f"…and Ctrl+3: the chat again ({ps()})")
         p.call("closePanes")
         p.open_fresh()
 

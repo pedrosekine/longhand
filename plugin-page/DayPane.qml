@@ -138,9 +138,7 @@ BorderSurface {
 
   readonly property bool besideDash: page.dayBesideDash
   // The flip, named under the box (2026-11-22): where Alt+Z goes from here.
-  // On the strip (the carousel) the chat has no split: Alt+← is the way
-  // along it, said on the strip at its edge.
-  readonly property string flipHint: !page.paneSizable || besideDash || dayPane.carousel ? ""
+  readonly property string flipHint: !page.paneSizable || besideDash ? ""
     : page.keyName("paneFlip") + " " + (page.paneSplit === "reading" ? "discussing" : "reading") + " · "
   // The rail of quoted words, beside a paper's answers when the pane is wide
   // enough for the measure (at least about 53 characters) and a rail of
@@ -156,13 +154,10 @@ BorderSurface {
   visible: page.dayShown && (besideDash || (page.marginWidth > 0 && page.problem === ""))
   // Against the window's right edge, beside the note or the dashboard;
   // past it while one at a time the middle is shown (Page.paneTucked).
-  // On the strip with the middle (and a sheet beside it): the carousel.
-  readonly property bool carousel: page.chatCarousel && !besideDash
-  x: carousel ? page.carouselChatX
-    : page.paneAlone && page.paneTucked && !besideDash ? page.contentItem.width + page.sp(40) : page.contentItem.width - page.edge - width
+  x: page.paneAlone && page.paneTucked && !besideDash ? page.contentItem.width + page.sp(40) : page.contentItem.width - page.edge - width
   y: besideDash ? (page.alongside ? 0 : page.sheetMargin) : sheet.y - page.tabsH
   height: besideDash ? (page.alongside ? page.contentItem.height : page.contentItem.height - page.sheetMargin * 2) : sheet.height + page.tabsH
-  width: besideDash ? page.talkWidth : carousel ? page.carouselChatW : page.marginWidth
+  width: besideDash ? page.talkWidth : page.marginWidth
   radius: page.alongside ? 0 : page.overlayRadius
   color: page.background
   borderSpec: page.cardSpec
@@ -174,7 +169,7 @@ BorderSurface {
   Component.onCompleted: if (visible) Qt.callLater(dayPane.atRest)
 
   // Its edge, dragged (PaneEdge.qml).
-  PaneEdge { page: dayPane.page; visible: on && !dayPane.carousel }
+  PaneEdge { page: dayPane.page; visible: on }
 
   // In the window the pane sits on the same ground as the note; a
   // hairline keeps them apart, as the sidebar's does on its side.
@@ -268,7 +263,7 @@ BorderSurface {
   PaneSplit {
     id: paneSplit
     page: dayPane.page
-    visible: shown && !dayPane.besideDash && !dayPane.carousel
+    visible: shown && !dayPane.besideDash
     anchors.verticalCenter: titleRow.verticalCenter
     anchors.right: parent.right
     anchors.rightMargin: dayPane.contentRightInset
@@ -563,9 +558,8 @@ BorderSurface {
       wrapMode: Text.WordWrap
       text: page.keyName("paperOpen") + (page.paper.at < 0 ? " chats about the whole paper · " : " asks about this mark · ")
         + page.keyName("paperKeep") + " keeps several · "
-        + page.keyName("paperChat") + " the chat · "
         + (page.paper.at >= 0 ? page.keyName("paperEdit") + " or a click edits it in the PDF · " : "")
-        + "1 2 3 the strip"
+        + "1 2 3 filter"
         + (page.paper.waiting.length > 0 ? " · " + page.keyName("paperAskWaiting") + " asks the " + page.paper.waiting.length + " waiting" : "")
         + " · " + page.keyName("paperBack") + " closes"
       color: page.faint
@@ -1247,10 +1241,13 @@ BorderSurface {
       text: page.footKeys(page.dayReplying ? [[page.keyName("chatSend") + " attaches reply", "chatSend"], [page.keyName("marginBack") + " cancels", "marginBack"], [page.keyName("keys") + " keys", "keys"]]
         : page.dayReplies.length > 0 ? [[page.dayReplies.length + (page.dayReplies.length === 1 ? " reply" : " replies"), ""],
             [page.keyName("chatSend") + " sends", "chatSend"], [page.keyName("chatAnswer") + " more", "chatAnswer"], [page.keyName("keys") + " keys", "keys"]]
-        : page.paper.room ? [chip, [page.keyName("chatSend") + " sends", "chatSend"], page.dayCardTask ? [page.keyName("dayToCard") + " its card", "dayToCard"] : null, ["^ mark", "paperMark"], ["@ attach", "mention"], flip,
-            [page.keyName("marginBack") + " marks", "marginBack"], [page.keyName("keys") + " keys", "keys"]]
+        // Shorter (2026-12-07, the review): the split's key is on its word in
+        // the header ("reading" there, "discussing" here, named one switch
+        // twice), the marks' on their chip.
+        : page.paper.room ? [chip, [page.keyName("chatSend") + " sends", "chatSend"], page.dayCardTask ? [page.keyName("dayToCard") + " its card", "dayToCard"] : null, ["^ mark", "paperMark"], ["@ attach", "mention"],
+            [page.keyName("keys") + " keys", "keys"]]
         : [chip, [page.keyName("chatSend") + " sends", "chatSend"], page.dayCardTask ? [page.keyName("dayToCard") + " its card", "dayToCard"] : null,
-            ["@ attach", "mention"], [page.keyName("chatAnswer") + " reply", "chatAnswer"], flip,
+            ["@ attach", "mention"], [page.keyName("chatAnswer") + " reply", "chatAnswer"],
             [page.keyName("keys") + " keys", "keys"]])
       color: page.faint
       font.family: page.fontFamily

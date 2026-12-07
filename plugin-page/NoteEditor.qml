@@ -1109,6 +1109,24 @@ Item {
     var base = r.start + r.prefixLen
     return Emph.atomsIn(r.body).filter(function (c) { return c.at === ed.openCite - base })[0] || null
   }
+  // A citation opened to be edited (Alt+click on it, F2 at it; 2026-12-07,
+  // the review): written out, the cursor before its closing bracket, until
+  // the cursor leaves it. `col` in it or at either edge.
+  function editCite(i, col) {
+    var r = ed.rows[i]
+    if (!r) return false
+    var a = Emph.atomsIn(r.body).filter(function (c) { return col >= c.at && col <= c.end })[0]
+    if (!a) return false
+    var base = r.start + r.prefixLen
+    ed.openCite = base + a.at
+    ed.setCursor(base + a.end - 1, true)
+    return true
+  }
+  function editCiteAtCursor() {
+    var i = ed.focusedRow >= 0 ? ed.focusedRow : Rows.rowAt(ed.rows, ed.cursorPosition)
+    var r = ed.rows[i]
+    return !!r && ed.editCite(i, ed.cursorPosition - r.start - r.prefixLen)
+  }
   function restCol(i, col, dir) {
     var r = ed.rows[i]
     if (!r) return col
@@ -3384,6 +3402,11 @@ Item {
       if (pointer.clicks > 1) { pointer.linkDown = null; pointer.begin(h, pointer.clicks); return }
       // Alt and a click: the cursor into the link, to edit it, instead of
       // following it (2026-11-25, the mouse pass); the keys reach it so too.
+      // A citation, one piece to the cursor, opens to be edited (editCite).
+      if (mouse.modifiers & Qt.AltModifier) {
+        var al = ed.linkAtHit(h)
+        if (al && al.kind === "cite" && ed.editCite(h.i, al.at)) { ed.clearSelection(); return }
+      }
       var link = mouse.modifiers & Qt.AltModifier ? null : ed.linkAtHit(h)
       if (link) { pointer.linkDown = { i: h.i, link: link, pos: pos, ctrl: !!(mouse.modifiers & Qt.ControlModifier) }; return }
       ed.clearSelection()
