@@ -1095,6 +1095,15 @@ ShellRoot {
         width: c ? c.width : 0, height: c ? c.height : 0, chatFocus: !!(m && m.chatFieldRef.activeFocus), dayShown: page.dayShown })
     }
     function cardKey(key: int, mods: int): bool { return page.cardKey({ key: key, text: "", modifiers: mods }) }
+    // The card's head while its words are rewritten (2026-12-07): the field
+    // in the title's place and size, nothing lit, the line under it below it.
+    function cardHead(): string {
+      var c = page.taskCardItem, f = c.fieldRef, ti = c.titleRef, cr = c.crumbRef
+      var fy = f.mapToItem(c, 0, 0).y, cy = cr.mapToItem(c, 0, 0).y, tx = ti.mapToItem(c, 0, 0).x
+      return JSON.stringify({ kind: page.dashWhenFor ? page.dashFieldKind : "", titleVisible: ti.visible,
+        fieldX: f.mapToItem(c, 0, 0).x, titleX: tx, fieldSize: f.font.pixelSize, titleSize: ti.font.pixelSize,
+        fieldBottom: fy + f.height, crumbTop: cy, selected: f.selectedText, cursor: f.cursorPosition, text: f.text })
+    }
     function cardKeys(): void { page.taskCardItem.keysRef.forceActiveFocus() }
     function cardType(text: string): void { page.taskCardItem.fieldRef.text = text; page.commitDashWhen() }
     function cardFieldText(text: string): void { page.taskCardItem.fieldRef.text = text }
