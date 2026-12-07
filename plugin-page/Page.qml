@@ -6416,6 +6416,25 @@ Item {
   }
   // The paper a key names, for a citation to read as it will print;
   // until the library is read, the key itself (nothing flashes faint).
+  // A note link to a paper's reading notes or its PDF reads as the paper
+  // (2026-12-07, the review: [[moser2026identifying]] beside "(Moser et al.
+  // 2026)" named one paper two ways). "" for any other link.
+  readonly property var papersByRel: {
+    var out = {}
+    var cs = root.cites || []
+    for (var i = 0; i < cs.length; i++) {
+      var p = cs[i]
+      if (p.note) out[p.note] = p
+      if (p.path && !Links.isAbs(p.path)) out[p.path] = p
+    }
+    return out
+  }
+  function linkLabel(l) {
+    if (l.kind !== "wiki" || l.heading !== "" || l.target === "" || root.cites === null || root.vaultIndex === null) return ""
+    var rel = Links.resolve(root.vaultIndex, l.target, root.noteRel, true)
+    var p = rel !== "" ? root.papersByRel[rel] : null
+    return p ? (p.label || p.key) : ""
+  }
   function citePaper(key) {
     if (root.cites === null) { Qt.callLater(root.loadCites); return { label: key, year: "" } }
     return root.citeIndex[key] || null
@@ -17194,6 +17213,7 @@ Item {
             citeColor: pal.greenText
             citeKnown: root.citeKnown
             citePaper: root.citePaper
+            linkLabel: root.linkLabel
             onLinkActivated: function (i, l, how) {
               // A click puts the cursor where it landed, so the card opens
               // under its line (Ctrl and a click opens straight away).

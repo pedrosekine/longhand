@@ -270,6 +270,12 @@ Item {
   // over its hidden letters (Pedro's pick, 2026-12-06); without it, as its
   // key in round brackets.
   property var citePaper: null
+  // A note link's name as it should read, "" for its target as written
+  // (`linkLabel(link)`, the page's): a link to a paper's reading notes or
+  // its PDF reads as the paper, "Moser et al. 2026" (2026-12-07, the
+  // review), drawn over its hidden letters as a citation is. One with an
+  // alias of its own keeps it.
+  property var linkLabel: null
   property bool linkHover: false
 
   // The link under a hit, unless it is drawn as written (being edited).
@@ -2671,16 +2677,28 @@ Item {
           enabled: row.links.length > 0
           function onResolveVersionChanged() { row.show() }
         }
+        // What a link drawn over reads as: a citation's reading, a note
+        // link's paper (labelOf); "" for one drawn as written.
+        function labelOf(l) {
+          if (l.kind !== "wiki" || !ed.linkLabel || l.inner[1] !== l.end - 2 || l.inner[0] !== l.at + 2) return ""
+          return ed.linkLabel(l) || ""
+        }
+        function shownOf(l) {
+          if (l.kind === "cite") return ed.citePaper ? Cites.shownText(Cites.shown(row.body, l, ed.citePaper)) : ""
+          return row.labelOf(l)
+        }
         function linkStyle() {
           return { color: String(ed.linkColor), missing: String(ed.faint), source: String(ed.dim), reveal: row.revealLink,
+                   citeDrawn: !!ed.citePaper,
+                   labelOf: ed.linkLabel ? function (l) { var v = ed.resolveVersion; return row.labelOf(l) } : null,
                    known: function (l) { return !ed.linkKnown || ed.linkKnown(l) },
                    cite: String(ed.citeColor), citeKnown: function (k) { return !ed.citeKnown || ed.citeKnown(k) },
                    // The first letter's spacing: the reading's width less its own
                    // and the 1 px letters' after it; the last takes back its own.
-                   citeWidth: ed.citePaper ? function (l) {
+                   citeWidth: ed.citePaper || ed.linkLabel ? function (l) {
                      var mid = row.body.substring(l.at + 1, l.end - 1)
                      var hidden = Math.max(0, fm1.advanceWidth(mid) - 0.48 * mid.length)
-                     return fm.advanceWidth(Cites.shownText(Cites.shown(row.body, l, ed.citePaper))) - hidden - fm.advanceWidth(row.body.charAt(l.at))
+                     return fm.advanceWidth(row.shownOf(l)) - hidden - fm.advanceWidth(row.body.charAt(l.at))
                        - (row.citeFix[row.citeKey(l)] || 0)
                    } : null,
                    citeClose: function (c) { return fm.advanceWidth(c) } }
@@ -2689,11 +2707,18 @@ Item {
         // { at, html }. Not the one being edited, which shows as written.
         readonly property var citeViews: {
           var v = ed.resolveVersion
-          if (!ed.citePaper || row.links.length === 0 || !row.rich) return []
+          if ((!ed.citePaper && !ed.linkLabel) || row.links.length === 0 || !row.rich) return []
           var out = []
           for (var i = 0; i < row.links.length; i++) {
             var l = row.links[i]
-            if (l.kind !== "cite" || l.at === row.revealLink) continue
+            if (l.at === row.revealLink) continue
+            if (l.kind !== "cite") {
+              var lab = row.labelOf(l)
+              if (lab !== "") out.push({ at: l.at, html: "<span style=\"color:" + String(ed.linkColor) + ";text-decoration:underline\">"
+                                                       + lab.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</span>" })
+              continue
+            }
+            if (!ed.citePaper) continue
             var html = Cites.shown(row.body, l, ed.citePaper).map(function (x) {
               var t = x.text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
               return x.faint ? "<span style=\"color:" + String(ed.faint) + "\">" + t + "</span>" : t
@@ -2813,21 +2838,23 @@ Item {
           var out = []
           for (var i = 0; i < row.links.length; i++) {
             var l = row.links[i]
-            if (l.kind !== "cite" || l.at === row.revealLink || !ed.citePaper) continue
+            if (l.at === row.revealLink || row.shownOf(l) === "") continue
             var a = field.positionToRectangle(l.at), b = field.positionToRectangle(l.end)
-            out.push(Math.round(((b.x - a.x) - fm.advanceWidth(Cites.shownText(Cites.shown(row.body, l, ed.citePaper)))) * 10) / 10)
+            out.push(Math.round(((b.x - a.x) - fm.advanceWidth(row.shownOf(l))) * 10) / 10)
           }
           return out
         }
         function fitCites() {
-          if (!ed.citePaper || !row.rich || row.citeViews.length === 0 || row.fitting > 3) return
+          if (!row.rich || row.citeViews.length === 0 || row.fitting > 3) return
           var fix = Object.assign({}, row.citeFix), moved = false
           for (var i = 0; i < row.links.length; i++) {
             var l = row.links[i]
-            if (l.kind !== "cite" || l.at === row.revealLink) continue
+            if (l.at === row.revealLink) continue
+            var shownText = row.shownOf(l)
+            if (shownText === "") continue
             var a = field.positionToRectangle(l.at), b = field.positionToRectangle(l.end)
             if (Math.abs(a.y - b.y) > 1) continue
-            var d = (b.x - a.x) - fm.advanceWidth(Cites.shownText(Cites.shown(row.body, l, ed.citePaper)))
+            var d = (b.x - a.x) - fm.advanceWidth(shownText)
             if (Math.abs(d) > 0.5) { fix[row.citeKey(l)] = (fix[row.citeKey(l)] || 0) + d; moved = true }
           }
           if (!moved) return

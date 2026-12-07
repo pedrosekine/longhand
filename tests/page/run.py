@@ -2253,6 +2253,18 @@ def peek_pass() -> None:
               f"…its card lists the reading notes' marks, page and words ({(peeked() or {}).get('marks')})")
         shot("8-bib-paper")
         p.call("pageKey", ESC, 0)
+        # …and reads as the paper (2026-12-07, the review: one paper had two
+        # names in one line), written out while the cursor is in it.
+        li = next(k for k, l in enumerate(p.lines()) if "[[moser2023individual]]" in l)
+        p.call("cursor", text().index("As [@moser2023individual]"))
+        check(p.wait(lambda: [re.sub(r"<[^>]+>", "", v) for v in json.loads(p.call("citeViews", li))] == ["(Moser et al. 2023)", "Moser et al. 2023"], 3),
+              f"a link to the reading notes reads as the paper ({p.call('citeViews', li)})")
+        check(p.wait(lambda: all(abs(g) <= 1 for g in json.loads(p.call("citeGaps", li)) or [9]), 3),
+              f"…what follows it where its name ends ({p.call('citeGaps', li)})")
+        shot("9-reading-link")
+        p.call("cursor", link)
+        check(p.wait(lambda: json.loads(p.call("citeViews", li)) == ["(Moser et al. 2023)"], 3),
+              f"…the cursor in it: written as it is ({p.call('citeViews', li)})")
     finally:
         p.close()
 

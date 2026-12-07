@@ -267,6 +267,9 @@ function linkHtml(l) {
   var links = STYLE
   if (l.kind === "cite") return citeHtml(l)
   if (links.reveal === l.at) return "<span style=\"color:" + links.source + "\">" + esc(SRC.substring(l.at, l.end)) + "</span>"
+  // A note link that reads as its paper (NoteEditor, linkLabel): its
+  // letters to nothing, as a citation's, the paper's name drawn over them.
+  if (links.labelOf && links.citeWidth && links.labelOf(l)) return overHtml(l)
   var known = links.known(l)
   return HIDDEN + esc(SRC.substring(l.at, l.inner[0])) + "</span>"
     + "<span style=\"color:" + (known ? links.color : links.missing) + (known ? ";text-decoration:underline" : "") + "\">"
@@ -274,6 +277,21 @@ function linkHtml(l) {
     + HIDDEN + esc(SRC.substring(l.inner[1], l.end)) + "</span>"
 }
 
+
+// A link's letters drawn to nothing, what it reads as drawn over them by the
+// editor: its first and last letters at the line's own size (2026-12-06:
+// drawn at 1 px, a line holding only a citation was 1 px high and the next
+// line fell over it, and the cursor after it was a dot), the first given
+// the width the reading takes, the last none, the rest 1 px.
+function overHtml(l) {
+  var st = STYLE
+  var w = Math.round(st.citeWidth(l) * 100) / 100
+  var last = SRC.charAt(l.end - 1)
+  var back = Math.round(st.citeClose(last) * 100) / 100
+  return "<span style=\"color:transparent;letter-spacing:" + w + "px\">" + esc(SRC.charAt(l.at)) + "</span>"
+    + HIDDEN + esc(SRC.substring(l.at + 1, l.end - 1)) + "</span>"
+    + "<span style=\"color:transparent;letter-spacing:" + (-back) + "px\">" + esc(last) + "</span>"
+}
 
 // A citation, drawn (2026-12-06, the sketches' A): `[` and `]` as round
 // brackets, each key's `@` (and `-@`'s dash) to nothing, the rest as
@@ -292,14 +310,7 @@ function citeHtml(l) {
   // at 1 px, a line holding only a citation was 1 px high and the next
   // line fell over it, and the cursor after it was a dot): the first given
   // the width the reading takes, the last none, the rest 1 px.
-  if (st.citeWidth) {
-    var w = Math.round(st.citeWidth(l) * 100) / 100
-    var last = SRC.charAt(l.end - 1)
-    var back = Math.round(st.citeClose(last) * 100) / 100
-    return "<span style=\"color:transparent;letter-spacing:" + w + "px\">" + esc(SRC.charAt(l.at)) + "</span>"
-      + HIDDEN + esc(SRC.substring(l.at + 1, l.end - 1)) + "</span>"
-      + "<span style=\"color:transparent;letter-spacing:" + (-back) + "px\">" + esc(last) + "</span>"
-  }
+  if (st.citeWidth && st.citeDrawn !== false) return overHtml(l)
   var out = "<span style=\"color:" + colour + "\">(", pos = l.at + 1
   for (var i = 0; i < l.keys.length; i++) {
     var k = l.keys[i]
