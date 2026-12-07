@@ -336,9 +336,10 @@ if cmd == "projects":
     log(f"{time.time():.6f} end {cmd}\\n")
     sys.exit(rc)
 # The days' tasks read slowly, as on a busy Windows runner: what the page
-# does with a list read before its last write landed (2026-12-07).
+# does with a list read before its last write landed (2026-12-07). The
+# file holds the seconds, else 2.
 if cmd == "next" and os.path.exists(os.path.join(stub, "slow-next")):
-    time.sleep(2)
+    time.sleep(float(open(os.path.join(stub, "slow-next")).read().strip() or 2))
 LOCAL = {"accept", "projects", "project", "project-page", "sections", "next", "dated", "tasks", "box", "timetable",
          "plan", "proposals", "proposal", "talk", "thread", "rate", "notebook", "autonomy", "day", "search", "horizon",
          "note", "export", "checkin", "conversation", "find", "shelf"}
@@ -458,7 +459,7 @@ if [ "$1" = projects ]; then
   echo "$(date +%s.%N) end $1" >> "{self.calls}"
   exit $rc
 fi
-[ "$1" = next ] && [ -e "{self.stub}/slow-next" ] && sleep 2
+[ "$1" = next ] && [ -e "{self.stub}/slow-next" ] && {{ s=$(cat "{self.stub}/slow-next"); sleep "${{s:-2}}"; }}
 case "$1" in
   accept|projects|project|project-page|sections|next|dated|tasks|box|timetable|plan|proposals|proposal|talk|thread|rate|notebook|autonomy|day|search|horizon|note|export|checkin|conversation|find|shelf) exec "{ROOT}/agent/longhand-agent" "$@" ;;
   run) sleep 2; exec python3 "{runstub}" "{self.vault}/agents/longhand/daily" "$@" ;;
@@ -3980,6 +3981,12 @@ def checks() -> int:
         p.call("dashType", "p")
         check(p.wait(lambda: "- [ ] loose thought\n" in p.call("text")), "…back round to none")
 
+        # The days' tasks read slowly from here to the tick on the board
+        # (2026-12-07, Windows CI most runs, here on every system): Space
+        # comes before the list has read Ctrl+Z's taking back of the drop.
+        # It "brought back" a box already open and ticked nothing, and the
+        # Ctrl+Z after it took back the priority before.
+        (p.stub / "slow-next").write_text("1.2")
         row("loose thought", lambda r: r["prio"] == 0)
         check(p.call("dashKey", KEY_DELETE, 0) == "true", "Delete drops it")
         gone = f"- [-] loose thought ❌ {dt.date.today().isoformat()}"
@@ -4010,6 +4017,7 @@ def checks() -> int:
               f"on the board, a box with no day ticked: the cursor goes on to the next one ({nxt!r}), not with it into Today ({p.call('focusedDashRow')})")
         check(p.call("dashKey", KEY_Z, CTRL) == "true" and p.wait(lambda: "- [ ] loose thought\n" in p.call("text")),
               "…and Ctrl+Z takes the tick back")
+        (p.stub / "slow-next").unlink()
         p.call("setOrder", "ask")
         # Esc backs out one step: the search first, then the dashboard.
         p.call("dashQuerySet", "loose")

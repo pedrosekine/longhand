@@ -4426,7 +4426,10 @@ Item {
         // earlier in the list than the rail (2026-12-02: the cursor followed
         // it there, a column away): so not by where it went, but by the
         // row that came after it (closedNext).
-        if (root.justClosed === root.taskFocusKey && root.rowClosed(rows[i]) && i !== root.taskFocus) {
+        // A row the list already had closed when it was ticked (read a step
+        // behind its line: Space after Ctrl+Z took a drop back) may close
+        // where it stands; it has gone on all the same (2026-12-07).
+        if (root.justClosed === root.taskFocusKey && root.rowClosed(rows[i]) && (i !== root.taskFocus || root.closedStale)) {
           var after = -1
           for (var n = 0; root.closedNext !== "" && n < rows.length; n++)
             if (root.rowKey(rows[n]) === root.closedNext) { after = n; break }
@@ -9686,6 +9689,7 @@ Item {
 
   property string justClosed: ""   // the row key of what was just ticked or dropped from here
   property string closedNext: ""   // …and of the open row after it then, where the cursor goes
+  property bool closedStale: false // …and whether the list had it closed already (a read behind its line)
   // A row ticked or dropped from here (`key`): the cursor goes on to the
   // open row after it, or the one before it when it was the last, and not
   // with it to where done things go.
@@ -9693,6 +9697,7 @@ Item {
     root.justClosed = key
     root.closedNext = ""
     var rows = root.taskRows
+    root.closedStale = root.rowClosed(rows[root.taskFocus])
     if (root.rowKey(rows[root.taskFocus]) !== key) return
     var next = function (k) {
       var r = rows[k]
@@ -13400,12 +13405,21 @@ Item {
   // Ticked again: open again, the day taken off.
   function tickTask(t) {
     var key = root.rowKey({ kind: "task", task: t })
+    // As its line is now, when the note is the open one: the list can be a
+    // read behind it (2026-12-07: a drop taken back with Ctrl+Z, then Space
+    // before the list was read again, "brought back" a box already open and
+    // ticked nothing; Ctrl+Z after it took back the step before; Windows
+    // CI, where a read is slow, most runs).
+    var line = t.date === svc.noteDate ? root.rowOfTask(t) : null
+    var box = line ? Task.parse(line.raw) : null
+    var cancelled = box ? box.cancelled : t.cancelled
+    var done = box ? box.done : t.done
     // Dropped: Space brings it back, open, rather than ticking what was
     // decided against.
-    if (t.cancelled) { root.editTask(t, "undrop", ""); root.showHint("back: open again"); return }
+    if (cancelled) { root.editTask(t, "undrop", ""); root.showHint("back: open again"); return }
     // Done, or ticked a moment ago and the list not read again yet (Space
     // twice, quickly: the second is "not done").
-    if (t.done || root.doneNow[key]) {
+    if (done || root.doneNow[key]) {
       if (root.doneNow[key]) {
         var d = Object.assign({}, root.doneNow)
         delete d[key]
