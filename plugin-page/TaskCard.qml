@@ -36,9 +36,12 @@ Item {
   id: card
   required property Item page
   property alias keysRef: keysCatch
-  property alias fieldRef: field
+  // The field open now: the task's words in place of its title (rename),
+  // else the one box over a date, a line or a link.
+  readonly property Item fieldRef: card.editKind === "rename" ? renameField : field
   property alias linkListRef: linkList
   property alias titleRef: title
+  property alias crumbRef: crumb
   readonly property var t: page.cardTask
   readonly property var now: new Date(page.dashNow)
   // As its row says it, this frame (page.rowShut): a box bound to a
@@ -268,7 +271,7 @@ Item {
     radius: page.overlayRadius
     color: page.background
     border.width: 1
-    border.color: keysCatch.activeFocus || field.activeFocus || card.docKeys || page.cardInChat ? page.accent : page.faint
+    border.color: keysCatch.activeFocus || card.fieldRef.activeFocus || card.docKeys || page.cardInChat ? page.accent : page.faint
 
     Item {
       id: keysCatch
@@ -281,7 +284,7 @@ Item {
     }
     // A click in the card is the keys onto its fields, or back into the
     // field that is open (it stays open: Esc ends it).
-    function takeKeys() { if (card.editing) field.forceActiveFocus(); else keysCatch.forceActiveFocus() }
+    function takeKeys() { if (card.editing) card.fieldRef.forceActiveFocus(); else keysCatch.forceActiveFocus() }
     MouseArea { anchors.fill: parent; onClicked: win.takeKeys(); onWheel: function (wheel) { wheel.accepted = true } }
 
     // The task: its box, its words, where it was written.
@@ -290,7 +293,8 @@ Item {
       x: win.pad
       y: win.pad
       width: win.width - win.pad * 2
-      height: Math.max(title.y + title.implicitHeight, box.y + box.height) + page.sp(4) + crumb.implicitHeight
+      height: Math.max(card.editKind === "rename" ? renameField.y + renameField.height : title.y + title.implicitHeight, box.y + box.height)
+        + page.sp(4) + crumb.implicitHeight
 
       DocMark {
         visible: !!card.doc
@@ -355,6 +359,42 @@ Item {
           onDoubleClicked: if (card.t) { keysCatch.forceActiveFocus(); page.startDashRename(card.t) }
         }
       }
+      // Its words being rewritten (2026-12-07, Pedro: "this accent box
+      // over text does not look good"): written over the title where it
+      // stands, in its size and face, with no box, no fill and nothing
+      // selected; a quiet line under the words says they are open. The
+      // line under it (where it was written) stays below, not under it.
+      QC.TextField {
+        FieldMenu { page: card.page; field: parent }
+        id: renameField
+        visible: card.editKind === "rename"
+        x: title.x
+        y: 0
+        width: title.width
+        leftPadding: 0
+        rightPadding: 0
+        topPadding: 0
+        bottomPadding: page.sp(3)
+        background: Rectangle {
+          y: parent.height - height
+          width: parent.width
+          height: 1
+          color: Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.45)
+        }
+        placeholderText: "its words"
+        placeholderTextColor: page.faint
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.title)
+        color: page.foreground
+        selectionColor: page.selectedFill
+        selectedTextColor: page.foreground
+        onTextChanged: if (card.visible && card.editKind === "rename") page.dashWhenText = text
+        Keys.onPressed: function (event) { if (page.anywhereKey(event)) event.accepted = true }
+        Keys.onReturnPressed: function (event) { event.accepted = true; page.commitDashWhen() }
+        Keys.onEnterPressed: function (event) { event.accepted = true; page.commitDashWhen() }
+        Keys.onEscapePressed: function (event) { event.accepted = true; page.dashWhenFor = null; page.dashWhenText = "" }
+      }
       Text {
         id: leave
         anchors.right: parent.right
@@ -377,7 +417,7 @@ Item {
       Text {
         id: crumb
         x: title.x
-        y: (card.editKind === "rename" ? box.y + box.height : title.y + title.implicitHeight) + page.sp(4)
+        y: (card.editKind === "rename" ? renameField.y + renameField.height : title.y + title.implicitHeight) + page.sp(4)
         width: head.width - x
         visible: !card.doc
         textFormat: Text.PlainText
@@ -1213,22 +1253,20 @@ Item {
       FieldMenu { page: card.page; field: parent }
       id: field
       readonly property int rowAt: card.editKind === "due" ? 0 : 1
-      visible: card.editing
+      visible: card.editing && card.editKind !== "rename"
       readonly property bool wide: card.editKind === "under" || card.editKind === "link"
-      x: card.editKind === "rename" ? head.x + title.x : wide ? left.x : side.x + side.labelW - page.sp(6)
-      y: card.editKind === "rename" ? head.y - page.sp(4)
-        : wide ? left.y + addRow.y + Math.round((addRow.height - height) / 2)
+      x: wide ? left.x : side.x + side.labelW - page.sp(6)
+      y: wide ? left.y + addRow.y + Math.round((addRow.height - height) / 2)
         : side.y + fieldsCol.y + rowAt * side.rowH + Math.round((side.rowH - height) / 2)
-      width: card.editKind === "rename" ? head.width - title.x - leave.width - page.sp(12)
-        : wide ? left.width : side.width - side.labelW
+      width: wide ? left.width : side.width - side.labelW
       z: 2
-      placeholderText: card.editKind === "rename" ? "its words" : card.editKind === "under" ? "a line under it, in its note"
+      placeholderText: card.editKind === "under" ? "a line under it, in its note"
         : card.editKind === "link" ? "a note's or a paper's name, or a web address" : ""
       font.family: page.fontFamily
       font.styleName: page.fontStyle
-      font.pixelSize: page.fs(card.editKind === "rename" ? Style.font.body : Style.font.bodySmall)
+      font.pixelSize: page.fs(Style.font.bodySmall)
       foreground: page.foreground
-      onTextChanged: if (card.visible) { page.dashWhenText = text; card.linkAt = 0 }
+      onTextChanged: if (card.visible && card.editKind !== "rename") { page.dashWhenText = text; card.linkAt = 0 }
       Keys.onPressed: function (event) {
         // A link being picked: ↑↓ among the names it matches.
         if (card.editKind === "link" && (event.key === Qt.Key_Down || event.key === Qt.Key_Up)) {
@@ -1247,8 +1285,14 @@ Item {
       target: card.page
       function onDashWhenForChanged() {
         if (!page.cardOpen) return
-        if (page.dashWhenFor) { field.text = page.dashFieldStart; field.forceActiveFocus(); field.selectAll() }
-        else keysCatch.forceActiveFocus()
+        if (!page.dashWhenFor) { keysCatch.forceActiveFocus(); return }
+        // Its words open with the cursor after them, nothing lit; a date
+        // or a line opens selected, to be typed over.
+        var f = card.fieldRef
+        f.text = page.dashFieldStart
+        f.forceActiveFocus()
+        if (card.editKind === "rename") f.cursorPosition = f.text.length
+        else f.selectAll()
       }
     }
 

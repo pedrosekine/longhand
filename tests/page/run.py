@@ -1653,6 +1653,50 @@ def one_state_pass() -> None:
         p.close()
 
 
+def card_rename_pass() -> None:
+    """A task's words rewritten in its card (2026-12-07, Pedro: "this
+    accent box over text does not look good"): Ctrl+E writes over the
+    title where it stands, in its size, with nothing selected and the line
+    under it (where it was written) below the words, not under them."""
+    CTRL, KEY_E, KEY_RETURN, KEY_ESC, KEY_END = 0x04000000, 0x45, 0x01000004, 0x01000000, 0x01000011
+    p = Page()
+    try:
+        (p.daily / f"{YDAY}.md").write_text(header(YDAY) + "## Prep for the seminar\n\n"
+                                            "- [ ] Experiment Design - Group Task 1\n")
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Today's page.\n")
+        p.open_fresh()
+        p.resize(1406, 850)
+        p.call("dash")
+        rows = lambda: json.loads(p.call("dashRows"))  # noqa: E731
+        at = lambda: next((n for n, r in enumerate(rows()) if r.get("text") == "Experiment Design - Group Task 1"), -1)  # noqa: E731
+        check(p.wait(lambda: at() >= 0, 8), "the task has its row")
+        p.call("dashFocus", at())
+        p.call("dashKey", KEY_RETURN, 0)
+        check(p.wait(lambda: json.loads(p.call("card"))["open"], 8), "Enter opens its card")
+        def shot(name):
+            if SHOTS:
+                SHOTS.mkdir(parents=True, exist_ok=True)
+                time.sleep(1.0)
+                p.call("shot", str(SHOTS / f"card-{name}.png"))
+                time.sleep(0.6)
+        shot("1-title")
+        check(p.call("cardKey", KEY_E, CTRL) == "true", "Ctrl+E in the card renames")
+        head = lambda: json.loads(p.call("cardHead"))  # noqa: E731
+        check(p.wait(lambda: head()["kind"] == "rename", 4), f"…its words open ({head()})")
+        h = head()
+        check(not h["titleVisible"] and h["fieldX"] == h["titleX"] and h["fieldSize"] == h["titleSize"],
+              f"…written over the title where it stands, in its size ({h})")
+        check(h["selected"] == "" and h["cursor"] == len(h["text"]), f"…nothing selected, the cursor after the words ({h})")
+        check(h["crumbTop"] >= h["fieldBottom"], f"…the line under it below the words, not under them ({h})")
+        shot("2-rename")
+        p.call("cardType", "Experiment Design - Group Task 1 (draft)")
+        check(p.wait(lambda: "- [ ] Experiment Design - Group Task 1 (draft)" in p.note(YDAY), 5),
+              f"Enter writes the words on its line ({p.note(YDAY)!r})")
+        p.call("talkKey", KEY_ESC, 0)
+    finally:
+        p.close()
+
+
 def archive_pass() -> None:
     """Archived projects (2026-12-06, docs/explorations/archive): Del on a
     project asks first, on its row, and says what leaves the dashboard;
@@ -2655,6 +2699,7 @@ def checks() -> int:
     updates_pass()
     one_chat_pass()
     one_state_pass()
+    card_rename_pass()
     archive_pass()
     fonts_pass()
     cite_pass()
