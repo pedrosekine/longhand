@@ -236,7 +236,7 @@ var actions = [
   // Peek first (2026-12-06, Pedro's pick 1A, docs/explorations/peek-beside):
   // Alt+Enter or a click on a citation or a link opens its card under the
   // line; again, it opens here. Ctrl and a click opens straight away.
-  { id: "followLink", group: "move", places: ["note"], does: "Peek at the link or citation the cursor is in; again: open it (a paper as a tab beside the note)", keys: ["Alt+Enter"] },
+  { id: "followLink", group: "move", places: ["note"], does: "Peek at the link or citation the cursor is in; again: open it in a tab (Ctrl+click too)", keys: ["Alt+Enter"] },
   { id: "followBeside", group: "move", places: ["note"], does: "Open the link or citation the cursor is in, in a tab beside the note", keys: ["Alt+Shift+Enter"] },
   // A citation is one piece to the arrows (2026-12-06); written out to be
   // edited on purpose (2026-12-07, the review: there was no way), as a
@@ -289,8 +289,8 @@ var actions = [
   { id: "citeClose", group: "cite", places: ["cite"], does: "Close the list", keys: ["Esc"] },
   // The peek and the sheet beside (2026-12-06, 1A + 2A): Enter opens here,
   // Shift+Enter beside, as Ctrl+O's Enter and Shift+Enter open two ways.
-  { id: "peekHere", group: "peek", places: ["peek"], does: "Open it: a paper in a tab beside the note, a note here in the note's place (Back returns)", keys: ["Enter", "Alt+Enter"] },
-  { id: "peekBeside", group: "peek", places: ["peek"], does: "Open it in a tab beside the note", keys: ["Shift+Enter", "Alt+Shift+Enter"] },
+  { id: "peekHere", group: "peek", places: ["peek"], does: "Open it: a paper in a tab beside the note, a note here in the note's place (Back returns)", keys: ["Enter"] },
+  { id: "peekBeside", group: "peek", places: ["peek"], does: "Open it in a tab beside the note (Alt+Enter twice from the note)", keys: ["Alt+Enter", "Shift+Enter", "Alt+Shift+Enter"] },
   { id: "peekUp", group: "peek", places: ["peek"], does: "Scroll the card up", keys: ["Up"] },
   { id: "peekDown", group: "peek", places: ["peek"], does: "Scroll the card down", keys: ["Down"] },
   { id: "peekClose", group: "peek", places: ["peek"], does: "Close the card, the cursor where it was (typing closes it too)", keys: ["Esc"] },
@@ -298,6 +298,9 @@ var actions = [
   // goes to the note and the sheet stays as its tab (2026-12-07, the
   // review); closing a tab is a key of its own, as a browser's, and Back
   // opens it again.
+  // Every tab is written in (2026-12-07): Enter in a note's tab swaps it
+  // with the note, which goes to its tab.
+  { id: "besideWrite", group: "peek", places: ["beside"], does: "A note's tab: write in it (it swaps places with the note, which takes its tab)", keys: ["Enter"] },
   { id: "besideOut", group: "peek", places: ["beside"], does: "Back to the note; the sheet stays open as its tab", keys: ["Esc"] },
   { id: "besideClose", group: "peek", places: ["beside"], does: "Close this tab (Back opens it again)", keys: ["Ctrl+W"] },
   { id: "besideUp", group: "peek", places: ["beside"], does: "Scroll up (a note beside)", keys: ["Up"] },
@@ -458,6 +461,10 @@ var actions = [
   { id: "listLast", group: "lists", places: ["lists"], does: "The last project (inside one: its last row)", keys: ["End"] },
   { id: "listScreenUp", group: "lists", places: ["lists"], does: "Inside a project: a screenful up", keys: ["PgUp"] },
   { id: "listScreenDown", group: "lists", places: ["lists"], does: "Inside a project: a screenful down", keys: ["PgDn"] },
+  // In a tab, from any list (2026-12-07, Pedro: "there is no way to open
+  // in a different tab"): Enter opens here, Alt+Enter in a tab, as
+  // Ctrl+click and a middle click do; in the note Alt+Enter peeks first.
+  { id: "openTab", group: "lists", places: ["lists", "calendar", "files", "switcher"], does: "Open it in a tab, the note kept (Ctrl+click, middle click)", keys: ["Alt+Enter"] },
   { id: "listOpen", group: "lists", places: ["lists"], does: "Open it (a deadline: go to its line; a fold: open or close it)", keys: ["Enter"] },
   // The note's tick, on a deadline of the day (2026-10-17).
   // Space too since 2026-11-25, the dashboard's own key for it.

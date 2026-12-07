@@ -159,6 +159,7 @@ BorderSurface {
       else if (Sc.hit(event, "listScholar") && row && row.away) page.zoteroScholar(row.paper)
       else if (Sc.hit(event, "listCopyTitle") && row && row.paper && row.paper.zotero) page.copyZoteroTitle(row.paper)
       else if (Sc.hit(event, "listCopyDoi") && row && row.paper && row.paper.zotero) page.copyZoteroDoi(row.paper)
+      else if (Sc.hit(event, "openTab")) page.openInProjectTab()
       else if (Sc.hit(event, "listOpen")) page.openInProject()
       else if (Sc.hit(event, "listInto") && fold) { if (!fold.open) page.openInProject() }
       else if (event.key === Qt.Key_Left && fold && fold.open) page.openInProject()
@@ -227,6 +228,8 @@ BorderSurface {
       page.moveCalendar(0, 1)
     } else if (Sc.hit(event, "calToday")) {
       page.calFocus = new Date()
+    } else if (Sc.hit(event, "openTab")) {
+      page.openCalendarDayTab(page.calFocus)
     } else if (Sc.hit(event, "calOpen")) {
       page.openCalendarDay(page.calFocus)
     } else {
@@ -577,9 +580,13 @@ BorderSurface {
               anchors.fill: parent
               enabled: !!modelData
               hoverEnabled: true
+              acceptedButtons: Qt.LeftButton | Qt.MiddleButton
               cursorShape: Qt.PointingHandCursor
-              onClicked: page.openCalendarDay(modelData)
-              Tip { host: page; shown: parent.containsMouse && !!modelData; text: page.tips([["Open the day in the sheet", "calOpen"], ["Today", "calToday"]]) }
+              onClicked: function (mouse) {
+                if (mouse.button === Qt.MiddleButton || (mouse.modifiers & Qt.ControlModifier)) page.openCalendarDayTab(modelData)
+                else page.openCalendarDay(modelData)
+              }
+              Tip { host: page; shown: parent.containsMouse && !!modelData; text: page.tips([["Open the day in the sheet", "calOpen"], ["In a tab (Ctrl+click, middle click)", "openTab"], ["Today", "calToday"]]) }
             }
           }
         }
@@ -729,9 +736,16 @@ BorderSurface {
             id: readArea
             anchors.fill: parent
             hoverEnabled: true
+            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
             cursorShape: Qt.PointingHandCursor
-            onClicked: { page.focusPane("left"); page.readToday.at = readCell.index; page.remember(); page.openPdf(readCell.modelData.pdf) }
-            Tip { host: page; shown: parent.containsMouse; text: page.tips([["Open it where it was left", "listOpen"]]) }
+            onClicked: function (mouse) {
+              page.focusPane("left")
+              page.readToday.at = readCell.index
+              if (mouse.button === Qt.MiddleButton || (mouse.modifiers & Qt.ControlModifier)) { page.openInTab(readCell.modelData.pdf); return }
+              page.remember()
+              page.openPdf(readCell.modelData.pdf)
+            }
+            Tip { host: page; shown: parent.containsMouse; text: page.tips([["Open it where it was left", "listOpen"], ["In a tab (Ctrl+click, middle click)", "openTab"]]) }
           }
         }
       }
@@ -1200,11 +1214,12 @@ BorderSurface {
     page.keysVersion
     var k = function (id) { return page.keyName(id) }
     var all = [k("keysHere"), "every key"]
-    if (page.sidebarSpace === "files") return [[k("filesOpen"), "open"], [k("filesFilter"), "filter by name"], all]
+    if (page.sidebarSpace === "files") return [[k("filesOpen"), "open"], [k("openTab"), "in a tab"], [k("filesFilter"), "filter"], all]
     // Inside a project, the way back and the way out (2026-12-05): ← is
     // back to the projects, Esc closes the sidebar from here. Its page and
     // week keys are on their own rows.
-    if (page.projectOpen) return [[k("listOpen"), "open"], [k("listBack"), "back"], [k("calBack"), "closes"], all]
+    // Alt+Enter: in a tab (2026-12-07), on every list that opens notes.
+    if (page.projectOpen) return [[k("listOpen"), "open"], [k("openTab"), "in a tab"], [k("listBack"), "back"], [k("calBack"), "closes"], all]
     if (page.archiveAsking !== "") return [["Enter", "archives"], ["Esc", "keeps it"]]
     if (page.sideTyping) {
       var on = page.projectAt(page.projFocus)
@@ -1219,7 +1234,7 @@ BorderSurface {
     if (here && page.quietHere(here)) return [[k("listOpen"), "notes"], [k("listArchive"), "archives"], all]
     if (page.projFocus >= 0) return [[k("listOpen"), "notes"], [k("listClass"), "new section"], [k("listTag"), "put the tag"], all]
     if (page.dueFocus >= 0) return [[k("listOpen"), "to its line"], [k("listDone"), "done"], all]
-    if (page.readToday.at >= 0) return [[k("listOpen"), "open where it was left"], all]
+    if (page.readToday.at >= 0) return [[k("listOpen"), "open where it was left"], [k("openTab"), "in a tab"], all]
     return [[k("calOpen"), "open the day"], [k("calLists"), "the lists"], ["a–z", "find a project"], all]
   }
   readonly property bool hintShown: page.here === "left" && !page.addingProject
@@ -1811,11 +1826,14 @@ BorderSurface {
             anchors.fill: parent
             enabled: !!modelData.pick
             hoverEnabled: true
+            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
             cursorShape: Qt.PointingHandCursor
             onClicked: function (mouse) {
               var wasPicked = page.projectRowKey === modelData.key && page.here === "left"
               page.focusPane("left")
               page.pickProjectRow(modelData.key)
+              // Ctrl+click or a middle click: in a tab, as Alt+Enter.
+              if (mouse.button === Qt.MiddleButton || (mouse.modifiers & Qt.ControlModifier)) { page.openInProjectTab(); return }
               if (rowCell.kind === "box" && mouse.x < page.sp(22)) { page.tickProjectBox(modelData); return }
               // A Zotero paper with no PDF here: picked, its card says what
               // it has and does it (ZoteroCard.qml); a second click, Enter's.
@@ -1827,6 +1845,11 @@ BorderSurface {
               host: page
               shown: parent.containsMouse && !!modelData.pick
               text: rowCell.kind === "page" ? page.tips([["Open it", modelData.act || ""]])
+                : rowCell.kind !== "fold" && !(rowCell.kind === "paper" && modelData.away) ? page.tips([[rowCell.kind === "box" ? "Go to its line"
+                  : rowCell.kind === "question" ? "Open the paper on this question"
+                  : rowCell.kind === "read" || rowCell.kind === "paper" ? "Open it where it was left"
+                  : rowCell.kind === "doc" ? "Open it"
+                  : "Open it in the note", "listOpen"], ["In a tab (Ctrl+click, middle click)", "openTab"]])
                 : page.tip(rowCell.kind === "fold" ? (modelData.open ? "Fold it" : "Unfold it")
                   : rowCell.kind === "box" ? "Go to its line"
                   : rowCell.kind === "question" ? "Open the paper on this question"

@@ -6605,10 +6605,11 @@ Item {
     var line = root.lineIndexAt(editor.cursorPosition)
     if (how.ctrl) {
       root.peek = null
-      // A paper straight to its tab; anything else followed as ever.
-      var ct = l.kind === "cite" ? root.linkTarget(l) : null
+      // Ctrl+click, as in a browser: straight to a tab, a note's as a
+      // paper's (2026-12-07); a web address or a heading here followed.
+      var ct = root.linkTarget(l)
       if (ct && ct.wait) return
-      if (ct && ct.kind === "paper" && ct.rel !== "") { ct.link = l; root.openBeside(ct); return }
+      if (ct && ct.rel && !root.shownHere(ct.rel)) { ct.link = l; root.used("tab", "ctrl-click"); root.openBeside(ct); return }
       root.followLink(l)
       return
     }
@@ -7037,6 +7038,96 @@ Item {
   function besideOut() {
     root.used("beside", "out")
     root.focusCenter()
+  }
+
+  // ------------------------------------------------- in a tab, from anywhere
+  //
+  // One rule for every list and link (2026-12-07, Pedro, of the sidebar's
+  // project: "there is no way to open in a different tab"): Enter or a
+  // click opens it here, in the note's place (Back returns); Alt+Enter,
+  // Ctrl+click or a middle click opens it in a tab, the note kept. In the
+  // note Alt+Enter on a link shows its card first, and again opens the tab.
+  // A note in a tab is written in once Enter (or a double click) swaps it
+  // with the note: the note goes to its tab, so every tab can be written in.
+  readonly property string dailyDir: svc.configured ? String(svc.config.daily.dir).replace(/^\/+|\/+$/g, "") : ""
+  // The day a vault path is the note of, else "".
+  function dayOfRel(rel) {
+    var stem = String(rel || "").replace(/^.*\//, "").replace(/\.md$/i, "")
+    return root.dailyDir !== "" && rel === root.dailyDir + "/" + stem + ".md" && Days.parse(stem, svc.dailyFormat()) ? stem : ""
+  }
+  function dayRel(stem) { return stem && root.dailyDir !== "" ? root.dailyDir + "/" + stem + ".md" : "" }
+  // What a tab of this path is: a paper (at `pageNo`, from 1) or a note (at
+  // `heading`); null for anything else.
+  function tabOf(rel, heading, pageNo) {
+    if (!rel) return null
+    if (/\.pdf$/i.test(rel)) {
+      var p = root.cites ? root.paperOfRel(rel) : null
+      return { kind: "paper", rel: rel, name: p && p.label ? p.label : root.fileName(rel), page: pageNo || 0 }
+    }
+    if (!/\.md$/i.test(rel)) return null
+    var day = root.dayOfRel(rel)
+    return { kind: "note", rel: rel, name: day !== "" ? Days.longLabel(day, svc.dailyFormat()) : root.fileName(rel), heading: heading || "" }
+  }
+  // Whether this path is what the note's own tab shows.
+  function shownHere(rel) {
+    return root.pdfRel !== "" ? rel === root.pdfRel : !root.dashOpen && rel === root.noteRel
+  }
+  // Said under the page the first few times a list's row opens here, once
+  // Back's own hints are said, until a row has been opened in a tab.
+  property int tabHints: 0
+  property bool tabTried: false
+  function teachTab() {
+    if (root.tabTried || root.tabHints >= 3 || root.backHints < 3) return
+    root.tabHints++
+    Qt.callLater(function () { root.showHint(root.keyName("openTab") + " or Ctrl+click opens it in a tab, the note kept") })
+  }
+  function openInTab(rel, heading, pageNo) {
+    var t = root.tabOf(rel, heading, pageNo)
+    if (!t) { root.showHint("this opens here only · " + root.keyName("listOpen")); return false }
+    root.used("tab", t.kind)
+    root.tabTried = true
+    // Already the note's own tab: that tab shown, not the same twice.
+    if (root.shownHere(rel)) {
+      root.focusCenter()
+      root.showHint(t.name + " is open here already")
+      return true
+    }
+    root.openBeside(t)
+    return true
+  }
+  // A path opened here, in the note's place: a paper, a day, a note (the
+  // landing, as a link's, at `heading`).
+  function openRelHere(rel, heading) {
+    if (/\.pdf$/i.test(rel)) { root.openPdf(rel); return }
+    var stem = root.dayOfRel(rel)
+    root.pendingLink = { heading: heading || "", block: "" }
+    if (stem !== "") { if (stem === svc.noteDate && root.pdfRel === "") root.landOnLink(); else root.openNote(stem) }
+    else if (rel === svc.filePath && root.pdfRel === "") root.landOnLink()
+    else root.openFile(rel, svc.agentRoot !== "" && rel.indexOf(svc.agentRoot + "/") === 0)
+    root.showNote()
+  }
+  // Enter in a note's tab: it swaps places with the note, to be written in;
+  // what the note's tab had (a note, a day, a paper) takes its tab, where
+  // it was. No step in Back's history: nothing was left, both are open.
+  function besideWrite() {
+    var b = root.beside
+    if (!b || b.kind !== "note") return
+    var was = root.pdfRel !== "" ? root.tabOf(root.pdfRel, "", pdfPane ? pdfPane.current + 1 : 0)
+      : !root.dashOpen && root.noteRel !== "" ? root.tabOf(root.noteRel) : null
+    var entry = !was ? null : { kind: was.kind === "paper" ? "pdf" : "note", rel: was.rel, name: was.name, page: was.page || 0, heading: "" }
+    root.keepBesidePage()
+    if (entry && !root.besides.some(function (x) { return x.rel === entry.rel })) {
+      root.besides = root.besides.map(function (x) { return x.rel === b.rel ? entry : x })
+      root.besideText = ""
+      root.beside = entry
+    } else root.dropBeside()
+    root.used("tab", "write")
+    root.travelling = true
+    if (root.dashOpen) root.toggleDash()
+    root.openRelHere(b.rel, b.heading || "")
+    root.travelling = false
+    Qt.callLater(root.focusCenter)
+    root.showHint(b.name + " to write in" + (entry ? " · " + entry.name + " in its tab" : ""))
   }
   FileView {
     id: besideFile
@@ -8516,7 +8607,18 @@ Item {
   }
 
   property int pendingLine: -1
-  function openCitation(link) {
+  // A chat's source Ctrl+clicked or middle clicked: in a tab, as in every
+  // list (ChatTurn sets chatTabClick on a Ctrl press; the link comes after).
+  property bool chatTabClick: false
+  function openCitationTab(link) {
+    var m = /^cite:([^#]+)(?:#(\d+))?$/.exec(String(link))
+    var path = m ? decodeURIComponent(m[1]) : ""
+    if (!m || !/\.(md|pdf)$/i.test(path)) { root.openCitation(link, true); return }
+    root.used("citation", "tab")
+    root.openInTab(path, "", /\.pdf$/i.test(path) && m[2] ? parseInt(m[2]) : 0)
+  }
+  function openCitation(link, here) {
+    if (!here && root.chatTabClick) { root.chatTabClick = false; root.openCitationTab(link); return }
     var q = /^quote:(\d+):(.*)$/.exec(String(link))
     if (q) { root.used("paper-talk", "quote"); if (root.paper.item) root.paper.item.flash(parseInt(q[1]), decodeURIComponent(q[2])); return }
     var pq = /^pquote:(\d+):([^:]+):(.*)$/.exec(String(link))
@@ -10547,6 +10649,15 @@ Item {
       return
     }
   }
+  // Alt+Enter (Ctrl+click, a middle click) on a note, a day, a paper or a
+  // hit in one: it in a tab, the note kept. Anything else as Enter.
+  function switcherTab() {
+    var item = root.switcherMatches[root.switcherPick]
+    if (!item || (item.kind !== "file" && item.kind !== "hit") || (root.switcherAsking && root.switcherStale)) { root.switcherGo(false); return }
+    var rel = item.path || (item.date ? root.dayRel(item.date) : "")
+    root.closeSwitcher()
+    root.openInTab(rel)
+  }
   // Ctrl+Shift+C over the switcher: the path of the row picked (a hit's
   // with its line), not of what is behind it.
   function switcherCopyPath() {
@@ -10571,6 +10682,7 @@ Item {
     else if (Sc.hit(event, "switchDown")) { if (n > 0) root.switcherPick = (root.switcherPick + 1) % n }
     else if (Sc.hit(event, "switchScreenUp")) { if (n > 0) root.switcherPick = Math.max(0, root.switcherPick - switcherBox.screenRows()) }
     else if (Sc.hit(event, "switchScreenDown")) { if (n > 0) root.switcherPick = Math.min(n - 1, root.switcherPick + switcherBox.screenRows()) }
+    else if (Sc.hit(event, "openTab")) root.switcherTab()
     else if (Sc.hit(event, "switchGo")) root.switcherGo(false)
     else if (Sc.hit(event, "switchPage")) root.switcherGo(true)
     else if (Sc.hit(event, "switchClose")) root.closeSwitcher()
@@ -10908,7 +11020,7 @@ Item {
       root.projectFolds = f
       return
     }
-    if (r.kind === "section" || r.kind === "box") { root.sectionFocus = r.index; root.openSection(r.section, r.box || null); return }
+    if (r.kind === "section" || r.kind === "box") { root.sectionFocus = r.index; root.openSection(r.section, r.box || null); root.teachTab(); return }
     if (r.kind === "doc") {
       if (r.doc) root.openDocument(r.doc)
       else { root.remember(); root.openPdf(r.pdf) }
@@ -10922,7 +11034,34 @@ Item {
       root.remember()
       root.openPdf(r.paper.pdf)
       if (r.kind === "question" && pdfPane) pdfPane.showAfter = r.id
+      root.teachTab()
     }
+  }
+
+  // Alt+Enter, Ctrl+click or a middle click on a project's row: the same,
+  // in a tab (a section: its day, at its heading; a paper or a question:
+  // the paper). A fold opens as ever; the project's and the week's pages
+  // are views of the sidebar's, opened here.
+  function openInProjectTab() {
+    var r = root.projectRow
+    if (!r) return
+    if (r.kind === "fold" || r.kind === "page") { root.openInProject(); return }
+    if (r.kind === "section" || r.kind === "box") {
+      root.sectionFocus = r.index
+      var s = r.section
+      if (!s || root.dayStems.indexOf(s.date) < 0 && s.date !== svc.noteDate) { root.showHint("nothing written that day yet · " + root.keyName("listOpen") + " opens it here"); return }
+      root.openInTab(root.dayRel(s.date), s.heading || s.title || "")
+      return
+    }
+    if (r.kind === "doc") {
+      var vault = svc.configured ? svc.config.vault + "/" : ""
+      var dp = r.doc ? String(r.doc.path) : ""
+      if (r.doc && (vault === "" || dp.indexOf(vault) !== 0)) { root.openInProject(); return }
+      root.openInTab(r.doc ? dp.slice(vault.length) : r.pdf)
+      return
+    }
+    if (r.paper && r.away) { root.zoteroAct(r.paper); return }
+    if (r.paper) root.openInTab(r.paper.pdf)
   }
 
   // Enter: the note itself, the cursor on the section's own heading. The
@@ -14248,6 +14387,14 @@ Item {
     root.calFocus = d
     root.openNote(Days.stemFor(d, svc.dailyFormat(), root.dayIndex))
     root.showNote()
+  }
+  // Alt+Enter, Ctrl+click or a middle click on a day: its note in a tab; a
+  // day not written yet has nothing to show there, Enter makes it here.
+  function openCalendarDayTab(d) {
+    root.calFocus = d
+    var stem = Days.stemFor(d, svc.dailyFormat(), root.dayIndex)
+    if (!root.dayIndex[Days.key(d)] && stem !== svc.noteDate) { root.showHint("no note that day yet · " + root.keyName("calOpen") + " starts it here"); return }
+    root.openInTab(root.dayRel(stem))
   }
 
   function collectDays() {

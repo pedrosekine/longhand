@@ -2845,7 +2845,8 @@ Item {
           return out
         }
         function fitCites() {
-          if (!row.rich || row.citeViews.length === 0 || row.fitting > 3) return
+          // Called later: the row may be gone by then (scrolled away, the note changed).
+          if (typeof row.shownOf !== "function" || !row.rich || row.citeViews.length === 0 || row.fitting > 3) return
           var fix = Object.assign({}, row.citeFix), moved = false
           for (var i = 0; i < row.links.length; i++) {
             var l = row.links[i]
@@ -3348,7 +3349,7 @@ Item {
     // hand on a checkbox (which takes the click), a text cursor elsewhere.
     cursorShape: ed.boxHover >= 0 || ed.linkHover || ed.foldHot !== "" ? Qt.PointingHandCursor : Qt.IBeamCursor
     hoverEnabled: true
-    acceptedButtons: Qt.LeftButton | Qt.RightButton
+    acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
     // A press on a link follows it on release, unless it became a drag.
     property var linkDown: null
     preventStealing: true
@@ -3396,6 +3397,14 @@ Item {
       ed.goal = null
       ed.escapeAt = -1
       var h = ed.hitTest(mouse.x, mouse.y)
+      // The middle button on a link: in a tab, as Ctrl+click (2026-12-07).
+      if (mouse.button === Qt.MiddleButton) {
+        var ml = h.fold || h.box || h.pill ? null : ed.linkAtHit(h)
+        if (!ml) { mouse.accepted = false; return }
+        pointer.pressPt = Qt.point(mouse.x, mouse.y)
+        pointer.linkDown = { i: h.i, link: ml, pos: ed.absOf(h.i, h.col), ctrl: true }
+        return
+      }
       // The right button: the edit menu, on the selection if the click is
       // in it, else on the cursor put where it was clicked.
       if (mouse.button === Qt.RightButton) {

@@ -13,7 +13,8 @@ import "Shortcuts.js" as Sc
 // closes it, and Back opens it again.
 //
 // A paper is the reader itself (PdfPane, `beside`). A note is shown to
-// read, not yet to write in: the prototype's one editor is the note's.
+// read; Enter or a double click swaps it with the note to write in it
+// (Page.besideWrite), the one editor being the note's.
 BorderSurface {
   id: bs
   required property Item page
@@ -70,10 +71,12 @@ BorderSurface {
   padding: page.sp(18)
   Behavior on x { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
 
-  // A click anywhere on it is the keys into it.
+  // A click anywhere on it is the keys into it; on a note, a double click
+  // writes in it (Enter's).
   MouseArea {
     anchors.fill: parent
     onClicked: bs.takeKeys()
+    onDoubleClicked: if (bs.b && bs.b.kind === "note") bs.page.besideWrite()
   }
 
   // In the window a hairline marks its inner edge, as each pane's.
@@ -108,7 +111,7 @@ BorderSurface {
       // Its name is on its tab (2026-12-07, the review: it was said twice):
       // here only where it is in it. A note beside is to read.
       text: !b ? "" : b.kind === "pdf" ? (pdfLoader.item && pdfLoader.item.pages > 0 ? "p. " + (pdfLoader.item.current + 1) + " of " + pdfLoader.item.pages : "")
-        : "to read · opened from its link with Enter, it can be written in"
+        : bs.page.keyName("besideWrite") + " or a double click: write in it (the note takes this tab)"
       color: bs.hasKeys ? page.foreground : page.dim
       font.family: page.fontFamily
       font.styleName: page.fontStyle
@@ -199,6 +202,7 @@ BorderSurface {
       var most = Math.max(0, noteFlick.contentHeight - noteFlick.height)
     if (Sc.hit(event, "besideClose")) bs.page.closeBeside()
     else if (Sc.hit(event, "besideOut")) bs.page.besideOut()
+    else if (Sc.hit(event, "besideWrite")) bs.page.besideWrite()
     else if (Sc.hit(event, "besideDown")) noteFlick.contentY = Math.min(most, noteFlick.contentY + step)
     else if (Sc.hit(event, "besideUp")) noteFlick.contentY = Math.max(0, noteFlick.contentY - step)
     else if (Sc.hit(event, "besidePageDown")) noteFlick.contentY = Math.min(most, noteFlick.contentY + screen)

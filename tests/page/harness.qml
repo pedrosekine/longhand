@@ -330,6 +330,9 @@ ShellRoot {
     }
     function movePane(d: int): void { page.movePane(d) }
     function closeBeside(): void { page.closeBeside() }
+    function showBeside(rel: string): void { page.showBeside(rel, true) }
+    function freshIndex(): void { page.vaultIndex = null; page.needIndex() }
+    function openInTab(rel: string): bool { return page.openInTab(rel) }
     function closeTab(rel: string): void { page.closeBeside(rel) }
     function paneStrip(): int { return page.paneStrip }
     function besides(): string { return JSON.stringify({ list: page.besides.map(function (b) { return b.rel }), pages: page.besides.map(function (b) { return b.page }), shown: page.beside ? page.beside.rel : "",
@@ -988,6 +991,7 @@ ShellRoot {
     function switcherOpen(text: string): void { page.openSwitcher(text) }
     function startClass(i: int): void { page.startClass(page.projects[i]) }
     function openProject(i: int): void { page.openProject(page.projects[i]) }
+    function pickProjectRow(key: string): void { page.pickProjectRow(key) }
     // The project's view as one list (ProjectView.js): its rows, the one
     // picked, a step, Enter.
     function projectRows(): string { return JSON.stringify({ rows: page.projectRows.map(function (r) { return r.kind + "|" + r.key }), focus: page.projectFocusKey }) }

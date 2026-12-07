@@ -226,8 +226,7 @@ always:
   Closing is a step in Back's history: Ctrl+[ opens the tab again at its
   page, the keys in it.
 - **Names.** The tab names the sheet; the sheet's head says only where it
-  is in it (p. 3 of 6), or that a note beside is to read (it opens to be
-  written in from its link with Enter). What the page says in passing
+  is in it (p. 3 of 6), or, on a note, how to write in it (below). What the page says in passing
   stands at the tab bar's right end, quietly, never in the date's place.
 - **The chat follows the sheet** (Pedro: "make the chat change modes"):
   in a paper's tab, or side by side in the paper the keys were last in,
@@ -248,6 +247,27 @@ always:
   mark in the paper itself goes to the same chat, the mark attached.
   `Paper.qml` `item`/`rel` are the paper the room is about, in the middle
   or beside. Not chosen: the reading note as a tab, dots in the margin.
+- **In a tab, from anywhere** (2026-12-07, Pedro, of a project in the
+  sidebar: "there is no way to open in a different tab … an entire
+  experience considering that"). One rule for every list and link:
+  Enter or a click opens it here, in the note's place (Back returns);
+  **Alt+Enter, Ctrl+click or a middle click opens it in a tab**, the note
+  kept. That holds on a project's rows (a section opens its day, a paper
+  or a question the paper), the calendar's days, Read today, Files,
+  Ctrl+O's notes, days and hits, a chat's sources, and links in the note.
+  In the note Alt+Enter on a link shows its card first (1A); Alt+Enter
+  again, or Shift+Enter in the card, is the tab, a note's link as a
+  paper's; Enter in the card still opens a note here. What the note's own
+  tab shows is shown there, never opened twice; a day not written yet
+  opens only here (Enter starts it). The first few times a row opens
+  here, once Back's own hints are said, the page names the tab key, until
+  one tab has been opened so; the sidebar's foot lists it.
+- **Every tab is written in.** A note's tab shows it to read; Enter in it,
+  or a double click, swaps it with the note (`besideWrite`): it goes into
+  the editor, and what the note's tab had (a note, a day, a paper) takes
+  its tab where it was. No step in Back's history (both stay open); Enter
+  in that tab swaps them back. One editor, so the first tab is where
+  writing happens, and any tab can become it.
 - **The carousel is gone**: a narrow window is one at a time (above).
   Not built: a two-finger swipe between tabs; tabs sliding in.
 

@@ -1517,6 +1517,9 @@ def one_chat_pass() -> None:
     p = Page()
     try:
         (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Plan for the week.\n\nA paragraph about the method.\n")
+        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
+        pd.mkdir(parents=True, exist_ok=True)
+        (pd / "thesisdraft.md").write_text("# Thesis draft\n\n- Tag: `#thesisdraft`\n")
         (p.daily / f"{YDAY}.md").write_text(header(YDAY) + "Yesterday's thought.\n")
         iso = TODAY_ISO
         turns = [{"role": "student", "text": "first sitting, a question", "at": f"{iso}T00:01:00"},
@@ -1592,6 +1595,9 @@ def one_state_pass() -> None:
         out = p.pomo("add", "Essay draft", "2030-01-05")
         eid = int(re.search(r"#(\d+)", out).group(1))
         p.pomo("set", str(eid), "--link", f"[[{YDAY}#^d{eid}]]")
+        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
+        pd.mkdir(parents=True, exist_ok=True)
+        (pd / "thesisdraft.md").write_text("# Thesis draft\n\n- Tag: `#thesisdraft`\n")
         (p.daily / f"{YDAY}.md").write_text(header(YDAY) + f"- [ ] Essay draft 📅 2030-01-05 ^d{eid}\n"
                                             "  - [ ] outline it\n  - [ ] write the intro\n")
         (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Today's page.\n")
@@ -2116,6 +2122,10 @@ def peek_pass() -> None:
     beside = lambda: json.loads(p.call("beside") or "null")  # noqa: E731
     panes = lambda: json.loads(p.call("panes"))  # noqa: E731
     try:
+        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
+        pd.mkdir(parents=True, exist_ok=True)
+        (pd / "thesisdraft.md").write_text("# Thesis draft\n\n- Tag: `#thesisdraft`\n")
+        (p.daily / f"{YDAY}.md").write_text(header(YDAY) + "# Reading #thesisdraft\n\nGero, then Dorst.\n")
         (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Method #adaptable\n\n"
             "Designers adapt the procedure to the task [@gero1996design], and the [[Method chapter notes]] say how.\n\n"
             "Prototypes carry what a project learned into the next one, so the second step is to\n")
@@ -2201,12 +2211,39 @@ def peek_pass() -> None:
               f"Ctrl and a click: its tab straight away ({beside()})")
         p.call("closeBeside")
         p.wait(lambda: beside() is None)
-        # A note's link still opens here, and the header says the way back.
+        # Alt+Enter twice on a note's link: a tab too (2026-12-07, one rule:
+        # Alt+Enter, Ctrl+click, a middle click open in a tab, from anywhere).
+        day_rel = p.call("noteRel")
         p.call("cursor", link_at)
         p.call("pageKey", ENTER, ALT)
         p.wait(lambda: peeked() is not None)
         p.call("pageKey", ENTER, ALT)
-        check(p.wait(lambda: "Method chapter notes" in p.call("noteRel")), f"Alt+Enter twice on a note's link opens it here ({p.call('noteRel')!r})")
+        check(p.wait(lambda: (beside() or {}).get("kind") == "note" and "Method chapter notes" in (beside() or {}).get("rel", ""))
+              and p.call("noteRel") == day_rel,
+              f"Alt+Enter twice on a note's link opens it in a tab, the note kept ({beside()}, {p.call('noteRel')!r})")
+        # Enter in a note's tab: written in, the day taking its tab.
+        p.call("showBeside", (beside() or {}).get("rel", ""))
+        time.sleep(0.3)
+        p.call("besideKey", ENTER, 0)
+        check(p.wait(lambda: "Method chapter notes" in p.call("noteRel") and (beside() or {}).get("rel") == day_rel
+                     and panes()["here"] == "center"),
+              f"…Enter in its tab writes in it: the note swaps in, the day takes its tab ({p.call('noteRel')!r}, {beside()}, {panes()})")
+        # …and again from the day's tab: back as they were.
+        p.call("showBeside", day_rel)
+        time.sleep(0.3)
+        p.call("besideKey", ENTER, 0)
+        check(p.wait(lambda: p.call("noteRel") == day_rel and "Method chapter notes" in (beside() or {}).get("rel", "")),
+              f"…and Enter in the day's tab swaps them back ({p.call('noteRel')!r}, {beside()})")
+        p.call("closeBeside")
+        p.wait(lambda: beside() is None)
+        time.sleep(0.5)
+        p.call("focusCenter")
+        # Enter in its card: here, and the header says the way back.
+        p.call("cursor", link_at)
+        p.call("pageKey", ENTER, ALT)
+        p.wait(lambda: peeked() is not None)
+        p.call("pageKey", ENTER, 0)
+        check(p.wait(lambda: "Method chapter notes" in p.call("noteRel")), f"Enter in a note's card opens it here ({p.call('noteRel')!r})")
         chip = json.loads(p.call("backChip"))
         check(chip["shown"] and chip["label"] != "", f"…and the header says the way back ({chip})")
         check("goes back to" in p.call("hint"), f"…and the first jumps say its key ({p.call('hint')!r})")
@@ -2217,6 +2254,67 @@ def peek_pass() -> None:
         check(p.wait(lambda: "Method chapter notes" not in p.call("noteRel")), "Ctrl+[ goes back to the note")
         time.sleep(1.0)
         p.call("focusCenter")
+        # Every list opens in a tab too (2026-12-07, Pedro, of the sidebar's
+        # project: "there is no way to open in a different tab"): Alt+Enter
+        # on a project's section, a Files row, a Ctrl+O row, a calendar day.
+        KEY_1 = 0x31
+        fs = lambda: json.loads(p.call("files"))  # noqa: E731
+        day_rel = p.call("noteRel")
+        tabbed = lambda part: part in (beside() or {}).get("rel", "") and p.call("noteRel") == day_rel  # noqa: E731
+        p.call("pageKey", KEY_1, CTRL)
+        p.wait(lambda: fs()["open"] and fs()["here"] == "left")
+        projs_now = lambda: [x.split("|")[0] for x in json.loads(p.call("projects"))]  # noqa: E731
+        p.wait(lambda: "thesisdraft" in projs_now(), 8)
+        projs = projs_now()
+        check("thesisdraft" in projs, f"yesterday's section makes a project ({projs})")
+        if "thesisdraft" in projs:
+            p.call("openProject", projs.index("thesisdraft"))
+            # Yesterday is under the fold of the earlier days: Enter opens it.
+            p.wait(lambda: "fold|fold:earlier" in json.loads(p.call("projectRows"))["rows"], 8)
+            p.call("pickProjectRow", "fold:earlier")
+            p.call("sideKey", ENTER, 0)
+            p.wait(lambda: any(r.startswith("section|") for r in json.loads(p.call("projectRows"))["rows"]), 8)
+            prow = json.loads(p.call("projectRows"))["rows"]
+            check(any(r.startswith("section|") for r in prow), f"the project lists yesterday's section ({prow})")
+            sec = ([r for r in prow if r.startswith("section|")] or ["section|"])[0]
+            p.call("pickProjectRow", sec.split("|", 1)[1])
+            p.call("sideKey", ENTER, ALT)
+            check(p.wait(lambda: tabbed(YDAY)), f"a project's section: Alt+Enter opens its day in a tab, the note kept ({beside()}, {p.call('noteRel')!r}, {p.call('hint')!r}, {sec}, {p.call('projectRows')})")
+            shot("10-project-tab")
+            p.call("closeBeside")
+            p.wait(lambda: beside() is None)
+            p.call("pageKey", KEY_1, CTRL) if fs()["here"] != "left" else None
+            p.call("sideKey", 0x01000003, 0)          # Backspace: out of the project
+        p.wait(lambda: fs()["here"] == "left")
+        p.call("sideKey", KEY_1, CTRL | ALT)
+        p.wait(lambda: fs()["space"] == "files")
+        check(p.wait(lambda: "Method chapter notes" in fs()["rows"]), f"Files lists the note ({fs()['rows']})")
+        if "Method chapter notes" in fs()["rows"]:
+            p.call("filesFocus", fs()["rows"].index("Method chapter notes"))
+            p.call("filesKey", ENTER, ALT)
+            check(p.wait(lambda: tabbed("Method chapter notes")), f"Files: Alt+Enter opens the note in a tab, the note kept ({beside()})")
+            p.call("closeBeside")
+            p.wait(lambda: beside() is None)
+        p.call("pageKey", KEY_1, CTRL) if fs()["open"] else None
+        p.call("switcherOpen", "Method chapter")
+        rows = lambda: json.loads(p.call("switcherState"))["rows"]  # noqa: E731
+        p.wait(lambda: any("Method chapter notes" in r["path"] for r in rows()))
+        at = [i for i, r in enumerate(rows()) if "Method chapter notes" in r["path"]]
+        if at:
+            p.call("switcherPickAt", at[0])
+            p.call("switcherKey", ENTER, ALT)
+        check(p.wait(lambda: tabbed("Method chapter notes")), f"Ctrl+O: Alt+Enter opens it in a tab, the note kept ({beside()})")
+        p.call("closeBeside")
+        p.wait(lambda: beside() is None)
+        # The note already in the note's tab: shown there, not twice.
+        check(p.call("openInTab", day_rel) == "true" and beside() is None and "already" in p.call("hint"),
+              f"what the note's tab has is shown there, not opened twice ({beside()}, {p.call('hint')!r})")
+        p.call("focusCenter")
+        if fs()["open"]:
+            p.call("pageKey", KEY_1, CTRL)
+            check(p.wait(lambda: not fs()["open"]), f"…the sidebar closed again ({fs()})")
+        p.call("focusCenter")
+        time.sleep(0.5)
         # A thesis's own bibliography (2026-12-06, Pedro: "I am mentioning
         # notes, not the paper, but I cannot find the paper"): its papers
         # are offered by `@` as papers, ahead of their reading notes and of
@@ -2234,6 +2332,7 @@ def peek_pass() -> None:
             "> ten acoustic stressors — [[projects/thesis/pdf/moser2023individual.pdf#page=5|p. 5]] · 2026-11-22 ^h1\n")
         (p.vault / "Motivation letter summer school.md").write_text("# Motivation\n")
         p.call("loadCites", "true")
+        p.call("freshIndex")                # the vault's names read again: the reading notes are new
         p.call("cursorEnd")
         p.call("type", "\n\n")
         p.call("cursorEnd")
@@ -2513,6 +2612,9 @@ def laptop_pass() -> None:
         while json.loads(p.call("besides"))["list"]:
             p.call("closeBeside")
             time.sleep(0.3)
+        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
+        pd.mkdir(parents=True, exist_ok=True)
+        (pd / "thesisdraft.md").write_text("# Thesis draft\n\n- Tag: `#thesisdraft`\n")
         (p.daily / f"{YDAY}.md").write_text(header(YDAY) + "Yesterday's thought.\n")
         p.call("focusCenter")
         p.call("openDay", YDAY)
@@ -2662,6 +2764,9 @@ def checks() -> int:
         # 6. changes made outside reach the lines when their note opens
         p.pomo("add", "from cli", "friday")
         p.pomo("add", "goes away", "friday")
+        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
+        pd.mkdir(parents=True, exist_ok=True)
+        (pd / "thesisdraft.md").write_text("# Thesis draft\n\n- Tag: `#thesisdraft`\n")
         (p.daily / f"{YDAY}.md").write_text(header(YDAY) + "- [ ] from cli 📅 2030-01-01 ^d3\n- [ ] goes away 📅 2030-01-01 ^d4\n")
         p.check()   # the line is the task: the store takes its date
         p.pomo("done", "3")
@@ -3092,6 +3197,9 @@ def checks() -> int:
         # opened in place. The claiming rule is the runner's; what matters
         # here is that the list is right and Enter lands on the heading.
         p.call("closeAll")
+        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
+        pd.mkdir(parents=True, exist_ok=True)
+        (pd / "thesisdraft.md").write_text("# Thesis draft\n\n- Tag: `#thesisdraft`\n")
         (p.daily / f"{YDAY}.md").write_text(
             header(YDAY)
             + "# Interdisciplinary Seminar #intsem\nGabriel on sovereignty\n"
@@ -3690,6 +3798,9 @@ def checks() -> int:
         # row saying where it came from, and the three verbs an old box never
         # had. Ticking here ticks the line in the day it was written.
         KEY_RETURN, KEY_DELETE, KEY_Z, KEY_ESC = 0x01000004, 0x01000007, 0x5a, 0x01000000
+        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
+        pd.mkdir(parents=True, exist_ok=True)
+        (pd / "thesisdraft.md").write_text("# Thesis draft\n\n- Tag: `#thesisdraft`\n")
         (p.daily / f"{YDAY}.md").write_text(header(YDAY)
             + "# Design Theory #dtm\n\n## Essay 2\n\n- [ ] draft the intro\n- [ ] ask about the rubric\n")
         (p.daily / f"{TODAY}.md").write_text(header(TODAY)
@@ -6264,6 +6375,9 @@ def checks() -> int:
         for old in p.daily.glob("*.md"):
             old.unlink()
         (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "The morning, in long sentences.\n\n- [ ] write the intro ⏫\n")
+        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
+        pd.mkdir(parents=True, exist_ok=True)
+        (pd / "thesisdraft.md").write_text("# Thesis draft\n\n- Tag: `#thesisdraft`\n")
         (p.daily / f"{YDAY}.md").write_text(header(YDAY) + "yesterday's words\n")
         p.open_fresh()
         p.call("closePanes")
