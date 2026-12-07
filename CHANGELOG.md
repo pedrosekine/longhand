@@ -159,8 +159,6 @@ Your Zotero library in your notes: read, cite and hand in
 - **The right mark under the pointer.** In a PDF, hovering a question
   right after making a highlight showed the highlight, and `Enter` opened
   the wrong mark.
-
-### Fixed
 - **Renaming a task in its card** (`Ctrl+E`) writes over the title where
   it stands, in its size, with no box around it and nothing selected;
   the line under it no longer runs into the words.
