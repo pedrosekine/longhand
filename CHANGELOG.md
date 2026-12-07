@@ -97,6 +97,11 @@ A clearer way to update
 - **`Alt+Enter` on a citation** opens its PDF beside the note, at the
   page it names; a paper whose PDF is not here shows in Zotero.
 
+### Fixed
+- **Renaming a task in its card** (`Ctrl+E`) writes over the title where
+  it stands, in its size, with no box around it and nothing selected;
+  the line under it no longer runs into the words.
+
 ## v0.7.0 — 2026-12-05
 
 Themes your way, and an Esc that just closes
