@@ -1517,9 +1517,6 @@ def one_chat_pass() -> None:
     p = Page()
     try:
         (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Plan for the week.\n\nA paragraph about the method.\n")
-        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
-        pd.mkdir(parents=True, exist_ok=True)
-        (pd / "thesisdraft.md").write_text("# Thesis draft\n\n- Tag: `#thesisdraft`\n")
         (p.daily / f"{YDAY}.md").write_text(header(YDAY) + "Yesterday's thought.\n")
         iso = TODAY_ISO
         turns = [{"role": "student", "text": "first sitting, a question", "at": f"{iso}T00:01:00"},
@@ -1595,9 +1592,6 @@ def one_state_pass() -> None:
         out = p.pomo("add", "Essay draft", "2030-01-05")
         eid = int(re.search(r"#(\d+)", out).group(1))
         p.pomo("set", str(eid), "--link", f"[[{YDAY}#^d{eid}]]")
-        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
-        pd.mkdir(parents=True, exist_ok=True)
-        (pd / "thesisdraft.md").write_text("# Thesis draft\n\n- Tag: `#thesisdraft`\n")
         (p.daily / f"{YDAY}.md").write_text(header(YDAY) + f"- [ ] Essay draft 📅 2030-01-05 ^d{eid}\n"
                                             "  - [ ] outline it\n  - [ ] write the intro\n")
         (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Today's page.\n")
@@ -2612,9 +2606,6 @@ def laptop_pass() -> None:
         while json.loads(p.call("besides"))["list"]:
             p.call("closeBeside")
             time.sleep(0.3)
-        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
-        pd.mkdir(parents=True, exist_ok=True)
-        (pd / "thesisdraft.md").write_text("# Thesis draft\n\n- Tag: `#thesisdraft`\n")
         (p.daily / f"{YDAY}.md").write_text(header(YDAY) + "Yesterday's thought.\n")
         p.call("focusCenter")
         p.call("openDay", YDAY)
@@ -2764,9 +2755,6 @@ def checks() -> int:
         # 6. changes made outside reach the lines when their note opens
         p.pomo("add", "from cli", "friday")
         p.pomo("add", "goes away", "friday")
-        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
-        pd.mkdir(parents=True, exist_ok=True)
-        (pd / "thesisdraft.md").write_text("# Thesis draft\n\n- Tag: `#thesisdraft`\n")
         (p.daily / f"{YDAY}.md").write_text(header(YDAY) + "- [ ] from cli 📅 2030-01-01 ^d3\n- [ ] goes away 📅 2030-01-01 ^d4\n")
         p.check()   # the line is the task: the store takes its date
         p.pomo("done", "3")
@@ -3197,9 +3185,6 @@ def checks() -> int:
         # opened in place. The claiming rule is the runner's; what matters
         # here is that the list is right and Enter lands on the heading.
         p.call("closeAll")
-        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
-        pd.mkdir(parents=True, exist_ok=True)
-        (pd / "thesisdraft.md").write_text("# Thesis draft\n\n- Tag: `#thesisdraft`\n")
         (p.daily / f"{YDAY}.md").write_text(
             header(YDAY)
             + "# Interdisciplinary Seminar #intsem\nGabriel on sovereignty\n"
@@ -3798,9 +3783,6 @@ def checks() -> int:
         # row saying where it came from, and the three verbs an old box never
         # had. Ticking here ticks the line in the day it was written.
         KEY_RETURN, KEY_DELETE, KEY_Z, KEY_ESC = 0x01000004, 0x01000007, 0x5a, 0x01000000
-        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
-        pd.mkdir(parents=True, exist_ok=True)
-        (pd / "thesisdraft.md").write_text("# Thesis draft\n\n- Tag: `#thesisdraft`\n")
         (p.daily / f"{YDAY}.md").write_text(header(YDAY)
             + "# Design Theory #dtm\n\n## Essay 2\n\n- [ ] draft the intro\n- [ ] ask about the rubric\n")
         (p.daily / f"{TODAY}.md").write_text(header(TODAY)
@@ -6375,9 +6357,6 @@ def checks() -> int:
         for old in p.daily.glob("*.md"):
             old.unlink()
         (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "The morning, in long sentences.\n\n- [ ] write the intro ⏫\n")
-        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
-        pd.mkdir(parents=True, exist_ok=True)
-        (pd / "thesisdraft.md").write_text("# Thesis draft\n\n- Tag: `#thesisdraft`\n")
         (p.daily / f"{YDAY}.md").write_text(header(YDAY) + "yesterday's words\n")
         p.open_fresh()
         p.call("closePanes")
