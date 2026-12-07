@@ -211,6 +211,20 @@ Item {
     onLinkActivated: function (link) { turn.linkActivated(link) }
     onSelectedTextChanged: if (selectedText !== "") page.chatSelected(said)
     HoverHandler { cursorShape: said.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.IBeamCursor }
+    // A source in a tab (2026-12-07): Ctrl+click (the link it activates
+    // goes to a tab) or a middle click, as on every list's row.
+    TapHandler {
+      acceptedModifiers: Qt.ControlModifier
+      gesturePolicy: TapHandler.DragThreshold
+      onPressedChanged: {
+        if (pressed && said.hoveredLink !== "") turn.page.chatTabClick = true
+        else if (!pressed) Qt.callLater(function () { turn.page.chatTabClick = false })
+      }
+    }
+    TapHandler {
+      acceptedButtons: Qt.MiddleButton
+      onTapped: if (said.hoveredLink !== "") turn.page.openCitationTab(said.hoveredLink)
+    }
     // The button held down: words still being dragged over (passive, the
     // selection is the TextEdit's own).
     PointHandler { id: pressing; acceptedButtons: Qt.LeftButton }

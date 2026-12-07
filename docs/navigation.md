@@ -178,10 +178,10 @@ longer only what the note leaves:
   a paper, the rail of quoted words. Past it the room stays with the
   middle; answers never run wider than the measure.
 - **One at a time.** When the middle's least and the pane's 300 px do not
-  fit side by side (a paper on half the laptop's screen), the side shown
-  follows the keys: in the pane, the chat over the middle, the middle's name
-  and Alt+Z in a strip at its left; elsewhere, the middle, the chat in a
-  strip at the window's edge, a dot on it once an answer came.
+  fit side by side (a narrow window), the chat shows over the middle while
+  the keys are in it, the middle with the chat's strip at the right edge
+  otherwise. Alt+← / Ctrl+3 go between them; Alt+Z has no split there and
+  says so. (The carousel of 2026-12-06 stood here for a day; see below.)
 - **Kept per screen width** (`pane-widths.json` in the state folder), and
   beside a paper apart from beside a note, so the laptop and the big screen
   each keep their own.
@@ -193,6 +193,96 @@ longer only what the note leaves:
   tinted; a click flips, hovering names the three ways, the hint under the
   box names Alt+Z. Beside the dashboard the pane keeps its own width.
 
+### Tabs, always (2026-12-07)
+
+The laptop's layout went through two days of tries in the real app: two
+at a time, the chat as a drawer over the paper, the paper with its marks,
+a carousel after Omarchy's scrolling layout (Pedro: "I love the
+carousel"), then tabs when the chat is open (Pedro: "something like a tab
+system whenever I want to have the chat open"). A review of the whole
+before merging (2026-12-07) found one situation laid out three ways, the
+middle rearranged by Ctrl+3; Pedro: "go for your recommendation", tabs
+always:
+
+- **Every sheet beside the note is a tab**, the note's the first (a paper
+  from a citation, a note from a link). A second paper adds a tab and
+  shows it; one already open is shown again at its page.
+- **Side by side or one pane** is decided as if the chat were open
+  (`Page.tabsOn`): where the note, the sheet and the chat fit at reading
+  widths (a note 520 px, a paper 600 px) the note and the sheet stand side
+  by side under their tabs (a big screen); where they do not (the laptop)
+  they share one pane and one tab is shown. So opening or closing the chat
+  never moves the middle; only the window's width or the sidebar does.
+- **Side by side, the edge between them** drags (lit under the hand, as
+  the chat's): the note takes what the hand leaves, kept per screen width
+  (`pane-widths.json`, `beside`); a double click gives the widths back.
+- **Moving.** Alt+→ goes note → each sheet → chat; Alt+← from the chat goes
+  back into the tab shown, which stays shown while the keys are in the
+  chat. A click on a tab shows it, the keys with it Ctrl+Tab and
+  Ctrl+Shift+Tab (2026-12-07, Pedro) go to the next tab and the one
+  before, round, the keys in it, from anywhere; on a Mac Control+Tab, as
+  Safari has it (Cmd+Tab is the system's).
+- **Leaving and closing** (the review: Esc closed a tab, and Back could not
+  bring it back). Esc in a sheet beside goes back to the note: out one
+  level, the sheet kept as its tab. Ctrl+W (Cmd+Shift+W on a Mac, where
+  Cmd+W puts the page away), the tab's × or a middle click closes it.
+  Closing is a step in Back's history: Ctrl+[ opens the tab again at its
+  page, the keys in it.
+- **Names.** The tab names the sheet; the sheet's head says only where it
+  is in it (p. 3 of 6), or, on a note, how to write in it (below). What the page says in passing
+  stands at the tab bar's right end, quietly, never in the date's place.
+- **The chat follows the sheet** (Pedro: "make the chat change modes"):
+  in a paper's tab, or side by side in the paper the keys were last in,
+  that paper's own chat (`note --file` on its PDF, as the paper in the
+  middle has); in the note's, the one chat. Its head says whose (CHAT ·
+  THE DAY, CHAT · MOSER ET AL. 2023). Each chat keeps what was being
+  written in it, whichever way the chat changes (`chatDrafts`, keyed by
+  the room: a question typed in a paper's chat once showed in the day's
+  after Ctrl+|). A chat chosen otherwise (a note from Files) is left as it
+  is.
+- **Your marks on a paper's tab** (2026-12-06, Pedro's pick of three:
+  "Marks list in the paper's chat"): the paper's chat opens on its marks,
+  as the paper in the middle always has (MARKS · MOSER ET AL. 2023): each
+  highlight with its note, each question with its answer or "waiting".
+  ↑/↓ show the mark in the paper beside, Enter asks about it, Tab is the
+  chat, Esc in the chat the marks; words left in the paper's box open it
+  on the chat instead; where it was left in each paper is kept. Enter on a
+  mark in the paper itself goes to the same chat, the mark attached.
+  `Paper.qml` `item`/`rel` are the paper the room is about, in the middle
+  or beside. Not chosen: the reading note as a tab, dots in the margin.
+- **In a tab, from anywhere** (2026-12-07, Pedro, of a project in the
+  sidebar: "there is no way to open in a different tab … an entire
+  experience considering that"). One rule for every list and link:
+  Enter or a click opens it here, in the note's place (Back returns);
+  **Alt+Enter, Ctrl+click or a middle click opens it in a tab**, the note
+  kept. That holds on a project's rows (a section opens its day, a paper
+  or a question the paper), the calendar's days, Read today, Files,
+  Ctrl+O's notes, days and hits, a chat's sources, and links in the note.
+  In the note Alt+Enter on a link shows its card first (1A); Alt+Enter
+  again, or Shift+Enter in the card, is the tab, a note's link as a
+  paper's; Enter in the card still opens a note here. What the note's own
+  tab shows is shown there, never opened twice; a day not written yet
+  opens only here (Enter starts it). The first few times a row opens
+  here, once Back's own hints are said, the page names the tab key, until
+  one tab has been opened so; the sidebar's foot lists it.
+- **Every tab is written in.** A note's tab shows it to read; Enter in it,
+  or a double click, swaps it with the note (`besideWrite`): it goes into
+  the editor, and what the note's tab had (a note, a day, a paper) takes
+  its tab where it was. No step in Back's history (both stay open); Enter
+  in that tab swaps them back. One editor, so the first tab is where
+  writing happens, and any tab can become it.
+- **The carousel is gone**: a narrow window is one at a time (above).
+  Not built: a two-finger swipe between tabs; tabs sliding in.
+
+### Citations: one piece, edited on purpose (2026-12-07)
+
+A citation reads as the paper will print it, "(Moser et al. 2023)", and
+is one piece to the arrows, Backspace and Delete. To change it (a page),
+F2 at it, Alt+click on it, or "edit" in its card writes it out with the
+cursor before its `]`; once the cursor leaves it, it is drawn again. The
+mouse's tip on it: the paper, then "in a tab (Ctrl+click)" and "its card
+(click) · edit it (Alt+click, F2)" with their keys.
+
 ## Esc: let go, then close
 
 Esc lets go of what is passing, then closes the pane you are in. A side
@@ -202,7 +292,9 @@ pane never takes more than two (2026-12-05). In order:
    note, letters typed to find a project, the files' filter, an answer
    being written (it stops), a card picked in the agent's pane, a settings
    sub-view back to settings;
-2. in a paper's chat, the paper's marks (the room's list);
+2. in a paper's chat, the paper's marks (the room's list); in a sheet
+   beside the note, the note (the sheet stays as its tab: closing a tab
+   is Ctrl+W or its ×, never Esc);
 3. otherwise the pane you are in closes: the sidebar from any depth (the
    calendar, a list under it, inside a project), the agent's pane, the
    dashboard, keys, settings;
@@ -227,6 +319,11 @@ a step, and a move made of several (the dashboard closing to go to a line on
 another day) is one step, as it was before it began.
 The mouse's own back and forward buttons do the same (2026-11-25); in a
 PDF, back first returns from a jump inside it, as `Alt+←` does there.
+Since 2026-12-06 the header says it: after a jump its line starts with
+"‹ where Back goes" and the key, a click goes back, and the first jumps of
+a run say the key in the status line
+([explorations/peek-beside](explorations/peek-beside/README.md), with the
+peek a click on a link now opens first and the sheet beside the note).
 
 ## Checkpoints: coming back lands where you left
 

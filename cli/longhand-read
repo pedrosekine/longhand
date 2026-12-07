@@ -1680,18 +1680,36 @@ def cmd_cites(cfg: dict) -> dict:
     and where it opens, and the projects whose collections hold it."""
     lib, state = zot.library(cfg)
     out = {"state": state, "papers": []}
-    if not lib:
-        return out
     folder = Path(cfg["vault"]) / str(cfg.get("agentDir") or "agents/longhand") / "knowledge" / "projects"
     feeds: dict[str, list[str]] = {}
-    for p in projlib.read(folder):
+    for p in projlib.read(folder) if lib else []:
         for k in zot.under(lib, zot.linked(lib, p.get("zotero") or [], p.get("name", ""), p.get("tag", ""))):
             feeds.setdefault(k, []).append(p["tag"])
     keys: dict[str, list[str]] = {}
-    for ck, it in zot.cite_index(cfg, lib).items():
+    index = zot.cite_index(cfg, lib)
+    for ck, it in index.items():
         keys.setdefault(it["key"], []).append(ck)
+    # The papers of the vault's own bibliographies (2026-12-06): each with
+    # its PDF here when one is named by its key, its reading note and what
+    # is marked in it, and the projects its note is tagged with.
+    reading = notes_by_pdf(cfg)
+    homes = project_homes(cfg, folder)
+    for ck, it in index.items():
+        if not it["key"].startswith("bib:"):
+            continue
+        pdf = it.get("pdf") or ""
+        note = reading.get(pdf) if pdf else None
+        marks = note.marks() if note else []
+        out["papers"].append({"key": ck, "aliases": [], "item": it["key"], "label": it["label"], "authors": it["authors"],
+                              "year": it["year"], "title": it["title"], "venue": it["venue"], "type": it["type"],
+                              "state": "here" if pdf else "none", "say": "PDF here" if pdf else "in " + it["bib"] + ", no PDF",
+                              "path": pdf, "open": "", "select": "", "bib": it["bib"],
+                              "projects": sorted(set(note.tags() if note else [])
+                                                 | {t for h, t in homes if any(x.startswith(h + "/") for x in (pdf, it["bib"]) if x)}),
+                              "note": note.path.relative_to(Path(cfg["vault"])).as_posix() if note else "",
+                              "h": sum(1 for m in marks if m["kind"] == "h"), "q": sum(1 for m in marks if m["kind"] == "q")})
     groups: dict[str, list[dict]] = {}
-    for it in lib["items"].values():
+    for it in (lib or {}).get("items", {}).values():
         if it.get("citekey"):
             groups.setdefault(zot.same(it), []).append({**it, **zot.where(lib, it)})
     for group in groups.values():
@@ -1704,6 +1722,46 @@ def cmd_cites(cfg: dict) -> dict:
                               "type": z["type"], "state": z["state"], "say": z["say"], "path": z["path"], "open": z["open"],
                               "select": f"zotero://select/library/items/{z['key']}", "projects": tags})
     out["papers"].sort(key=lambda r: (r["label"].casefold(), r["key"]))
+    return out
+
+
+def project_homes(cfg: dict, folder: Path) -> list[tuple[str, str]]:
+    """(folder, tag): where each project keeps its papers, by its `Docs:`
+    line, and that folder's project folder (projects/<x>) too, so a paper
+    or a bibliography there is the project's (2026-12-06: the thesis's
+    papers in projects/thesis_itu/literature/pdf, its .bib in
+    projects/thesis_itu/proposal)."""
+    out = []
+    vault = Path(cfg["vault"])
+    for f in projlib.files(folder) if folder.is_dir() else []:
+        try:
+            text = f.read_text()
+        except OSError:
+            continue
+        tag = projlib.tag_of(text, f.stem)
+        m = PROJECT_DOCS.search(text)
+        if not tag or not m:
+            continue
+        rel = m.group(1).strip().strip("/")
+        if not rel or rel.startswith("..") or Path(rel).is_absolute() or not (vault / rel).is_dir():
+            continue
+        out.append((rel, tag))
+        parts = rel.split("/")
+        if len(parts) > 2 and parts[0] == "projects":
+            out.append(("/".join(parts[:2]), tag))
+    return out
+
+
+PROJECT_DOCS = re.compile(r"^\s*-?\s*Docs:\s*`?([^`\n]+?)`?\s*$", re.M)
+
+
+def notes_by_pdf(cfg: dict) -> dict[str, "Note"]:
+    """{the PDF it is about (as its note links it): reading note}."""
+    out: dict[str, Note] = {}
+    for note in reading_notes(cfg):
+        pdf = note_target(note)
+        if pdf:
+            out.setdefault(pdf, note)
     return out
 
 

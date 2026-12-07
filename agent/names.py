@@ -49,12 +49,53 @@ def bib_fields(body: str) -> dict:
         i = j
 
 
+# LaTeX's accents as BibTeX keeps them ({\"u}, \'{e}, {\ss}), as letters.
+_ACCENT = {'"': "\u0308", "'": "\u0301", "`": "\u0300", "^": "\u0302", "~": "\u0303", "=": "\u0304",
+           ".": "\u0307", "c": "\u0327", "v": "\u030c", "u": "\u0306", "H": "\u030b", "k": "\u0328"}
+_LETTER = {"ss": "ß", "o": "ø", "O": "Ø", "ae": "æ", "AE": "Æ", "aa": "å", "AA": "Å", "l": "ł", "L": "Ł", "i": "ı"}
+
+
+def _accents(v: str) -> str:
+    import unicodedata
+    v = re.sub(r"\\([\"'`^~=.])\s*\{?\s*([A-Za-z])\}?", lambda m: unicodedata.normalize("NFC", m.group(2) + _ACCENT[m.group(1)]), v)
+    v = re.sub(r"\\([cvuHk])\s*\{\s*([A-Za-z])\s*\}|\\([cvuHk])\s+([A-Za-z])",
+               lambda m: unicodedata.normalize("NFC", (m.group(2) or m.group(4)) + _ACCENT[m.group(1) or m.group(3)]), v)
+    return re.sub(r"\\(ss|ae|AE|aa|AA|o|O|l|L|i)(?![A-Za-z])\s?", lambda m: _LETTER[m.group(1)], v)
+
+
 def _plain(v: str) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"[{}]|\\(?=[_&%$#])", "", v)).strip()
+    return re.sub(r"\s+", " ", re.sub(r"[{}]|\\(?=[_&%$#])", "", _accents(v))).strip()
 
 
 def _surname(n: str) -> str:
     return (n.split(",")[0] if "," in n else n.split()[-1]).strip()
+
+
+def split_names(raw: str) -> list[str]:
+    """A name list's names, split at " and " outside braces ({Smith and
+    Sons} is one), as written."""
+    names, depth, cur, i = [], 0, "", 0
+    while i < len(raw):
+        c = raw[i]
+        depth += c == "{"
+        depth -= c == "}"
+        m = re.match(r"\s+and\s+", raw[i:]) if depth == 0 else None
+        if m:
+            names.append(cur)
+            cur = ""
+            i += m.end()
+            continue
+        cur += c
+        i += 1
+    names.append(cur)
+    return [n.strip() for n in names if n.strip() and n.strip() != "others"]
+
+
+def _family(n: str) -> str:
+    """The name a citation shows: a body's whole name ({World Health
+    Organization}), else the surname."""
+    n = n.strip()
+    return _plain(n) if n.startswith("{") and n.endswith("}") else _surname(_plain(n))
 
 
 def entries(text: str) -> dict:
@@ -64,12 +105,68 @@ def entries(text: str) -> dict:
     for m in re.finditer(r"@\w+\s*\{\s*([^,\s]+)\s*,", text):
         end = text.find("\n@", m.end())
         fields = bib_fields(text[m.end():end if end >= 0 else len(text)])
-        names = [n.strip() for n in re.split(r"\s+and\s+", _plain(fields.get("author", fields.get("editor", "")))) if n.strip()]
-        first = _surname(names[0]) if names else ""
+        names = split_names(fields.get("author", fields.get("editor", "")))
+        first = _family(names[0]) if names else ""
         year = (re.search(r"\d{4}", fields.get("year", "") or fields.get("date", "")) or [""])[0]
         out.setdefault(m.group(1).lower(), {
-            "authors": first + (" et al." if len(names) > 2 else f" and {_surname(names[1])}" if len(names) == 2 else ""),
+            "authors": first + (" et al." if len(names) > 2 else f" and {_family(names[1])}" if len(names) == 2 else ""),
             "year": year, "title": _plain(fields.get("title", ""))})
+    return out
+
+
+def records(text: str) -> list[tuple[str, str, dict]]:
+    """A .bib's entries whole: (key as written, type lower case, fields).
+    @string, @comment and @preamble are not entries."""
+    out = []
+    for m in re.finditer(r"@(\w+)\s*\{\s*([^,\s]+)\s*,", text):
+        kind = m.group(1).lower()
+        if kind in ("string", "comment", "preamble"):
+            continue
+        end = text.find("\n@", m.end())
+        out.append((m.group(2), kind, bib_fields(text[m.end():end if end >= 0 else len(text)])))
+    return out
+
+
+CSL_TYPE = {"article": "article-journal", "inproceedings": "paper-conference", "conference": "paper-conference",
+            "proceedings": "book", "book": "book", "inbook": "chapter", "incollection": "chapter",
+            "phdthesis": "thesis", "mastersthesis": "thesis", "thesis": "thesis", "techreport": "report",
+            "report": "report", "online": "webpage", "electronic": "webpage", "misc": "document",
+            "unpublished": "manuscript", "manual": "report", "dataset": "dataset", "software": "software"}
+
+
+def _person(n: str) -> dict:
+    n = n.strip()
+    if n.startswith("{") and n.endswith("}"):
+        return {"literal": _plain(n)}            # {World Health Organization}
+    n = _plain(n)
+    if "," in n:
+        parts = [x.strip() for x in n.split(",")]
+        return {"family": parts[0], "given": parts[-1]} if len(parts) > 1 and parts[-1] else {"family": parts[0]}
+    w = n.split()
+    return {"family": w[-1], "given": " ".join(w[:-1])} if len(w) > 1 else {"family": n}
+
+
+def csl(kind: str, fields: dict) -> dict:
+    """A bibliography's entry as CSL JSON, what pandoc's citeproc reads:
+    enough to cite it in any style (the id is the caller's)."""
+    out: dict = {"type": CSL_TYPE.get(kind, "document"), "title": _plain(fields.get("title", ""))}
+    for role in ("author", "editor"):
+        names = split_names(fields.get(role, ""))
+        if names:
+            out[role] = [_person(n) for n in names]
+    date = re.findall(r"\d+", fields.get("date", "")) or re.findall(r"\d{4}", fields.get("year", ""))
+    if date:
+        out["issued"] = {"date-parts": [[int(x) for x in date[:3]]]}
+    for f, k in (("journal", "container-title"), ("journaltitle", "container-title"), ("booktitle", "container-title"),
+                 ("volume", "volume"), ("number", "issue"), ("issue", "issue"), ("publisher", "publisher"),
+                 ("school", "publisher"), ("institution", "publisher"), ("address", "publisher-place"),
+                 ("doi", "DOI"), ("url", "URL"), ("isbn", "ISBN"), ("edition", "edition")):
+        if fields.get(f) and k not in out:
+            out[k] = _plain(fields[f])
+    if fields.get("pages"):
+        out["page"] = _plain(fields["pages"]).replace("--", "–")
+    if kind in ("phdthesis", "mastersthesis"):
+        out["genre"] = "PhD thesis" if kind == "phdthesis" else "Master's thesis"
     return out
 
 
@@ -85,6 +182,8 @@ class Bibs:
     def __init__(self, vault: Path, under: str = ""):
         self.vault = Path(vault)
         self.books: list[tuple[tuple, dict]] = []    # (its folder's parts, vault-relative; its entries)
+        self.whole: list[tuple[str, list]] = []      # (the .bib, vault-relative; its entries whole)
+        self.pdfs: dict[str, list[str]] = {}         # a PDF's stem, lower case: where such PDFs are
         top = self.vault / under if under else self.vault
         for d, dirs, files in os.walk(top) if top.is_dir() else []:
             dirs[:] = sorted(x for x in dirs if not x.startswith((".", "_")) and x not in SKIP)
@@ -96,6 +195,42 @@ class Bibs:
                 except OSError:
                     continue
                 self.books.append((Path(d).relative_to(self.vault).parts, entries(text)))
+                self.whole.append(((Path(d) / f).relative_to(self.vault).as_posix(), records(text)))
+            for f in files:
+                if f.lower().endswith(".pdf"):
+                    rel = (Path(d) / f).relative_to(self.vault).as_posix()
+                    self.pdfs.setdefault(Path(f).stem.lower(), []).append(rel)
+
+    def papers(self) -> dict[str, dict]:
+        """Every entry of every bibliography as a paper that can be cited
+        (2026-12-06: the thesis's own references.bib, its PDFs named by
+        key, cited with no Zotero): {key as written: {citekey, label,
+        authors, year, title, venue, doi, type, csl, bib, pdf}}. A key in
+        two bibliographies is the first one's. `pdf`: the vault's PDF named
+        by the key, the one nearest the bibliography; "" when none is."""
+        out: dict[str, dict] = {}
+        for rel, recs in self.whole:
+            at = Path(rel).parent.parts
+            for key, kind, fields in recs:
+                if key in out:
+                    continue
+                c = csl(kind, fields)
+                short = entries(f"@{kind}{{{key},\n" + "".join(f"{k} = {{{v}}},\n" for k, v in fields.items()) + "}\n")
+                e = next(iter(short.values()), {})
+                pdf = ""
+                best = -1
+                for p in self.pdfs.get(key.lower(), []):
+                    pp = Path(p).parent.parts
+                    n = 0
+                    while n < min(len(pp), len(at)) and pp[n] == at[n]:
+                        n += 1
+                    if n > best:
+                        pdf, best = p, n
+                out[key] = {"citekey": key, "label": label(e) or key, "authors": e.get("authors", ""),
+                            "year": e.get("year", ""), "title": e.get("title", ""),
+                            "venue": c.get("container-title", ""), "doi": str(c.get("DOI", "")).lower(),
+                            "type": c["type"], "csl": c, "bib": rel, "pdf": pdf}
+        return out
 
     def cite(self, rel: str, near: str = "") -> dict:
         """A paper's entry, by its file's stem: from the .bib nearest to

@@ -270,17 +270,24 @@ Item {
   // over its hidden letters (Pedro's pick, 2026-12-06); without it, as its
   // key in round brackets.
   property var citePaper: null
+  // A note link's name as it should read, "" for its target as written
+  // (`linkLabel(link)`, the page's): a link to a paper's reading notes or
+  // its PDF reads as the paper, "Moser et al. 2026" (2026-12-07, the
+  // review), drawn over its hidden letters as a citation is. One with an
+  // alias of its own keeps it.
+  property var linkLabel: null
   property bool linkHover: false
 
   // The link under a hit, unless it is drawn as written (being edited).
   function linkAtHit(h) {
     var item = ed.rowItem(h.i)
     if (!item || item.links.length === 0) return null
-    var l = Links.at(item.links, h.col)
+    var col = h.raw !== undefined ? h.raw : h.col
+    var l = Links.at(item.links, col)
     if (!l || l.at === item.revealLink) return null
     if (l.kind !== "cite") return l
     // A citation knows which of its keys was hit.
-    var c = { col: h.col }
+    var c = { col: col }
     for (var k in l) c[k] = l[k]
     return c
   }
@@ -289,7 +296,15 @@ Item {
     var i = ed.focusedRow >= 0 ? ed.focusedRow : Rows.rowAt(ed.rows, ed.cursorPosition)
     var item = ed.rowItem(i), r = ed.rows[i]
     if (!item || !r || item.links.length === 0) return null
-    return Links.at(item.links, ed.cursorPosition - r.start - r.prefixLen)
+    var col = ed.cursorPosition - r.start - r.prefixLen
+    var l = Links.at(item.links, col)
+    if (l) return l
+    // A citation is one piece: the cursor never in it, so one just after
+    // it (else just before) is the one at the cursor.
+    var cites = item.links.filter(function (x) { return x.kind === "cite" })
+    for (var k = 0; k < cites.length; k++) if (cites[k].end === col) return cites[k]
+    for (k = 0; k < cites.length; k++) if (cites[k].at === col) return cites[k]
+    return null
   }
   property real roomHeight: 0
   property real roomTop: 0
@@ -323,7 +338,9 @@ Item {
   // the block out of private (Page.togglePrivateBlock).
   signal privateUnwrap()
   // A link clicked (docs/files.md): the page follows it.
-  signal linkActivated(int lineIndex, var link)
+  // `how`: { pos, ctrl } for a click — where it landed, and whether Ctrl
+  // was held (open straight away, no peek); none for a key.
+  signal linkActivated(int lineIndex, var link, var how)
 
   // One project's part of the day (Focus.js, 2026-11-11): with a tag here
   // only the lines it claims are drawn, and the rest of the day is folded
@@ -1081,10 +1098,46 @@ Item {
     if (!r || r.kind === "code" || r.kind === "front" || r.kind === "image") return []
     return Emph.arrowsIn(r.body)
   }
+  // What the keys step over and delete whole: arrows, and citations (Emph.atomsIn).
+  function atomsIn(i) {
+    var r = ed.rows[i]
+    if (!r || r.kind === "code" || r.kind === "front" || r.kind === "image") return []
+    return Emph.arrowsIn(r.body).concat(Emph.atomsIn(r.body))
+  }
 
+  // A citation being written (its page, after Tab in the `[@` list): where
+  // it starts in the text, -1 none. The cursor may stand in that one until
+  // it leaves it.
+  property int openCite: -1
+  function openCiteIn(i) {
+    var r = ed.rows[i]
+    if (ed.openCite < 0 || !r) return null
+    var base = r.start + r.prefixLen
+    return Emph.atomsIn(r.body).filter(function (c) { return c.at === ed.openCite - base })[0] || null
+  }
+  // A citation opened to be edited (Alt+click on it, F2 at it; 2026-12-07,
+  // the review): written out, the cursor before its closing bracket, until
+  // the cursor leaves it. `col` in it or at either edge.
+  function editCite(i, col) {
+    var r = ed.rows[i]
+    if (!r) return false
+    var a = Emph.atomsIn(r.body).filter(function (c) { return col >= c.at && col <= c.end })[0]
+    if (!a) return false
+    var base = r.start + r.prefixLen
+    ed.openCite = base + a.at
+    ed.setCursor(base + a.end - 1, true)
+    return true
+  }
+  function editCiteAtCursor() {
+    var i = ed.focusedRow >= 0 ? ed.focusedRow : Rows.rowAt(ed.rows, ed.cursorPosition)
+    var r = ed.rows[i]
+    return !!r && ed.editCite(i, ed.cursorPosition - r.start - r.prefixLen)
+  }
   function restCol(i, col, dir) {
     var r = ed.rows[i]
     if (!r) return col
+    var oc = ed.openCiteIn(i)
+    if (oc && col > oc.at && col < oc.end) return col
     // The place Ctrl+B stepped to, out of an emphasis or into it, holds
     // until the cursor moves on (Emph.forbidden).
     if (ed.escapeAt >= 0 && r.start + r.prefixLen + col === ed.escapeAt) return col
@@ -1663,7 +1716,7 @@ Item {
       return true
     }
     if (k === Qt.Key_Tab && !ctrl && !alt) { ed.indentSpan(false); return true }
-    if (k === Qt.Key_Backtab) { ed.indentSpan(true); return true }
+    if (k === Qt.Key_Backtab && !ctrl && !alt) { ed.indentSpan(true); return true }
     // AltGr on Windows arrives as Ctrl+Alt with its letter (2026-11-25),
     // and a Mac types with Option (2026-11-29): Sc.types.
     if (event.text !== "" && Sc.types(event) && event.text.charCodeAt(0) >= 32) {
@@ -1707,7 +1760,9 @@ Item {
     var pill = (r.deadline > 0 || r.doDay !== "") && pl.visible && !ed.readOnly && x >= pl.x - pad && x <= pl.x + pl.width + pad && ly >= pl.y - pad && ly <= pl.y + pl.height + pad
     var f = item.field
     var col = item.tableDrawn ? item.tableCol(x, ly) : f.positionAt(x - f.x, ly - f.y)
-    return { i: i, col: ed.restCol(i, col, 0), box: box, pill: pill }
+    // `raw`: where the mouse is, for a link under it (a citation is one
+    // piece, so `col`, where the cursor rests, is never inside one).
+    return { i: i, col: ed.restCol(i, col, 0), raw: col, box: box, pill: pill }
   }
 
   function updateCursorRect() {
@@ -1816,6 +1871,10 @@ Item {
   function fieldCursor(i, col) {
     var r = ed.rows[i]
     if (!r) return
+    if (ed.openCite >= 0) {
+      var oc = ed.openCiteIn(i)
+      if (!oc || col < oc.at || col > oc.end) ed.openCite = -1
+    }
     ed.cursorPosition = r.start + r.prefixLen + col
     ed.updateCursorRect()
   }
@@ -2147,7 +2206,8 @@ Item {
   function emphKey(event, item) {
     var i = item.index
     var runs = ed.hiddenIn(i)
-    var arrows = ed.arrowsIn(i)
+    var oc = ed.openCiteIn(i)
+    var arrows = ed.atomsIn(i).filter(function (w) { return !oc || w.at !== oc.at })
     var ctrl = event.modifiers & Qt.ControlModifier
     var shift = event.modifiers & Qt.ShiftModifier
     var alt = event.modifiers & Qt.AltModifier
@@ -2413,7 +2473,7 @@ Item {
       if (n >= 0) ed.placeAt(n, 0)
     } else if (k === Qt.Key_Tab && !ctrl && !alt) {
       ed.indent(i, false)
-    } else if (k === Qt.Key_Backtab) {
+    } else if (k === Qt.Key_Backtab && !ctrl && !alt) {
       ed.indent(i, true)
     } else if (Sc.hit(event, "undo")) {
       ed.undo()
@@ -2617,24 +2677,48 @@ Item {
           enabled: row.links.length > 0
           function onResolveVersionChanged() { row.show() }
         }
+        // What a link drawn over reads as: a citation's reading, a note
+        // link's paper (labelOf); "" for one drawn as written.
+        function labelOf(l) {
+          if (l.kind !== "wiki" || !ed.linkLabel || l.inner[1] !== l.end - 2 || l.inner[0] !== l.at + 2) return ""
+          return ed.linkLabel(l) || ""
+        }
+        function shownOf(l) {
+          if (l.kind === "cite") return ed.citePaper ? Cites.shownText(Cites.shown(row.body, l, ed.citePaper)) : ""
+          return row.labelOf(l)
+        }
         function linkStyle() {
           return { color: String(ed.linkColor), missing: String(ed.faint), source: String(ed.dim), reveal: row.revealLink,
+                   citeDrawn: !!ed.citePaper,
+                   labelOf: ed.linkLabel ? function (l) { var v = ed.resolveVersion; return row.labelOf(l) } : null,
                    known: function (l) { return !ed.linkKnown || ed.linkKnown(l) },
                    cite: String(ed.citeColor), citeKnown: function (k) { return !ed.citeKnown || ed.citeKnown(k) },
-                   citeWidth: ed.citePaper ? function (l) {
-                     var hidden = fm1.advanceWidth(row.body.substring(l.at, l.end)) - 0.48 * (l.end - l.at - 1)
-                     return fm.advanceWidth(Cites.shownText(Cites.shown(row.body, l, ed.citePaper))) - Math.max(0, hidden)
-                   } : null }
+                   // The first letter's spacing: the reading's width less its own
+                   // and the 1 px letters' after it; the last takes back its own.
+                   citeWidth: ed.citePaper || ed.linkLabel ? function (l) {
+                     var mid = row.body.substring(l.at + 1, l.end - 1)
+                     var hidden = Math.max(0, fm1.advanceWidth(mid) - 0.48 * mid.length)
+                     return fm.advanceWidth(row.shownOf(l)) - hidden - fm.advanceWidth(row.body.charAt(l.at))
+                       - (row.citeFix[row.citeKey(l)] || 0)
+                   } : null,
+                   citeClose: function (c) { return fm.advanceWidth(c) } }
         }
         // Each citation as it reads, to be drawn over its hidden letters:
         // { at, html }. Not the one being edited, which shows as written.
         readonly property var citeViews: {
           var v = ed.resolveVersion
-          if (!ed.citePaper || row.links.length === 0 || !row.rich) return []
+          if ((!ed.citePaper && !ed.linkLabel) || row.links.length === 0 || !row.rich) return []
           var out = []
           for (var i = 0; i < row.links.length; i++) {
             var l = row.links[i]
-            if (l.kind !== "cite" || l.at === row.revealLink) continue
+            if (l.at === row.revealLink) continue
+            if (l.kind !== "cite") {
+              var lab = row.labelOf(l)
+              if (lab !== "") out.push({ at: l.at, html: "<span style=\"color:" + String(ed.linkColor) + ";text-decoration:underline\">"
+                                                       + lab.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</span>" })
+              continue
+            }
+            if (!ed.citePaper) continue
             var html = Cites.shown(row.body, l, ed.citePaper).map(function (x) {
               var t = x.text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
               return x.faint ? "<span style=\"color:" + String(ed.faint) + "\">" + t + "</span>" : t
@@ -2734,10 +2818,51 @@ Item {
           row.drawn = row.richText ? row.fieldText() : ""
           if (field.cursorPosition !== col) field.cursorPosition = Math.max(0, Math.min(col, field.length))
           row.rendering = false
+          if (row.citeViews.length > 0) Qt.callLater(row.fitCites)
         }
 
-        onBodyChanged: row.show()
+        onBodyChanged: { row.fitting = 0; row.show() }
         Component.onCompleted: row.show()
+
+        // What the hidden letters really take, measured once drawn
+        // (2026-12-06, Pedro's video: the cursor after "(Moser et al. 2023)"
+        // rested a few pixels past its ")", as if after a space): the
+        // estimate (fm1, -0.48 px apart) is the font's and the screen's to
+        // get wrong, so each citation's width is corrected by what the
+        // layout says, until the cursor after it sits at its reading's end.
+        property var citeFix: ({})
+        property int fitting: 0
+        function citeKey(l) { return l.at + ":" + row.body.substring(l.at, l.end) }
+        // How far the cursor after each citation is from its reading's end (the tests read it).
+        function citeGaps() {
+          var out = []
+          for (var i = 0; i < row.links.length; i++) {
+            var l = row.links[i]
+            if (l.at === row.revealLink || row.shownOf(l) === "") continue
+            var a = field.positionToRectangle(l.at), b = field.positionToRectangle(l.end)
+            out.push(Math.round(((b.x - a.x) - fm.advanceWidth(row.shownOf(l))) * 10) / 10)
+          }
+          return out
+        }
+        function fitCites() {
+          // Called later: the row may be gone by then (scrolled away, the note changed).
+          if (typeof row.shownOf !== "function" || !row.rich || row.citeViews.length === 0 || row.fitting > 3) return
+          var fix = Object.assign({}, row.citeFix), moved = false
+          for (var i = 0; i < row.links.length; i++) {
+            var l = row.links[i]
+            if (l.at === row.revealLink) continue
+            var shownText = row.shownOf(l)
+            if (shownText === "") continue
+            var a = field.positionToRectangle(l.at), b = field.positionToRectangle(l.end)
+            if (Math.abs(a.y - b.y) > 1) continue
+            var d = (b.x - a.x) - fm.advanceWidth(shownText)
+            if (Math.abs(d) > 0.5) { fix[row.citeKey(l)] = (fix[row.citeKey(l)] || 0) + d; moved = true }
+          }
+          if (!moved) return
+          row.fitting++
+          row.citeFix = fix
+          row.show()
+        }
 
         FontMetrics { id: fm; font: field.font }
         // The letters drawn to nothing (Emph.HIDDEN: 1px, -0.48px apart)
@@ -3224,7 +3349,7 @@ Item {
     // hand on a checkbox (which takes the click), a text cursor elsewhere.
     cursorShape: ed.boxHover >= 0 || ed.linkHover || ed.foldHot !== "" ? Qt.PointingHandCursor : Qt.IBeamCursor
     hoverEnabled: true
-    acceptedButtons: Qt.LeftButton | Qt.RightButton
+    acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
     // A press on a link follows it on release, unless it became a drag.
     property var linkDown: null
     preventStealing: true
@@ -3272,6 +3397,14 @@ Item {
       ed.goal = null
       ed.escapeAt = -1
       var h = ed.hitTest(mouse.x, mouse.y)
+      // The middle button on a link: in a tab, as Ctrl+click (2026-12-07).
+      if (mouse.button === Qt.MiddleButton) {
+        var ml = h.fold || h.box || h.pill ? null : ed.linkAtHit(h)
+        if (!ml) { mouse.accepted = false; return }
+        pointer.pressPt = Qt.point(mouse.x, mouse.y)
+        pointer.linkDown = { i: h.i, link: ml, pos: ed.absOf(h.i, h.col), ctrl: true }
+        return
+      }
       // The right button: the edit menu, on the selection if the click is
       // in it, else on the cursor put where it was clicked.
       if (mouse.button === Qt.RightButton) {
@@ -3305,8 +3438,13 @@ Item {
       if (pointer.clicks > 1) { pointer.linkDown = null; pointer.begin(h, pointer.clicks); return }
       // Alt and a click: the cursor into the link, to edit it, instead of
       // following it (2026-11-25, the mouse pass); the keys reach it so too.
+      // A citation, one piece to the cursor, opens to be edited (editCite).
+      if (mouse.modifiers & Qt.AltModifier) {
+        var al = ed.linkAtHit(h)
+        if (al && al.kind === "cite" && ed.editCite(h.i, al.at)) { ed.clearSelection(); return }
+      }
       var link = mouse.modifiers & Qt.AltModifier ? null : ed.linkAtHit(h)
-      if (link) { pointer.linkDown = { i: h.i, link: link }; return }
+      if (link) { pointer.linkDown = { i: h.i, link: link, pos: pos, ctrl: !!(mouse.modifiers & Qt.ControlModifier) }; return }
       ed.clearSelection()
       ed.setCursor(pos, true)
     }
@@ -3376,7 +3514,7 @@ Item {
     }
     onReleased: {
       pointer.downAt = -1
-      if (pointer.linkDown) { var d = pointer.linkDown; pointer.linkDown = null; ed.linkActivated(d.i, d.link) }
+      if (pointer.linkDown) { var d = pointer.linkDown; pointer.linkDown = null; ed.linkActivated(d.i, d.link, { pos: d.pos, ctrl: d.ctrl }) }
     }
     onExited: { ed.linkHover = false; ed.hoverLink = null; ed.pillHover = -1; ed.boxHover = -1; ed.foldHot = "" }
   }

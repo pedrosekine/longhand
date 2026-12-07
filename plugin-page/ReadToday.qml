@@ -37,6 +37,7 @@ Item {
     var n = rt.rows.length
     if (Sc.hit(event, "listUp")) rt.at = Math.max(0, rt.at - 1)
     else if (Sc.hit(event, "listDown")) rt.at = Math.min(n - 1, rt.at + 1)
+    else if (Sc.hit(event, "openTab")) { var rt2 = rt.rows[rt.at]; if (rt2) page.openInTab(rt2.pdf) }
     else if (Sc.hit(event, "listOpen")) { var r = rt.rows[rt.at]; if (r) { page.used("read-today", "open"); page.remember(); page.openPdf(r.pdf) } }
     else if (Sc.hit(event, "listNext")) { rt.at = -1; page.projFocus = 0 }
     else if (Sc.hit(event, "listBack")) rt.at = -1

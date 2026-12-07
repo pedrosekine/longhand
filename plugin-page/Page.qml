@@ -247,6 +247,7 @@ Item {
   // One note, other lines, are two places: a jump inside a note (a
   // heading's link, a task of the day's) is gone back from too.
   function samePlace(a, b) {
+    if (a.beside || b.beside) return !!a.beside && !!b.beside && a.beside.rel === b.beside.rel
     return a.stem === b.stem && a.file === b.file && (a.pdf || "") === (b.pdf || "") && !!a.dash === !!b.dash
       && (a.pdf || a.dash || a.line === b.line)
   }
@@ -263,7 +264,7 @@ Item {
   // A file or paper of the vault that is not among its names: moved or
   // deleted since it was a place (a day is always a place, written or not).
   function placeGone(place) {
-    var rel = place.pdf || (place.stem === "" ? place.file : "")
+    var rel = place.beside ? place.beside.rel : place.pdf || (place.stem === "" ? place.file : "")
     if (!rel || root.vaultIndex === null || Links.isAbs(rel) || !/\.(md|pdf)$/i.test(rel)) return false
     return !root.vaultIndex.all[rel]
   }
@@ -282,10 +283,24 @@ Item {
     var last = root.backStack[root.backStack.length - 1]
     if (!last || !root.samePlace(last, here)) root.backStack = root.backStack.concat([here]).slice(-50)
     root.foreStack = []
+    // The first few jumps of a run say the way back under the page (3A).
+    if (root.backHints < 3) {
+      root.backHints++
+      var said = root.placeLabel(here)
+      Qt.callLater(function () { root.showHint(root.keyName("linkBack") + " goes back to " + said) })
+    }
     root.stepNoted = true
     Qt.callLater(function () { root.stepNoted = false })
   }
   function goTo(place) {
+    // A sheet closed beside (its tab): opened again where it was, the
+    // keys in it; the middle stays as it is.
+    if (place.beside) {
+      var b = place.beside
+      root.openBeside({ kind: b.kind === "pdf" ? "paper" : "note", rel: b.rel, name: b.name, page: b.page || 0, heading: b.heading || "" })
+      Qt.callLater(function () { if (root.besideSheetRef) root.besideSheetRef.takeKeys() })
+      return
+    }
     root.travelling = true
     if (place.pdf) { root.openPdf(place.pdf); root.travelling = false; return }
     // Off a paper onto the note under it opens nothing, yet the middle moved.
@@ -377,7 +392,10 @@ Item {
       if (from.length > 1) root.goBack(d, true)
       return
     }
-    if (d < 0) { root.backStack = from.slice(0, -1); root.foreStack = root.foreStack.concat([root.placeNow()]) }
+    // Back to a sheet closed beside reopens its tab: the middle did not
+    // move, so there is nothing on to go to.
+    if (place.beside) { if (d < 0) root.backStack = from.slice(0, -1); else root.foreStack = from.slice(0, -1) }
+    else if (d < 0) { root.backStack = from.slice(0, -1); root.foreStack = root.foreStack.concat([root.placeNow()]) }
     else { root.foreStack = from.slice(0, -1); root.backStack = root.backStack.concat([root.placeNow()]) }
     root.used("link", d < 0 ? "back" : "forward")
     root.goTo(place)
@@ -700,7 +718,9 @@ Item {
   // note's measure (2026-11-15: in the note's column a paper's text was
   // too small to read), up to the room the window has.
   readonly property int pdfFor: Math.round(root.sheetFor * 1.8)
-  readonly property var notePlace: Layout.note(content.width, root.pdfShown ? root.pdfFor : root.sheetFor, root.edge, root.sideSpace, root.rightSpace)
+  // With a sheet beside it (2A), the note and it are centred together.
+  readonly property var notePlace: root.besidePlace && !root.besidePlace.alone ? { x: root.besidePlace.noteX, width: root.besidePlace.noteW }
+    : Layout.note(content.width, root.pdfShown ? root.pdfFor : root.sheetFor, root.edge, root.sideSpace, root.rightSpace)
   readonly property int sheetWidth: root.notePlace.width
   readonly property int sheetX: root.notePlace.x
   // The dashboard and the keys sheet are lists, so they take the width the
@@ -801,9 +821,11 @@ Item {
   function flipPane() {
     if (root.rightView === "" || !root.paneSizable) { root.showHint("the agent's pane is not open"); return }
     root.used("pane", "flip")
-    // One at a time, the side shown follows the keys (onHereChanged).
+    // One at a time, the side shown follows the keys (onHereChanged), and
+    // there is no split: Alt+Z is the split's alone (2026-12-06, Pedro: "why
+    // would we have Alt+Z and Ctrl+3 for essentially the same thing?").
     if (root.paneAlone) {
-      if (root.here === "right") root.focusCenter(); else root.focusPane("right")
+      root.showHint(root.keyName("paneLeft") + " the middle · " + root.keyName("pane3") + " the chat")
       return
     }
     root.paneKeep(root.paneSplit === "reading" ? "discussing" : "reading", 0)
@@ -969,7 +991,7 @@ Item {
   // What the middle is decides it only once it is known (the paper read,
   // the note loaded): until then the pane is left as it was.
   readonly property string paneFits: root.pdfShown
-    ? (!root.paper.shown ? "day" : !pdfPane || pdfPane.read.pdf !== root.pdfRel ? "" : root.paper.askable ? "room" : "day")
+    ? (!root.paper.shown ? "day" : !pdfPane || pdfPane.read.pdf !== root.pdfRel ? "" : root.paper.paneAskable(pdfPane) ? "room" : "day")
     : root.dayNote ? "day" : !svc.ready || root.noteRel === "" ? "" : "day"      // a note has no chat of its own (2026-12-01)
   property bool paneFollows: false      // the middle moved with the pane open: it follows once paneFits is known
   // A paper's or note's chat with words in its box, the middle moved
@@ -988,6 +1010,7 @@ Item {
       || (root.noteRoom && root.dayRefs.length > 0) || (root.paper.room && root.paper.marks.length > 0)
   }
   function middleMoves() {
+    root.peek = null
     var words = root.paneWords()
     if (root.dayOpen && words && root.noteRoom && root.paneHeld === "") root.paneHeld = root.roomRel
     root.paneFollows = root.dayOpen && !words
@@ -2680,7 +2703,9 @@ Item {
       return (words[m[1]] || m[1]) + " “" + what + "”"
     }).join("; ")
   }
-  function sayChip(r) { return (r.kind || "block") + " · " + (r.head || "a block") }
+  // A citation as it reads, a link as its words (2026-12-06: the chip
+  // showed the raw [@key]).
+  function sayChip(r) { return (r.kind || "block") + " · " + (r.head ? root.peekPlain(r.head) : "a block") }
   property var dayPending: null         // { text, block }: sent, its turn not written yet
   // A note's own conversation (docs/files.md, "Talking about a note",
   // 2026-10-27): the same pane and view, another room. What the agent does
@@ -2695,7 +2720,7 @@ Item {
   // one chat, attached on purpose — any note from Files (asking is the
   // consent, as its own chat was), a day before the horizon when Settings
   // allows it; a private note never ("no agentic access").
-  readonly property bool noteAskable: root.paper.shown ? root.paper.askable
+  readonly property bool noteAskable: root.paper.shown ? root.paper.paneAskable(pdfPane)
     : svc.ready && root.noteRel !== "" && !root.pageOutside && !svc.notePrivate
       && (!root.dayNote || (root.beforeHorizon && root.horizonAttach))
   // …and the chip that follows the cursor only for a note the agent may see
@@ -2715,7 +2740,8 @@ Item {
   // step 2), else the note.
   readonly property string roomRel: root.paneHeld !== "" ? root.paneHeld : root.paper.shown ? root.pdfRel : root.noteRel
   // The room's name in the pane: the middle's, or the one held there.
-  readonly property string roomLabel: root.paneHeld === "" ? root.noteLabel : root.paneHeld.replace(/^.*\//, "").replace(/\.(md|pdf)$/i, "")
+  readonly property string roomLabel: root.paneHeld === "" ? root.noteLabel
+    : (root.besides.filter(function (b) { return b.rel === root.paneHeld })[0] || { name: root.paneHeld.replace(/^.*\//, "").replace(/\.(md|pdf)$/i, "") }).name
   readonly property string noteTalkPath: svc.agentDir !== "" && root.roomRel !== ""
     ? svc.agentDir + "/notes/" + Qt.md5(root.roomRel).slice(0, 16) + ".json" : ""
   property var noteTalk: null
@@ -2840,7 +2866,7 @@ Item {
   // The one chat, whatever the middle shows; only a paper has a chat of
   // its own beside it (2026-12-01).
   function openDay(block) {
-    root.openRoom(block, root.paper.shown && root.paper.askable)
+    root.openRoom(block, root.paper.shown && root.paper.paneAskable(pdfPane))
   }
   // A note in the one chat, as its chip: a note from Files, or a day before
   // the horizon whole (the header's "chat about this note").
@@ -4845,6 +4871,8 @@ Item {
     if (Sc.hit(event, "roomSwap")) { root.roomSwap(); return true }
     if (Sc.hit(event, "sidebar")) { root.toggleSidebar(); return true }
     if (Sc.hit(event, "dayChat")) { root.openDay(""); return true }
+    if (Sc.hit(event, "tabNext")) { root.cycleTab(1); return true }
+    if (Sc.hit(event, "tabPrev")) { root.cycleTab(-1); return true }
     if (Sc.hit(event, "linkBack")) { root.goBack(-1); return true }
     if (Sc.hit(event, "linkForward")) { root.goBack(1); return true }
     if (Sc.hit(event, "day")) { root.toggleRight(); return true }
@@ -4932,40 +4960,10 @@ Item {
   readonly property string centerView: root.keysOpen ? "keys" : root.settingsOpen ? "settings" : root.dashOpen ? "dash" : "note"
   readonly property string rightView: margin && margin.visible ? (root.talkOpen ? "talk" : "margin") : dayPane && dayPane.visible ? "day" : ""
   readonly property bool leftShown: !!(sidebar && sidebar.visible)
-  readonly property var panes: (root.leftShown ? ["left"] : []).concat(["center"], root.rightView !== "" ? ["right"] : [])
-  // The keys' last pane, for the blip: from the middle into the agent's.
-  property string hereWas: "center"
-  property var blipRect: null
-  property string blipWhat: ""          // what lit last: "sheet" or a block's hash (the tests read it)
-  // What the agent's pane is about to be given, lit once in the note: the
-  // block pointed at, else the block a margin conversation is on, else the
-  // whole note when the room is the note's own (or today's, which the day
-  // conversation reads). Nothing over the dashboard, keys or settings.
-  function blipContext() {
-    if (root.centerView !== "note" || !svc.ready || root.pdfShown) return
-    var what = ""
-    if (root.dayShown) {
-      // A block of the note in the middle pointed at, else the note whole
-      // when it goes as a chip (a note from Files, 2026-12-01) or is today's.
-      var pointed = root.dayChips.filter(function (r) { return !!r.hash && (r.date || "") === svc.noteDate })[0]
-      what = pointed ? pointed.hash
-        : root.dayChips.some(function (r) { return !!r.file && r.file === root.noteRel }) || (svc.isToday && root.agentOn) ? "sheet" : ""
-    }
-    else if (root.rightView === "margin" || root.rightView === "talk") what = root.currentRec || root.currentHash
-    if (what === "") return
-    var r = null
-    if (what === "sheet") r = { y: Math.max(0, flick.contentY - editor.y), h: Math.min(editor.height, flick.height) }
-    else {
-      var b = root.blockBounds(what)
-      if (b) r = editor.blockRect(b.start, b.end)
-    }
-    if (!r) return
-    root.blipRect = r
-    root.blipWhat = what
-    blipAnim.restart()
-  }
+  readonly property var panes: (root.leftShown ? ["left"] : []).concat(["center"], root.besideOn ? ["beside"] : [], root.rightView !== "" ? ["right"] : [])
   readonly property bool cardInChat: root.cardOpen && !root.cardDoc && !!margin && (margin.chatFieldRef.activeFocus || margin.marginKeysRef.activeFocus)
   readonly property string here: sidebar && (sidebar.sidebarKeysRef.activeFocus || sidebar.projectFieldRef.activeFocus || sidebar.filesFilterRef.activeFocus) ? "left"
+    : root.besideKeys ? "beside"
     : (margin && (margin.marginKeysRef.activeFocus || margin.chatFieldRef.activeFocus))
       || (dayPane && (dayPane.dayFieldRef.activeFocus || dayPane.paperKeysRef.activeFocus))
       || (taskCard && (taskCard.keysRef.activeFocus || taskCard.fieldRef.activeFocus || taskCard.docKeys)) ? "right"
@@ -5005,6 +5003,11 @@ Item {
         if (root.marginFocus === n) margin.chatFieldRef.forceActiveFocus()
         else margin.marginKeysRef.forceActiveFocus()
       }
+      return true
+    }
+    if (p === "beside") {
+      if (!root.besideOn || !root.besideSheetRef) return false
+      root.besideSheetRef.takeKeys()
       return true
     }
     root.focusCenter()
@@ -5114,8 +5117,13 @@ Item {
       if (row && ["task", "deadline", "proposal", "question", "told"].indexOf(row.kind) >= 0) root.talkFocused()
       else root.showHint("this row has no chat")
     } else if (root.paper.shown) {
-      if (!root.paper.askable) root.showHint(root.paper.unaskable)
+      if (!root.paper.paneAskable(pdfPane)) root.showHint(root.paper.unaskableOf(pdfPane))
       else root.openRoom("", true)
+    } else if (root.beside && root.beside.kind === "pdf" && root.chatSide === "beside") {
+      // The paper beside, its own chat (on its marks), as the paper in the middle.
+      var pb = root.besideSheetRef ? root.besideSheetRef.pdfItem : null
+      if (!root.paper.paneAskable(pb)) root.showHint(root.paper.unaskableOf(pb))
+      else { root.openPaperChat(root.beside.rel); root.paper.listing = true; Qt.callLater(function () { root.dayKeysItem().forceActiveFocus() }) }
     } else if (root.centerView === "note" && !root.pdfShown) root.chatAboutBlock()
     else root.showHint("nothing here has a chat of its own")
   }
@@ -5123,6 +5131,14 @@ Item {
   // Alt+←/→: the next open pane that way, as Hyprland moves between
   // windows. At the edge, nothing — a hint says what would open there.
   function movePane(d) {
+    // As tabs, from the chat Alt+← goes back into the tab shown.
+    if (d < 0 && root.tabsOn && root.here === "right") { if (root.tabsFront === "beside") root.focusPane("beside"); else root.focusCenter(); return }
+    // From one sheet's tab to the next, before the chat or the note.
+    if (root.here === "beside" && root.beside && root.besides.length > 1) {
+      var bi = -1
+      for (var k = 0; k < root.besides.length; k++) if (root.besides[k].rel === root.beside.rel) bi = k
+      if (bi + d >= 0 && bi + d < root.besides.length) { root.showBeside(root.besides[bi + d].rel, true); return }
+    }
     var i = root.panes.indexOf(root.here) + d
     if (i >= 0 && i < root.panes.length) { root.focusPane(root.panes[i]); return }
     // The one opening: at the right edge, in the note, Alt+→ steps into the
@@ -5132,7 +5148,7 @@ Item {
     if (d > 0 && root.here === "center" && root.centerView === "note"
         && root.currentHash !== "" && root.marginWidth > 0 && !root.pdfShown) { root.chatAboutBlock(); return }
     // Beside a paper, Alt+→ opens its room, as a block's chat beside a note.
-    if (d > 0 && root.here === "center" && root.paper.askable && root.marginWidth > 0) { root.openRoom("", true); return }
+    if (d > 0 && root.here === "center" && root.paper.shown && root.paper.paneAskable(pdfPane) && root.marginWidth > 0) { root.openRoom("", true); return }
     root.showHint(d < 0 ? "nothing to the left · " + root.keyName("pane1") + " opens the sidebar"
                         : "nothing to the right · " + root.keyName("pane3") + " opens the agent's pane")
   }
@@ -5341,10 +5357,10 @@ Item {
 
   onHereChanged: {
     root.dayTaskAt = -1                // the band's row is the note's keys
+    if (root.here === "beside") root.readingSide = "beside"
+    else if (root.here === "center") root.readingSide = "middle"
     if (root.paneAlone) root.paneTucked = root.here !== "right"
     if (root.pointerMode !== "off") warpTimer.restart()
-    if (root.hereWas === "center" && root.here === "right") Qt.callLater(root.blipContext)
-    root.hereWas = root.here
   }
   onCenterViewChanged: if (root.pointerMode !== "off") warpTimer.restart()
   onRightViewChanged: if (root.pointerMode !== "off" && root.here === "right") warpTimer.restart()
@@ -6271,8 +6287,13 @@ Item {
           if (!items.some(function (x) { return !x.paper && !x.note && x.tag === pr.tag })) items.push(pr)
         }
       }
-      // A new project is offered last, so Enter on a paper's name cites it.
-      if (make && !items.some(function (x) { return !x.paper && !x.note })) items.push(make)
+      // A new project is offered last, so Enter on a paper's name cites it;
+      // first when nothing has more than its letters in order (2026-12-07:
+      // "@thes" on a real library listed eight loose papers above "+thes").
+      if (make && !items.some(function (x) { return !x.paper && !x.note })) {
+        if (items.every(function (x) { return x.loose })) items = [make].concat(items.slice(0, 7))
+        else items.push(make)
+      }
       if (items.length === 0) { root.mention = null; return }
     }
     var start = pos - m[3].length - 1
@@ -6330,17 +6351,22 @@ Item {
     ;(root.cites || []).forEach(function (p) { cands.push(Mention.paper(p)) })
     var paths = root.vaultIndex && !kind ? root.vaultIndex.paths : []
     var agent = svc.agentRoot
+    // A paper's reading notes are offered as the paper (2026-12-06, Pedro:
+    // "I am mentioning notes, not the paper"): picking it cites it.
+    var read = {}
+    ;(root.cites || []).forEach(function (p) { if (p.note) read[p.note] = true })
     for (var i = 0; i < paths.length; i++) {
       var rel = paths[i]
-      if (!/\.md$/i.test(rel) || rel === root.noteRel) continue
+      if (!/\.md$/i.test(rel) || rel === root.noteRel || read[rel]) continue
       if (agent !== "" && (rel === agent || rel.indexOf(agent + "/") === 0)) continue
       cands.push(Mention.note(rel))
     }
     return Mention.rank(cands, query, root.mentionContext(), max).map(function (r) {
       var c = r.item
-      if (c.kind === "paper") return { paper: c.paper, mine: r.why !== "", why: r.why }
-      if (c.kind === "note") return { note: true, rel: c.rel, name: c.name, why: r.why }
-      return Object.assign({}, c.project, { why: r.why })
+      var loose = r.m >= 3          // only its letters, in order
+      if (c.kind === "paper") return { paper: c.paper, mine: r.why !== "", why: r.why, loose: loose }
+      if (c.kind === "note") return { note: true, rel: c.rel, name: c.name, why: r.why, loose: loose }
+      return Object.assign({}, c.project, { why: r.why, loose: loose })
     })
   }
   // A note as a link names it: its name, else its path when two notes
@@ -6396,6 +6422,25 @@ Item {
   }
   // The paper a key names, for a citation to read as it will print;
   // until the library is read, the key itself (nothing flashes faint).
+  // A note link to a paper's reading notes or its PDF reads as the paper
+  // (2026-12-07, the review: [[moser2026identifying]] beside "(Moser et al.
+  // 2026)" named one paper two ways). "" for any other link.
+  readonly property var papersByRel: {
+    var out = {}
+    var cs = root.cites || []
+    for (var i = 0; i < cs.length; i++) {
+      var p = cs[i]
+      if (p.note) out[p.note] = p
+      if (p.path && !Links.isAbs(p.path)) out[p.path] = p
+    }
+    return out
+  }
+  function linkLabel(l) {
+    if (l.kind !== "wiki" || l.heading !== "" || l.target === "" || root.cites === null || root.vaultIndex === null) return ""
+    var rel = Links.resolve(root.vaultIndex, l.target, root.noteRel, true)
+    var p = rel !== "" ? root.papersByRel[rel] : null
+    return p ? (p.label || p.key) : ""
+  }
   function citePaper(key) {
     if (root.cites === null) { Qt.callLater(root.loadCites); return { label: key, year: "" } }
     return root.citeIndex[key] || null
@@ -6461,6 +6506,8 @@ Item {
     editor.replace(at, m.end, pick.paper.key + locator + close)
     var to = at + pick.paper.key.length + locator.length + (page || m.closed ? 0 : close.length)
     if (page && /^\s*,/.test(after)) to = at + pick.paper.key.length
+    // Its page to be written: the cursor may stand in it until it leaves.
+    if (page) editor.openCite = editor.text.lastIndexOf("[", at)
     editor.setCursor(to, true)
     root.used("cite", page ? "page" : "key")
     root.mentionUsed("@" + pick.paper.key)
@@ -6483,20 +6530,662 @@ Item {
       root.used("cite", "open")
       return
     }
+    // A bibliography's paper with no PDF here (no Zotero item): its
+    // reading notes if it has some, else only said.
+    if (!p.select) {
+      if (p.note) { root.remember(); root.openFile(p.note, false); return }
+      root.showHint((p.label || p.key) + " · " + (p.say || "no PDF here"))
+      return
+    }
     Qt.openUrlExternally(p.select)
     root.showHint((p.label || p.key) + " · " + (p.say || "shown in Zotero") + " · shown in Zotero")
     root.used("cite", "zotero")
   }
+  // ------------------------------------------------- peek and beside
+  //
+  // Pedro's pick on the canvas (2026-12-06, 1A + 2A + 3A;
+  // docs/explorations/peek-beside): a click or Alt+Enter on a citation or a
+  // link opens a card under its line, the peek, saying what it is. From it
+  // Enter opens it here, in the note's place (as a click did until then,
+  // Back returns), Shift+Enter beside the note, a second sheet in the
+  // middle. Alt+Enter twice, or Ctrl and a click, opens it here straight
+  // away; Alt+Shift+Enter beside straight away. A web address and a
+  // heading of this note open as before, with no card.
+  property var peek: null              // { kind: "paper"|"note"|"pdf", link, line, at, paper, rel, page, name, heading }
+  property real peekScroll: 0
+  property string peekText: ""         // a note's first lines, for its card
+  property var peekMarks: []           // a paper's marks from its reading notes, [{ page, text }]
+  property var peekTags: []            // the #tags a note is under
+  // What a link leads to, for a card or the sheet beside; null when it is
+  // nothing to show (a web address, this note's heading, a missing note:
+  // following it says why).
+  function linkTarget(l, col) {
+    if (l.kind === "cite") {
+      var r = editor.rows[root.lineIndexAt(editor.cursorPosition)]
+      var c = col !== undefined ? col : r ? editor.cursorPosition - r.start - r.prefixLen : -1
+      var k = Cites.keyAt(l, c)
+      if (root.cites === null) { root.loadCites(); root.showHint("reading the library…"); return { wait: true } }
+      var p = root.citeIndex[k.key]
+      if (!p) { root.showHint("no paper has the key “" + k.key + "” · type [@ to pick one"); return { wait: true } }
+      return { kind: "paper", paper: p, key: p.key, rel: p.state === "here" && p.path ? p.path : "",
+               page: r ? Cites.pageOf(r.body, l, k) : 0, name: p.label || p.key }
+    }
+    if (l.url || l.target === "" || root.vaultIndex === null) return null
+    var rel = Links.resolve(root.vaultIndex, l.target, root.noteRel, l.kind !== "md")
+    if (rel === "") return null
+    // A paper's PDF or its reading notes peek as the paper (2026-12-06,
+    // Pedro, a [[reading note]] peeked as its raw marks).
+    var pp = root.paperOfRel(rel)
+    if (/\.pdf$/i.test(rel)) {
+      var pm = /^page=(\d+)$/.exec(l.heading)
+      if (pp) return { kind: "paper", paper: pp, key: pp.key, rel: rel, page: pm ? parseInt(pm[1]) : 0, name: pp.label || pp.key }
+      return { kind: "pdf", rel: rel, page: pm ? parseInt(pm[1]) : 0, name: Links.baseOf(rel).replace(/\.pdf$/i, "") }
+    }
+    if (/\.md$/i.test(rel)) {
+      if (pp) return { kind: "paper", paper: pp, key: pp.key, rel: pp.state === "here" && pp.path ? pp.path : "", page: 0,
+                       name: pp.label || pp.key, note: rel }
+      return { kind: "note", rel: rel, heading: l.heading || "", name: Links.baseOf(rel).replace(/\.md$/i, "") }
+    }
+    return null
+  }
+  // The paper whose PDF (here, in the vault) or reading note this is.
+  function paperOfRel(rel) {
+    if (root.cites === null) { root.loadCites(); return null }
+    for (var i = 0; i < root.cites.length; i++) {
+      var p = root.cites[i]
+      if ((p.note && p.note === rel) || (p.path && p.path === rel)) return p
+    }
+    return null
+  }
+  function absPath(rel) { return !rel ? "" : Links.isAbs(rel) || !svc.configured ? rel : svc.config.vault + "/" + rel }
+  function sameLink(a, b) { return !!a && !!b && a.at === b.at && a.end === b.end && a.kind === b.kind }
+  // A click (`how`: where it landed, Ctrl held) or Alt+Enter on a link.
+  function peekOrFollow(l, how) {
+    how = how || {}
+    var line = root.lineIndexAt(editor.cursorPosition)
+    if (how.ctrl) {
+      root.peek = null
+      // Ctrl+click, as in a browser: straight to a tab, a note's as a
+      // paper's (2026-12-07); a web address or a heading here followed.
+      var ct = root.linkTarget(l)
+      if (ct && ct.wait) return
+      if (ct && ct.rel && !root.shownHere(ct.rel)) { ct.link = l; root.used("tab", "ctrl-click"); root.openBeside(ct); return }
+      root.followLink(l)
+      return
+    }
+    // The card already open on it: again opens it here.
+    if (root.peek && root.peek.line === line && root.sameLink(root.peek.link, l)) { root.peekGo(false); return }
+    var t = root.linkTarget(l)
+    if (t && t.wait) return
+    if (!t) { root.peek = null; root.followLink(l); return }
+    t.link = l
+    t.line = line
+    t.at = editor.cursorPosition
+    root.peekText = ""
+    root.peekMarks = []
+    root.peekTags = []
+    root.peekScroll = 0
+    root.peek = t
+    root.used("peek", t.kind)
+  }
+  // Alt+Shift+Enter: beside, with no card first.
+  function followBeside() {
+    var l = editor.linkAtCursor()
+    if (!l) { root.showHint("no link here"); return }
+    var t = root.linkTarget(l)
+    if (t && t.wait) return
+    if (!t) { root.showHint(l.url ? "a web address opens in the browser, not beside" : "nothing to open beside"); return }
+    t.link = l
+    root.openBeside(t)
+  }
+  function peekGo(beside) {
+    var t = root.peek
+    if (!t) return
+    root.peek = null
+    // A paper with its PDF here opens as a tab, always (2026-12-06, Pedro:
+    // "open here seems unnecessary").
+    if (t.kind === "paper" && t.rel !== "") beside = true
+    root.used("peek", beside ? "beside" : "here")
+    if (beside) root.openBeside(t)
+    else {
+      if (t.kind === "paper" && t.rel !== "") {
+        root.remember()
+        root.openPdf(t.rel)
+        if (t.page > 0) pdfPane.pageAfter = { page: t.page - 1, y: 0 }
+      } else root.followLink(t.link)
+    }
+  }
+  // The card's own keys, ahead of the note's: anything else closes it and
+  // goes on to the note (typing on closes it as it types).
+  // From a citation's card, F2 or its word: the citation written out to edit.
+  function peekEditCite() {
+    var t = root.peek
+    root.peek = null
+    if (t && t.link) editor.editCite(t.line, t.link.at)
+  }
+  function peekKey(event) {
+    if (!root.peek) return false
+    if (Sc.hit(event, "peekBeside")) { root.peekGo(true); return true }
+    if (Sc.hit(event, "peekHere")) { root.peekGo(false); return true }
+    if (Sc.hit(event, "peekUp")) { root.peekScroll = Math.max(0, root.peekScroll - root.sp(40)); return true }
+    if (Sc.hit(event, "peekDown")) { root.peekScroll += root.sp(40); return true }
+    if (Sc.hit(event, "peekClose")) { root.peek = null; return true }
+    if (Sc.hit(event, "citeEdit") && root.peek.link && root.peek.link.kind === "cite") { root.peekEditCite(); return true }
+    var mod = event.key === Qt.Key_Shift || event.key === Qt.Key_Control || event.key === Qt.Key_Alt || event.key === Qt.Key_Meta
+    if (!mod) root.peek = null
+    return false
+  }
+  // How often the note cites a paper, said on its card.
+  function citedHere(key) {
+    if (!key) return 0
+    var re = new RegExp("@" + key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?=[\\],;\\s]|$)", "g")
+    return (editor.text.match(re) || []).length
+  }
+  FileView {
+    id: peekFile
+    // A note's own words; a paper's, its reading notes' marks.
+    path: !root.peek || !svc.configured ? ""
+      : root.peek.kind === "note" ? svc.config.vault + "/" + root.peek.rel
+      : root.peek.kind === "paper" && (root.peek.note || root.peek.paper.note) ? svc.config.vault + "/" + (root.peek.note || root.peek.paper.note) : ""
+    printErrors: false
+    onLoaded: {
+      var v = root.peekRead(text())
+      root.peekText = v.text
+      root.peekMarks = v.marks
+      root.peekTags = v.tags
+    }
+  }
+  // A note as its card shows it (1A): its marks, "p. 5 · ten acoustic
+  // stressors…", when it holds a paper's (a quote and where it is from,
+  // `> words — [[paper.pdf#page=5|p. 5]]`); any other lines as words, a
+  // heading a bold line at the card's size. Its first heading and a line
+  // of #tags alone go: the card's head and its facts say them.
+  function peekRead(t) {
+    var s = String(t || "").replace(/^---\n[\s\S]*?\n---\n/, "")
+    var blocks = s.split(/\n[ \t]*\n/)
+    var marks = [], rest = [], tags = []
+    for (var i = 0; i < blocks.length && rest.length < 24; i++) {
+      var b = blocks[i].replace(/^\n+|\s+$/g, "")
+      if (b === "") continue
+      if (rest.length === 0 && marks.length === 0) {
+        var h = /^#\s+(.+)\n*/.exec(b)
+        if (h) { b = b.substring(h[0].length); if (b === "") continue }
+      }
+      if (/^(#[\w\/-]+[ \t]*)+$/.test(b)) { b.split(/\s+/).forEach(function (x) { if (x) tags.push(x.substring(1)) }); continue }
+      var lines = b.split("\n")
+      if (lines.every(function (x) { return /^>/.test(x) })) {
+        var q = lines.map(function (x) { return x.replace(/^>\s?/, "") }).join(" ")
+        var src = /^(.*)\s[\u2014\u2013-]\s+(\[\[[^\]\n]*\]\].*)$/.exec(q)
+        if (src) {
+          var pg = /\|\s*(p\.\s*\d+)\s*\]\]/.exec(src[2]) || /#page=(\d+)/.exec(src[2])
+          marks.push({ page: !pg ? "" : /^p/.test(pg[1]) ? pg[1] : "p. " + pg[1], text: root.peekPlain(src[1]).trim() })
+          continue
+        }
+      }
+      rest.push(lines.map(function (x) {
+        var hm = /^#{1,6}\s+(.+?)\s*#*$/.exec(x)
+        return hm ? "**" + root.peekPlain(hm[1]) + "**" : root.peekPlain(x)
+      }).join("  \n"))
+    }
+    return { marks: marks, tags: tags, text: rest.join("\n\n") }
+  }
+  // A line's words: peekClean's, a web link as its words, a citation as
+  // it reads.
+  function peekPlain(line) {
+    return root.peekClean(String(line))
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\[([^\[\]\n]*@[^\[\]\n]*)\]/g, function (m, x) {
+        return "(" + x.replace(/-?@([\w:.#$%&+?<>~\/-]*\w)/g, function (m2, k) { var p = root.citeIndex[k]; return p ? p.label : k }) + ")"
+      })
+  }
+  // A note's words as the card shows them (2026-12-06, Pedro: the card
+  // showed raw [[path|p. 5]] links and ^ids): a link as its words, an
+  // embed and a block's id left out.
+  function peekClean(t) {
+    return t.replace(/!\[\[[^\]\n]*\]\]/g, "")
+            .replace(/\[\[([^\]|\n]*)\|([^\]\n]*)\]\]/g, "$2")
+            .replace(/\[\[([^\]#\n]*)(#[^\]\n]*)?\]\]/g, function (m, a) { return Links.baseOf(a.trim()).replace(/\.md$/i, "") })
+            .replace(/[ \t]+\^[A-Za-z0-9-]+[ \t]*$/gm, "")
+  }
+  // A note's words without its front matter, the first `n` lines.
+  function firstLines(t, n) {
+    var s = String(t || "").replace(/^---\n[\s\S]*?\n---\n/, "")
+    return s.split("\n").slice(0, n).join("\n")
+  }
+
+  // The sheet beside the note (2A): a paper or a note in a second sheet in
+  // the middle, the note kept where it is. A fourth pane that is there only
+  // while open: sidebar · note · beside · agent; Alt+←/→ move into it and
+  // out, Esc in it closes it, the keys back in the note. Opening and
+  // closing it is not a step for Back, as a side pane's is not.
+  property var beside: null            // { kind: "pdf"|"note", rel, name, page, heading }
+  property string besideText: ""
+  readonly property bool besideOn: root.beside !== null && root.centerView === "note" && !root.pdfShown && !root.exportOpen
+  readonly property int besideGap: root.alongside ? 0 : root.sp(14)
+  readonly property var besidePlace: {
+    if (!root.besideOn) return null
+    // As tabs (below): the sheet in the shared pane, at its own width.
+    if (root.tabsPane) {
+      var tp = root.tabsPane, tw = Math.min(tp.width, root.beside.kind === "pdf" ? root.pdfFor : root.sheetFor)
+      return { alone: true, tabs: true, x: tp.x + Math.round((tp.width - tw) / 2), width: tw }
+    }
+    var left = root.edge + root.sideSpace, right = content.width - root.edge - root.rightSpace
+    var room = right - left, gap = root.besideGap
+    var want = root.beside.kind === "pdf" ? root.pdfFor : root.sheetFor
+    var noteW = root.sheetFor, bw = want
+    if (room < noteW + gap + bw) {
+      noteW = Math.min(root.sheetFor, Math.max(root.sp(380), Math.round(room * 0.46)))
+      bw = room - noteW - gap
+    }
+    // Too narrow for both: one at a time, the one with the keys shown.
+    if (bw < root.sp(320)) {
+      var w = Math.min(room, root.beside.kind === "pdf" ? root.pdfFor : root.sheetFor)
+      return { alone: true, x: left + Math.round((room - w) / 2), width: w }
+    }
+    // The edge between them dragged (2026-12-07, the review): the two
+    // fill the room, the note as wide as the hand left it.
+    var hand = root.besideLive > 0 ? root.besideLive : root.besideKept
+    if (hand > 0) {
+      noteW = Math.round(Math.max(root.sp(380), Math.min(hand, room - gap - root.sp(400))))
+      return { alone: false, noteX: left, noteW: noteW, x: left + noteW + gap, width: room - noteW - gap, dragged: true }
+    }
+    var x0 = left + Math.round((room - noteW - gap - bw) / 2)
+    return { alone: false, noteX: x0, noteW: noteW, x: x0 + noteW + gap, width: bw }
+  }
+  // The note's width beside a sheet, by hand: while dragged, and as kept
+  // for this screen (pane-widths.json, "beside").
+  property int besideLive: 0
+  readonly property int besideKept: {
+    var s = root.paneWidths[root.paneScreen]
+    return s && s.beside && s.beside.note > 0 ? s.beside.note : 0
+  }
+  function dragBeside(x) {
+    var bp = root.besidePlace
+    if (!bp || bp.alone) return
+    root.besideLive = Math.max(1, Math.round(x - (root.edge + root.sideSpace)))
+  }
+  function endBesideDrag() {
+    if (root.besideLive <= 0) return
+    root.used("beside", "drag")
+    var w = root.besidePlace ? root.besidePlace.noteW : root.besideLive
+    root.keepBeside(w)
+    root.besideLive = 0
+  }
+  function keepBeside(w) {
+    var all = JSON.parse(JSON.stringify(root.paneWidths))
+    var scr = all[root.paneScreen] = all[root.paneScreen] || {}
+    if (w > 0) scr.beside = { note: Math.round(w) }
+    else delete scr.beside
+    root.paneWidths = all
+    paneWidthsFile.setText(JSON.stringify(all, null, 1) + "\n")
+  }
+
+  // ------------------------------------------------------------ tabs
+  //
+  // (2026-12-06, Pedro: "something like a tab system whenever I want to
+  // have the chat open"; 2026-12-07, after the review, always.) Each sheet
+  // beside the note is a tab, the note's the first. Where the note, the
+  // sheet and the chat fit side by side at reading widths (a big screen)
+  // the tabs stand over them side by side; where they do not (the laptop)
+  // the note and the sheets share one pane and one tab is shown. Which of
+  // the two is decided as if the chat were open, so opening or closing it
+  // (Ctrl+3) never rearranges the middle. Alt+←/→ go note → sheet → chat;
+  // the keys' tab is the one shown, and it stays shown while the keys are
+  // in the chat.
+  readonly property bool tabsOn: {
+    if (!root.besideOn || root.wideOpen) return false
+    if (root.paneAlone) return true
+    var left = root.edge + root.sideSpace, view = content.width - root.edge - left
+    var room = view - root.marginWidth - root.marginGap, gap = root.besideGap
+    var want = root.beside.kind === "pdf" ? root.pdfFor : root.sheetFor
+    var noteW = root.sheetFor, bw = want
+    if (room < noteW + gap + bw) {
+      noteW = Math.min(root.sheetFor, Math.max(root.sp(380), Math.round(room * 0.46)))
+      bw = room - noteW - gap
+    }
+    // A note's reading width, and a paper's (its text still about 11 px).
+    return noteW < root.sp(520) || bw < root.sp(root.beside.kind === "pdf" ? 600 : 520)
+  }
+  readonly property bool tabsBar: root.besideOn && !root.wideOpen
+  readonly property int tabsH: root.tabsBar ? root.sp(34) : 0
+  // The middle of the note's head, for the heads beside it to sit on.
+  readonly property real headMid: sheet.y + sheet.contentTopInset + header.height / 2
+  // Where the tab bar stands: over the shared pane, or over the note and
+  // the sheet side by side.
+  readonly property var tabsSpan: {
+    if (root.tabsPane) return root.tabsPane
+    var bp = root.besidePlace
+    if (!root.tabsBar || !bp || bp.alone) return null
+    return { x: bp.noteX, width: bp.x + bp.width - bp.noteX }
+  }
+  // The pane the note and the sheets share, left of the chat.
+  readonly property var tabsPane: {
+    if (!root.tabsOn) return null
+    var left = root.edge + root.sideSpace
+    return { x: left, width: content.width - root.edge - root.rightSpace - left }
+  }
+  readonly property string tabsFront: root.tabsOn && besideSheet.front ? "beside" : "middle"
+  // The tabs, in order: the note, then each sheet beside.
+  readonly property var tabsList: {
+    var out = [{ id: "middle", name: root.noteLabel }]
+    for (var i = 0; i < root.besides.length; i++) out.push({ id: root.besides[i].rel, name: root.besides[i].name, sheet: true })
+    return out
+  }
+  function tabShown(t) {
+    if (!t.sheet) return !root.tabsOn || root.tabsFront === "middle"
+    return !!root.beside && root.beside.rel === t.id && (!root.tabsOn || root.tabsFront === "beside")
+  }
+
+  // The chat follows the tab (2026-12-06, Pedro: "now we can make the
+  // chat change modes if we are between note and paper"): on a paper's tab
+  // the paper's own chat (as the paper in the middle has), on the note's
+  // the one chat. Each keeps what was being written in it.
+  // Side by side (a big screen) the same (2026-12-07, the review: the same
+  // Alt+→ gave a different chat on each screen): the one of the sheet the
+  // keys were last in.
+  property string readingSide: "middle"
+  readonly property string chatSide: root.tabsOn ? root.tabsFront : root.besideOn ? root.readingSide : "middle"
+  // What is being written in each chat stays with it (2026-12-07: a
+  // question typed in a paper's chat showed in the day's after Ctrl+|):
+  // whichever way the chat changes, its box is swapped once it settles.
+  property var chatDrafts: ({})
+  readonly property string chatKey: root.noteRoom ? "room:" + root.roomRel : "day"
+  property string chatKeyWas: "day"
+  onChatKeyChanged: Qt.callLater(root.swapDraft)
+  function swapDraft() {
+    if (root.chatKey === root.chatKeyWas) return
+    if (!dayPane) { root.chatKeyWas = root.chatKey; return }
+    var f = dayPane.dayFieldRef
+    var d = Object.assign({}, root.chatDrafts)
+    d[root.chatKeyWas] = f.text
+    f.text = d[root.chatKey] || ""
+    f.cursorPosition = f.text.length
+    root.chatDrafts = d
+    root.chatKeyWas = root.chatKey
+    if (root.chatKey !== "day" && f.text !== "" && root.paper.besideOn) root.paper.listing = false
+  }
+  function chatFollowTab() {
+    if (!root.besideOn && root.readingSide === "beside") root.readingSide = "middle"
+    if (!root.dayOpen || !dayPane) return
+    var b = root.beside
+    var paperTab = root.chatSide === "beside" && !!b && b.kind === "pdf"
+    var ours = root.besides.some(function (x) { return x.rel === root.paneHeld })
+    var want = paperTab ? b.rel : ""
+    var now = root.noteRoom && ours ? root.paneHeld : root.noteRoom ? null : ""
+    if (now === null || now === want) return          // a chat chosen otherwise: left as it is
+    if (now !== "" && root.paper.besideOn) root.paper.stash()
+    if (paperTab) {
+      root.paneTo(true)
+      root.paneHeld = want
+      root.paneSubject = want
+    } else {
+      root.paneTo(false)
+    }
+    // A paper's tab opens its chat on its marks the first time (2026-12-06,
+    // Pedro's pick: "Marks list in the paper's chat"), then where it was
+    // left (Paper.qml, seen); on the words left in its box when there are
+    // some (swapDraft).
+    if (root.here === "right") Qt.callLater(function () { root.dayKeysItem().forceActiveFocus() })
+  }
+  // The chat of a paper on its tab, from the paper itself (a question
+  // marked, Enter on a mark): the pane opened and held to it.
+  function openPaperChat(rel) {
+    if (root.paper.besideOn && root.paneHeld === rel) return
+    if (!root.dayOpen || root.rightView !== "day") root.openRoom("", false)
+    root.paneHeld = rel
+    root.paneTo(true)
+    root.paneSubject = rel
+  }
+  onTabsFrontChanged: Qt.callLater(root.chatFollowTab)
+  onChatSideChanged: Qt.callLater(root.chatFollowTab)
+  onBesideChanged: Qt.callLater(root.chatFollowTab)
+  onTabsOnChanged: Qt.callLater(root.chatFollowTab)
+  onDayOpenChanged: Qt.callLater(root.chatFollowTab)
+
+  readonly property bool besideKeys: !!besideSheetRef && besideSheetRef.hasKeys
+  readonly property Item besideSheetRef: besideSheet
+  function openBeside(t) {
+    if (t.kind === "paper" && t.rel === "") {
+      // Only in Zotero: there is nothing here to put beside.
+      root.followLink(t.link)
+      root.showHint((t.name || "the paper") + " has no PDF here · shown in Zotero instead")
+      return
+    }
+    var kind = t.kind === "note" ? "note" : "pdf"
+    // Each sheet opened beside is a tab (2026-12-06, Pedro: "I tried to open
+    // a second paper and nothing happens"): a new one is added and shown,
+    // one already open shown again, where it was.
+    root.keepBesidePage()
+    var have = root.besides.filter(function (x) { return x.rel === t.rel })[0]
+    var b = have ? (t.page ? Object.assign({}, have, { page: t.page }) : have)
+      : { kind: kind, rel: t.rel, name: t.name, page: t.page || 0, heading: t.heading || "" }
+    if (have) root.besides = root.besides.map(function (x) { return x.rel === b.rel ? b : x })
+    else root.besides = root.besides.concat([b])
+    root.besideText = ""
+    root.beside = b
+    root.used("beside", kind)
+    // As tabs the note's tab hides it: the keys go to it, so it shows.
+    if (root.tabsOn) Qt.callLater(function () { if (root.besideSheetRef) root.besideSheetRef.takeKeys() })
+    else root.showHint(b.name + " in a tab · " + root.keyName("paneRight") + " moves in")
+  }
+  property var besides: []             // the sheets opened beside, as tabs: [{ kind, rel, name, page, heading }]
+  // The page the shown sheet is at, kept in its tab for when it is shown again.
+  function keepBesidePage() {
+    var b = root.beside
+    if (!b || b.kind !== "pdf" || !root.besideSheetRef) return
+    var pg = root.besideSheetRef.currentPage()
+    if (pg <= 0) return
+    root.besides = root.besides.map(function (x) { return x.rel === b.rel ? Object.assign({}, x, { page: pg }) : x })
+  }
+  // Ctrl+Tab / Ctrl+Shift+Tab: the next tab or the one before, round, the
+  // keys in it. From the chat or the sidebar, on from the tab shown.
+  function cycleTab(d) {
+    var list = root.tabsList
+    if (list.length < 2) { root.showHint("one tab open · " + root.keyName("paneRight") + " moves between panes"); return }
+    var cur = root.here === "beside" && root.beside ? root.beside.rel
+      : root.here === "center" ? "middle"
+      : root.chatSide === "beside" && root.beside ? root.beside.rel : "middle"
+    var i = 0
+    for (var k = 0; k < list.length; k++) if (list[k].id === cur) i = k
+    var to = list[(i + d + list.length) % list.length]
+    root.used("tab", d > 0 ? "next" : "prev")
+    if (to.id === "middle") root.focusCenter()
+    else root.showBeside(to.id, true)
+  }
+  // Show one of the tabs beside (its keys with it when `keys`).
+  function showBeside(rel, keys) {
+    var b = root.besides.filter(function (x) { return x.rel === rel })[0]
+    if (!b) return
+    if (!root.beside || root.beside.rel !== rel) {
+      root.keepBesidePage()
+      b = root.besides.filter(function (x) { return x.rel === rel })[0]
+      root.besideText = ""
+      root.beside = b
+    }
+    if (keys) Qt.callLater(function () { if (root.besideSheetRef) root.besideSheetRef.takeKeys() })
+  }
+  // The shown tab gone from the list: the one after it shown, else before.
+  function dropBeside() {
+    var b = root.beside
+    if (!b) return null
+    var i = -1
+    for (var k = 0; k < root.besides.length; k++) if (root.besides[k].rel === b.rel) i = k
+    var rest = root.besides.filter(function (x) { return x.rel !== b.rel })
+    root.besides = rest
+    var next = rest.length === 0 ? null : rest[Math.min(Math.max(i, 0), rest.length - 1)]
+    root.besideText = ""
+    root.beside = next
+    return next
+  }
+  // A tab closed is a step in Back's history (2026-12-07, the review: Esc
+  // closed a tab and nothing brought it back): Back opens it again, at its
+  // page.
+  function closeBeside(rel) {
+    if (rel && (!root.beside || root.beside.rel !== rel)) {
+      var other = root.besides.filter(function (x) { return x.rel === rel })[0]
+      if (!other) return
+      root.noteClosed(other)
+      root.besides = root.besides.filter(function (x) { return x.rel !== rel })
+      root.used("beside", "close")
+      return
+    }
+    if (!root.beside) return
+    var had = root.besideKeys
+    root.keepBesidePage()
+    root.noteClosed(root.besides.filter(function (x) { return x.rel === root.beside.rel })[0] || root.beside)
+    var next = root.dropBeside()
+    root.used("beside", "close")
+    if (had && next) Qt.callLater(function () { if (root.besideSheetRef) root.besideSheetRef.takeKeys() })
+    else if (had) Qt.callLater(root.focusCenter)
+    if (root.closeHints < 3) {
+      root.closeHints++
+      Qt.callLater(function () { root.showHint(root.keyName("linkBack") + " opens it again") })
+    }
+  }
+  function noteClosed(b) {
+    var step = { beside: { kind: b.kind, rel: b.rel, name: b.name, page: b.page || 0, heading: b.heading || "" } }
+    var last = root.backStack[root.backStack.length - 1]
+    if (!last || !root.samePlace(last, step)) root.backStack = root.backStack.concat([step]).slice(-50)
+    root.foreStack = []
+  }
+  // Esc in a sheet beside: out one level, to the note (its tab shown); the
+  // sheet stays open as its tab. Closing is the tab's ×, or Ctrl+W.
+  function besideOut() {
+    root.used("beside", "out")
+    root.focusCenter()
+  }
+
+  // ------------------------------------------------- in a tab, from anywhere
+  //
+  // One rule for every list and link (2026-12-07, Pedro, of the sidebar's
+  // project: "there is no way to open in a different tab"): Enter or a
+  // click opens it here, in the note's place (Back returns); Alt+Enter,
+  // Ctrl+click or a middle click opens it in a tab, the note kept. In the
+  // note Alt+Enter on a link shows its card first, and again opens the tab.
+  // A note in a tab is written in once Enter (or a double click) swaps it
+  // with the note: the note goes to its tab, so every tab can be written in.
+  readonly property string dailyDir: svc.configured ? String(svc.config.daily.dir).replace(/^\/+|\/+$/g, "") : ""
+  // The day a vault path is the note of, else "".
+  function dayOfRel(rel) {
+    var stem = String(rel || "").replace(/^.*\//, "").replace(/\.md$/i, "")
+    return root.dailyDir !== "" && rel === root.dailyDir + "/" + stem + ".md" && Days.parse(stem, svc.dailyFormat()) ? stem : ""
+  }
+  function dayRel(stem) { return stem && root.dailyDir !== "" ? root.dailyDir + "/" + stem + ".md" : "" }
+  // What a tab of this path is: a paper (at `pageNo`, from 1) or a note (at
+  // `heading`); null for anything else.
+  function tabOf(rel, heading, pageNo) {
+    if (!rel) return null
+    if (/\.pdf$/i.test(rel)) {
+      var p = root.cites ? root.paperOfRel(rel) : null
+      return { kind: "paper", rel: rel, name: p && p.label ? p.label : root.fileName(rel), page: pageNo || 0 }
+    }
+    if (!/\.md$/i.test(rel)) return null
+    var day = root.dayOfRel(rel)
+    return { kind: "note", rel: rel, name: day !== "" ? Days.longLabel(day, svc.dailyFormat()) : root.fileName(rel), heading: heading || "" }
+  }
+  // Whether this path is what the note's own tab shows.
+  function shownHere(rel) {
+    return root.pdfRel !== "" ? rel === root.pdfRel : !root.dashOpen && rel === root.noteRel
+  }
+  // Said under the page the first few times a list's row opens here, once
+  // Back's own hints are said, until a row has been opened in a tab.
+  property int tabHints: 0
+  property bool tabTried: false
+  function teachTab() {
+    if (root.tabTried || root.tabHints >= 3 || root.backHints < 3) return
+    root.tabHints++
+    Qt.callLater(function () { root.showHint(root.keyName("openTab") + " or Ctrl+click opens it in a tab, the note kept") })
+  }
+  function openInTab(rel, heading, pageNo) {
+    var t = root.tabOf(rel, heading, pageNo)
+    if (!t) { root.showHint("this opens here only · " + root.keyName("listOpen")); return false }
+    root.used("tab", t.kind)
+    root.tabTried = true
+    // Already the note's own tab: that tab shown, not the same twice.
+    if (root.shownHere(rel)) {
+      root.focusCenter()
+      root.showHint(t.name + " is open here already")
+      return true
+    }
+    root.openBeside(t)
+    return true
+  }
+  // A path opened here, in the note's place: a paper, a day, a note (the
+  // landing, as a link's, at `heading`).
+  function openRelHere(rel, heading) {
+    if (/\.pdf$/i.test(rel)) { root.openPdf(rel); return }
+    var stem = root.dayOfRel(rel)
+    root.pendingLink = { heading: heading || "", block: "" }
+    if (stem !== "") { if (stem === svc.noteDate && root.pdfRel === "") root.landOnLink(); else root.openNote(stem) }
+    else if (rel === svc.filePath && root.pdfRel === "") root.landOnLink()
+    else root.openFile(rel, svc.agentRoot !== "" && rel.indexOf(svc.agentRoot + "/") === 0)
+    root.showNote()
+  }
+  // Enter in a note's tab: it swaps places with the note, to be written in;
+  // what the note's tab had (a note, a day, a paper) takes its tab, where
+  // it was. No step in Back's history: nothing was left, both are open.
+  function besideWrite() {
+    var b = root.beside
+    if (!b || b.kind !== "note") return
+    var was = root.pdfRel !== "" ? root.tabOf(root.pdfRel, "", pdfPane ? pdfPane.current + 1 : 0)
+      : !root.dashOpen && root.noteRel !== "" ? root.tabOf(root.noteRel) : null
+    var entry = !was ? null : { kind: was.kind === "paper" ? "pdf" : "note", rel: was.rel, name: was.name, page: was.page || 0, heading: "" }
+    root.keepBesidePage()
+    if (entry && !root.besides.some(function (x) { return x.rel === entry.rel })) {
+      root.besides = root.besides.map(function (x) { return x.rel === b.rel ? entry : x })
+      root.besideText = ""
+      root.beside = entry
+    } else root.dropBeside()
+    root.used("tab", "write")
+    root.travelling = true
+    if (root.dashOpen) root.toggleDash()
+    root.openRelHere(b.rel, b.heading || "")
+    root.travelling = false
+    Qt.callLater(root.focusCenter)
+    root.showHint(b.name + " to write in" + (entry ? " · " + entry.name + " in its tab" : ""))
+  }
+  FileView {
+    id: besideFile
+    path: root.beside && root.beside.kind === "note" && svc.configured ? svc.config.vault + "/" + root.beside.rel : ""
+    printErrors: false
+    onLoaded: root.besideText = root.firstLines(text(), 100000)
+  }
+
+  // The way back, said (3A): where Back goes, by name, for the header's
+  // chip and its list.
+  function placeLabel(place) {
+    if (!place) return ""
+    if (place.beside) return place.beside.name
+    if (place.dash) return "the dashboard"
+    if (place.pdf) {
+      var hit = (root.cites || []).filter(function (p) { return p.path === place.pdf })[0]
+      return hit ? hit.label : Links.baseOf(place.pdf).replace(/\.pdf$/i, "")
+    }
+    if (place.stem !== "") return Days.parse(place.stem, svc.dailyFormat()) ? Days.longLabel(place.stem, svc.dailyFormat()) : place.stem
+    return String(place.file || "").replace(/^.*\//, "").replace(/\.md$/i, "")
+  }
+  readonly property string backLabel: root.backStack.length > 0 ? root.placeLabel(root.backStack[root.backStack.length - 1]) : ""
+  // Back goes to today's note: the header's "today" would say it twice.
+  readonly property bool backIsToday: {
+    var t = root.backStack.length > 0 ? root.backStack[root.backStack.length - 1] : null
+    return !!t && !t.beside && !t.dash && !t.pdf && !t.file && t.stem !== "" && t.stem === svc.today
+  }
+  property int closeHints: 0           // this run: "Back opens it again", the first few tabs closed
+  property int backHints: 0            // this run: the hint under the page after a jump, the first few times
+
   // What the cursor's citation is, said under its line: the paper, or that
   // no paper has the key.
   readonly property var citeHere: {
     var at = editor.cursorPosition, rows = editor.rows, focused = editor.focusedRow, idx = root.citeIndex   // what it reads, named
-    if (!svc.ready || root.mention || root.pdfRel !== "") return null
+    if (!svc.ready || root.mention || root.peek || root.pdfRel !== "") return null
     var l = editor.linkAtCursor()
     if (!l || l.kind !== "cite") return null
     var r = editor.rows[root.lineIndexAt(editor.cursorPosition)]
     var k = Cites.keyAt(l, r ? editor.cursorPosition - r.start - r.prefixLen : -1)
-    return { key: k.key, paper: root.citeIndex[k.key] || null, loading: root.cites === null }
+    var p = root.citeIndex[k.key] || null
+    // Its paper on the strip beside already: nothing to say under the line.
+    if (p && p.path && root.beside && root.beside.rel === p.path) return null
+    return { key: k.key, paper: p, loading: root.cites === null }
   }
 
   // Enter puts the project's tag where the `@` was. Shift+Enter starts the
@@ -6514,6 +7203,7 @@ Item {
       editor.snapshot(true)
       var put = pr.paper ? "[@" + pr.paper.key + (page ? ", p. " : "") + "]" : root.noteLink(pr.rel)
       editor.replace(m.start, to, put)
+      if (pr.paper && page) editor.openCite = m.start
       editor.setCursor(m.start + put.length - (pr.paper && page ? 1 : 0), true)
       root.used("mention", pr.paper ? (page ? "cite-page" : "cite") : "note")
       root.mentionUsed(pr.paper ? "@" + pr.paper.key : pr.rel)
@@ -6561,6 +7251,7 @@ Item {
 
   // Keys the page owns, ahead of editing. True when taken.
   function pageKey(event) {
+    if (root.peekKey(event)) return true
     if (root.mentionKey(event)) return true
     if (root.dayListKey(event)) return true
     if (root.anywhereKey(event)) return true
@@ -6591,9 +7282,11 @@ Item {
       var l = editor.linkAtCursor()
       if (!l) { root.showHint("no link here"); return true }
       root.pdfFromTagNext = Focus.tagAt(editor.text, root.lineIndexAt(editor.cursorPosition))
-      root.followLink(l)
+      root.peekOrFollow(l)
       return true
     }
+    if (Sc.hit(event, "followBeside")) { root.followBeside(); return true }
+    if (Sc.hit(event, "citeEdit")) { if (!editor.editCiteAtCursor()) root.showHint("no citation here"); return true }
     // Emphasis, where every editor puts it. The sidebar moved to the
     // shifted pair on 2026-10-15 so that Ctrl+B could be bold.
     if (Sc.hit(event, "bold")) { editor.emphasise("**"); return true }
@@ -7911,7 +8604,7 @@ Item {
     // words lit a moment. The paper whose room this is: its own quote,
     // shown on its page and beside the answer.
     t = t.replace(/“([^”\n]{3,300})”\s*\(`([^`\n]+\.pdf)`,?\s*p\.\s*(\d+)\)/g, function (m, words, path, n) {
-      if (root.paper.room && path === root.pdfRel)
+      if (root.paper.room && path === root.paper.rel)
         return "[“" + words + "” (p. " + n + ")](quote:" + n + ":" + root.linkPart(words) + ")"
       return "[“" + words + "” (" + root.fileName(path) + ", p. " + n + ")](pquote:"
         + n + ":" + root.linkPart(path) + ":" + root.linkPart(words) + ")"
@@ -7929,14 +8622,26 @@ Item {
   }
 
   property int pendingLine: -1
-  function openCitation(link) {
+  // A chat's source Ctrl+clicked or middle clicked: in a tab, as in every
+  // list (ChatTurn sets chatTabClick on a Ctrl press; the link comes after).
+  property bool chatTabClick: false
+  function openCitationTab(link) {
+    var m = /^cite:([^#]+)(?:#(\d+))?$/.exec(String(link))
+    var path = m ? decodeURIComponent(m[1]) : ""
+    if (!m || !/\.(md|pdf)$/i.test(path)) { root.openCitation(link, true); return }
+    root.used("citation", "tab")
+    root.openInTab(path, "", /\.pdf$/i.test(path) && m[2] ? parseInt(m[2]) : 0)
+  }
+  function openCitation(link, here) {
+    if (!here && root.chatTabClick) { root.chatTabClick = false; root.openCitationTab(link); return }
     var q = /^quote:(\d+):(.*)$/.exec(String(link))
-    if (q) { root.used("paper-talk", "quote"); pdfPane.flash(parseInt(q[1]), decodeURIComponent(q[2])); return }
+    if (q) { root.used("paper-talk", "quote"); if (root.paper.item) root.paper.item.flash(parseInt(q[1]), decodeURIComponent(q[2])); return }
     var pq = /^pquote:(\d+):([^:]+):(.*)$/.exec(String(link))
     if (pq) {
       var prel = decodeURIComponent(pq[2]), ppage = parseInt(pq[1]), pwords = decodeURIComponent(pq[3])
       root.used("paper-talk", "quote-other")
       if (root.pdfShown && prel === root.pdfRel) { pdfPane.flash(ppage, pwords); return }
+      if (root.paper.besideOn && prel === root.paper.rel) { root.paper.item.flash(ppage, pwords); return }
       root.openPdf(prel)
       pdfPane.flashAfter = { page: ppage, words: pwords }
       return
@@ -7972,7 +8677,8 @@ Item {
   }
 
   function jumpToMark(id) {
-    if (id && root.pdfShown) pdfPane.showMark(id)
+    if (id && root.paper.besideOn) root.paper.item.showMark(id)
+    else if (id && root.pdfShown) pdfPane.showMark(id)
   }
 
   function jumpToRef(r) {
@@ -9958,6 +10664,15 @@ Item {
       return
     }
   }
+  // Alt+Enter (Ctrl+click, a middle click) on a note, a day, a paper or a
+  // hit in one: it in a tab, the note kept. Anything else as Enter.
+  function switcherTab() {
+    var item = root.switcherMatches[root.switcherPick]
+    if (!item || (item.kind !== "file" && item.kind !== "hit") || (root.switcherAsking && root.switcherStale)) { root.switcherGo(false); return }
+    var rel = item.path || (item.date ? root.dayRel(item.date) : "")
+    root.closeSwitcher()
+    root.openInTab(rel)
+  }
   // Ctrl+Shift+C over the switcher: the path of the row picked (a hit's
   // with its line), not of what is behind it.
   function switcherCopyPath() {
@@ -9982,6 +10697,7 @@ Item {
     else if (Sc.hit(event, "switchDown")) { if (n > 0) root.switcherPick = (root.switcherPick + 1) % n }
     else if (Sc.hit(event, "switchScreenUp")) { if (n > 0) root.switcherPick = Math.max(0, root.switcherPick - switcherBox.screenRows()) }
     else if (Sc.hit(event, "switchScreenDown")) { if (n > 0) root.switcherPick = Math.min(n - 1, root.switcherPick + switcherBox.screenRows()) }
+    else if (Sc.hit(event, "openTab")) root.switcherTab()
     else if (Sc.hit(event, "switchGo")) root.switcherGo(false)
     else if (Sc.hit(event, "switchPage")) root.switcherGo(true)
     else if (Sc.hit(event, "switchClose")) root.closeSwitcher()
@@ -10319,7 +11035,7 @@ Item {
       root.projectFolds = f
       return
     }
-    if (r.kind === "section" || r.kind === "box") { root.sectionFocus = r.index; root.openSection(r.section, r.box || null); return }
+    if (r.kind === "section" || r.kind === "box") { root.sectionFocus = r.index; root.openSection(r.section, r.box || null); root.teachTab(); return }
     if (r.kind === "doc") {
       if (r.doc) root.openDocument(r.doc)
       else { root.remember(); root.openPdf(r.pdf) }
@@ -10333,7 +11049,34 @@ Item {
       root.remember()
       root.openPdf(r.paper.pdf)
       if (r.kind === "question" && pdfPane) pdfPane.showAfter = r.id
+      root.teachTab()
     }
+  }
+
+  // Alt+Enter, Ctrl+click or a middle click on a project's row: the same,
+  // in a tab (a section: its day, at its heading; a paper or a question:
+  // the paper). A fold opens as ever; the project's and the week's pages
+  // are views of the sidebar's, opened here.
+  function openInProjectTab() {
+    var r = root.projectRow
+    if (!r) return
+    if (r.kind === "fold" || r.kind === "page") { root.openInProject(); return }
+    if (r.kind === "section" || r.kind === "box") {
+      root.sectionFocus = r.index
+      var s = r.section
+      if (!s || root.dayStems.indexOf(s.date) < 0 && s.date !== svc.noteDate) { root.showHint("nothing written that day yet · " + root.keyName("listOpen") + " opens it here"); return }
+      root.openInTab(root.dayRel(s.date), s.heading || s.title || "")
+      return
+    }
+    if (r.kind === "doc") {
+      var vault = svc.configured ? svc.config.vault + "/" : ""
+      var dp = r.doc ? String(r.doc.path) : ""
+      if (r.doc && (vault === "" || dp.indexOf(vault) !== 0)) { root.openInProject(); return }
+      root.openInTab(r.doc ? dp.slice(vault.length) : r.pdf)
+      return
+    }
+    if (r.paper && r.away) { root.zoteroAct(r.paper); return }
+    if (r.paper) root.openInTab(r.paper.pdf)
   }
 
   // Enter: the note itself, the cursor on the section's own heading. The
@@ -13660,6 +14403,14 @@ Item {
     root.openNote(Days.stemFor(d, svc.dailyFormat(), root.dayIndex))
     root.showNote()
   }
+  // Alt+Enter, Ctrl+click or a middle click on a day: its note in a tab; a
+  // day not written yet has nothing to show there, Enter makes it here.
+  function openCalendarDayTab(d) {
+    root.calFocus = d
+    var stem = Days.stemFor(d, svc.dailyFormat(), root.dayIndex)
+    if (!root.dayIndex[Days.key(d)] && stem !== svc.noteDate) { root.showHint("no note that day yet · " + root.keyName("calOpen") + " starts it here"); return }
+    root.openInTab(root.dayRel(stem))
+  }
 
   function collectDays() {
     var out = []
@@ -15344,17 +16095,20 @@ Item {
       onPressed: function (mouse) { mouse.accepted = false; root.closeWhatsNew() }
     }
 
+    // The sheet beside the note (2A, BesideSheet.qml).
+    BesideSheet { id: besideSheet; page: root }
+
     BorderSurface {
       id: sheet
-      visible: !root.dashOpen && !root.keysOpen && !root.settingsOpen
+      visible: !root.dashOpen && !root.keysOpen && !root.settingsOpen && !(root.besidePlace && root.besidePlace.alone && besideSheet.front)
       x: root.sheetX
-      y: root.alongside ? 0 : root.sheetMargin
+      y: (root.alongside ? 0 : root.sheetMargin) + root.tabsH
       width: root.sheetWidth
       // Recentring for a pane slides, quickly. The width snaps: text
       // reflowing every frame reads as shaking. While the pane's edge is
       // dragged the note follows the hand directly, with no lag behind it.
       Behavior on x { enabled: root.paneLive <= 0; NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
-      height: root.alongside ? content.height : content.height - root.sheetMargin * 2
+      height: (root.alongside ? content.height : content.height - root.sheetMargin * 2) - root.tabsH
       radius: root.alongside ? 0 : root.overlayRadius
       color: root.sheetColor
       Behavior on color { ColorAnimation { duration: 240 } }
@@ -15393,6 +16147,7 @@ Item {
           // (docs/brand/README.md).
           LogoMark {
             id: seal
+            objectName: "seal"
             visible: !svc.needsSetup && !(setupSheet && setupSheet.visible)     // the sheet has its own, over its name
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: dateText.verticalCenter
@@ -15473,15 +16228,123 @@ Item {
             anchors.right: agentDoor.right
           }
 
-          Text {
-            id: dateText
-            // The status line takes the date's place while it speaks.
-            opacity: root.status === "" ? 1 : 0
+          // The way back, said (2026-12-06, Pedro's pick 3A): after a jump,
+          // where Back goes and its key, at the line's start; a click goes
+          // back, hovering names the places before it. The keys were there
+          // since 2026-10-28 but nothing on screen said so.
+          Rectangle {
+            id: backChip
+            objectName: "backChip"
+            visible: root.backStack.length > 0 && root.status === "" && !svc.needsSetup
             anchors.left: sideDoor.visible ? sideDoor.right : parent.left
             anchors.leftMargin: sideDoor.visible ? root.sp(10) : 0
+            anchors.verticalCenter: dateText.verticalCenter
+            width: visible ? backRow.implicitWidth + root.sp(14) : 0
+            height: backRow.implicitHeight + root.sp(6)
+            radius: Style.cornerRadius
+            color: backArea.containsMouse && root.handOn ? root.hoverFill : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.06)
+            Row {
+              id: backRow
+              anchors.centerIn: parent
+              spacing: root.sp(7)
+              // Short of room before the seal (2026-12-07, Pedro: "elements
+              // on top of each other"), it gives way first, the date keeping
+              // its own.
+              Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, root.sp(220), Math.max(root.sp(40),
+                  seal.x - root.sp(18) - backChip.x - root.sp(14) - backRow.spacing - backKeys.width - root.sp(10)
+                  - Math.min(dateText.implicitWidth, root.sp(110)) - (backToday.visible ? root.sp(60) : 0)))
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                text: "‹ " + (root.backIsToday ? "today" : root.backLabel)
+                color: backArea.containsMouse && root.handOn ? root.accent : root.dim
+                font.family: root.fontFamily
+                font.styleName: root.fontStyle
+                font.pixelSize: root.fs(Style.font.bodySmall)
+              }
+              KeyCaps {
+                id: backKeys
+                anchors.verticalCenter: parent.verticalCenter
+                page: root
+                key: root.keyName("linkBack")
+                size: Math.round(root.fs(Style.font.caption) * 0.92)
+              }
+            }
+            MouseArea {
+              id: backArea
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: { root.used("link", "back-chip"); root.goBack(-1) }
+              Tip {
+                host: root
+                shown: parent.containsMouse
+                text: {
+                  var st = root.backStack, lines = [["Back to " + root.backLabel, "linkBack"]]
+                  for (var i = st.length - 2; i >= Math.max(0, st.length - 5); i--) lines.push(["then " + root.placeLabel(st[i]), ""])
+                  if (root.foreStack.length > 0) lines.push(["On again: " + root.placeLabel(root.foreStack[root.foreStack.length - 1]), "linkForward"])
+                  return root.tips(lines)
+                }
+              }
+            }
+          }
+
+          // Two at a time (laptop): the sheet folded away, said, a click
+          // or its key away.
+          Rectangle {
+            id: foldChip
+            objectName: "foldChip"
+            // Not under the tabs, which name it already.
+            visible: !!root.besidePlace && root.besidePlace.alone && !root.besidePlace.tabs && !besideSheet.front && root.status === ""
+            anchors.right: headerRight.left
+            anchors.rightMargin: root.sp(12)
+            anchors.verticalCenter: dateText.verticalCenter
+            width: visible ? foldRow.implicitWidth + root.sp(14) : 0
+            height: foldRow.implicitHeight + root.sp(6)
+            radius: Style.cornerRadius
+            color: foldArea.containsMouse && root.handOn ? root.hoverFill : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.06)
+            Row {
+              id: foldRow
+              anchors.centerIn: parent
+              spacing: root.sp(7)
+              Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, root.sp(130))
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                text: (root.beside ? root.beside.name : "") + " ›"
+                color: foldArea.containsMouse && root.handOn ? root.accent : root.dim
+                font.family: root.fontFamily
+                font.styleName: root.fontStyle
+                font.pixelSize: root.fs(Style.font.bodySmall)
+              }
+              KeyCaps {
+                anchors.verticalCenter: parent.verticalCenter
+                page: root
+                key: root.keyName("paneRight")
+                size: Math.round(root.fs(Style.font.caption) * 0.92)
+              }
+            }
+            MouseArea {
+              id: foldArea
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: besideSheet.takeKeys()
+            }
+          }
+          Text {
+            id: dateText
+            objectName: "dateText"
+            // The status line takes the date's place while it speaks; under
+            // the tabs, which name the note, it is not said twice.
+            opacity: root.status === "" && !root.tabsBar ? 1 : 0
+            anchors.left: backChip.visible ? backChip.right : sideDoor.visible ? sideDoor.right : parent.left
+            anchors.leftMargin: backChip.visible || sideDoor.visible ? root.sp(10) : 0
             // A file's name can be long: it stops short of the seal, leaving
             // room for the way back (2026-10-27).
-            width: Math.min(implicitWidth, Math.max(root.sp(80),
+            width: Math.min(implicitWidth, Math.max(Math.min(root.sp(80), seal.x - x - root.sp(18)),
               seal.x - x - root.sp(36) - (backToday.visible ? backToday.implicitWidth : 0)))
             elide: Text.ElideRight
             textFormat: Text.PlainText
@@ -15523,7 +16386,9 @@ Item {
           // On another day: the way back to today.
           Text {
             id: backToday
+            objectName: "backToday"
             visible: (root.pdfShown || !svc.isToday && (svc.noteDate !== "" || svc.filePath !== "")) && root.status === ""
+              && !(backChip.visible && root.backIsToday)
             anchors.left: dateText.right
             anchors.leftMargin: root.sp(12)
             anchors.verticalCenter: dateText.verticalCenter
@@ -15571,7 +16436,9 @@ Item {
           // and cut short rather than wrapped (the whole of it on hover).
           Text {
             id: statusText
-            visible: root.status !== ""
+            // With tabs it speaks at the tab bar's end (2026-12-07, the
+            // review: it took the date's place and the seal cut it).
+            visible: root.status !== "" && !root.tabsBar
             anchors.left: dateText.left
             anchors.right: seal.left
             anchors.rightMargin: root.sp(16)
@@ -16470,7 +17337,7 @@ Item {
           }
 
           // Private blocks, sunk into the darker paper, and their locks in
-          // the gutter (B · Paper). Under the words, as the blip is.
+          // the gutter (B · Paper). Under the words.
           Repeater {
             model: root.privatePaint
             Item {
@@ -16500,27 +17367,6 @@ Item {
             }
           }
 
-          // The blip (docs/files.md, 2026-10-27): as the keys go from the
-          // note into the agent's pane, what goes with them — a block, or the
-          // whole note — lights once under the words, so what is shared is
-          // never a guess.
-          Rectangle {
-            id: blipMark
-            x: root.gutter - root.sp(10)
-            width: editor.width + root.sp(20)
-            y: root.blipRect ? root.blipRect.y - root.sp(6) : 0
-            height: root.blipRect ? root.blipRect.h + root.sp(12) : 0
-            radius: Style.cornerRadius
-            color: root.accent
-            opacity: 0
-            visible: opacity > 0
-            SequentialAnimation {
-              id: blipAnim
-              NumberAnimation { target: blipMark; property: "opacity"; to: 0.16; duration: 160; easing.type: Easing.OutCubic }
-              NumberAnimation { target: blipMark; property: "opacity"; to: 0; duration: 620; easing.type: Easing.InOutSine }
-            }
-          }
-
           NoteEditor {
             id: editor
             readOnly: svc.readOnly
@@ -16535,7 +17381,13 @@ Item {
             citeColor: pal.greenText
             citeKnown: root.citeKnown
             citePaper: root.citePaper
-            onLinkActivated: function (i, l) { root.followLink(l) }
+            linkLabel: root.linkLabel
+            onLinkActivated: function (i, l, how) {
+              // A click puts the cursor where it landed, so the card opens
+              // under its line (Ctrl and a click opens straight away).
+              if (how && !how.ctrl && how.pos !== undefined) editor.setCursor(how.pos, true)
+              root.peekOrFollow(l, how)
+            }
             onFoldClicked: root.scheduleRepaint()
             onFocusTagChanged: root.scheduleRepaint()
             viewTop: flick.contentY - y
@@ -16544,8 +17396,8 @@ Item {
             pixelRatio: Math.max(1, Screen.devicePixelRatio || 1)
             // What the page shows under a line opens room there, so the
             // lines below move down rather than being drawn over.
-            roomRow: whenBox.visible || mentionBox.visible || nameBox.visible || citeLine.visible ? root.lineIndexAt(root.newProject ? root.newProject.end : editor.cursorPosition) : -1
-            roomHeight: (whenBox.visible ? whenBox.height : mentionBox.visible ? mentionBox.height : nameBox.visible ? nameBox.height : citeLine.visible ? citeLine.height : 0) + root.sp(12)
+            roomRow: whenBox.visible || mentionBox.visible || nameBox.visible || peekCard.visible ? root.lineIndexAt(root.newProject ? root.newProject.end : editor.cursorPosition) : -1
+            roomHeight: (whenBox.visible ? whenBox.height : mentionBox.visible ? mentionBox.height : nameBox.visible ? nameBox.height : peekCard.visible ? peekCard.height : 0) + root.sp(12)
             boxTip: Component { Item { Tip { host: root; shown: true; text: root.tip("Tick or untick it", "checkbox") } } }
             pillTip: Component { Item { Tip { host: root; shown: true; text: editor.pillDoOnly ? root.tip("Another day to do it", "") : root.tip("Its new day", "deadline") } } }
             // A link's hint: where it goes, and how to edit it instead
@@ -16561,10 +17413,15 @@ Item {
                     if (l.kind === "cite") {
                       var ck = Cites.keyAt(l, l.col !== undefined ? l.col : -1)
                       var cp = root.citeIndex[ck.key]
-                      if (root.cites !== null && !cp) return root.tips([["No paper has the key “" + ck.key + "”", ""], ["Edit it: " + (Sc.onMac ? "Opt" : "Alt") + "+click", ""]])
+                      var mod = Sc.onMac ? "Opt" : "Alt"
+                      if (root.cites !== null && !cp) return root.tips([["No paper has the key “" + ck.key + "”", ""], ["Edit it (" + mod + "+click)", "citeEdit"]])
+                      // The way to open it, for the mouse and its keys
+                      // (2026-12-06, Pedro: "the hover also shows the
+                      // keyboard shortcuts"), in two lines under its name
+                      // (2026-12-07, the review: four were too many).
                       return root.tips([[cp ? cp.label + " · " + cp.title : ck.key, ""],
-                                        [cp && cp.state === "here" ? "Open its PDF" : "Show it in Zotero", "followLink"],
-                                        ["Edit it: " + (Sc.onMac ? "Opt" : "Alt") + "+click", ""]])
+                                        [cp && cp.state === "here" ? "In a tab (" + (Sc.onMac ? "Cmd" : "Ctrl") + "+click)" : "Show it in Zotero", cp && cp.state === "here" ? "followBeside" : "followLink"],
+                                        ["Its card (click) · edit it (" + mod + "+click, " + root.keyName("citeEdit") + ")", "followLink"]])
                     }
                     var to = l.url !== "" ? l.url : l.target !== "" ? l.target + (l.heading ? "#" + l.heading : "") : "#" + l.heading
                     // A note the vault does not have is drawn faint; the
@@ -16636,6 +17493,8 @@ Item {
             // editor moves the cursor a moment before its text catches up, and
             // read then, a keystroke at a line's end looked like leaving it.
             onCursorPositionChanged: {
+              // The card goes with the line it is under.
+              if (root.peek && root.lineIndexAt(cursorPosition) !== root.peek.line) root.peek = null
               root.currentHash = root.hashNearLine(root.lineIndexAt(cursorPosition))
               Qt.callLater(root.trackLine)
               Qt.callLater(root.updateMention)
@@ -16893,7 +17752,8 @@ Item {
               Text {
                 width: parent.width
                 topPadding: root.sp(4)
-                leftPadding: mentionBox.cite ? root.sp(4) : 0
+                // On the names' column, as everything in a list (2026-12-06).
+                leftPadding: mentionBox.kinds ? root.sp(44) : mentionBox.cite ? root.sp(4) : 0
                 textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
                 text: mentionBox.cite
@@ -16922,42 +17782,18 @@ Item {
             }
           }
 
-          // The cursor in a citation: the paper it names, under its line,
-          // and the key that opens it; a key no paper has, said so.
-          Rectangle {
-            id: citeLine
-            visible: !!root.citeHere && !whenBox.visible && !nameBox.visible
+          // The cursor in a citation said nothing under its line until
+          // 2026-12-06 (Pedro: "I don't think the keyboard navigation needs
+          // this kind of reference … the hover with the mouse needs it"):
+          // the mouse's tip (linkTip) says it, floating, the lines left as
+          // they are. citeHere is still read (the tests, the peek).
+          // The peek: a citation's or a link's card, under its line (1A).
+          PeekCard {
+            id: peekCard
+            page: root
             x: root.gutter
             y: editor.roomRow >= 0 ? editor.roomTop + root.sp(4) : editor.cursorRect.y + editor.cursorRect.height + root.sp(4)
-            width: Math.min(editor.width, citeLineText.implicitWidth + root.sp(16))
-            height: citeLineText.implicitHeight + root.sp(8)
-            radius: Style.cornerRadius
-            color: root.background
-            border.width: 1
-            border.color: root.border
-            z: 4
-            Text {
-              id: citeLineText
-              anchors.left: parent.left
-              anchors.verticalCenter: parent.verticalCenter
-              anchors.leftMargin: root.sp(8)
-              width: Math.min(implicitWidth, editor.width - root.sp(16))
-              textFormat: Text.PlainText
-              elide: Text.ElideRight
-              text: {
-                var c = root.citeHere
-                if (!c) return ""
-                if (c.loading) return "reading the library…"
-                if (!c.paper) return "no paper has the key “" + c.key + "” · fix a letter and the list offers papers"
-                var p = c.paper
-                return p.label + " · " + p.title + (p.venue ? " · " + p.venue : "") + " · "
-                  + (p.state === "here" ? "PDF here · " + root.keyName("followLink") + " opens it" : (p.say || "a reference") + " · " + root.keyName("followLink") + " shows it in Zotero")
-              }
-              color: root.citeHere && !root.citeHere.loading && !root.citeHere.paper ? root.faint : root.dim
-              font.family: root.fontFamily
-              font.styleName: root.fontStyle
-              font.pixelSize: root.fs(Style.font.caption)
-            }
+            width: Math.min(editor.width, root.sp(620))
           }
 
           // Ctrl+D's question: when? Under the line, in the page's own words,
@@ -17130,6 +17966,155 @@ Item {
     // The day conversation: the right pane's home. (DayPane.qml)
     Loader { id: dayPaneLoader; active: root.dayOpen || root.dayPaneLoaded; onLoaded: root.dayPaneLoaded = true; sourceComponent: Component { DayPane { parent: content; page: root } } }
 
+    // Tabs (above, tabsOn): one for the note, one for the sheet beside it,
+    // over the pane they share; the one shown is lit, a click shows the
+    // other (the keys with it).
+    Rectangle {
+      id: tabsBar
+      visible: root.tabsBar && !!root.tabsSpan
+      x: root.tabsSpan ? root.tabsSpan.x : 0
+      y: root.alongside ? 0 : root.sheetMargin
+      width: root.tabsSpan ? root.tabsSpan.width : 0
+      height: root.tabsH
+      z: 44
+      color: root.sunk
+      Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: root.border }
+      Row {
+        id: tabsRow
+        x: root.sp(12)
+        height: parent.height
+        spacing: root.sp(4)
+        Repeater {
+          model: root.tabsList
+          Rectangle {
+            id: tabBox
+            required property var modelData
+            readonly property bool on: root.tabShown(modelData)
+            readonly property bool sheetTab: !!modelData.sheet
+            height: tabsRow.height
+            width: tabWord.width + root.sp(24) + (sheetTab ? tabClose.width + root.sp(6) : 0)
+            color: on ? (sheetTab && root.beside && root.beside.kind === "pdf" ? root.sunk : root.sheetColor) : "transparent"
+            Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 2; color: root.accent; visible: parent.on }
+            Text {
+              id: tabWord
+              x: root.sp(12)
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              elide: Text.ElideRight
+              width: Math.min(implicitWidth, root.sp(root.tabsList.length > 3 ? 150 : 260))
+              text: parent.modelData.name
+              color: tabArea.containsMouse && !tabCloseArea.containsMouse && root.handOn ? root.accent : parent.on ? root.foreground : root.dim
+              font.family: root.fontFamily
+              font.styleName: root.fontStyle
+              font.pixelSize: root.fs(Style.font.bodySmall)
+            }
+            MouseArea {
+              id: tabArea
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+              onClicked: function (mouse) {
+                var m = parent.modelData
+                // A middle click closes a paper's tab, as a browser's does.
+                if (mouse.button === Qt.MiddleButton) { if (m.sheet) root.closeBeside(m.id); return }
+                if (m.sheet) root.showBeside(m.id, true); else root.focusCenter()
+              }
+            }
+            // Its ×: shown on the tab lit or under the hand (2026-12-07, the
+            // review: a mouse could not close a tab).
+            Text {
+              id: tabClose
+              objectName: "tabClose"
+              visible: parent.sheetTab
+              opacity: parent.on || tabArea.containsMouse ? 1 : 0
+              anchors.right: parent.right
+              anchors.rightMargin: root.sp(10)
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: "×"
+              color: tabCloseArea.containsMouse && root.handOn ? root.accent : root.dim
+              font.family: root.fontFamily
+              font.pixelSize: root.fs(Style.font.body)
+              MouseArea {
+                id: tabCloseArea
+                anchors.fill: parent
+                anchors.margins: -root.sp(4)
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.closeBeside(tabBox.modelData.id)
+              }
+              Tip { host: root; shown: tabCloseArea.containsMouse; text: root.tip("Close this tab (Back opens it again)", "besideClose") }
+            }
+            Tip {
+              host: root
+              shown: tabArea.containsMouse && !tabCloseArea.containsMouse
+              text: tabBox.sheetTab ? root.tips([["Show it, the keys in it", "paneRight"], ["The next tab, the one before", "tabNext"], ["Back to the note", "besideOut"], ["Close it (middle click too)", "besideClose"]])
+                : root.tips([["Show the note, the keys in it", "paneLeft"]])
+            }
+          }
+        }
+      }
+      // The way between the tabs at rest; what the page says in passing
+      // while it speaks, quietly, where nothing else stands.
+      Text {
+        id: tabsSays
+        objectName: "tabsSays"
+        anchors.right: parent.right
+        anchors.rightMargin: root.sp(14)
+        anchors.verticalCenter: parent.verticalCenter
+        width: Math.min(implicitWidth, Math.max(0, parent.width - tabsRow.x - tabsRow.width - root.sp(30)))
+        elide: Text.ElideRight
+        horizontalAlignment: Text.AlignRight
+        textFormat: Text.PlainText
+        text: root.status !== "" ? root.status : root.keyName("paneLeft") + " / " + root.keyName("paneRight")
+        color: root.status !== "" ? root.dim : root.faint
+        font.family: root.fontFamily
+        font.styleName: root.fontStyle
+        font.pixelSize: root.fs(Style.font.caption)
+      }
+    }
+
+    // The edge between the note and the sheet beside it, side by side:
+    // dragged, the note takes what the hand leaves (kept for this screen);
+    // a double click gives back the widths they start at. Lit under the
+    // hand, as the chat's edge (PaneEdge.qml).
+    Item {
+      id: besideEdge
+      objectName: "besideEdge"
+      readonly property var bp: root.besidePlace
+      visible: !!bp && !bp.alone && besideSheet.visible
+      x: bp && !bp.alone ? bp.x - root.besideGap - root.sp(5) : 0
+      y: (root.alongside ? 0 : root.sheetMargin) + root.tabsH
+      width: root.besideGap + root.sp(10)
+      height: (root.alongside ? content.height : content.height - root.sheetMargin * 2) - root.tabsH
+      z: 46
+      Rectangle {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: root.sp(3)
+        color: root.accent
+        opacity: besideEdgeArea.pressed ? 0.9 : besideEdgeArea.containsMouse && root.handOn ? 0.6 : 0
+        Behavior on opacity { NumberAnimation { duration: 120 } }
+      }
+      MouseArea {
+        id: besideEdgeArea
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.SizeHorCursor
+        preventStealing: true
+        onPositionChanged: function (mouse) {
+          if (!pressed) return
+          var pt = mapToItem(content, mouse.x, mouse.y)
+          root.dragBeside(pt.x - root.besideGap / 2)
+        }
+        onReleased: root.endBesideDrag()
+        onCanceled: root.endBesideDrag()
+        onDoubleClicked: root.keepBeside(0)
+      }
+    }
+
     // One at a time (the window too narrow for the middle's least and the
     // pane's side by side): the side not shown waits in a strip at its own
     // edge, named with its key; a click or Alt+Z brings it. The chat's strip
@@ -17139,6 +18124,7 @@ Item {
       Rectangle {
         required property string modelData
         readonly property bool chat: modelData === "chat"
+        readonly property string off: chat ? "chat" : "middle"
         visible: root.paneAlone && root.paneSizable && root.rightView !== "" && root.paneTucked === chat
         x: chat ? content.width - root.edge - root.paneStrip : root.edge + (root.canBothPanes ? root.sideSpace : 0)
         y: root.alongside ? 0 : root.sheetMargin
@@ -17148,27 +18134,38 @@ Item {
         color: root.sunk
         Rectangle { width: 1; height: parent.height; color: root.faint; opacity: 0.5; anchors.left: parent.chat ? parent.left : undefined; anchors.right: parent.chat ? undefined : parent.right }
         Rectangle {
-          visible: parent.chat && root.dayTurns.length > root.paneSeen
+          visible: parent.off === "chat" && root.dayTurns.length > root.paneSeen
           anchors.horizontalCenter: parent.horizontalCenter
           y: root.sp(24)
           width: root.sp(7); height: width; radius: width / 2
           color: root.accent
         }
+        // Turned about its corner, its width runs down the strip: placed
+        // by x alone (an anchor centred the unturned word, and the turned
+        // one fell over the paper beside the strip).
         Text {
-          anchors.horizontalCenter: parent.horizontalCenter
           y: root.sp(42)
           rotation: 90
           transformOrigin: Item.TopLeft
           x: parent.width / 2 + implicitHeight / 2
           textFormat: Text.PlainText
-          text: (parent.chat ? "THE CHAT" : root.paneKind === "paper" ? "THE PAPER" : "THE NOTE") + "  ·  " + root.keyName("paneFlip")
+          // The chat's own key (Ctrl+3) on its strip; the way back to the
+          // middle (Alt+←) on the middle's.
+          text: parent.off === "chat" ? "THE CHAT  ·  " + root.keyName("pane3")
+            : root.tabsFront === "beside" ? (root.beside && root.beside.kind === "note" ? "THE NOTE" : "THE PAPER") + "  ·  " + root.keyName("paneLeft")
+            : (root.paneKind === "paper" ? "THE PAPER" : "THE NOTE") + "  ·  " + root.keyName("paneLeft")
           color: stripArea.containsMouse && root.handOn ? root.accent : root.faint
           font.family: root.fontFamily
           font.styleName: root.fontStyle
           font.pixelSize: root.fs(Style.font.caption)
         }
         // Lit under the hand, as every word that acts (2026-11-25, the mouse pass).
-        MouseArea { id: stripArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.flipPane() }
+        MouseArea { id: stripArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+          onClicked: {
+            if (parent.chat) root.focusPane("right")
+            else if (root.tabsFront === "beside") root.focusPane("beside")
+            else root.focusCenter()
+          } }
       }
     }
 
@@ -17184,10 +18181,12 @@ Item {
     // note's cursor, or the dashboard's lit row, says so already, so no
     // frame on screen means the keys are in the middle.
     Repeater {
-      model: ["left", "right"]
+      model: ["left", "beside", "right"]
       BorderSurface {
         required property string modelData
-        readonly property Item pane: root.paneItem(modelData)
+        // The paper beside, a column as the panes are (2026-12-06): the
+        // same frame, not a line of its own under its head.
+        readonly property Item pane: modelData === "beside" ? (root.besideOn ? besideSheet : null) : root.paneItem(modelData)
         visible: !!pane && pane.visible && opacity > 0
         opacity: root.here === modelData ? 1 : 0
         x: pane ? pane.x : 0

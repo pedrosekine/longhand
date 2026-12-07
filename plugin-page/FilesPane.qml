@@ -293,6 +293,15 @@ Item {
     files.pick = i
     if (r.dir) { r.open ? files.collapse(i) : files.expand(i); return }
     page.openFile(r.rel, r.side === "agent")
+    page.teachTab()
+  }
+  // Alt+Enter, Ctrl+click or a middle click: in a tab (a folder: as Enter).
+  function actTab(i) {
+    var r = files.shown[i]
+    if (!r || r.none) return
+    if (r.dir) { files.act(i); return }
+    files.pick = i
+    page.openInTab(r.rel)
   }
 
   function into() {
@@ -321,6 +330,7 @@ Item {
     else if (Sc.hit(event, "listLast")) files.move(files.shown.length)
     else if (Sc.hit(event, "listScreenUp")) files.move(-files.screenRows())
     else if (Sc.hit(event, "listScreenDown")) files.move(files.screenRows())
+    else if (Sc.hit(event, "openTab")) files.actTab(files.pick)
     else if (Sc.hit(event, "filesOpen")) files.act(files.pick)
     else if (Sc.hit(event, "filesInto")) files.into()
     else if (Sc.hit(event, "filesOut")) files.out()
@@ -405,12 +415,18 @@ Item {
         id: rowArea
         anchors.fill: parent
         hoverEnabled: true
+        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
         cursorShape: row.modelData.none ? Qt.ArrowCursor : Qt.PointingHandCursor
-        onClicked: { page.focusPane("left"); files.act(row.index) }
+        onClicked: function (mouse) {
+          page.focusPane("left")
+          if (mouse.button === Qt.MiddleButton || (mouse.modifiers & Qt.ControlModifier)) files.actTab(row.index)
+          else files.act(row.index)
+        }
         Tip {
           host: page
           shown: parent.containsMouse && !row.modelData.none && !row.modelData.head
-          text: page.tip(row.modelData.dir ? (row.modelData.open ? "Fold it" : "Open it") : row.modelData.side === "agent" ? "Open it, to read" : "Open it in the sheet", "filesOpen")
+          text: row.modelData.dir ? page.tip(row.modelData.open ? "Fold it" : "Open it", "filesOpen")
+            : page.tips([[row.modelData.side === "agent" ? "Open it, to read" : "Open it in the sheet", "filesOpen"], ["In a tab (Ctrl+click, middle click)", "openTab"]])
         }
       }
       // The file in the middle: a bar at its left, as the calendar outlines

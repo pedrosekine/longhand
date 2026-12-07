@@ -7,7 +7,8 @@
 // What lifts a row, strongest first:
 //   1. how well it matches: the start of a key, tag or name; the start of
 //      a word (an author, a title word); letters inside a word; the letters
-//      in order ("gero96" finds gero1996design);
+//      in order ("gero96" finds gero1996design), only when nothing matches
+//      better;
 //   2. already in this note: cited, linked or tagged here;
 //   3. this note's projects: their papers, the notes in their folder;
 //   4. lately: what was picked with @ (or a project reached), fading over
@@ -33,8 +34,23 @@ function inOrder(q, s) {
 
 // 0 a name starts with q, 1 a word starts with it, 2 it is inside one,
 // 3 its letters come in order in a name (three or more); -1 no match.
+// Several words typed: each must match ("moser 2026"; as one string it
+// matched nothing but letters in order), and the row is as good as its
+// worst one, a half worse when the first word typed only matches inside
+// it (the paper above a meeting note named 2026-10-28_moser).
 function quality(q, names, words) {
+  q = q.trim()
   if (q === "") return 0
+  var parts = q.split(/\s+/)
+  if (parts.length > 1) {
+    var worst = 0
+    for (var p = 0; p < parts.length; p++) {
+      var m = quality(parts[p], names, words)
+      if (m < 0) return -1
+      worst = Math.max(worst, m)
+    }
+    return worst + (quality(parts[0], names, words) > 0 ? 0.5 : 0)
+  }
   var i, j
   for (i = 0; i < names.length; i++) if (names[i].indexOf(q) === 0) return 0
   var all = names.concat(words)
@@ -76,7 +92,7 @@ function rank(cands, query, ctx, max) {
     var c = cands[i]
     var m = quality(q, c.names, c.words)
     if (m < 0) continue
-    var score = WEIGHT[m], why = "", lifted = false
+    var score = WEIGHT[Math.floor(m)] + (m % 1 ? 1 : 0), why = "", lifted = false
     if (here[c.id]) {
       score -= 6; lifted = true
       why = c.kind === "paper" ? "cited above" : c.kind === "note" ? "linked above" : "this note's project"
@@ -98,8 +114,12 @@ function rank(cands, query, ctx, max) {
     if (c.archived) { score += 20; if (why === "") why = "archived" }
     // Nothing typed: only what this moment points at.
     if (q === "" && !lifted) continue
-    out.push({ item: c, why: why, score: score })
+    out.push({ item: c, why: why, score: score, m: m })
   }
+  // Letters in order are a last resort (2026-12-06, Pedro, `@moser`
+  // offering "Motivation Letter…" and "non-microsoft-benchmark"): only
+  // when nothing matches better.
+  if (out.some(function (r) { return r.m < 3 })) out = out.filter(function (r) { return r.m < 3 })
   out.sort(function (a, b) {
     return a.score - b.score || a.item.name.length - b.item.name.length || (a.item.name < b.item.name ? -1 : a.item.name > b.item.name ? 1 : 0)
   })
@@ -114,6 +134,8 @@ function project(p) {
 }
 function paper(p) {
   var names = [Switch.fold(p.key)].concat((p.aliases || []).map(Switch.fold))
+  // As it is cited, "Moser et al. 2023": a name of its own, not just words.
+  if (p.label && p.label !== p.key) names.push(Switch.fold(p.label))
   var authors = Array.isArray(p.authors) ? p.authors.join(" ") : String(p.authors || "")
   return { kind: "paper", id: "@" + p.key, paper: p, projects: p.projects || [],
            name: String(p.label || p.key), names: names, words: [Switch.fold(p.label + " " + authors + " " + p.year + " " + p.title)] }

@@ -158,12 +158,17 @@ Rectangle {
               id: matchArea
               anchors.fill: parent
               hoverEnabled: true
+              acceptedButtons: Qt.LeftButton | Qt.MiddleButton
               cursorShape: Qt.PointingHandCursor
               onPressed: sw.clicking = true
               onReleased: sw.clicking = false
               onCanceled: sw.clicking = false   // dragged off the row: no click, and the field's focus counts again
               // Shift+click is Shift+Enter: a project's page.
-              onClicked: function (mouse) { page.switcherPick = matchRow.index; page.switcherGo(!!(mouse.modifiers & Qt.ShiftModifier)) }
+              onClicked: function (mouse) {
+                page.switcherPick = matchRow.index
+                if (mouse.button === Qt.MiddleButton || (mouse.modifiers & Qt.ControlModifier)) page.switcherTab()
+                else page.switcherGo(!!(mouse.modifiers & Qt.ShiftModifier))
+              }
             }
           }
         }
@@ -195,7 +200,7 @@ Rectangle {
       wrapMode: Text.WordWrap
       text: page.switcherAsking
         ? page.keyName("switchUp") + page.keyName("switchDown") + " pick · " + page.keyName("switchGo") + " jump to line · " + page.keyName("switchClose") + " back"
-        : page.keyName("switchUp") + page.keyName("switchDown") + " pick · " + page.keyName("switchGo") + " open · "
+        : page.keyName("switchUp") + page.keyName("switchDown") + " pick · " + page.keyName("switchGo") + " open · " + page.keyName("openTab") + " in a tab · "
           + (sw.pickedProject ? page.keyName("switchPage") + " project page · " : "") + "? search all notes · " + page.keyName("switchClose") + " back"
       color: page.faint
       font.family: page.fontFamily

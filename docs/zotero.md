@@ -145,8 +145,17 @@ readability (2026-12-06).
 - **Alt+Enter** (or a click) on a citation: its PDF opens here, at the
   page the citation names; a paper whose PDF is not here is shown in
   Zotero. Until the library is read, every key counts as known.
-- **Not yet**: vault PDFs with no Zotero entry have no key to cite;
-  a bare `@key` is not drawn; a bibliography is the export's.
+- **The vault's own bibliographies** (2026-12-06, a thesis's
+  `references.bib` with its PDFs named by key, no Zotero): every entry of
+  every .bib in the vault can be cited by its key (`zotero.cite_index`,
+  `names.Bibs.papers`). A key Zotero has is Zotero's paper; an entry that
+  is a paper Zotero has (DOI, else title and year) answers for it. Its PDF
+  is the vault's one named by the key, nearest the .bib; its reading note
+  and marks come with it. `@` offers such a paper instead of its reading
+  notes, and a link to the reading notes or the PDF peeks as the paper.
+  Export takes the entry's CSL from the .bib itself.
+- **Not yet**: vault PDFs in no bibliography and no Zotero have no key to
+  cite; a bare `@key` is not drawn.
 
 ## What a real library holds (seen 2026-12-06)
 

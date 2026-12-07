@@ -478,6 +478,10 @@ esac
             "longhand": (ROOT / ("windows/longhand_host.py" if self.qt and (os.name == "nt" or sys.platform == "darwin")
                                  else "cli/longhand")).as_posix(),
             "inbox": (self.tmp / "Downloads").as_posix(),
+            # No Zotero but the test's own (2026-12-07: on a machine with
+            # Zotero running, the real library filled the @ list): a dead
+            # local API and an empty data folder, unless a pass gives one.
+            "zotero": {"url": "http://127.0.0.1:9/api", "dir": (self.tmp / "no-zotero").as_posix()},
             "export": {"author": "A. Student", "dir": (self.tmp / "Downloads").as_posix()}}))
         (self.tmp / "Downloads").mkdir()
         # Hyprland, played over a throwaway hypr folder: the keys sheet's
@@ -1843,6 +1847,64 @@ def fonts_pass() -> None:
         p.close()
 
 
+def text_pdf(path: pathlib.Path, title: str, pages: int = 3) -> None:
+    """A small PDF with words on its pages (a title, then lines of text),
+    written by hand so the reader and the peek's first page have something
+    to draw. Test words only, not a real paper's."""
+    line = "This page stands in for a paper in the live page test. It has lines of words, nothing more."
+    objs = ["<< /Type /Catalog /Pages 2 0 R >>", None, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    kids = []
+    for n in range(pages):
+        rows = [f"BT /F1 20 Tf 72 720 Td ({title}) Tj ET" if n == 0 else ""]
+        rows += [f"BT /F1 10 Tf 72 {680 - 16 * i} Td ({line}) Tj ET" for i in range(36)]
+        rows.append(f"BT /F1 9 Tf 300 40 Td ({n + 1}) Tj ET")
+        stream = "\n".join(r for r in rows if r)
+        objs.append(f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream")
+        objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {len(objs)} 0 R >>")
+        kids.append(f"{len(objs)} 0 R")
+    objs[1] = f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {pages} >>"
+    out, offs = "%PDF-1.4\n", []
+    for i, o in enumerate(objs):
+        offs.append(len(out))
+        out += f"{i + 1} 0 obj\n{o}\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n" + "".join(f"{o:010d} 00000 n \n" for o in offs)
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
+    path.write_bytes(out.encode("latin-1"))
+
+
+def cite_library(p, real_pdf: bool = False) -> pathlib.Path:
+    """A Zotero library as last read (Zotero closed): Gero 1996 with its PDF
+    here, two more papers; a project, #adaptable. Returns the PDF's path."""
+    data = p.tmp / "Zotero"
+    paper = data / "storage" / "ATTAAAAA" / "Gero - 1996 - Design prototypes.pdf"
+    paper.parent.mkdir(parents=True)
+    if real_pdf:
+        text_pdf(paper, "Design prototypes (a stand-in)")
+    else:
+        paper.write_bytes(b"%PDF-1.4\n%%EOF\n")
+    cfg = json.loads(p.cfg_file.read_text())
+    cfg["zotero"] = {"url": "http://127.0.0.1:9/api", "dir": data.as_posix()}
+    p.cfg_file.write_text(json.dumps(cfg))
+
+    def it(key, title, authors, year, colls, cite, pdfs=(), venue=""):
+        return {"key": key, "type": "journalArticle", "title": title, "authors": authors, "year": year, "doi": "", "url": "",
+                "venue": venue, "collections": colls, "given": "", "citekey": cite, "pdfs": list(pdfs), "pages": [], "links": [],
+                "label": f"{authors} {year}"}
+    lib = {"shape": 5, "version": "3", "dir": str(data),
+           "collections": {"COLLAAAA": {"key": "COLLAAAA", "name": "Adaptable Design", "parent": ""}},
+           "items": {"ITEMAAAA": it("ITEMAAAA", "Design prototypes", "Gero", "1996", ["COLLAAAA"], "gero1996design", ["ATTAAAAA"],
+                                    "AI Magazine" if real_pdf else ""),
+                     "ITEMBBBB": it("ITEMBBBB", "Towards a theory of designing as situated acts", "Gero", "2002", [], ""),
+                     "ITEMCCCC": it("ITEMCCCC", "The core of design thinking", "Dorst", "2011", ["COLLAAAA"], "dorst2011core")},
+           "pdfs": {"ATTAAAAA": {"key": "ATTAAAAA", "item": "ITEMAAAA", "path": paper.as_posix(), "synced": True, "url": ""}}}
+    (p.state / "longhand" / "zotero.json").write_text(json.dumps(lib))
+    projs = p.vault / "agents" / "longhand" / "knowledge" / "projects"
+    projs.mkdir(parents=True, exist_ok=True)
+    (projs / "adaptable.md").write_text("# Adaptable Design\n\n- Tag: `#adaptable`\n")
+    return paper
+
+
 def cite_pass() -> None:
     """Citing a paper while writing (2026-12-06; docs/zotero.md, "Citing";
     Cites.js): `[@` lists the library's papers, the note's project's first,
@@ -1853,28 +1915,7 @@ def cite_pass() -> None:
     The library is Zotero's as last read (Zotero closed), as on a train."""
     ENTER, TAB, ESC, ALT = 0x01000004, 0x01000001, 0x01000000, 0x08000000
     p = Page()
-    data = p.tmp / "Zotero"
-    paper = data / "storage" / "ATTAAAAA" / "Gero - 1996 - Design prototypes.pdf"
-    paper.parent.mkdir(parents=True)
-    paper.write_bytes(b"%PDF-1.4\n%%EOF\n")
-    cfg = json.loads(p.cfg_file.read_text())
-    cfg["zotero"] = {"url": "http://127.0.0.1:9/api", "dir": data.as_posix()}
-    p.cfg_file.write_text(json.dumps(cfg))
-
-    def it(key, title, authors, year, colls, cite, pdfs=()):
-        return {"key": key, "type": "journalArticle", "title": title, "authors": authors, "year": year, "doi": "", "url": "",
-                "venue": "", "collections": colls, "given": "", "citekey": cite, "pdfs": list(pdfs), "pages": [], "links": [],
-                "label": f"{authors} {year}"}
-    lib = {"shape": 5, "version": "3", "dir": str(data),
-           "collections": {"COLLAAAA": {"key": "COLLAAAA", "name": "Adaptable Design", "parent": ""}},
-           "items": {"ITEMAAAA": it("ITEMAAAA", "Design prototypes", "Gero", "1996", ["COLLAAAA"], "gero1996design", ["ATTAAAAA"]),
-                     "ITEMBBBB": it("ITEMBBBB", "Towards a theory of designing as situated acts", "Gero", "2002", [], ""),
-                     "ITEMCCCC": it("ITEMCCCC", "The core of design thinking", "Dorst", "2011", ["COLLAAAA"], "dorst2011core")},
-           "pdfs": {"ATTAAAAA": {"key": "ATTAAAAA", "item": "ITEMAAAA", "path": paper.as_posix(), "synced": True, "url": ""}}}
-    (p.state / "longhand" / "zotero.json").write_text(json.dumps(lib))
-    projs = p.vault / "agents" / "longhand" / "knowledge" / "projects"
-    projs.mkdir(parents=True, exist_ok=True)
-    (projs / "adaptable.md").write_text("# Adaptable Design\n\n- Tag: `#adaptable`\n")
+    paper = cite_library(p)
 
     def shot(name):
         if SHOTS:
@@ -1936,8 +1977,13 @@ def cite_pass() -> None:
         check(p.wait(lambda: (here() or {}).get("label") == "Gero 1996"), f"the cursor in a citation: the paper it names ({here()})")
         shot("3-cursor-in")
         p.call("pageKey", ENTER, ALT)
-        check(p.wait(lambda: p.call("pdfOpen") == paper.as_posix()),
-              f"Alt+Enter on it opens its PDF ({p.call('pdfOpen')})")
+        peeked = lambda: json.loads(p.call("peek") or "null")  # noqa: E731
+        check(p.wait(lambda: (peeked() or {}).get("kind") == "paper") and p.call("pdfOpen") == "",
+              f"Alt+Enter on it peeks first: the paper's card, nothing opened ({peeked()})")
+        p.call("pageKey", ENTER, ALT)
+        check(p.wait(lambda: (json.loads(p.call("beside") or "null") or {}).get("rel") == paper.as_posix()),
+              f"…Alt+Enter again opens its PDF, as a tab ({p.call('beside')})")
+        p.call("closeBeside")
 
         # One `@` for everything (2026-12-06, Pedro: "@, [@ and [[ … isn't
         # that a really bad experience?"): `@` lists projects, then papers,
@@ -1976,6 +2022,628 @@ def cite_pass() -> None:
         check(p.call("pageKey", TAB, 0) == "true", "Tab on a paper cites it at a page")
         p.call("type", "7")
         check(p.wait(lambda: p.lines()[-1].endswith("[@dorst2011core, p. 7]")), f"…the page typed in place ({p.lines()[-1]!r})")
+        # A line that is only a citation (2026-12-06, Pedro's screenshot: the
+        # next line fell over it, the cursor after it a dot): a line's height,
+        # the cursor a line high.
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Method #adaptable\n\n[@gero1996design]\nasdf\n")
+        p.open_fresh()
+        time.sleep(1.0)
+        i = p.lines().index("[@gero1996design]")
+        p.call("cursor", p.call("text").index("[@gero1996design]") + len("[@gero1996design]"))
+        time.sleep(0.6)
+        b, nxt = json.loads(p.call("rowBox", i)), json.loads(p.call("rowBox", i + 1))
+        check(json.loads(p.call("citeViews", i)) == ["(Gero 1996)"] and b["field"] >= b["line"] - 1 and b["caret"] >= b["line"] * 0.6
+              and nxt["y"] >= b["y"] + b["line"] - 1,
+              f"a line that is only a citation is a line high, the cursor after it too, the next line below it ({b}, {nxt})")
+        shot("6-cite-alone")
+        # The mouse on it (2026-12-06, Pedro: "my mouse on top of @ for
+        # notes work, not for papers"): its tip, and a click opens its card.
+        if HOST == "qt":
+            t6 = p.call("text")
+            mid = json.loads(p.call("windowAt", t6.index("[@gero1996design]") + 5))
+            p.call("__mouse", "move", mid["x"], mid["y"])
+            check(p.wait(lambda: (json.loads(p.call("linkHover")) or {}).get("kind") == "cite", 2),
+                  f"the mouse over a citation finds it ({p.call('linkHover')})")
+            p.call("__mouse", "click", mid["x"], mid["y"])
+            check(p.wait(lambda: p.call("peek") != "null", 3), f"…a click opens its card ({p.call('peek')[:120]})")
+            p.call("pageKey", 0x01000000, 0)
+
+        # (2026-12-06, Pedro's video): the hidden letters' width measured.
+        check(p.wait(lambda: all(abs(g) <= 1 for g in json.loads(p.call("citeGaps", i)) or [9]), 3),
+              f"…the cursor after it where its reading ends ({p.call('citeGaps', i)})")
+        # One piece (2026-12-06, Pedro: the arrows go to its other side,
+        # Backspace deletes the whole reference, never the inside shown).
+        LEFT, RIGHT, BKSP, DEL = 0x01000012, 0x01000014, 0x01000003, 0x01000007
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Method #adaptable\n\nAs [@gero1996design] argues\n")
+        p.open_fresh()
+        time.sleep(1.0)
+        t0 = p.call("text")
+        a0, b0 = t0.index("[@gero1996design]"), t0.index("[@gero1996design]") + len("[@gero1996design]")
+        p.call("cursor", b0)
+        p.call("noteKey", LEFT, 0)
+        check(p.call("cursorAt") == str(a0), f"← after a citation: before it, over it whole ({p.call('cursorAt')} vs {a0})")
+        p.call("noteKey", RIGHT, 0)
+        check(p.call("cursorAt") == str(b0), f"→ before it: after it ({p.call('cursorAt')} vs {b0})")
+        i = next(k for k, l in enumerate(p.lines()) if l.startswith("As "))
+        check(json.loads(p.call("citeViews", i)) == ["(Gero 1996)"], f"…never opened to its key as the cursor passes ({p.call('citeViews', i)})")
+        p.call("noteKey", BKSP, 0)
+        check(p.wait(lambda: p.lines()[i] == "As  argues"), f"Backspace after it deletes it whole ({p.lines()[i]!r})")
+        p.call("noteKey", 0x5a, 0x04000000)            # Ctrl+Z
+        check(p.wait(lambda: p.lines()[i] == "As [@gero1996design] argues"), f"…Ctrl+Z brings it back ({p.lines()[i]!r})")
+        p.call("cursor", a0)
+        p.call("noteKey", DEL, 0)
+        check(p.wait(lambda: p.lines()[i] == "As  argues"), f"Delete before it deletes it whole ({p.lines()[i]!r})")
+        # Edited on purpose (2026-12-07, the review: "Edit it: Alt+click"
+        # did nothing): F2 at it writes it out, the cursor before its
+        # bracket; leaving it draws it again.
+        p.call("noteKey", 0x5a, 0x04000000)
+        p.wait(lambda: p.lines()[i] == "As [@gero1996design] argues")
+        p.call("cursor", b0)
+        p.call("pageKey", 0x01000031, 0)                # F2
+        check(p.wait(lambda: p.call("cursorAt") == str(b0 - 1) and json.loads(p.call("citeViews", i)) == [], 2),
+              f"F2 after a citation: written out, the cursor before its ] ({p.call('cursorAt')}, {p.call('citeViews', i)})")
+        p.call("type", ", p. 4")
+        check(p.wait(lambda: p.lines()[i] == "As [@gero1996design, p. 4] argues"), f"…typed into it ({p.lines()[i]!r})")
+        p.call("cursorEnd")
+        check(p.wait(lambda: json.loads(p.call("citeViews", i)) == ["(Gero 1996, p. 4)"], 2),
+              f"…the cursor gone from it: drawn again, with its page ({p.call('citeViews', i)})")
+        if HOST == "qt":
+            t7 = p.call("text")
+            mid = json.loads(p.call("windowAt", t7.index("[@gero1996design") + 5))
+            p.call("__mouse", "click", mid["x"], mid["y"], "alt")
+            check(p.wait(lambda: json.loads(p.call("citeViews", i)) == [] and p.call("peek") == "null", 2),
+                  f"Alt and a click on it: written out to edit, no card ({p.call('citeViews', i)})")
+    finally:
+        p.close()
+
+
+def peek_pass() -> None:
+    """Peek, beside and back (2026-12-06, Pedro's picks 1A + 2A + 3A on the
+    canvas; docs/explorations/peek-beside): a click or Alt+Enter on a
+    citation or a link opens its card under the line, nothing opened; Esc
+    closes it; Shift+Enter opens it beside the note, a second sheet in the
+    middle, the note narrowed beside it; Alt+→ moves the keys into it, Esc
+    there closes it and gives them back to the note; Alt+Enter twice opens it in a tab, Enter in
+    its card here, and the header then says the way back and its key; Ctrl and a
+    click opens straight away."""
+    ENTER, ESC, ALT, SHIFT, CTRL = 0x01000004, 0x01000000, 0x08000000, 0x02000000, 0x04000000
+    BRACKET = 0x5b
+    p = Page()
+    paper = cite_library(p, real_pdf=True)
+    (p.vault / "Method chapter notes.md").write_text(
+        "# Method chapter notes\n\n## What the chapter must say\n\n- The procedure is adapted to each brief.\n"
+        "- Prototypes carry what one project learned into the next.\n- Name what the brief leaves open before sketching.\n\n"
+        "## Sources\n\nGero on prototypes; Dorst on framing.\n")
+
+    def shot(name):
+        if SHOTS:
+            SHOTS.mkdir(parents=True, exist_ok=True)
+            time.sleep(0.8)
+            p.call("shot", str(SHOTS / f"peek-{name}.png"))
+            time.sleep(0.6)
+    peeked = lambda: json.loads(p.call("peek") or "null")  # noqa: E731
+    beside = lambda: json.loads(p.call("beside") or "null")  # noqa: E731
+    panes = lambda: json.loads(p.call("panes"))  # noqa: E731
+    try:
+        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
+        pd.mkdir(parents=True, exist_ok=True)
+        (pd / "thesisdraft.md").write_text("# Thesis draft\n\n- Tag: `#thesisdraft`\n")
+        (p.daily / f"{YDAY}.md").write_text(header(YDAY) + "# Reading #thesisdraft\n\nGero, then Dorst.\n")
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Method #adaptable\n\n"
+            "Designers adapt the procedure to the task [@gero1996design], and the [[Method chapter notes]] say how.\n\n"
+            "Prototypes carry what a project learned into the next one, so the second step is to\n")
+        p.open_fresh()
+        # A big screen: room for the note, a sheet and the chat side by side
+        # (on the laptop they are tabs in one pane: the laptop pass).
+        p.resize(2400, 1300)
+        text = lambda: p.call("text")  # noqa: E731
+        cite_at = text().index("[@gero1996design]") + 5
+        p.call("cursor", cite_at)
+        check(p.wait(lambda: (json.loads(p.call("citeHere") or "null") or {}).get("label") == "Gero 1996", 8),
+              "the library is read (the cursor's citation names its paper)")
+        # 1A: a click peeks.
+        check(p.call("clickLink", cite_at, False) == "true", "a click on the citation")
+        check(p.wait(lambda: (peeked() or {}).get("kind") == "paper") and p.call("pdfOpen") == "",
+              f"…opens its card, nothing opened ({peeked()})")
+        shot("1-paper")
+        check(p.call("pageKey", ESC, 0) == "true" and peeked() is None, "Esc closes the card")
+        link_at = text().index("[[Method chapter notes]]") + 4
+        # A link waits for the vault's names, read once after the page opens.
+        for _ in range(10):
+            p.call("clickLink", link_at, False)
+            if p.wait(lambda: peeked() is not None, 1.5):
+                break
+        check(p.wait(lambda: (peeked() or {}).get("kind") == "note"), f"a click on a note's link: the note's card ({peeked()})")
+        shot("2-note")
+        check(p.wait(lambda: "What the chapter must say" in (peeked() or {}).get("text", "")) and not peeked()["text"].startswith("#"),
+              f"…its lines as words, a heading a bold line, not the file as written ({(peeked() or {}).get('text', '')!r})")
+        # 2A: Shift+Enter, beside.
+        check(p.call("pageKey", ENTER, SHIFT) == "true", "Shift+Enter in the card")
+        b = beside()
+        check(b and b["kind"] == "note" and b["on"] and not b["place"]["alone"] and peeked() is None,
+              f"…opens the note beside, the card gone ({b})")
+        check(p.wait(lambda: (beside() or {}).get("text", 0) > 0) and json.loads(p.call("panes"))["here"] == "center",
+              "…its words shown, the keys still in the note")
+        place = json.loads(p.call("notePlace"))
+        check(place["x"] + place["width"] <= b["place"]["x"], f"…the note to its left ({place}, {b['place']})")
+        shot("3-beside-note")
+        # A paper beside, from the keys: Alt+Enter peeks, Shift+Enter puts it beside.
+        p.call("cursor", cite_at)
+        p.call("pageKey", ENTER, ALT)
+        p.wait(lambda: (peeked() or {}).get("kind") == "paper")
+        p.call("pageKey", ENTER, SHIFT)
+        check(p.wait(lambda: (beside() or {}).get("kind") == "pdf") and p.call("pdfOpen") == "",
+              f"the paper beside, a tab beside the note shown there; the middle still the note ({beside()})")
+        check("beside" in panes()["panes"], f"…a pane of its own ({panes()})")
+        time.sleep(1.5)
+        shot("4-beside-paper")
+        p.call("movePane", 1)
+        check(p.wait(lambda: panes()["here"] == "beside"), f"Alt+→ moves the keys into it ({panes()})")
+        shot("5-keys-beside")
+        # Esc backs out one level (2026-12-07, the review): to the note,
+        # the paper kept as its tab; Ctrl+W closes the tab, Back opens it
+        # again at its page.
+        p.call("besideKey", ESC, 0)
+        check(p.wait(lambda: (beside() or {}).get("kind") == "pdf" and panes()["here"] == "center"),
+              f"Esc there goes back to the note, the paper still open as its tab ({beside()}, {panes()})")
+        p.call("movePane", 1)
+        p.wait(lambda: panes()["here"] == "beside")
+        p.call("besideKey", 0x57, CTRL)
+        check(p.wait(lambda: (beside() or {}).get("kind") == "note" and panes()["here"] == "beside"),
+              f"Ctrl+W closes its tab: the note's tab beside shown, the keys in it ({beside()}, {panes()})")
+        p.call("pageKey", BRACKET, CTRL)
+        check(p.wait(lambda: (beside() or {}).get("kind") == "pdf" and panes()["here"] == "beside"),
+              f"…Back (Ctrl+[) opens the closed tab again, the keys in it ({beside()}, {panes()})")
+        p.call("besideKey", 0x57, CTRL)
+        p.wait(lambda: (beside() or {}).get("kind") == "note")
+        p.call("besideKey", 0x57, CTRL)
+        check(p.wait(lambda: beside() is None and panes()["here"] == "center"), f"…Ctrl+W on the last closes it, the keys back in the note ({panes()})")
+        # Alt+Enter twice: a tab. Then the header says the way back.
+        # A paper opens one way, as a tab (2026-12-06, Pedro: "open here
+        # seems unnecessary"): Alt+Enter twice, Enter in its card, Ctrl and a click.
+        p.call("cursor", cite_at)
+        p.call("pageKey", ENTER, ALT)
+        p.wait(lambda: peeked() is not None)
+        p.call("pageKey", ENTER, ALT)
+        check(p.wait(lambda: (beside() or {}).get("kind") == "pdf") and p.call("pdfOpen") == "",
+              f"Alt+Enter twice on a citation opens its paper as a tab, the note kept ({beside()}, {p.call('pdfOpen')!r})")
+        # Ctrl+Tab / Ctrl+Shift+Tab (2026-12-07, Pedro): the next tab, the
+        # one before, round, the keys in it.
+        TAB, BACKTAB = 0x01000001, 0x01000002
+        p.call("focusCenter")
+        time.sleep(0.3)
+        check(p.call("pageKey", TAB, CTRL) == "true" and p.wait(lambda: panes()["here"] == "beside"),
+              f"Ctrl+Tab from the note: the paper's tab, the keys in it ({panes()})")
+        check(p.call("besideKey", TAB, CTRL) in ("true", "True") and p.wait(lambda: panes()["here"] == "center"),
+              f"…again: round to the note's ({panes()})")
+        p.call("pageKey", BACKTAB, CTRL | SHIFT)
+        check(p.wait(lambda: panes()["here"] == "beside"), f"…Ctrl+Shift+Tab: the one before ({panes()})")
+        p.call("focusCenter")
+        time.sleep(0.3)
+        p.call("closeBeside")
+        p.wait(lambda: beside() is None)
+        p.call("clickLink", cite_at, True)
+        check(p.wait(lambda: (beside() or {}).get("kind") == "pdf") and peeked() is None and p.call("pdfOpen") == "",
+              f"Ctrl and a click: its tab straight away ({beside()})")
+        p.call("closeBeside")
+        p.wait(lambda: beside() is None)
+        # Alt+Enter twice on a note's link: a tab too (2026-12-07, one rule:
+        # Alt+Enter, Ctrl+click, a middle click open in a tab, from anywhere).
+        day_rel = p.call("noteRel")
+        p.call("cursor", link_at)
+        p.call("pageKey", ENTER, ALT)
+        p.wait(lambda: peeked() is not None)
+        p.call("pageKey", ENTER, ALT)
+        check(p.wait(lambda: (beside() or {}).get("kind") == "note" and "Method chapter notes" in (beside() or {}).get("rel", ""))
+              and p.call("noteRel") == day_rel,
+              f"Alt+Enter twice on a note's link opens it in a tab, the note kept ({beside()}, {p.call('noteRel')!r})")
+        # Enter in a note's tab: written in, the day taking its tab.
+        p.call("showBeside", (beside() or {}).get("rel", ""))
+        time.sleep(0.3)
+        p.call("besideKey", ENTER, 0)
+        check(p.wait(lambda: "Method chapter notes" in p.call("noteRel") and (beside() or {}).get("rel") == day_rel
+                     and panes()["here"] == "center"),
+              f"…Enter in its tab writes in it: the note swaps in, the day takes its tab ({p.call('noteRel')!r}, {beside()}, {panes()})")
+        # …and again from the day's tab: back as they were.
+        p.call("showBeside", day_rel)
+        time.sleep(0.3)
+        p.call("besideKey", ENTER, 0)
+        check(p.wait(lambda: p.call("noteRel") == day_rel and "Method chapter notes" in (beside() or {}).get("rel", "")),
+              f"…and Enter in the day's tab swaps them back ({p.call('noteRel')!r}, {beside()})")
+        p.call("closeBeside")
+        p.wait(lambda: beside() is None)
+        time.sleep(0.5)
+        p.call("focusCenter")
+        # Enter in its card: here, and the header says the way back.
+        p.call("cursor", link_at)
+        p.call("pageKey", ENTER, ALT)
+        p.wait(lambda: peeked() is not None)
+        p.call("pageKey", ENTER, 0)
+        check(p.wait(lambda: "Method chapter notes" in p.call("noteRel")), f"Enter in a note's card opens it here ({p.call('noteRel')!r})")
+        chip = json.loads(p.call("backChip"))
+        check(chip["shown"] and chip["label"] != "", f"…and the header says the way back ({chip})")
+        check("goes back to" in p.call("hint"), f"…and the first jumps say its key ({p.call('hint')!r})")
+        shot("6-back-hint")
+        p.wait(lambda: p.call("hint") == "", 10)
+        shot("7-back-chip")
+        p.call("pageKey", BRACKET, CTRL)
+        check(p.wait(lambda: "Method chapter notes" not in p.call("noteRel")), "Ctrl+[ goes back to the note")
+        time.sleep(1.0)
+        p.call("focusCenter")
+        # Every list opens in a tab too (2026-12-07, Pedro, of the sidebar's
+        # project: "there is no way to open in a different tab"): Alt+Enter
+        # on a project's section, a Files row, a Ctrl+O row, a calendar day.
+        KEY_1 = 0x31
+        fs = lambda: json.loads(p.call("files"))  # noqa: E731
+        day_rel = p.call("noteRel")
+        tabbed = lambda part: part in (beside() or {}).get("rel", "") and p.call("noteRel") == day_rel  # noqa: E731
+        p.call("pageKey", KEY_1, CTRL)
+        p.wait(lambda: fs()["open"] and fs()["here"] == "left")
+        projs_now = lambda: [x.split("|")[0] for x in json.loads(p.call("projects"))]  # noqa: E731
+        p.wait(lambda: "thesisdraft" in projs_now(), 8)
+        projs = projs_now()
+        check("thesisdraft" in projs, f"yesterday's section makes a project ({projs})")
+        if "thesisdraft" in projs:
+            p.call("openProject", projs.index("thesisdraft"))
+            # Yesterday is under the fold of the earlier days: Enter opens it.
+            p.wait(lambda: "fold|fold:earlier" in json.loads(p.call("projectRows"))["rows"], 8)
+            p.call("pickProjectRow", "fold:earlier")
+            p.call("sideKey", ENTER, 0)
+            p.wait(lambda: any(r.startswith("section|") for r in json.loads(p.call("projectRows"))["rows"]), 8)
+            prow = json.loads(p.call("projectRows"))["rows"]
+            check(any(r.startswith("section|") for r in prow), f"the project lists yesterday's section ({prow})")
+            sec = ([r for r in prow if r.startswith("section|")] or ["section|"])[0]
+            p.call("pickProjectRow", sec.split("|", 1)[1])
+            p.call("sideKey", ENTER, ALT)
+            check(p.wait(lambda: tabbed(YDAY)), f"a project's section: Alt+Enter opens its day in a tab, the note kept ({beside()}, {p.call('noteRel')!r}, {p.call('hint')!r}, {sec}, {p.call('projectRows')})")
+            shot("10-project-tab")
+            p.call("closeBeside")
+            p.wait(lambda: beside() is None)
+            p.call("pageKey", KEY_1, CTRL) if fs()["here"] != "left" else None
+            p.call("sideKey", 0x01000003, 0)          # Backspace: out of the project
+        p.wait(lambda: fs()["here"] == "left")
+        p.call("sideKey", KEY_1, CTRL | ALT)
+        p.wait(lambda: fs()["space"] == "files")
+        check(p.wait(lambda: "Method chapter notes" in fs()["rows"]), f"Files lists the note ({fs()['rows']})")
+        if "Method chapter notes" in fs()["rows"]:
+            p.call("filesFocus", fs()["rows"].index("Method chapter notes"))
+            p.call("filesKey", ENTER, ALT)
+            check(p.wait(lambda: tabbed("Method chapter notes")), f"Files: Alt+Enter opens the note in a tab, the note kept ({beside()})")
+            p.call("closeBeside")
+            p.wait(lambda: beside() is None)
+        p.call("pageKey", KEY_1, CTRL) if fs()["open"] else None
+        p.call("switcherOpen", "Method chapter")
+        rows = lambda: json.loads(p.call("switcherState"))["rows"]  # noqa: E731
+        p.wait(lambda: any("Method chapter notes" in r["path"] for r in rows()))
+        at = [i for i, r in enumerate(rows()) if "Method chapter notes" in r["path"]]
+        if at:
+            p.call("switcherPickAt", at[0])
+            p.call("switcherKey", ENTER, ALT)
+        check(p.wait(lambda: tabbed("Method chapter notes")), f"Ctrl+O: Alt+Enter opens it in a tab, the note kept ({beside()})")
+        p.call("closeBeside")
+        p.wait(lambda: beside() is None)
+        # The note already in the note's tab: shown there, not twice.
+        check(p.call("openInTab", day_rel) == "true" and beside() is None and "already" in p.call("hint"),
+              f"what the note's tab has is shown there, not opened twice ({beside()}, {p.call('hint')!r})")
+        p.call("focusCenter")
+        if fs()["open"]:
+            p.call("pageKey", KEY_1, CTRL)
+            check(p.wait(lambda: not fs()["open"]), f"…the sidebar closed again ({fs()})")
+        p.call("focusCenter")
+        time.sleep(0.5)
+        # A thesis's own bibliography (2026-12-06, Pedro: "I am mentioning
+        # notes, not the paper, but I cannot find the paper"): its papers
+        # are offered by `@` as papers, ahead of their reading notes and of
+        # letters merely in order; a link to the reading notes peeks as the
+        # paper.
+        lit = p.vault / "projects" / "thesis"
+        (lit / "pdf").mkdir(parents=True, exist_ok=True)
+        (lit / "references.bib").write_text(
+            "@article{moser2023individual,\n  author = {Moser, Martin and Resch, Bernd and Ehrhart, Max},\n"
+            "  title = {An Individual-Oriented Algorithm},\n  journal = {Sensors},\n  year = {2023},\n}\n")
+        text_pdf(lit / "pdf" / "moser2023individual.pdf", "An Individual-Oriented Algorithm")
+        (p.vault / "Readings").mkdir(exist_ok=True)
+        (p.vault / "Readings" / "moser2023individual.md").write_text(
+            '---\npdf: "[[projects/thesis/pdf/moser2023individual.pdf]]"\n---\n#thesis\n\n'
+            "> ten acoustic stressors — [[projects/thesis/pdf/moser2023individual.pdf#page=5|p. 5]] · 2026-11-22 ^h1\n")
+        (p.vault / "Motivation letter summer school.md").write_text("# Motivation\n")
+        p.call("loadCites", "true")
+        p.call("freshIndex")                # the vault's names read again: the reading notes are new
+        p.call("cursorEnd")
+        p.call("type", "\n\n")
+        p.call("cursorEnd")
+        mention = lambda: json.loads(p.call("mention") or "null") or []  # noqa: E731
+        # Only letters in order (2026-12-07: on a real library "@thes" listed
+        # eight such papers above "+thes"): making the project comes first.
+        p.call("type", "@grsg")
+        check(p.wait(lambda: mention()[:2] == ["+grsg", "@gero1996design"], 8),
+              f"@ matching only letters in order: making it first, the loose paper after ({mention()})")
+        for _ in range(5):
+            p.call("noteKey", 0x01000003, 0)
+        p.call("pageKey", 0x01000000, 0)
+        p.call("type", "As @moser")
+        check(p.wait(lambda: mention()[:1] == ["@moser2023individual"], 8)
+              and "[[moser2023individual" not in mention() and not any("Motivation" in m for m in mention()),
+              f"@moser offers the bibliography's paper, not its reading notes nor letters merely in order ({mention()})")
+        p.call("pageKey", ENTER, 0)
+        check(p.wait(lambda: "As [@moser2023individual]" in text()), f"…Enter cites it ({text()[-60:]!r})")
+        p.call("cursor", text().index("[@moser2023individual]") + 4)
+        check(p.wait(lambda: (json.loads(p.call("citeHere") or "null") or {}).get("label") == "Moser et al. 2023"),
+              f"…drawn as its authors and year ({p.call('citeHere')})")
+        p.call("cursorEnd")
+        p.call("type", " and [[moser2023individual]]")
+        link = text().index("[[moser2023individual]]") + 4
+        p.call("clickLink", link, False)
+        check(p.wait(lambda: (peeked() or {}).get("kind") == "paper" and peeked()["name"] == "Moser et al. 2023"),
+              f"a link to its reading notes peeks as the paper ({peeked()})")
+        check(p.wait(lambda: (peeked() or {}).get("marks") == ["p. 5 · ten acoustic stressors"]),
+              f"…its card lists the reading notes' marks, page and words ({(peeked() or {}).get('marks')})")
+        shot("8-bib-paper")
+        p.call("pageKey", ESC, 0)
+        # …and reads as the paper (2026-12-07, the review: one paper had two
+        # names in one line), written out while the cursor is in it.
+        li = next(k for k, l in enumerate(p.lines()) if "[[moser2023individual]]" in l)
+        p.call("cursor", text().index("As [@moser2023individual]"))
+        check(p.wait(lambda: [re.sub(r"<[^>]+>", "", v) for v in json.loads(p.call("citeViews", li))] == ["(Moser et al. 2023)", "Moser et al. 2023"], 3),
+              f"a link to the reading notes reads as the paper ({p.call('citeViews', li)})")
+        check(p.wait(lambda: all(abs(g) <= 1 for g in json.loads(p.call("citeGaps", li)) or [9]), 3),
+              f"…what follows it where its name ends ({p.call('citeGaps', li)})")
+        shot("9-reading-link")
+        p.call("cursor", link)
+        check(p.wait(lambda: json.loads(p.call("citeViews", li)) == ["(Moser et al. 2023)"], 3),
+              f"…the cursor in it: written as it is ({p.call('citeViews', li)})")
+    finally:
+        p.close()
+
+
+def laptop_pass() -> None:
+    """Screenshots at the laptop's size (2026-12-06, Pedro: notes, a paper
+    and the chat side by side work on the monitor, not on the laptop):
+    the note, a paper beside it, the agent's pane, at 1406 x 850 (the page
+    window on his laptop). Pictures only; checks only that it ran."""
+    W, H = int(os.environ.get("LAPTOP_W", "1406")), int(os.environ.get("LAPTOP_H", "850"))
+    ENTER, ALT, SHIFT, CTRL = 0x01000004, 0x08000000, 0x02000000, 0x04000000
+    p = Page()
+    cite_library(p, real_pdf=True)
+    lit = p.vault / "projects" / "thesis"
+    (lit / "pdf").mkdir(parents=True, exist_ok=True)
+    (lit / "references.bib").write_text(
+        "@article{moser2023individual,\n  author = {Moser, Martin and Resch, Bernd and Ehrhart, Max},\n"
+        "  title = {An Individual-Oriented Algorithm for Stress Detection},\n  journal = {Sensors},\n  year = {2023},\n}\n")
+    text_pdf(lit / "pdf" / "moser2023individual.pdf", "An Individual-Oriented Algorithm for Stress Detection", pages=6)
+    with open(lit / "references.bib", "a") as bib:
+        bib.write("@article{resch2024geosocial,\n  author = {Resch, Bernd and Kolokoussis, Polychronis},\n"
+                  "  title = {Geo-social Media and Emotions},\n  journal = {Cities},\n  year = {2024},\n}\n")
+    text_pdf(lit / "pdf" / "resch2024geosocial.pdf", "Geo-social Media and Emotions", pages=4)
+    (p.vault / "Readings").mkdir(exist_ok=True)
+    # Marks on the paper, in its reading note (2026-12-06, Pedro: "how to
+    # see the notes that a person made about an article"): a highlight with
+    # its note, a question waiting, another highlight.
+    mp = "projects/thesis/pdf/moser2023individual.pdf"
+    (p.vault / "Readings" / "moser2023individual.md").write_text(
+        f'---\npdf: "[[{mp}]]"\n---\n#thesis\n\n'
+        f"> An Individual-Oriented Algorithm for Stress Detection\n> — [[{mp}#page=1|p. 1]] · 2026-11-22 ^h1\n\n"
+        "the stressor design, for the method chapter\n\n"
+        f"> [!question]\n> It has lines of words\n> — [[{mp}#page=2|p. 2]] · 2026-11-23 ^h2\n\n"
+        "why a four second window?\n\n"
+        f"> This page stands in for a paper\n> — [[{mp}#page=3|p. 3]] · 2026-11-23 ^h3\n")
+    try:
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Method #thesis\n\n"
+            "Stress shows in the skin before it shows anywhere else [@moser2023individual], and the individual baseline is what "
+            "makes it readable at all: the mean and spread of each person's own signal.\n\n"
+            "The detection window of four seconds after a stressor was chosen because\n\n"
+            "Emotions in place are read from geo-social media [@resch2024geosocial].\n")
+        p.open_fresh()
+        p.resize(W, H)
+        p.call("loadCites", "true")
+        time.sleep(1.5)
+        text = lambda: p.call("text")  # noqa: E731
+        at = text().index("[@moser2023individual]") + 4
+        def shot(name):
+            if not SHOTS:
+                time.sleep(0.6)
+                return
+            SHOTS.mkdir(parents=True, exist_ok=True)
+            time.sleep(1.2)
+            p.call("shot", str(SHOTS / f"laptop-{W}-{name}.png"))
+            time.sleep(0.6)
+        shot("1-note")
+        p.call("cursor", at)
+        check(p.call("citeHere") != "null", "the cursor in a citation: it knows the paper (nothing drawn under the line)")
+        if p.call("hoverHere") == "true":
+            shot("1b-cite-hover")
+        p.call("pageKey", ENTER, ALT)
+        p.wait(lambda: p.call("peek") != "null", 6)
+        p.call("pageKey", ENTER, SHIFT)
+        p.wait(lambda: p.call("beside") != "null", 6)
+        time.sleep(1.5)
+        KEY_3 = 0x33
+        tb = lambda: json.loads(p.call("tabs"))  # noqa: E731
+        small = W < 1700
+        # Tabs always (2026-12-07, the review): on the laptop the note and
+        # the paper share one pane, the paper's tab shown, chat or no chat.
+        t = tb()
+        if small:
+            check(t["on"] and t["front"] == "beside" and t["besideShown"] and t["here"] == "beside",
+                  f"a paper beside on the laptop: a tab beside the note's, shown, the keys in it ({t})")
+        shot("2-note-paper-beside")
+        p.call("movePane", -1)                         # Alt+←: the note's tab
+        p.wait(lambda: tb()["front"] == "middle", 3)
+        p.call("pageKey", KEY_3, CTRL)                 # Ctrl+3: the chat, the middle as it was
+        p.wait(lambda: p.call("dayShown") == "true", 6)
+        time.sleep(1.2)
+        t = tb()
+        if small:
+            check(t["on"] and t["here"] == "right" and t["front"] == "middle" and not t["besideShown"],
+                  f"the chat open: still the one pane with tabs, the note's shown; nothing moved ({t})")
+            check(t["pane"]["x"] + t["pane"]["width"] <= t["chatX"], f"…the chat on the right, beside the pane ({t})")
+        shot("3-tabs-note-chat")
+        p.call("paneFlip")                             # Alt+Z: the split, as ever
+        time.sleep(0.4)
+        p.call("paneFlip")
+        time.sleep(0.4)
+        p.call("movePane", -1)                         # Alt+←: from the chat into the tab shown
+        time.sleep(0.8)
+        p.call("movePane", 1)                          # Alt+→: the paper's tab
+        p.wait(lambda: tb()["front"] == "beside", 3)
+        time.sleep(0.8)
+        t2 = tb()
+        if small:
+            check(t2["on"] and t2["front"] == "beside" and t2["here"] == "beside" and t2["besideShown"],
+                  f"…Alt+→ from the note: the paper's tab ({t2})")
+        shot("4-tabs-paper")
+        p.call("movePane", 1)                          # Alt+→: the chat, the paper's tab stays shown
+        time.sleep(0.8)
+        t3 = tb()
+        if small:
+            check(t3["here"] == "right" and t3["front"] == "beside" and t3["besideShown"],
+                  f"…Alt+→ again: the chat, the paper still shown ({t3})")
+        room = lambda: json.loads(p.call("chatRoom"))  # noqa: E731
+        if small:
+            r = room()
+            check(r["room"] and r["held"].endswith("moser2023individual.pdf") and r["label"] == "Moser et al. 2023",
+                  f"…the chat follows the tab: on the paper's, the paper's own chat ({r})")
+            # …opened on the paper's marks, each with its note (Pedro's pick,
+            # 2026-12-06: "Marks list in the paper's chat").
+            pa = lambda: json.loads(p.call("paper"))  # noqa: E731
+            check(p.wait(lambda: pa()["room"] and pa()["list"] and pa()["rows"] == ["h1", "h2", "h3"], 4),
+                  f"…opened on the paper's marks, in page order ({pa()})")
+            check(pa()["waiting"] == ["h2"] and pa()["askable"], f"…its question waiting, the paper askable ({pa()})")
+            check(p.wait(lambda: p.call("paperListHasKeys") == "true", 3), "…the keys on the list")
+            p.call("paperKey", 0x01000015, 0)          # ↓: the first mark, shown in the paper beside
+            check(p.wait(lambda: pa()["picked"] == "h1", 3), f"…↓ picks the first mark in the paper beside ({pa()})")
+            shot("5a-tabs-paper-marks")
+            p.call("besideKey", ENTER, 0)              # Enter on it in the paper: its chat, the mark attached
+            check(p.wait(lambda: pa()["marks"] == ["h1"] and not pa()["list"], 3),
+                  f"…Enter on the mark in the paper: the paper's chat, the mark attached ({pa()})")
+            # Where you were in it, kept (2026-12-06, Pedro: "every time I
+            # change tabs and come back to the paper, it comes back to the
+            # overview"): its chat, the box empty, after the note's tab.
+            p.call("movePane", -1)                     # the paper
+            p.call("movePane", -1)                     # the note's tab
+            p.wait(lambda: not room()["room"], 3)
+            p.call("movePane", 1)                      # the paper's tab again
+            check(p.wait(lambda: pa()["room"] and not pa()["list"] and pa()["marks"] == ["h1"], 3),
+                  f"…back on the paper's tab: its chat as it was left, not the marks again ({pa()})")
+            p.call("movePane", 1)                      # the chat
+            p.call("paperShowList")
+            check(p.wait(lambda: pa()["list"], 2), f"…and the marks a click away ({pa()})")
+            p.call("movePane", -1)
+            p.call("movePane", -1)
+            p.wait(lambda: not room()["room"], 3)
+            p.call("movePane", 1)
+            check(p.wait(lambda: pa()["room"] and pa()["list"] and pa()["focus"] == 0, 3),
+                  f"…left on the marks: the marks, at the same mark ({pa()})")
+            p.call("movePane", 1)
+            p.call("typeDay", "what window did they use?")
+            p.call("movePane", -1)                     # back into the paper
+            p.call("movePane", -1)                     # the note's tab: the day's chat, the paper's words kept
+            p.wait(lambda: not room()["room"], 3)
+            r = room()
+            check(not r["room"] and r["draft"] == "", f"…on the note's tab, the day's chat ({r})")
+            p.call("movePane", 1)
+            p.wait(lambda: room()["room"], 3)
+            check(room()["draft"] == "what window did they use?", f"…and back on the paper's, what was written there ({room()})")
+            p.call("movePane", 1)
+            time.sleep(0.6)
+        shot("5-tabs-paper-chat")
+        p.call("sidebar")
+        time.sleep(1.0)
+        shot("6-tabs-sidebar")
+        p.call("sidebar")
+        p.call("closePanes")                           # the chat closed: the middle as it was
+        time.sleep(1.0)
+        t4 = tb()
+        if small:
+            check(t4["on"] and t4["pane"]["width"] > t["pane"]["width"],
+                  f"the chat closed: still tabs, the pane wider, nothing rearranged ({t4})")
+        shot("7-chat-closed")
+        # A second paper (2026-12-06, Pedro: "I tried to open a second paper
+        # and nothing happens"): a tab beside the first, shown.
+        bs = lambda: json.loads(p.call("besides"))  # noqa: E731
+        p.call("focusCenter")
+        p.call("cursor", text().index("[@resch2024geosocial]") + 4)
+        p.call("pageKey", ENTER, ALT)
+        p.wait(lambda: p.call("peek") != "null", 6)
+        p.call("pageKey", ENTER, SHIFT)
+        p.wait(lambda: len(bs()["list"]) == 2, 6)
+        time.sleep(1.5)
+        b = bs()
+        check(len(b["list"]) == 2 and b["shown"].endswith("resch2024geosocial.pdf") and b["bar"] and len(b["tabs"]) == 3
+              and b["lit"] == ([b["list"][1]] if small else ["middle", b["list"][1]]),
+              f"a second paper beside: a tab of its own, shown; the first a tab away ({b})")
+        shot("7b-two-papers")
+        p.call("movePane", 1)                          # Alt+→ into the second paper
+        p.wait(lambda: bs()["here"] == "beside", 3)
+        p.call("movePane", -1)                         # Alt+←: the first paper's tab
+        p.wait(lambda: bs()["shown"].endswith("moser2023individual.pdf"), 3)
+        check(bs()["shown"].endswith("moser2023individual.pdf") and bs()["here"] == "beside",
+              f"…Alt+← from it: the first paper's tab, the keys in it ({bs()})")
+        p.call("pageKey", KEY_3, CTRL)                 # the chat: one tab at a time
+        p.wait(lambda: p.call("dayShown") == "true", 6)
+        time.sleep(1.2)
+        b = bs()
+        check(tb()["on"] == small and len(b["tabs"]) == 3 and b["lit"] == ([b["list"][0]] if small else ["middle", b["list"][0]]),
+              f"…the chat open: three tabs, the paper's shown (beside the note's on a big screen); nothing moved ({b})")
+        shot("7c-two-papers-chat")
+        p.call("closePanes")
+        time.sleep(0.6)
+        p.call("focusPane", "beside")
+        p.call("besideKey", 0x01000000, 0)             # Esc on a paper: back to the note, the tab kept
+        time.sleep(0.6)
+        b = bs()
+        check(len(b["list"]) == 2 and b["here"] == "center", f"…Esc on a paper: the note, both tabs kept ({b})")
+        shot("7d-tab-close")
+        p.call("closeTab", b["list"][0])               # its tab's ×
+        time.sleep(0.8)
+        b = bs()
+        check(len(b["list"]) == 1 and b["shown"].endswith("resch2024geosocial.pdf") and b["bar"],
+              f"…the first tab's ×: the other kept, its tab still there ({b})")
+        p.call("closeBeside")
+        p.call("pageKey", 0x01000000, 0)
+        time.sleep(0.6)
+        # A paper's tab and the day's chat (Ctrl+|): what was written in the
+        # paper's chat stays in it (2026-12-07: it showed in the day's).
+        p.call("cursor", at)
+        p.call("pageKey", ENTER, ALT)
+        p.wait(lambda: p.call("peek") != "null", 6)
+        p.call("pageKey", ENTER, ALT)
+        p.wait(lambda: p.call("pdfOpen") != "", 6)
+        time.sleep(1.5)
+        shot("8-paper-here")
+        p.call("pageKey", 0x7c, CTRL)
+        p.wait(lambda: p.call("dayShown") == "true", 6)
+        time.sleep(1.0)
+        if small:
+            ok_box = lambda r: (r["draft"] == "what window did they use?") == bool(r["room"])  # noqa: E731
+            check(p.wait(lambda: ok_box(room()), 3),
+                  f"…the chat opened on the paper's tab: the paper's words only in the paper's chat ({room()})")
+        shot("9-paper-chat")
+        p.call("sidebar")
+        shot("10-paper-chat-sidebar")
+        # The header on another day, Back going to today (2026-12-07, Pedro:
+        # "elements on top of each other"): one way to today, nothing under
+        # the seal, at the laptop's width and a narrow one.
+        p.call("closePanes")
+        while json.loads(p.call("besides"))["list"]:
+            p.call("closeBeside")
+            time.sleep(0.3)
+        (p.daily / f"{YDAY}.md").write_text(header(YDAY) + "Yesterday's thought.\n")
+        p.call("focusCenter")
+        p.call("openDay", YDAY)
+        check(p.wait(lambda: "Yesterday's thought." in p.call("text"), 6), f"yesterday's note open ({p.call('noteRel')})")
+        for ww in (W, 760):
+            p.resize(ww, H)
+            time.sleep(1.0)
+            p.wait(lambda: "backChip" in json.loads(p.call("headerBoxes")), 10)   # once the first-jump hint has gone
+            hb = json.loads(p.call("headerBoxes"))
+            seal = hb.get("seal", {}).get("x", 10 ** 6)
+            left = [k for k in ("backChip", "dateText", "backToday") if k in hb]
+            check("backChip" in hb and "backToday" not in hb and all(hb[k]["x"] + hb[k]["w"] <= seal - 4 for k in left),
+                  f"…another day, Back to today: the chip alone says it, nothing under the seal at {ww} px ({hb})")
+            shot(f"11-header-back-{ww}")
+        p.resize(W, H)
+        check(True, "the laptop's pictures taken")
     finally:
         p.close()
 
@@ -6137,12 +6805,10 @@ def checks() -> int:
         refs = lambda: json.loads(p.call("dayRefs"))  # noqa: E731
         rel = "Studies/Course A/Session 1.md"
         check(nt()["askable"] and not nt()["room"], f"a file can be talked about ({nt()})")
-        p.call("blipReset")
         p.call("askNote")
         check(p.wait(lambda: not nt()["room"] and nt()["shown"] and nt()["here"] == "right"),
               f"chat about this note: the one chat opens beside it, no chat of the note's own ({nt()})")
         check(p.wait(lambda: [r.get("file") for r in refs()] == [rel]), f"…the note attached as a chip ({refs()})")
-        check(p.wait(lambda: nt()["blip"] == "sheet"), f"…and the whole note lights as the keys go ({nt()})")
         before = (course / "Session 1.md").read_text()
         today_state = p.vault / "agents" / "longhand" / "daily" / f"{TODAY}.json"
 
@@ -6162,7 +6828,6 @@ def checks() -> int:
         p.call("dayKey", KEY_ESC, 0)
         check(p.wait(lambda: not nt()["shown"] and nt()["here"] == "center"), f"Esc closes it, the keys back in the note ({nt()})")
         p.call("cursor", p.call("text").index("Notes from") + 3)
-        p.call("blipReset")
         p.call("pageKey", KEY_RETURN, CTRL | SHIFT)
         chips = lambda: json.loads(p.call("dayChips"))  # noqa: E731
         check(p.wait(lambda: nt()["shown"] and not nt()["room"]) and not any(c.get("file") == rel and c.get("auto") for c in chips()),
@@ -7182,9 +7847,14 @@ def checks() -> int:
         check(img()["width"] == 2, f"…and never drawn larger than it is ({img()})")
         at = p.call("text").index("how themes")
         p.call("cursor", at)
+        # Alt+Enter peeks first (1A, 2026-12-06); Enter in its card opens it
+        # here (Alt+Enter again: in a tab, the peek pass, 2026-12-07).
         p.call("pageKey", KEY_RETURN, 0x08000000)          # Alt+Enter
+        check(p.wait(lambda: (json.loads(p.call("peek") or "null") or {}).get("name") == "Themes"),
+              f"Alt+Enter peeks at the link's note ({p.call('peek')})")
+        p.call("pageKey", KEY_RETURN, 0)                   # Enter in the card
         check(p.wait(lambda: fs()["filePath"] == "Studies/Course A/Themes.md" and p.call("cursorLine") == "2"),
-              f"Alt+Enter follows the link, to its heading ({fs()['filePath']}, line {p.call('cursorLine')})")
+              f"…Enter in its card follows the link, to its heading ({fs()['filePath']}, line {p.call('cursorLine')})")
         p.call("pageKey", 0x01000012, CTRL | 0x08000000)    # Ctrl+Alt+Left
         check(p.wait(lambda: fs()["filePath"] == "Studies/Course A/Links.md" and p.call("cursorAt") == str(at)),
               f"Ctrl+Alt+←: back where the link was, the cursor at it ({fs()['filePath']}, {p.call('cursorAt')})")
@@ -7301,20 +7971,25 @@ def checks() -> int:
         p.call("splitPeek", "false")
         p.call("pageKey", KEY_Z, ALT)
         check(p.wait(lambda: ps()["split"] == "reading" and abs(pv()["now"] - back["at"]) <= 1), f"…and back ({pv()})")
-        # One at a time: too narrow for the paper's floor and the pane's least.
+        # Too narrow for the paper's floor and the pane's least: one at a
+        # time, the other waiting in a strip at its edge (the carousel of
+        # 2026-12-06 went with the review of 2026-12-07: tabs are the one
+        # model, and here they take turns). Alt+Z has no split to flip.
         p.resize(701, 850)
         p.call("openFile", reading_rel, "false")
         p.wait(lambda: json.loads(p.call("pdf"))["settled"], 10)
         p.call("pageKey", KEY_3, CTRL)
-        check(p.wait(lambda: ps()["alone"] and ps()["right"] == "day" and not ps()["tucked"]),
+        check(p.wait(lambda: ps()["alone"] and ps()["right"] == "day" and not ps()["tucked"] and panes()["here"] == "right"),
               f"a narrow window beside a paper: the chat alone, over it ({ps()})")
         p.call("splitPeek", "true")
-        check(not json.loads(p.call("splitPreview"))["on"], "…its word pointed at draws no edge: a flip swaps the sides")
+        check(not json.loads(p.call("splitPreview"))["on"], "…its word pointed at draws no edge: there is no split")
         p.call("splitPeek", "false")
-        check(p.call("pageKey", KEY_Z, ALT) == "true" and p.wait(lambda: ps()["tucked"] and panes()["here"] == "center"),
-              f"Alt+Z: the paper, the chat waiting in its strip ({ps()})")
-        check(p.call("pageKey", KEY_Z, ALT) == "true" and p.wait(lambda: not ps()["tucked"] and panes()["here"] == "right"),
-              f"…and again: the chat ({ps()})")
+        check(p.call("pageKey", KEY_Z, ALT) == "true" and not ps()["tucked"] and "the chat" in p.call("hint"),
+              f"Alt+Z: nothing moves, the keys that do are said ({p.call('hint')!r})")
+        check(p.call("pageKey", KEY_LEFT, ALT) == "true" and p.wait(lambda: ps()["tucked"] and panes()["here"] == "center"),
+              f"Alt+←: the paper, the chat waiting in its strip ({ps()})")
+        check(p.call("pageKey", KEY_3, CTRL) == "true" and p.wait(lambda: not ps()["tucked"] and panes()["here"] == "right"),
+              f"…and Ctrl+3: the chat again ({ps()})")
         p.call("closePanes")
         p.open_fresh()
 
@@ -7649,3 +8324,4 @@ if __name__ == "__main__":
         print(f"FAIL {e}; stopped here, as every check after it would wait too")
         print("1 FAILED" if failures == 0 else f"{failures + 1} FAILED")
         sys.exit(1)
+

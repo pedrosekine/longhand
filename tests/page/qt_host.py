@@ -193,6 +193,32 @@ def main(argv: list[str]) -> int:
                     app.processEvents()
                     return True, ""
             return False, "no page window"
+        # The mouse, for real, at (x, y) of the page's window: "move" (a
+        # hover), "click" (press and release), with Ctrl or Alt when asked.
+        if fn == "__mouse":
+            from PySide6.QtCore import QPoint, Qt as _Qt
+            from PySide6.QtTest import QTest
+            what, x, y = args[0], int(float(args[1])), int(float(args[2]))
+            mods = {"ctrl": _Qt.ControlModifier, "alt": _Qt.AltModifier}.get(args[3] if len(args) > 3 else "", _Qt.NoModifier)
+            for w in app.allWindows():
+                if w.title() == "Page scratch":
+                    QTest.mouseMove(w, QPoint(x, y))
+                    app.processEvents()
+                    if what == "click":
+                        QTest.mouseClick(w, _Qt.LeftButton, mods, QPoint(x, y))
+                        app.processEvents()
+                    return True, ""
+            return False, "no page window"
+        # A picture of the page's window as it is on screen: the harness's
+        # own (an item's grab) leaves out the window's colour, the paper
+        # round the sheet, which a PNG then shows as black margins
+        # (2026-12-06, Pedro: "what are those black margins?").
+        if fn == "shot":
+            for w in app.allWindows():
+                if w.title() == "Page scratch" and w.isVisible() and hasattr(w, "grabWindow"):
+                    app.processEvents()
+                    if w.grabWindow().save(args[0]):
+                        return True, ""
         if fn not in methods:
             print(f"qt_host: no IPC method {fn!r}", file=sys.stderr, flush=True)
             return False, f"no IPC method {fn!r}"

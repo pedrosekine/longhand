@@ -267,6 +267,9 @@ function linkHtml(l) {
   var links = STYLE
   if (l.kind === "cite") return citeHtml(l)
   if (links.reveal === l.at) return "<span style=\"color:" + links.source + "\">" + esc(SRC.substring(l.at, l.end)) + "</span>"
+  // A note link that reads as its paper (NoteEditor, linkLabel): its
+  // letters to nothing, as a citation's, the paper's name drawn over them.
+  if (links.labelOf && links.citeWidth && links.labelOf(l)) return overHtml(l)
   var known = links.known(l)
   return HIDDEN + esc(SRC.substring(l.at, l.inner[0])) + "</span>"
     + "<span style=\"color:" + (known ? links.color : links.missing) + (known ? ";text-decoration:underline" : "") + "\">"
@@ -274,6 +277,21 @@ function linkHtml(l) {
     + HIDDEN + esc(SRC.substring(l.inner[1], l.end)) + "</span>"
 }
 
+
+// A link's letters drawn to nothing, what it reads as drawn over them by the
+// editor: its first and last letters at the line's own size (2026-12-06:
+// drawn at 1 px, a line holding only a citation was 1 px high and the next
+// line fell over it, and the cursor after it was a dot), the first given
+// the width the reading takes, the last none, the rest 1 px.
+function overHtml(l) {
+  var st = STYLE
+  var w = Math.round(st.citeWidth(l) * 100) / 100
+  var last = SRC.charAt(l.end - 1)
+  var back = Math.round(st.citeClose(last) * 100) / 100
+  return "<span style=\"color:transparent;letter-spacing:" + w + "px\">" + esc(SRC.charAt(l.at)) + "</span>"
+    + HIDDEN + esc(SRC.substring(l.at + 1, l.end - 1)) + "</span>"
+    + "<span style=\"color:transparent;letter-spacing:" + (-back) + "px\">" + esc(last) + "</span>"
+}
 
 // A citation, drawn (2026-12-06, the sketches' A): `[` and `]` as round
 // brackets, each key's `@` (and `-@`'s dash) to nothing, the rest as
@@ -288,11 +306,11 @@ function citeHtml(l) {
   // As the paper will print it (sketch C, Pedro's pick): every letter of
   // the citation drawn to nothing, the first given the width of what it
   // reads as, which the editor draws over it (NoteEditor, `citeShown`).
-  if (st.citeWidth) {
-    var w = Math.max(0, Math.round(st.citeWidth(l) * 100) / 100)
-    return "<span style=\"font-size:1px;color:transparent;letter-spacing:" + w + "px\">" + esc(SRC.charAt(l.at)) + "</span>"
-      + HIDDEN + esc(SRC.substring(l.at + 1, l.end)) + "</span>"
-  }
+  // Its first and last letters at the line's own size (2026-12-06: drawn
+  // at 1 px, a line holding only a citation was 1 px high and the next
+  // line fell over it, and the cursor after it was a dot): the first given
+  // the width the reading takes, the last none, the rest 1 px.
+  if (st.citeWidth && st.citeDrawn !== false) return overHtml(l)
   var out = "<span style=\"color:" + colour + "\">(", pos = l.at + 1
   for (var i = 0; i < l.keys.length; i++) {
     var k = l.keys[i]
@@ -356,9 +374,18 @@ function hidden(s) {
 // after it.
 function stops(s) {
   var raw = /[*_`~]/.test(s) ? runsIn(parseWithLinks(s), []) : []
-  var arrows = arrowsIn(s)
+  var arrows = arrowsIn(s).concat(atomsIn(s))
   for (var i = 0; i < arrows.length; i++) raw.push({ a: arrows[i].at, b: arrows[i].end, arrow: true })
   return merged(raw)
+}
+
+// A citation is one piece, as an arrow is one character (2026-12-06, Pedro:
+// "if we move the cursor with the arrow … it's just gonna go to the other
+// side … if I backspace it, I'm gonna delete the whole reference"): the
+// cursor stands before it or after it, never in its letters.
+function atomsIn(s) {
+  if (s.indexOf("[") < 0 || s.indexOf("@") < 0) return []
+  return linksIn(s).filter(function (l) { return l.kind === "cite" }).map(function (l) { return { at: l.at, end: l.end } })
 }
 
 // Runs that touch and face the same way are one; an arrow is always its own

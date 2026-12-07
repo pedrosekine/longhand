@@ -110,6 +110,9 @@ Item {
   // Arriving, it is put there at once (arrive); already open, glided to,
   // the back key returning.
   property var pageAfter: null
+  // In the sheet beside the note (Page.qml, besideOn): Esc goes back to
+  // the note, the paper kept as its tab; Ctrl+W closes the tab.
+  property bool beside: false
   onPageAfterChanged: if (pageAfter) Qt.callLater(pane.showPending)
   function showPending() {
     if (pane.pageAfter && pane.settled) {
@@ -175,7 +178,7 @@ Item {
     pane.pendingAskMark = ""
     pane.pendingCommentMark = ""
     if (away) return
-    if (ask !== "") Qt.callLater(function () { page.paper.askAbout(ask) })
+    if (ask !== "") Qt.callLater(function () { page.paper.askAbout(ask, pane) })
     else if (comment !== "") Qt.callLater(function () { pane.picked = comment; pane.startNote() })
     else keys.forceActiveFocus()
   }
@@ -275,7 +278,7 @@ Item {
     var m = pane.markById(id)
     if (!m) return null
     if (m.kind !== "q") return m.note ? { line: pane.esc(m.note), more: "your comment · " + page.keyName("pdfNote") + " edits it"
-      + (page.paper.askable ? " · " + page.keyName("pdfGo") + " talks about it in the paper's chat" : "") } : null
+      + (page.paper.paneAskable(pane) ? " · " + page.keyName("pdfGo") + " talks about it in the paper's chat" : "") } : null
     var a = Answers.forMark(page.noteTalk && page.noteTalk.turns ? page.noteTalk.turns : [], id)
     if (a) {
       var g = Answers.gist(a.text, 260)
@@ -283,7 +286,7 @@ Item {
         + (a.more > 0 ? " · " + a.more + (a.more === 1 ? " more answer" : " more answers") + " after it" : "") }
     }
     if (page.dayPending && (page.dayPending.marks || []).indexOf(id) >= 0) return { line: "<i>being answered…</i>", more: "" }
-    if (!page.paper.askable) return { line: "<i>your question</i>", more: pane.read.private || Links.isAbs(pane.rel) ? page.paper.unaskable : "" }
+    if (!page.paper.paneAskable(pane)) return { line: "<i>your question</i>", more: pane.read.private || Links.isAbs(pane.rel) ? page.paper.unaskableOf(pane) : "" }
     return { line: "<i>your question, not asked yet</i>", more: page.keyName("pdfGo") + " asks it" }
   }
   // Enter on a mark: an answered question's exchange in the chat; else the
@@ -297,12 +300,12 @@ Item {
     if (!m) return false
     pane.tipOn = false
     pane.markHovers = []
-    if (m.kind === "q" && page.paper.showAnswer(id)) return true
-    if (!page.paper.askable) {
-      pane.readError = page.paper.unaskable
+    if (m.kind === "q" && page.paper.showAnswer(id, pane)) return true
+    if (!page.paper.paneAskable(pane)) {
+      pane.readError = page.paper.unaskableOf(pane)
       return true
     }
-    page.paper.askAbout(id)
+    page.paper.askAbout(id, pane)
     return true
   }
   Timer {
@@ -337,7 +340,7 @@ Item {
     if (!d) return
     pane.hoverAcro = null
     pane.tipOn = false
-    if (!d.defined) { page.paper.askAcronym(a); return }
+    if (!d.defined) { page.paper.askAcronym(a, pane); return }
     var box = { page: d.page - 1, rects: d.rects }
     pane.flashMissed = ""
     pane.flashBoxes = [box]
@@ -891,7 +894,7 @@ Item {
       // Wait for the project picker when this first mark opened it.
       if (fresh.length === 1 && fresh[0].kind === "q" && job.ask) {
         if (askedProj) pane.pendingAskMark = fresh[0].id
-        else Qt.callLater(function () { page.paper.askAbout(fresh[0].id) })
+        else Qt.callLater(function () { page.paper.askAbout(fresh[0].id, pane) })
       }
       if (commenting && fresh.length === 1) {
         var made = fresh[0].id
@@ -1232,7 +1235,7 @@ Item {
     var m = pane.markById(pane.picked)
     if (!m) return []
     var out = []
-    if (page.paper.askable) out.push({ word: "chat", act: "pdfGo", dot: "",
+    if (page.paper.paneAskable(pane)) out.push({ word: "chat", act: "pdfGo", dot: "",
       does: m.kind === "q" ? "Its question in the paper's chat" : "Talk about it in the paper's chat" })
     out.push(m.kind === "q" ? { word: "highlight", act: "pdfMark", dot: "h", does: "Make it a highlight" }
                             : { word: "question", act: "pdfQuestion", dot: "q", does: "Make it a question" })
@@ -1534,6 +1537,7 @@ Item {
     if (Sc.hit(event, "keysHere")) { page.toggleKeys(); return true }
     if (Sc.hit(event, "pdfDark")) { pane.toggleDark(); return true }
     if (Sc.hit(event, "pdfOcr")) { if (pane.ocrable) pane.readScan(); else pane.readError = pane.read.ocr ? "this scan was read already" : "this PDF has words of its own"; return true }
+    if (pane.beside && Sc.hit(event, "besideClose")) { page.closeBeside(); return true }
     if (Sc.hit(event, "pdfClose")) {
       // Esc lets go of what is picked or selected first.
       if (pane.picked !== "") { pane.picked = ""; return true }
@@ -1557,7 +1561,7 @@ Item {
     else if (Sc.hit(event, "pdfFit")) pane.fitToggle()
     else if (Sc.hit(event, "pdfFind")) pane.openFind()
     else if (Sc.hit(event, "pdfOpen")) { page.used("pdf", "open-elsewhere"); Qt.openUrlExternally(pane.url()) }
-    else if (Sc.hit(event, "pdfClose")) page.closePdf()
+    else if (Sc.hit(event, "pdfClose")) { if (pane.beside) page.besideOut(); else page.closePdf() }
     else return false
     return true
   }
@@ -1701,7 +1705,7 @@ Item {
         id: acroTipMore
         textFormat: Text.PlainText
         text: acroTipBox.m ? acroTipBox.m.more : !acroTipBox.d ? ""
-          : !acroTipBox.d.defined ? (page.paper.askable ? "Enter or a click asks the paper's chat, as a guess" : "")
+          : !acroTipBox.d.defined ? (page.paper.paneAskable(pane) ? "Enter or a click asks the paper's chat, as a guess" : "")
           : acroTipBox.here ? "spelled out here"
           : "p. " + acroTipBox.d.page + " · Enter or a click goes there"
         visible: text !== ""
@@ -2329,6 +2333,10 @@ Item {
     anchors.bottom: parent.bottom
     anchors.left: parent.left
     anchors.right: parent.right
+    // Beside the note the pane runs to its sheet's edges: the foot keeps
+    // the header's inset (2026-12-06, it sat flush and its end was cut).
+    anchors.leftMargin: pane.beside ? page.sp(16) : 0
+    anchors.rightMargin: pane.beside ? page.sp(16) : 0
     height: Math.max(footStatus.implicitHeight, footRight.implicitHeight) + page.sp(2)
     readonly property int count: (pane.read.marks || []).length
     readonly property bool fullStatus: pane.error !== "" || !pane.ready || pane.readError !== "" || pane.footSaid !== ""
@@ -2349,9 +2357,11 @@ Item {
         : pane.flashMissed !== "" ? "those words are " + pane.flashMissed
         : pane.ocrProgress ? "page " + (pane.current + 1) + " of " + pane.pages + " · reading the scan, page " + Math.max(1, pane.ocrProgress.page) + " of " + (pane.ocrProgress.pages || pane.pages) + "…"
         : "page " + (pane.current + 1) + " / " + pane.pages + "   "
-          + (page.paper.askable ? page.keyName("pdfGo") + " chat · " : "")
-          + page.keyName("pdfMark") + "/" + page.keyName("pdfQuestion") + " kind · "
-          + page.keyName("pdfNote") + " comment · " + page.keyName("pdfRemove") + " remove · " + page.keyName("pdfClose") + " done"
+          // Two keys and the sheet of the rest (2026-12-07, the review: five
+          // in a line too small to read); the mark's kind and removing it
+          // are in the keys sheet, and on its hover.
+          + (page.paper.paneAskable(pane) ? page.keyName("pdfGo") + " chat · " : "")
+          + page.keyName("pdfNote") + " comment · " + page.keyName("keys") + " keys"
       color: pane.error !== "" || pane.readError !== "" ? page.urgent : page.faint
       font.family: page.fontFamily
       font.styleName: page.fontStyle

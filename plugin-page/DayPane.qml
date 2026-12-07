@@ -139,8 +139,7 @@ BorderSurface {
   readonly property bool besideDash: page.dayBesideDash
   // The flip, named under the box (2026-11-22): where Alt+Z goes from here.
   readonly property string flipHint: !page.paneSizable || besideDash ? ""
-    : page.keyName("paneFlip") + " " + (page.paneAlone ? (page.paneKind === "paper" ? "the paper" : "the note")
-      : page.paneSplit === "reading" ? "discussing" : "reading") + " · "
+    : page.keyName("paneFlip") + " " + (page.paneSplit === "reading" ? "discussing" : "reading") + " · "
   // The rail of quoted words, beside a paper's answers when the pane is wide
   // enough for the measure (at least about 53 characters) and a rail of
   // 180 px; the measure gives way to it down to 440 px.
@@ -156,8 +155,8 @@ BorderSurface {
   // Against the window's right edge, beside the note or the dashboard;
   // past it while one at a time the middle is shown (Page.paneTucked).
   x: page.paneAlone && page.paneTucked && !besideDash ? page.contentItem.width + page.sp(40) : page.contentItem.width - page.edge - width
-  y: besideDash ? (page.alongside ? 0 : page.sheetMargin) : sheet.y
-  height: besideDash ? (page.alongside ? page.contentItem.height : page.contentItem.height - page.sheetMargin * 2) : sheet.height
+  y: besideDash ? (page.alongside ? 0 : page.sheetMargin) : sheet.y - page.tabsH
+  height: besideDash ? (page.alongside ? page.contentItem.height : page.contentItem.height - page.sheetMargin * 2) : sheet.height + page.tabsH
   width: besideDash ? page.talkWidth : page.marginWidth
   radius: page.alongside ? 0 : page.overlayRadius
   color: page.background
@@ -170,7 +169,7 @@ BorderSurface {
   Component.onCompleted: if (visible) Qt.callLater(dayPane.atRest)
 
   // Its edge, dragged (PaneEdge.qml).
-  PaneEdge { page: dayPane.page }
+  PaneEdge { page: dayPane.page; visible: on }
 
   // In the window the pane sits on the same ground as the note; a
   // hairline keeps them apart, as the sidebar's does on its side.
@@ -198,7 +197,7 @@ BorderSurface {
     anchors.verticalCenter: titleRow.verticalCenter
     anchors.left: parent.left
     anchors.leftMargin: dayPane.contentLeftInset
-    anchors.right: paneSplit.left
+    anchors.right: roomSwitch.visible ? roomSwitch.left : paneSplit.left
     anchors.rightMargin: page.sp(10)
     elide: Text.ElideRight
     textFormat: Text.PlainText
@@ -206,13 +205,58 @@ BorderSurface {
     // rule, which says where and when, whatever day the middle shows
     // (2026-12-01). A paper's chat still says whose it is.
     visible: text !== ""
-    text: page.paper.room ? (dayPane.listing ? "MARKS · " : "CHAT · ") + (page.roomLabel || "").toUpperCase()
+    text: page.paper.room ? (page.roomLabel || "").toUpperCase()
+      : page.noteRoom && page.tabsOn ? "CHAT · " + (page.roomLabel || "").toUpperCase()
       : page.noteRoom ? "ABOUT " + (page.roomLabel || "").toUpperCase()
+      // Under the tabs, whose chat it is, as the paper's says.
+      : page.tabsOn ? "CHAT · THE DAY"
       : ""
     color: page.dim
     font.family: page.fontFamily
     font.styleName: page.fontStyle
     font.pixelSize: page.fs(Style.font.caption)
+  }
+
+  // A paper's room, its two sides as words with their keys (2026-12-06,
+  // Pedro: "there's no clear way of coming back from the chat to that
+  // overview"): marks · chat, the one shown lit as the strip's chips, the
+  // other with the key that goes there; a click goes too.
+  Row {
+    id: roomSwitch
+    visible: page.paper.room
+    spacing: page.sp(6)
+    anchors.verticalCenter: titleRow.verticalCenter
+    x: (paneSplit.visible ? paneSplit.x - page.sp(10) : dayPane.width - dayPane.contentRightInset) - width
+    Repeater {
+      model: [{ list: true, label: "marks", key: "marginBack" }, { list: false, label: "chat", key: "paperChat" }]
+      Rectangle {
+        required property var modelData
+        readonly property bool on: dayPane.listing === modelData.list
+        width: switchText.implicitWidth + page.sp(14)
+        height: switchText.implicitHeight + page.sp(6)
+        radius: Style.cornerRadius
+        color: on ? page.selectedFill : switchArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
+        border.width: 1
+        border.color: on ? page.accent : page.faint
+        Text {
+          id: switchText
+          anchors.centerIn: parent
+          textFormat: Text.PlainText
+          text: parent.modelData.label + (parent.on ? "" : " " + page.keyName(parent.modelData.key))
+          color: parent.on ? page.foreground : page.dim
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.caption)
+        }
+        MouseArea {
+          id: switchArea
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: if (!parent.on) { if (parent.modelData.list) page.paper.showList(); else page.paper.showChat() }
+        }
+      }
+    }
   }
 
   // Which split the pane is in, and the way to flip it (PaneSplit.qml).
@@ -351,9 +395,9 @@ BorderSurface {
       // A mark picked in the PDF: its row brought into view, lit (2026-11-27:
       // lit, it could be twenty rows out of sight).
       Connections {
-        target: page.pdfItem
+        target: page.paper.item
         function onPickedChanged() {
-          var id = page.pdfItem ? page.pdfItem.picked : "", rows = page.paper.rows
+          var id = page.paper.item ? page.paper.item.picked : "", rows = page.paper.rows
           for (var i = 0; id !== "" && i < rows.length; i++)
             if (rows[i].id === id) { paperListView.positionViewAtIndex(i, ListView.Contain); return }
         }
@@ -365,7 +409,7 @@ BorderSurface {
         readonly property bool hot: index === page.paper.at && paperKeys.activeFocus
         // Picked in the PDF, the keys there: lit still, so the row and the
         // mark being changed are seen as one.
-        readonly property bool shown: !!(page.pdfItem && page.pdfItem.picked === modelData.id)
+        readonly property bool shown: !!(page.paper.item && page.paper.item.picked === modelData.id)
         readonly property bool kept: page.paper.kept.indexOf(modelData.id) >= 0
         readonly property string state_: page.paper.markState(modelData)
         // Its "chat": on the lit row, and on the one under the hand.
@@ -514,11 +558,10 @@ BorderSurface {
       wrapMode: Text.WordWrap
       text: page.keyName("paperOpen") + (page.paper.at < 0 ? " chats about the whole paper · " : " asks about this mark · ")
         + page.keyName("paperKeep") + " keeps several · "
-        + page.keyName("paperChat") + " the chat · "
         + (page.paper.at >= 0 ? page.keyName("paperEdit") + " or a click edits it in the PDF · " : "")
-        + "1 2 3 the strip"
+        + "1 2 3 filter"
         + (page.paper.waiting.length > 0 ? " · " + page.keyName("paperAskWaiting") + " asks the " + page.paper.waiting.length + " waiting" : "")
-        + " · " + page.keyName("paperBack") + " closes"
+        + " · " + page.keyName("paperBack") + " closes the chat"
       color: page.faint
       font.family: page.fontFamily
       font.styleName: page.fontStyle
@@ -1045,6 +1088,8 @@ BorderSurface {
         wrapMode: Text.WordWrap
         text: page.paper.room
           ? "Chat about this paper. Asking shares what you marked and the passages you attach; the paper whole only when the agent needs it. Attach a mark with ^."
+          : page.noteRoom && /\.pdf$/i.test(page.roomRel)
+          ? "Chat about this paper, the one on its tab. Asking shares the passages you attach; the paper whole only when the agent needs it."
           : page.noteRoom
           ? "Chat about this note. Chatting shares it with the agent, for this chat only; the note itself is never written. Point at a part with @."
           : page.dayCanSend
@@ -1196,10 +1241,13 @@ BorderSurface {
       text: page.footKeys(page.dayReplying ? [[page.keyName("chatSend") + " attaches reply", "chatSend"], [page.keyName("marginBack") + " cancels", "marginBack"], [page.keyName("keys") + " keys", "keys"]]
         : page.dayReplies.length > 0 ? [[page.dayReplies.length + (page.dayReplies.length === 1 ? " reply" : " replies"), ""],
             [page.keyName("chatSend") + " sends", "chatSend"], [page.keyName("chatAnswer") + " more", "chatAnswer"], [page.keyName("keys") + " keys", "keys"]]
-        : page.paper.room ? [chip, [page.keyName("chatSend") + " sends", "chatSend"], page.dayCardTask ? [page.keyName("dayToCard") + " its card", "dayToCard"] : null, ["^ mark", "paperMark"], ["@ attach", "mention"], flip,
-            [page.keyName("marginBack") + " marks", "marginBack"], [page.keyName("keys") + " keys", "keys"]]
+        // Shorter (2026-12-07, the review): the split's key is on its word in
+        // the header ("reading" there, "discussing" here, named one switch
+        // twice), the marks' on their chip.
+        : page.paper.room ? [chip, [page.keyName("chatSend") + " sends", "chatSend"], page.dayCardTask ? [page.keyName("dayToCard") + " its card", "dayToCard"] : null, ["^ mark", "paperMark"], ["@ attach", "mention"],
+            [page.keyName("keys") + " keys", "keys"]]
         : [chip, [page.keyName("chatSend") + " sends", "chatSend"], page.dayCardTask ? [page.keyName("dayToCard") + " its card", "dayToCard"] : null,
-            ["@ attach", "mention"], [page.keyName("chatAnswer") + " reply", "chatAnswer"], flip,
+            ["@ attach", "mention"], [page.keyName("chatAnswer") + " reply", "chatAnswer"],
             [page.keyName("keys") + " keys", "keys"]])
       color: page.faint
       font.family: page.fontFamily

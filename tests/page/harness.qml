@@ -282,6 +282,14 @@ ShellRoot {
     function dayTasks(): string { return JSON.stringify({ open: page.dayTasksOpen, done: page.dayTasksDone, titles: page.dayTasks.map(function (t) { return t.title }), at: page.dayTaskAt }) }
     // Typing straight into a drawn line's field, as keys do: what it holds
     // is read back through `plain()`. Only for text with no html in it.
+    // A key as the note's line takes it (NoteEditor.key), before the field.
+    function noteKey(key: int, mods: int): bool {
+      var e = page.editorItem
+      var it = e.rowItem(e.focusedRow) || e.rowItem(page.lineIndexAt(e.cursorPosition))
+      var ev = { key: key, text: "", modifiers: mods, accepted: false }
+      e.key(ev, it)
+      return ev.accepted
+    }
     function typeField(s: string): void {
       var e = page.editorItem
       var it = e.rowItem(e.focusedRow) || e.rowItem(page.lineIndexAt(e.cursorPosition))
@@ -303,8 +311,64 @@ ShellRoot {
                                             focus: page.mentionFocus, query: m.query, loaded: page.cites !== null } : null)
     }
     function citeHere(): string { var c = page.citeHere; return JSON.stringify(c ? { key: c.key, label: c.paper ? c.paper.label : "" } : null) }
+    function loadCites(force: string): void { page.loadCites(force === "true") }
     function citeKnown(k: string): bool { return page.citeKnown(k) }
+    // Peek, beside and back (2026-12-06, 1A + 2A + 3A).
+    function peek(): string { var t = page.peek; return JSON.stringify(t ? { kind: t.kind, name: t.name, rel: t.rel || "", line: t.line, marks: (page.peekMarks || []).map(function (m) { return m.page + " · " + m.text }), text: page.peekText } : null) }
+    function clickLink(pos: int, ctrl: bool): bool {
+      var e = page.editorItem
+      e.setCursor(pos, true)
+      var l = e.linkAtCursor()
+      if (!l) return false
+      e.linkActivated(page.lineIndexAt(pos), l, { pos: pos, ctrl: ctrl })
+      return true
+    }
+    function beside(): string {
+      var b = page.beside
+      return JSON.stringify(b ? { kind: b.kind, rel: b.rel, on: page.besideOn, place: page.besidePlace, keys: page.besideKeys,
+                                  shown: !!page.besideSheetRef && page.besideSheetRef.visible, text: page.besideText.length } : null)
+    }
+    function movePane(d: int): void { page.movePane(d) }
+    function closeBeside(): void { page.closeBeside() }
+    function showBeside(rel: string): void { page.showBeside(rel, true) }
+    function freshIndex(): void { page.vaultIndex = null; page.needIndex() }
+    function openInTab(rel: string): bool { return page.openInTab(rel) }
+    function closeTab(rel: string): void { page.closeBeside(rel) }
+    function paneStrip(): int { return page.paneStrip }
+    function besides(): string { return JSON.stringify({ list: page.besides.map(function (b) { return b.rel }), pages: page.besides.map(function (b) { return b.page }), shown: page.beside ? page.beside.rel : "",
+                                                         bar: page.tabsBar, tabs: page.tabsList.map(function (t) { return t.id }), lit: page.tabsList.filter(function (t) { return page.tabShown(t) }).map(function (t) { return t.id }),
+                                                         here: page.here, span: page.tabsSpan }) }
+    function typeDay(text: string): void { page.dayPane.dayFieldRef.text = text }
+    function chatRoom(): string { return JSON.stringify({ room: page.noteRoom, held: page.paneHeld, label: page.roomLabel, draft: page.dayPane ? page.dayPane.dayFieldRef.text : null }) }
+    function tabs(): string { return JSON.stringify({ on: page.tabsOn, front: page.tabsFront, pane: page.tabsPane, h: page.tabsH, here: page.here,
+                                                      place: page.besidePlace, note: page.notePlace, besideShown: page.besideSheetRef.visible, chatX: page.paneItem("right") ? page.paneItem("right").x : -1 }) }
+    // What the middle's layout is made of: the window, the sheets' widths, the chat's.
+    function middleLayout(): string { return JSON.stringify({ width: page.contentItem.width, sheetFor: page.sheetFor, pdfFor: page.pdfFor, chat: page.marginWidth, alone: page.paneAlone,
+                                                        side: page.sideSpace, edge: page.edge, tabs: page.tabsOn, place: page.besidePlace, note: page.notePlace, right: page.rightView }) }
+    function focusCenter(): void { page.focusCenter() }
+    function besideKey(key: int, mods: int): bool { return page.besideSheetRef.key({ key: key, text: "", modifiers: mods }) }
+    function pushBack(): void { page.backStack = page.backStack.concat([page.placeNow()]) }
+    // The header's left group and the seal, where they are drawn (x, width; shown).
+    function headerBoxes(): string {
+      var out = {}
+      ;["backChip", "dateText", "backToday", "seal"].forEach(function (n) {
+        var it = named(page.contentItem, n)
+        if (it && it.opacity > 0) { var q = it.mapToItem(null, 0, 0); out[n] = { x: Math.round(q.x), w: Math.round(it.width) } }
+      })
+      return JSON.stringify(out)
+    }
+    function backChip(): string { return JSON.stringify({ shown: page.backStack.length > 0, label: page.backLabel }) }
+    function notePlace(): string { return JSON.stringify(page.notePlace) }
     function pdfOpen(): string { return page.pdfRel }
+    function rowBox(line: int): string { var e = page.editorItem, it = e.rowItem(line)
+      return JSON.stringify(it ? { h: it.height, field: it.field.height, line: e.lineHeight, caret: it.field.cursorRectangle.height, y: it.y } : null) }
+    // Where in the window a position of the note is drawn (its middle, half a line down).
+    function windowAt(pos: int): string { var e = page.editorItem, i = page.lineIndexAt(pos), it = e.rowItem(i), r = e.rows[i]
+      if (!it) return "null"
+      var c = it.field.positionToRectangle(pos - r.start - r.prefixLen), q = it.field.mapToItem(null, c.x, c.y + c.height / 2)
+      return JSON.stringify({ x: q.x, y: q.y }) }
+    function linkHover(): string { var h = page.editorItem.hoverLink; return JSON.stringify(h ? { kind: h.link.kind, at: h.link.at } : null) }
+    function citeGaps(line: int): string { var it = page.editorItem.rowItem(line); return JSON.stringify(it ? it.citeGaps() : null) }
     function citeViews(line: int): string { var it = page.editorItem.rowItem(line); return JSON.stringify(it ? it.citeViews.map(function (v) { return v.html }) : null) }
     function hint(): string { return page.hint }
     function sayError(e: string): string { return page.sayPlanError(e) }
@@ -376,10 +440,10 @@ ShellRoot {
     function filesKey(key: int, mods: int): bool { return page.sidebarItem.keyPressed({ key: key, text: "", modifiers: mods }) }
     function filesFilter(text: string): void { page.sidebarItem.filesPaneRef.filterFieldRef.text = text }
     function openFile(rel: string, readOnly: bool): void { page.openFile(rel, readOnly) }
-    // A note's own conversation, and the blip (docs/files.md).
+    // A note's own conversation (docs/files.md).
     function noteTalk(): string {
       return JSON.stringify({ room: page.noteRoom, shown: page.dayShown, askable: page.noteAskable, turns: page.noteTalkTurns,
-        blip: page.blipWhat, here: page.here, path: page.noteTalkPath })
+        here: page.here, path: page.noteTalkPath })
     }
     // "chat about this note" (2026-12-01: the note as a chip in the one chat;
     // beside a PDF, its paper's chat).
@@ -546,7 +610,7 @@ ShellRoot {
     }
     // A paper's room (plan.md item 15, step 2): what the agent's pane shows.
     function paper(): string {
-      var p = page.pdfItem, d = page.dayPaneItem
+      var p = page.paper.item, d = page.dayPaneItem
       return JSON.stringify({ room: page.paper.room, shown: page.dayShown, list: page.paper.listing, filter: page.paper.filter,
         focus: page.paper.at, rows: page.paper.rows.map(function (m) { return m.id }), marks: page.paper.marks,
         waiting: page.paper.waiting.map(function (m) { return m.id }), answered: Object.keys(page.paper.answered),
@@ -554,6 +618,16 @@ ShellRoot {
         flash: p ? p.flashBoxes.length : 0, missed: p ? p.flashMissed : false, hint: page.hint,
         pin: d ? d.pinTurn : -1, lit: d ? d.litTurn : -1 })
     }
+    // The mouse resting on the link the cursor is in (its tip shown).
+    function hoverHere(): bool {
+      var ed = page.editorItem, l = ed.linkAtCursor()
+      if (!l) return false
+      page.handOn = true
+      ed.hoverLink = { i: page.lineIndexAt(ed.cursorPosition), link: l }
+      return true
+    }
+    function paperShowList(): void { page.paper.showList() }
+    function paperListHasKeys(): bool { return !!(page.dayPaneItem && page.dayPaneItem.paperKeysRef.activeFocus) }
     function paperKey(key: int, mods: int): bool { return page.paper.keyPressed({ key: key, text: "", modifiers: mods }) }
     function paperLinks(text: string): string { return page.linkCitations(text) }
     function openLink(link: string): void { page.openCitation(link) }
@@ -650,7 +724,6 @@ ShellRoot {
       var it = page.editorItem.rowItem(i)
       return JSON.stringify(it ? { src: it.imgSource, natural: it.natural, width: it.imgWidth, reveal: it.reveal } : null)
     }
-    function blipReset(): void { page.blipWhat = "" }
     function horizon(): string { return JSON.stringify({ data: page.horizonData, before: page.beforeHorizon, agentOn: page.agentOn }) }
     function linkCitations(text: string): string { return page.linkCitations(text) }
     function openCitation(link: string): void { page.openCitation(link) }
@@ -918,6 +991,7 @@ ShellRoot {
     function switcherOpen(text: string): void { page.openSwitcher(text) }
     function startClass(i: int): void { page.startClass(page.projects[i]) }
     function openProject(i: int): void { page.openProject(page.projects[i]) }
+    function pickProjectRow(key: string): void { page.pickProjectRow(key) }
     // The project's view as one list (ProjectView.js): its rows, the one
     // picked, a step, Enter.
     function projectRows(): string { return JSON.stringify({ rows: page.projectRows.map(function (r) { return r.kind + "|" + r.key }), focus: page.projectFocusKey }) }
@@ -1229,6 +1303,8 @@ ShellRoot {
                               left: sb && sb.visible ? sb.x : null, leftEnd: sb && sb.visible ? sb.x + sb.width : null,
                               right: dp && dp.visible ? dp.x : null, rightEnd: dp && dp.visible ? dp.x + dp.width : null })
     }
+    function focusPane(p: string): void { page.focusPane(p) }
+    function noteRel(): string { return page.noteRel }
     function closePanes(): void { if (page.sidebarOpen) page.toggleSidebar(); page.closeRight(); if (page.dashOpen) page.toggleDash() }
     // As the dashboard's own handler does: the global keys first.
     function dashKey(key: int, mods: int): bool { var e = { key: key, text: "", modifiers: mods }; return page.anywhereKey(e) || page.dashKey(e) }
