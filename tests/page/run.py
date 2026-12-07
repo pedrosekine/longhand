@@ -2198,6 +2198,19 @@ def peek_pass() -> None:
         p.call("pageKey", ENTER, ALT)
         check(p.wait(lambda: (beside() or {}).get("kind") == "pdf") and p.call("pdfOpen") == "",
               f"Alt+Enter twice on a citation opens its paper as a tab, the note kept ({beside()}, {p.call('pdfOpen')!r})")
+        # Ctrl+Tab / Ctrl+Shift+Tab (2026-12-07, Pedro): the next tab, the
+        # one before, round, the keys in it.
+        TAB, BACKTAB = 0x01000001, 0x01000002
+        p.call("focusCenter")
+        time.sleep(0.3)
+        check(p.call("pageKey", TAB, CTRL) == "true" and p.wait(lambda: panes()["here"] == "beside"),
+              f"Ctrl+Tab from the note: the paper's tab, the keys in it ({panes()})")
+        check(p.call("besideKey", TAB, CTRL) in ("true", "True") and p.wait(lambda: panes()["here"] == "center"),
+              f"…again: round to the note's ({panes()})")
+        p.call("pageKey", BACKTAB, CTRL | SHIFT)
+        check(p.wait(lambda: panes()["here"] == "beside"), f"…Ctrl+Shift+Tab: the one before ({panes()})")
+        p.call("focusCenter")
+        time.sleep(0.3)
         p.call("closeBeside")
         p.wait(lambda: beside() is None)
         p.call("clickLink", cite_at, True)

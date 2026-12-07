@@ -4873,6 +4873,8 @@ Item {
     if (Sc.hit(event, "roomSwap")) { root.roomSwap(); return true }
     if (Sc.hit(event, "sidebar")) { root.toggleSidebar(); return true }
     if (Sc.hit(event, "dayChat")) { root.openDay(""); return true }
+    if (Sc.hit(event, "tabNext")) { root.cycleTab(1); return true }
+    if (Sc.hit(event, "tabPrev")) { root.cycleTab(-1); return true }
     if (Sc.hit(event, "linkBack")) { root.goBack(-1); return true }
     if (Sc.hit(event, "linkForward")) { root.goBack(1); return true }
     if (Sc.hit(event, "day")) { root.toggleRight(); return true }
@@ -6976,6 +6978,21 @@ Item {
     var pg = root.besideSheetRef.currentPage()
     if (pg <= 0) return
     root.besides = root.besides.map(function (x) { return x.rel === b.rel ? Object.assign({}, x, { page: pg }) : x })
+  }
+  // Ctrl+Tab / Ctrl+Shift+Tab: the next tab or the one before, round, the
+  // keys in it. From the chat or the sidebar, on from the tab shown.
+  function cycleTab(d) {
+    var list = root.tabsList
+    if (list.length < 2) { root.showHint("one tab open · " + root.keyName("paneRight") + " moves between panes"); return }
+    var cur = root.here === "beside" && root.beside ? root.beside.rel
+      : root.here === "center" ? "middle"
+      : root.chatSide === "beside" && root.beside ? root.beside.rel : "middle"
+    var i = 0
+    for (var k = 0; k < list.length; k++) if (list[k].id === cur) i = k
+    var to = list[(i + d + list.length) % list.length]
+    root.used("tab", d > 0 ? "next" : "prev")
+    if (to.id === "middle") root.focusCenter()
+    else root.showBeside(to.id, true)
   }
   // Show one of the tabs beside (its keys with it when `keys`).
   function showBeside(rel, keys) {
@@ -18034,7 +18051,7 @@ Item {
             Tip {
               host: root
               shown: tabArea.containsMouse && !tabCloseArea.containsMouse
-              text: tabBox.sheetTab ? root.tips([["Show it, the keys in it", "paneRight"], ["Back to the note", "besideOut"], ["Close it (middle click too)", "besideClose"]])
+              text: tabBox.sheetTab ? root.tips([["Show it, the keys in it", "paneRight"], ["The next tab, the one before", "tabNext"], ["Back to the note", "besideOut"], ["Close it (middle click too)", "besideClose"]])
                 : root.tips([["Show the note, the keys in it", "paneLeft"]])
             }
           }

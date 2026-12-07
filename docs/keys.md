@@ -136,6 +136,8 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | A note's tab: write in it (it swaps places with the note, which takes its tab) | `Enter` | in the sheet beside the note |
 | Back to the note; the sheet stays open as its tab | `Esc` | in the sheet beside the note |
 | Close this tab (Back opens it again) | `Ctrl+W` | in the sheet beside the note |
+| The next tab, the keys in it (round to the note's) | `Ctrl+Tab` | everywhere |
+| The tab before, the keys in it | `Ctrl+Shift+Tab` | everywhere |
 | Scroll up (a note beside) | `↑` | in the sheet beside the note |
 | Scroll down (a note beside) | `↓` | in the sheet beside the note |
 | A screenful up (a note beside) | `PgUp` | in the sheet beside the note |

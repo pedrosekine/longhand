@@ -218,7 +218,10 @@ always:
   (`pane-widths.json`, `beside`); a double click gives the widths back.
 - **Moving.** Alt+→ goes note → each sheet → chat; Alt+← from the chat goes
   back into the tab shown, which stays shown while the keys are in the
-  chat. A click on a tab shows it, the keys with it.
+  chat. A click on a tab shows it, the keys with it Ctrl+Tab and
+  Ctrl+Shift+Tab (2026-12-07, Pedro) go to the next tab and the one
+  before, round, the keys in it, from anywhere; on a Mac Control+Tab, as
+  Safari has it (Cmd+Tab is the system's).
 - **Leaving and closing** (the review: Esc closed a tab, and Back could not
   bring it back). Esc in a sheet beside goes back to the note: out one
   level, the sheet kept as its tab. Ctrl+W (Cmd+Shift+W on a Mac, where

@@ -303,6 +303,11 @@ var actions = [
   { id: "besideWrite", group: "peek", places: ["beside"], does: "A note's tab: write in it (it swaps places with the note, which takes its tab)", keys: ["Enter"] },
   { id: "besideOut", group: "peek", places: ["beside"], does: "Back to the note; the sheet stays open as its tab", keys: ["Esc"] },
   { id: "besideClose", group: "peek", places: ["beside"], does: "Close this tab (Back opens it again)", keys: ["Ctrl+W"] },
+  // As in a browser (2026-12-07, Pedro: "Control Tab and Control Shift Tab
+  // to change focus"): the next tab and the one before, round, the keys in
+  // it. On a Mac Control+Tab (Cmd+Tab is the system's).
+  { id: "tabNext", group: "peek", places: ["any"], does: "The next tab, the keys in it (round to the note's)", keys: ["Ctrl+Tab"] },
+  { id: "tabPrev", group: "peek", places: ["any"], does: "The tab before, the keys in it", keys: ["Ctrl+Shift+Tab"] },
   { id: "besideUp", group: "peek", places: ["beside"], does: "Scroll up (a note beside)", keys: ["Up"] },
   { id: "besideDown", group: "peek", places: ["beside"], does: "Scroll down (a note beside)", keys: ["Down"] },
   { id: "besidePageUp", group: "peek", places: ["beside"], does: "A screenful up (a note beside)", keys: ["PgUp"] },
@@ -801,6 +806,8 @@ var macDefaults = {
   linkBack: ["Ctrl+["],
   // Cmd+W puts the page away on a Mac (closeWindow).
   besideClose: ["Ctrl+Shift+W"],
+  tabNext: ["Super+Tab"],
+  tabPrev: ["Super+Shift+Tab"],
   linkForward: ["Ctrl+]"],
   blockStart: ["Ctrl+Alt+Up"],
   blockEnd: ["Ctrl+Alt+Down"],

@@ -1716,7 +1716,7 @@ Item {
       return true
     }
     if (k === Qt.Key_Tab && !ctrl && !alt) { ed.indentSpan(false); return true }
-    if (k === Qt.Key_Backtab) { ed.indentSpan(true); return true }
+    if (k === Qt.Key_Backtab && !ctrl && !alt) { ed.indentSpan(true); return true }
     // AltGr on Windows arrives as Ctrl+Alt with its letter (2026-11-25),
     // and a Mac types with Option (2026-11-29): Sc.types.
     if (event.text !== "" && Sc.types(event) && event.text.charCodeAt(0) >= 32) {
@@ -2473,7 +2473,7 @@ Item {
       if (n >= 0) ed.placeAt(n, 0)
     } else if (k === Qt.Key_Tab && !ctrl && !alt) {
       ed.indent(i, false)
-    } else if (k === Qt.Key_Backtab) {
+    } else if (k === Qt.Key_Backtab && !ctrl && !alt) {
       ed.indent(i, true)
     } else if (Sc.hit(event, "undo")) {
       ed.undo()
