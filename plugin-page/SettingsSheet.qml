@@ -17,6 +17,7 @@ import "Shortcuts.js" as Sc
 // is one click away from anywhere in Settings. In a narrow window the rail
 // goes over the detail, its sections side by side.
 BorderSurface {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: settingsSheet
   required property Item page
   readonly property var content: page.contentItem
@@ -59,7 +60,7 @@ BorderSurface {
   }
   // The field, scrolled to: a rename of the first calendar opened a box
   // below the fold.
-  function showField() { Qt.callLater(function () { settingsSheet.ensureVisible(fieldRow) }) }
+  function showField() { later.call(function () { settingsSheet.ensureVisible(fieldRow) }) }
   function ensureVisible(item) {
     if (!item || !settingsFlick || !item.visible) return
     var p = item.mapToItem(settingsBody, 0, 0)
@@ -68,7 +69,7 @@ BorderSurface {
     if (top < settingsFlick.contentY) settingsFlick.contentY = Math.max(0, top - page.sp(8))
     else if (bot > settingsFlick.contentY + settingsFlick.height) settingsFlick.contentY = Math.max(0, bot - settingsFlick.height + page.sp(8))
   }
-  function rowFocused(it) { Qt.callLater(function () { settingsSheet.ensureVisible(it) }) }
+  function rowFocused(it) { later.call(function () { settingsSheet.ensureVisible(it) }) }
   Connections {
     target: page
     function onSettingsFocusChanged() { settingsSheet.syncFocus() }

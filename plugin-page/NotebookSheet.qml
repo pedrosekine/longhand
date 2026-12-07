@@ -10,6 +10,7 @@ import qs.Ui
 // view, drawn in its place; Esc goes back. The page asks the runner, which
 // writes; `page` is the page itself.
 BorderSurface {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: notebookSheet
   required property Item page
   readonly property var content: page.contentItem
@@ -43,7 +44,7 @@ BorderSurface {
 
   // The picked line in view once it has grown: its verbs and question are
   // drawn under it, and the box below the list takes room from it.
-  function showPicked() { Qt.callLater(function () { if (notebookView.currentIndex >= 0) notebookView.positionViewAtIndex(notebookView.currentIndex, ListView.Contain) }) }
+  function showPicked() { later.call(function () { if (notebookView.currentIndex >= 0) notebookView.positionViewAtIndex(notebookView.currentIndex, ListView.Contain) }) }
   Connections {
     target: page
     function onNotebookCorrectingChanged() { notebookSheet.showPicked() }

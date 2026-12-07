@@ -12,6 +12,7 @@ import "Tags.js" as Tags
 // projects matching what is typed under it (Tags.reach), each with its
 // Alt+digit so the shorter way is learnt from the longer. `page` is the page.
 Rectangle {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: sw
   required property Item page
   property alias fieldRef: field
@@ -58,7 +59,7 @@ Rectangle {
         if (page.switcherKey(event)) event.accepted = true
       }
       // The keys gone elsewhere (a click in a pane) close it, as a menu does.
-      onActiveFocusChanged: if (!activeFocus && page.switcherOpen && !sw.clicking) Qt.callLater(sw.letGo)
+      onActiveFocusChanged: if (!activeFocus && page.switcherOpen && !sw.clicking) later.call(sw.letGo)
     }
 
     Flickable {
@@ -79,7 +80,7 @@ Rectangle {
         // Other words, other rows: from the top (a wheel or an earlier
         // pick left the list scrolled down over the new ones).
         function onSwitcherTextChanged() { listFlick.contentY = 0 }
-        function onSwitcherMatchesChanged() { Qt.callLater(sw.reveal) }
+        function onSwitcherMatchesChanged() { later.call(sw.reveal) }
       }
       Column {
         id: listCol

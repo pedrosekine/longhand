@@ -55,6 +55,7 @@ import "Shortcuts.js" as Sc
 // keys sheet's last row keeps them (hyprkeys.py adopt). macOS and Windows
 // register theirs with the install (2026-11-29, the first five minutes).
 FocusScope {
+  Later { id: soon }   // (not `later`: that is a property here) Qt.callLater that goes with this when it is taken away (Later.qml)
   id: setup
   required property Item page
   required property var svc
@@ -123,7 +124,7 @@ FocusScope {
   onPickChanged: if (setup.signing === "") setup.hold = ""
   onStepChanged: { setup.hold = ""; flick.contentY = 0 }
 
-  onVisibleChanged: if (visible) { setup.reset(); setup.detect(); Qt.callLater(keys.forceActiveFocus) }
+  onVisibleChanged: if (visible) { setup.reset(); setup.detect(); soon.call(keys.forceActiveFocus) }
   // Back from a terminal or a browser (a program installed, a sign-in
   // done): looked at again, as R does, without asking for R (2026-11-29).
   Connections {
@@ -134,7 +135,7 @@ FocusScope {
         setup.detect()
     }
   }
-  Component.onCompleted: if (visible) { setup.reset(); setup.detect(); Qt.callLater(keys.forceActiveFocus) }
+  Component.onCompleted: if (visible) { setup.reset(); setup.detect(); soon.call(keys.forceActiveFocus) }
 
   function reset() {
     setup.step = setup.modelOnly ? "agent" : "notes"; setup.pick = 0; setup.notes = null; setup.vault = null
@@ -432,7 +433,7 @@ FocusScope {
     if (to === "") return
     setup.step = to
     setup.pick = setup.firstPick()
-    if (to === "path") Qt.callLater(pathField.forceActiveFocus)
+    if (to === "path") soon.call(pathField.forceActiveFocus)
     else keys.forceActiveFocus()
   }
 
@@ -454,11 +455,11 @@ FocusScope {
         return
       } else {
         setup.step = "path"
-        Qt.callLater(pathField.forceActiveFocus)
+        soon.call(pathField.forceActiveFocus)
         return
       }
     } else if (setup.step === "missing") {
-      if (o.key === "other") { setup.step = "path"; Qt.callLater(pathField.forceActiveFocus); return }
+      if (o.key === "other") { setup.step = "path"; soon.call(pathField.forceActiveFocus); return }
       setup.notes = { path: setup.checked.path, create: true, daily: null, typed: true }
       setup.notesTaken()
       return
@@ -548,7 +549,7 @@ FocusScope {
     setup.pick = 0
     // From Settings: the model answering now picked, when it is listed.
     for (var i = 0; i < setup.options.length; i++) if (setup.options[i].current) { setup.pick = i; break }
-    Qt.callLater(setup.focusKeys)
+    soon.call(setup.focusKeys)
   }
   // Esc from opencode's models: the model question, opencode's row picked.
   function backToAgent() {
@@ -633,7 +634,7 @@ FocusScope {
     }
     if (c.problem || !c.isDir) {
       setup.hold = "That will not do: " + (c.problem || "no folder there") + "."
-      Qt.callLater(pathField.forceActiveFocus)
+      soon.call(pathField.forceActiveFocus)
       return
     }
     setup.vault = c.obsidian ? { daily: c.daily, obsidian: c.obsidianDaily, longhand: c.longhand } : null
@@ -906,7 +907,7 @@ FocusScope {
 
   Process {
     id: pickProc
-    onExited: if (setup.step === "path") Qt.callLater(setup.focusKeys)
+    onExited: if (setup.step === "path") soon.call(setup.focusKeys)
     stdout: StdioCollector {
       onStreamFinished: {
         var r = null
@@ -1152,7 +1153,7 @@ FocusScope {
             id: row
             // In the path the keys are the field's: no row is theirs.
             readonly property bool picked: setup.pick === entry.index && setup.step !== "path"
-            onPickedChanged: if (picked) Qt.callLater(setup.ensureVisible, row)
+            onPickedChanged: if (picked) soon.call(setup.ensureVisible, row)
             width: col.width
             height: (entry.install ? installLine.implicitHeight + page.sp(8) : rowCol.implicitHeight + page.sp(12))
             Rectangle {

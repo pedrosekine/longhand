@@ -36,6 +36,7 @@ import "Focus.js" as Focus
 // on all of it. Copying it copies the markdown, so pasting brings the kinds
 // back.
 Item {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: ed
 
   property string text: ""
@@ -2520,7 +2521,7 @@ Item {
   Column {
     id: column
     width: ed.width
-    onHeightChanged: Qt.callLater(ed.updateCursorRect)
+    onHeightChanged: later.call(ed.updateCursorRect)
 
     Repeater {
       id: rep
@@ -2818,7 +2819,7 @@ Item {
           row.drawn = row.richText ? row.fieldText() : ""
           if (field.cursorPosition !== col) field.cursorPosition = Math.max(0, Math.min(col, field.length))
           row.rendering = false
-          if (row.citeViews.length > 0) Qt.callLater(row.fitCites)
+          if (row.citeViews.length > 0) later.call(row.fitCites)
         }
 
         onBodyChanged: { row.fitting = 0; row.show() }

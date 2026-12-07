@@ -11,6 +11,7 @@ import qs.Commons
 // what it proposed that local code did not offer, and what it looked up to
 // answer. Cards and ratings stay with the pane: each acts on its own place.
 Column {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: turn
   required property Item page
   property var t: ({})                 // { role, text, error, refs, block, who, settled, revised, unoffered, elsewhere, place, when }
@@ -30,7 +31,7 @@ Column {
   readonly property var split: !mine && !away && !t.error ? page.answerParts(turn.pane, t) : null
   // A quote followed back to this answer: lit a moment, and shown.
   readonly property bool lit: !mine && !!t.at && page.litPassage === t.at + "|" + turn.pane
-  onLitChanged: if (lit && flick) Qt.callLater(function () {
+  onLitChanged: if (lit && flick) later.call(function () {
     var y = turn.mapToItem(flick.contentItem, 0, 0).y
     flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, y - page.sp(12)))
   })

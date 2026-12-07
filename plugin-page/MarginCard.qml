@@ -12,6 +12,7 @@ import qs.Ui
 // the list has it, settled — here, on its row, or by a plan — as the list
 // says.
 Rectangle {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: card
   required property Item page
   property var p: ({})
@@ -35,7 +36,7 @@ Rectangle {
   readonly property bool canUndo: listed && !live && page.cardCanUndo(p.ledger)
   readonly property bool undoLast: canUndo && page.cardUndoIsLast(p.ledger)
   readonly property color ruleColor: Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.09)
-  onHotChanged: { page.selected(card, "right", hot); if (hot) Qt.callLater(function () { page.revealIn(card.flick, card) }) }
+  onHotChanged: { page.selected(card, "right", hot); if (hot) later.call(function () { page.revealIn(card.flick, card) }) }
   Component.onCompleted: if (hot) page.selected(card, "right", true)
   height: cardColumn.implicitHeight + page.sp(14)
   radius: Style.cornerRadius

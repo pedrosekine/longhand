@@ -184,6 +184,13 @@ Item {
   readonly property var sidebar: sidebarLoader.item
   readonly property var margin: marginLoader.item
   readonly property var dayPane: dayPaneLoader.item
+  // A loaded sheet's own function, asked for a moment later, only if the
+  // sheet is still there then: one closed before is gone, and since Qt 6.10
+  // Qt.callLater on a function of what was destroyed dies on Windows and
+  // macOS (Later.qml, 2026-12-07). These are the page's, which stays.
+  function focusSettingsSheet() { if (root.settingsSheet) root.settingsSheet.focusActive() }
+  function focusSetupKeys(which) { var s = root[which]; if (s && s.setupRef) s.setupRef.focusKeys() }
+  function releaseSetupHold() { if (!root.setupSheet || !root.setupSheet.shown) root.setupHeld = false }
   property bool setupHeld: false
   property bool sidebarLoaded: false
   property bool marginLoaded: false
@@ -7559,7 +7566,7 @@ Item {
       root.runTimetable([])
       root.settingsReadAgent()
       root.readZotero()
-      Qt.callLater(settingsSheet.focusActive)
+      Qt.callLater(root.focusSettingsSheet)
     } else {
       root.giveBack("settings", was, "center")
     }
@@ -7747,7 +7754,7 @@ Item {
     var i = root.settingsFirst(sec)
     if (i >= 0) root.settingsFocus = i
     root.used("settings-section", sec)
-    Qt.callLater(settingsSheet.focusActive)
+    Qt.callLater(root.focusSettingsSheet)
   }
   function settingsSectionStep(d) {
     var ids = root.settingsSections.map(function (s) { return s.id })
@@ -7914,11 +7921,11 @@ Item {
     settingsSheet.fontFieldRef.text = ""
     root.fontFocus = Math.max(0, Faces.indexOf(root.fontList, root.fontInUse(kind)))
     root.used("font-pick", kind)
-    Qt.callLater(settingsSheet.focusActive)
+    Qt.callLater(root.focusSettingsSheet)
   }
   function closeFontPick() {
     root.fontPicking = ""
-    Qt.callLater(settingsSheet.focusActive)
+    Qt.callLater(root.focusSettingsSheet)
   }
   function setFont(kind, family) {
     var cur = root.readSettings()
@@ -7928,7 +7935,7 @@ Item {
     root.used(kind, family === "" ? "default" : family === Faces.SYSTEM ? "system" : "chosen")
     root.fontPicking = ""
     root.scheduleRepaint()
-    Qt.callLater(settingsSheet.focusActive)
+    Qt.callLater(root.focusSettingsSheet)
   }
   function fontKey(event) {
     var seq = Sc.fromEvent(event)
@@ -8037,7 +8044,7 @@ Item {
   function openFallback() {
     root.settingsView = "fallback"
     root.used("fallback-model")
-    Qt.callLater(fallbackSheet.setupRef.focusKeys)
+    Qt.callLater(root.focusSetupKeys, "fallbackSheet")
   }
 
   // The languages written in (settings.json's `languages`, over
@@ -8204,24 +8211,24 @@ Item {
     root.settingsToMain()
     root.settingsFinding = true
     root.used("settings-find")
-    Qt.callLater(settingsSheet.focusActive)
+    Qt.callLater(root.focusSettingsSheet)
   }
   function clearSettingsFind() {
     settingsSheet.findFieldRef.text = ""
     root.settingsFinding = false
-    Qt.callLater(settingsSheet.focusActive)
+    Qt.callLater(root.focusSettingsSheet)
   }
   function settingsFindKey(event) {
     if (root.anywhereKey(event)) return true
     var seq = Sc.fromEvent(event)
     if (seq === "Esc") {
       if (root.settingsFilter !== "") root.clearSettingsFind()
-      else { root.settingsFinding = false; Qt.callLater(settingsSheet.focusActive) }
+      else { root.settingsFinding = false; Qt.callLater(root.focusSettingsSheet) }
       return true
     }
     if (seq === "Tab" || seq === "Shift+Tab") {
       if (root.settingsFirst("") < 0) return true
-      root.settingsFinding = false; Qt.callLater(settingsSheet.focusActive); return true
+      root.settingsFinding = false; Qt.callLater(root.focusSettingsSheet); return true
     }
     if (seq === "Up" || seq === "Down" || seq === "PgUp" || seq === "PgDn") {
       var to = root.settingsMove(seq)
@@ -8233,7 +8240,7 @@ Item {
       root.settingsFinding = false
       var kind = root.settingsPicked()
       if (root.settingsTextKinds.indexOf(kind) < 0) root.changeSetting(kind)
-      if (root.settingsView === "main" && !root.whatsNewOpen && !root.keysOpen) Qt.callLater(settingsSheet.focusActive)
+      if (root.settingsView === "main" && !root.whatsNewOpen && !root.keysOpen) Qt.callLater(root.focusSettingsSheet)
       return true
     }
     return false
@@ -8383,11 +8390,11 @@ Item {
   function openModel() {
     root.settingsView = "model"
     root.used("model")
-    Qt.callLater(modelSheet.setupRef.focusKeys)
+    Qt.callLater(root.focusSetupKeys, "modelSheet")
   }
   function closeModel() {
     root.settingsView = "main"
-    Qt.callLater(settingsSheet.focusActive)
+    Qt.callLater(root.focusSettingsSheet)
   }
   // Where the notes are (Settings → Your notes, 2026-11-29): the first
   // run's folder question again (ModelSheet.qml, view "notes"), so a wrong
@@ -8396,7 +8403,7 @@ Item {
   function openNotes() {
     root.settingsView = "notes"
     root.used("notes-folder")
-    Qt.callLater(notesSheet.setupRef.focusKeys)
+    Qt.callLater(root.focusSetupKeys, "notesSheet")
   }
   function closeNotes() { root.closeModel() }
   function openNotesFolder() {
@@ -8826,7 +8833,7 @@ Item {
     root.settingsView = "main"
     root.notebookCorrecting = false
     root.notebookAsking = false
-    Qt.callLater(settingsSheet.focusActive)
+    Qt.callLater(root.focusSettingsSheet)
   }
 
   function pickNotebook(i) {
@@ -16929,7 +16936,7 @@ Item {
               svc: root.noteService
               onShownChanged: {
                 if (shown) root.setupHeld = true
-                else Qt.callLater(function () { if (!setupSheet || !setupSheet.shown) root.setupHeld = false })
+                else Qt.callLater(root.releaseSetupHold)   // the page's: the sheet may be gone by then (Later.qml)
               }
               Component.onCompleted: if (shown) root.setupHeld = true
               onDone: root.setupPending = true

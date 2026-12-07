@@ -14,6 +14,7 @@ import "Answers.js" as Answers
 // here too, and is talked in no more: today's is where you talk. `page` is
 // the page itself.
 BorderSurface {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: dayPane
   required property Item page
   readonly property var sheet: page.sheetItem
@@ -35,7 +36,7 @@ BorderSurface {
     var r = dayPane.sittingRule
     dayPane.sittingTop = r && r.visible ? r.mapToItem(dayColumn, 0, 0).y : -1
   }
-  onSittingRuleChanged: Qt.callLater(dayPane.measureSitting)
+  onSittingRuleChanged: later.call(dayPane.measureSitting)
   property alias paperKeysRef: paperKeys
   property alias flickRef: dayFlick
   // To the conversation's foot, and kept there: after sending, and on
@@ -63,7 +64,7 @@ BorderSurface {
     dayPane.pinCount = page.dayTurns.length
     dayPane.litTurn = i
     litTimer.restart()
-    Qt.callLater(dayPane.toPin)
+    later.call(dayPane.toPin)
   }
   function toPin() {
     var it = dayPane.pinTurn >= 0 ? turnsRep.itemAt(dayPane.pinTurn) : null
@@ -90,7 +91,7 @@ BorderSurface {
     if (dayPane.askAt >= 0 && q.indexOf(dayPane.askAt) < 0) k = d < 0 ? q.length - 1 : -1
     if (k < 0 && d < 0 && dayPane.folded) {
       dayPane.earlierOpen = true
-      Qt.callLater(function () { dayPane.jumpQuestion(-1) })
+      later.call(function () { dayPane.jumpQuestion(-1) })
       return
     }
     if (k < 0 || k >= q.length) {
@@ -106,8 +107,8 @@ BorderSurface {
   Connections {
     target: dayPane.page
     function onDayTurnsChanged() { dayPane.askAt = -1 }
-    function onRoomRelChanged() { dayPane.askAt = -1; dayPane.earlierOpen = false; Qt.callLater(dayPane.atRest) }
-    function onNoteRoomChanged() { Qt.callLater(dayPane.atRest) }
+    function onRoomRelChanged() { dayPane.askAt = -1; dayPane.earlierOpen = false; later.call(dayPane.atRest) }
+    function onNoteRoomChanged() { later.call(dayPane.atRest) }
   }
 
   // A paper's or a note's chat: its earlier sessions folded to one line
@@ -165,8 +166,8 @@ BorderSurface {
 
   MouseArea { anchors.fill: parent; onClicked: page.dayKeysItem().forceActiveFocus() }
   // Opened again: at its foot, wherever it was left.
-  onVisibleChanged: if (visible) Qt.callLater(dayPane.atRest)
-  Component.onCompleted: if (visible) Qt.callLater(dayPane.atRest)
+  onVisibleChanged: if (visible) later.call(dayPane.atRest)
+  Component.onCompleted: if (visible) later.call(dayPane.atRest)
 
   // Its edge, dragged (PaneEdge.qml).
   PaneEdge { page: dayPane.page; visible: on }
@@ -605,7 +606,7 @@ BorderSurface {
       // each took the reader back down).
       else if (contentHeight > height) { if (dayFlick.atFoot) contentY = contentHeight - height }
       // Too little to scroll: the days before fill the pane first.
-      else if (page.historyMore && page.historyRows.length > 0) Qt.callLater(page.moreHistory)
+      else if (page.historyMore && page.historyRows.length > 0) later.call(page.moreHistory)
     }
     // At the top, the days before come in, a few at a time (2026-11-21).
     property real keepFromBottom: -1
@@ -656,7 +657,7 @@ BorderSurface {
 
     Column {
       id: dayColumn
-      onHeightChanged: Qt.callLater(dayPane.measureSitting)
+      onHeightChanged: later.call(dayPane.measureSitting)
       // At the chat's measure, against the left (2026-11-22): a wide pane
       // keeps its lines readable, and beside a paper the room past them
       // holds the rail of the words an answer quotes (ChatTurn).
@@ -1218,10 +1219,10 @@ BorderSurface {
       replyN: page.replyNumber("day")
       onCancelReply: { page.cancelReply("day"); dayField.forceActiveFocus() }
       onKeyPressed: function (event) { if (page.dayKey(event)) event.accepted = true }
-      onTextChanged: { page.dayTyped(text); Qt.callLater(page.updateDayMention) }
+      onTextChanged: { page.dayTyped(text); later.call(page.updateDayMention) }
       chipKeys: (page.noteRoom ? page.dayRefs : page.dayChips).map(page.refKey)
       onMentionGone: function (key) { page.dayRefs = page.dayRefs.filter(function (r) { return page.refKey(r) !== key }) }
-      onCursorPositionChanged: Qt.callLater(page.updateDayMention)
+      onCursorPositionChanged: later.call(page.updateDayMention)
     }
 
     // Calm 1-line footer matching Longhand's editorial voice (P2 #16). Each

@@ -21,6 +21,7 @@ import "Days.js" as Days
 // the footer names the file and says when it replaces one; the name in
 // the byline is typed here, not in config.json.
 Item {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: sheet
   required property Item page
   readonly property var pal: page.palette
@@ -353,7 +354,7 @@ Item {
         return
       }
     }
-    Connections { target: page; function onExportFocusChanged() { Qt.callLater(flick.reveal) } }
+    Connections { target: page; function onExportFocusChanged() { later.call(flick.reveal) } }
 
     Column {
       id: list

@@ -20,6 +20,7 @@ import "Queue.js" as Queue
 // Moved out of Page.qml on 2026-10-18 (tools/extract_sheet.py); `page` is
 // the page itself.
 BorderSurface {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: margin
   required property Item page
   readonly property var sheet: page.sheetItem
@@ -38,7 +39,7 @@ BorderSurface {
   // Another block or task: its chat opens at its foot.
   Connections {
     target: margin.page
-    function onMarginSubjectChanged() { margin.askAt = -1; Qt.callLater(margin.toFoot) }
+    function onMarginSubjectChanged() { margin.askAt = -1; later.call(margin.toFoot) }
   }
 
   // Your own questions, one after another (Alt+↑ / Alt+↓), as in the day's
@@ -269,7 +270,7 @@ BorderSurface {
         readonly property string spacePrio: Say.taskMark(spaceTask)
         readonly property var spacePills: spaceTask ? page.pillsFor({ kind: "task", task: spaceTask }) : []
         readonly property var spaceDetails: isTaskSpace && page.talkData && page.talkData.details ? page.talkData.details : []
-        onHotChanged: { page.selected(pinned, "right", hot); if (hot) Qt.callLater(function () { page.revealIn(marginFlick, pinned) }) }
+        onHotChanged: { page.selected(pinned, "right", hot); if (hot) later.call(function () { page.revealIn(marginFlick, pinned) }) }
         visible: margin.talk && !margin.inCard
         width: marginColumn.width
         height: pinnedCol.implicitHeight + page.sp(20)
@@ -996,10 +997,10 @@ BorderSurface {
         : page.marginCanPoint ? "@ points at a task, a note, a paper…" : "…"
       busy: margin.busy
       onStop: page.stopAgent(margin.talk ? "talk" : "margin")
-      onTextChanged: Qt.callLater(page.updateMarginMention)
+      onTextChanged: later.call(page.updateMarginMention)
       chipKeys: page.marginRefs.map(page.refKey)
       onMentionGone: function (key) { page.marginRefs = page.marginRefs.filter(function (r) { return page.refKey(r) !== key }) }
-      onCursorPositionChanged: Qt.callLater(page.updateMarginMention)
+      onCursorPositionChanged: later.call(page.updateMarginMention)
       onKeyPressed: function (event) {
         page.keysSeen(event)
         if (page.copyChatSelection(event, chatField)) { event.accepted = true; return }

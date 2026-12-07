@@ -11,6 +11,7 @@ import "Shortcuts.js" as Sc
 // a press here never takes them. The selection is the theme's colour — a
 // selectable text left alone draws Qt's own blue.
 Item {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: turn
   required property Item page
   property bool mine: false
@@ -218,7 +219,7 @@ Item {
       gesturePolicy: TapHandler.DragThreshold
       onPressedChanged: {
         if (pressed && said.hoveredLink !== "") turn.page.chatTabClick = true
-        else if (!pressed) Qt.callLater(function () { turn.page.chatTabClick = false })
+        else if (!pressed) later.call(function () { turn.page.chatTabClick = false })
       }
     }
     TapHandler {

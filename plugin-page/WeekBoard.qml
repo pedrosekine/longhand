@@ -17,6 +17,7 @@ import "Say.js" as Say
 // fit wait past the edge, and the ones shown follow the keys. While a pane
 // stands beside the board the rail gives its room to the days.
 Item {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: board
   required property Item page
   required property Item dash
@@ -223,14 +224,14 @@ Item {
       page.selected(card, "center", sel)
       if (sel && !dash.mouseLed && hostFlick) {
         var b = board, f = hostFlick, c = card
-        Qt.callLater(function () { if (b && f && c && typeof b.revealIn === "function") b.revealIn(f, c) })
+        later.call(function () { if (b && f && c && typeof b.revealIn === "function") b.revealIn(f, c) })
       }
     }
     // The copy the card shows, and the box it moves, scrolled into view.
     function reveal() {
       if (!hostFlick) return
       var b = board, f = hostFlick, c = card
-      Qt.callLater(function () { if (b && f && c && typeof b.revealIn === "function") b.revealIn(f, c) })
+      later.call(function () { if (b && f && c && typeof b.revealIn === "function") b.revealIn(f, c) })
     }
     onGhostChanged: if (ghost === "lit") reveal()
     onAskSelChanged: if (askSel && !dash.mouseLed) reveal()

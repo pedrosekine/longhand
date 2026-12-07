@@ -24,6 +24,7 @@ import "PdfPlaces.js" as Places
 // as it does the note (TouchScroll), a pinch sizes it about the fingers,
 // the pane's wheel and keys do the rest.
 Item {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: pages
   required property PdfDocument document
   required property Item page   // the page, for the scroll bars' ink
@@ -106,7 +107,7 @@ Item {
   // The page across the view's middle: the one being read.
   readonly property int currentPage: Math.max(0, Places.pageAt(pages.tops, flick.contentY + flick.height / 2))
   // From a wide page to the others: centred again, unless sized up.
-  onCurrentPageChanged: Qt.callLater(pages.settleX)
+  onCurrentPageChanged: later.call(pages.settleX)
 
   PdfStyle { id: style }
 
@@ -138,8 +139,8 @@ Item {
   function centre() { flick.contentX = Math.max(0, (flick.contentWidth - flick.width) / 2) }
   // After a change of width: centred, unless it may be moved sideways.
   function settleX() {
-    // Asked for with Qt.callLater on a change of width, which a closing
-    // reader also makes: by then the pages may be gone.
+    // Asked for a moment after a change of width, which a closing reader
+    // also makes: by then the pages may be gone (Later.qml).
     if (!pages || typeof pages.canSideways !== "function") return
     if (pages.canSideways()) flick.contentX = pages.clampX(flick.contentX)
     else pages.centre()
@@ -299,10 +300,10 @@ Item {
     boundsBehavior: Flickable.StopAtBounds
     contentWidth: Math.max(width, pages.maxWidth * pages.renderScale)
     contentHeight: pages.total
-    onWidthChanged: Qt.callLater(pages.settleX)
+    onWidthChanged: later.call(pages.settleX)
     onContentYChanged: pages.updateRange()
     onHeightChanged: pages.updateRange()
-    onContentWidthChanged: Qt.callLater(pages.settleX)
+    onContentWidthChanged: later.call(pages.settleX)
     // Beside the pages, not on them (2026-12-02: its line lay on the paper),
     // in the gutter past the view, as the note's own bar is (Page.barLane).
     ScrollBar.vertical: ScrollMark {

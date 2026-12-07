@@ -21,6 +21,7 @@ import "Say.js" as Say
 // Moved out of Page.qml on 2026-10-18 (tools/extract_sheet.py); `page` is
 // the page itself.
 BorderSurface {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: sidebar
   required property Item page
   readonly property var editor: page.editorItem
@@ -256,7 +257,7 @@ BorderSurface {
   // `keep`: an item above it that must stay in sight too (the find box
   // while letters are typed into it), when both fit.
   function reveal(item, flick, content, keep) {
-    Qt.callLater(function () {
+    later.call(function () {
       if (!item || !flick.visible) return
       var y = item.mapToItem(content, 0, 0).y
       var pad = page.sp(24)
