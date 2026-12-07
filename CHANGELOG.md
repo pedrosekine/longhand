@@ -26,34 +26,27 @@ a group with nothing in it.
 
 ## Unreleased
 
-A clearer way to update
+## v0.8.0 — 2026-12-07
+
+Your Zotero library in your notes: read, cite and hand in
 
 ### Highlights
-- **An update card.** What's new opens on the version's headline and up
-  to three highlights, the rest under "All changes" (`Tab`). Update now,
-  Later and Skip this version are buttons that show their keys.
-- **Each step as it goes.** Once you update, the card stays and says
-  where it is: what you typed saved, getting the new version, installing,
-  opening again. If it stops, it says why, with its log and Try again.
-- **"You're on v…".** After an update, the card says so, with what is new
-  in that version, once.
+- **Your Zotero papers in your projects.** A project shows the papers of
+  the Zotero collection named like it on its Shelf, by what you can do
+  with them: read here, a PDF to get, or a reference. `Enter` on one with
+  no PDF gets it, from where it was saved or a free copy found by its
+  DOI, and puts it in Zotero.
+- **Cite as you write, hand in with a bibliography.** Type `[@` in a note
+  and pick a paper; the citation reads as it will print. Export
+  (`Ctrl+Shift+E`) sets every citation in the project's style with a
+  list of the papers cited, as a PDF with nothing to install first, or as
+  Word (`w`).
+- **Papers and notes in tabs.** `Alt+Enter` on a citation or a link peeks
+  at it in a card under the line; again, it opens in a tab beside your
+  note. `Ctrl+Tab` goes between tabs, `Esc` back to the note, `Ctrl+W`
+  closes one.
 
 ### New
-- **Recent versions in Settings.** Settings → Updates shows where your
-  Longhand stands on a card of its own, with Update now when a newer one
-  is out, and the recent versions a line each; each opens what was new in
-  it.
-- **Step through versions.** `←` and `→` in What's new go to the version
-  before and after.
-- **Archive a project.** Old work leaves the sidebar's list, its `Alt`
-  number, `#` and `@`, and the agent's day, and waits under "Archived" at
-  the end of the list, still opened, searched and cited as before. It asks
-  first and says what leaves the dashboard; `Ctrl+Z` takes it back. With
-  the mouse: Archive `Del` on a hovered row, Keep `Esc` / Archive `Enter`
-  on the question, Undo `Ctrl+Z` beside the ARCHIVED heading, and Restore
-  `Del` on an archived one.
-- **Quiet projects.** A project with nothing written under it for 60 days
-  and nothing ahead says so on its row. It is never archived for you.
 - **Your Zotero library in your projects.** A project shows the papers of
   the Zotero collection named like it (or those its file names on a
   `- Zotero:` line) on its Shelf. Highlights, questions and comments on
@@ -66,19 +59,19 @@ A clearer way to update
   has twice is shown once, and picking one shows its card: what it has,
   where it came from, and buttons for the next step.
 - **Get a missing PDF with Enter.** Longhand fetches it from where it was
-  saved, else a free copy found by its DOI (OpenAlex, Europe PMC), else the
-  publisher (on your university's VPN too), checks it is the right paper, adds it to the paper
-  in Zotero and opens it. Zotero asks you once to allow it. When the site
-  wants you to sign in, it opens in your browser and the PDF you download
-  is taken from Downloads.
+  saved, else a free copy found by its DOI (OpenAlex, Europe PMC), else
+  the publisher (on your university's VPN too), checks it is the right
+  paper, adds it to the paper in Zotero and opens it. Zotero asks you
+  once to allow it. When the site wants you to sign in, it opens in your
+  browser and the PDF you download is taken from Downloads.
 - **Cite as you write.** Type `[@` in a note and your Zotero papers are
   listed under the line, the note's project's first; type a name, a year
   or a word of the title to narrow it. `Enter` writes `[@key]`, `Tab`
   writes `[@key, p. ]` for the page. A citation reads as the paper will
-  print it, (Eckert and Clarkson 2003, p. 12), in its own colour; a key no
-  paper has shows faint, and with the cursor in one it shows as written,
-  with the paper named under the line. A paper's key never changes
-  once given, even when Zotero gets a paper with the same author and year.
+  print it, (Eckert and Clarkson 2003, p. 12), in its own colour, and its
+  reference shows when the mouse is over it; a key no paper has shows
+  faint. A paper's key never changes once given, even when Zotero gets a
+  paper with the same author and year.
 - **One `@` for everything.** `@` in a note lists your projects, then
   papers, then notes by that name. `Enter` writes a project's `#tag`, a
   paper's `[@key]` or a note's `[[link]]`; `Tab` on a paper adds the page.
@@ -86,16 +79,86 @@ A clearer way to update
   links, its project's papers and what you picked lately come to the top,
   each row saying why ("cited above", "in #thesis", "used 2h ago"); `@`
   alone offers just those. Letters in order are enough: `@gero96`.
+- **A bibliography on export.** An exported section has its citations set
+  in a citation style, with a list of the papers it cites under its own
+  References heading, else at the end. The style is the project's
+  `- Style:` line, else APA 7th; any style in Zotero's styles folder
+  works. It works with Zotero closed. The export sheet says how many
+  citations and papers it set, and which keys it could not find.
+- **Export to Word.** `w` in the export sheet writes a .docx, its
+  citations set, for whoever edits in Word.
+- **PDFs without TeX.** PDF export now uses Typst: no TeX install to
+  make. Longhand fetches Typst and pandoc the first time you export,
+  checks them, and keeps them.
+- **Peek.** `Alt+Enter` or a click on a citation or a `[[link]]` opens a
+  card under the line: a paper's first page, authors, year, its projects
+  and whether its PDF is here; a note's first lines. `Enter` opens it,
+  `Esc` (or typing) closes the card.
+- **Tabs beside the note.** A paper or a note opened beside your note is
+  a tab. The agent's pane follows the tab you are on, and a paper's tab
+  opens its chat on your marks. A note in a tab can be written in: `Enter`
+  swaps it with the note in the middle. Drag the edge between them to
+  size them.
+- **Open anything in a tab.** `Alt+Enter`, `Ctrl+click` or a middle click
+  on a row of the sidebar's lists, the calendar, the files or the
+  switcher opens it in a tab and keeps your note; `Enter` still opens it
+  here.
+- **The way back, shown.** After you follow a link, the header starts
+  with where Back goes (`Ctrl+[`); hovering it lists the places before.
+  A tab you closed comes back with Back too.
+- **A link to a paper's reading note reads as the paper.** A `[[link]]`
+  to it is drawn as a citation to the paper is.
+- **Archive a project.** Old work leaves the sidebar's list, its `Alt`
+  number, `#` and `@`, and the agent's day, and waits under "Archived" at
+  the end of the list, still opened, searched and cited as before. It asks
+  first and says what leaves the dashboard; `Ctrl+Z` takes it back. With
+  the mouse: Archive `Del` on a hovered row, Keep `Esc` / Archive `Enter`
+  on the question, Undo `Ctrl+Z` beside the ARCHIVED heading, and Restore
+  `Del` on an archived one.
+- **Quiet projects.** A project with nothing written under it for 60 days
+  and nothing ahead says so on its row. It is never archived for you.
+- **An update card.** What's new opens on the version's headline and up
+  to three highlights, the rest under "All changes" (`Tab`). Update now,
+  Later and Skip this version are buttons that show their keys. Once you
+  update, the card stays and says where it is: what you typed saved,
+  getting the new version, installing, opening again. If it stops, it
+  says why, with its log and Try again.
+- **Recent versions in Settings.** Settings → Updates shows where your
+  Longhand stands on a card of its own, with Update now when a newer one
+  is out, and the recent versions a line each; each opens what was new in
+  it. `←` and `→` in What's new go to the version before and after.
 
 ### Keys
+- **`Alt+Enter` on a citation or a link** peeks at it; again, it opens in
+  a tab. `Alt+Shift+Enter` opens it in a tab straight away.
+- **`Ctrl+Tab` and `Ctrl+Shift+Tab`** go to the next tab and the one
+  before. In a tab, `Esc` goes back to the note and keeps the tab;
+  `Ctrl+W` closes it.
+- **`F2` on a citation** writes it out to edit, the cursor in it (an
+  `Alt` click too). Otherwise a citation is one piece: the cursor steps
+  over it.
+- **`c` in a PDF comments,** in place of `n`: on the words selected (kept
+  as a highlight), else on the mark clicked or the last one made. The
+  comment is kept under its quote in the reading note, and never sent to
+  the agent to answer.
 - **`Del` on a project archives it,** asking first; on an archived one it
   brings it back.
 - `Alt+O` on a Zotero paper in a project shows it in Zotero; `Alt+C`
   copies its citation, `[@key]`; `Alt+B` opens the article's page in your
   browser and takes the PDF from Downloads; `Alt+G` searches Google
   Scholar for it; `Alt+T` and `Alt+D` copy its title and DOI.
-- **`Alt+Enter` on a citation** opens its PDF beside the note, at the
-  page it names; a paper whose PDF is not here shows in Zotero.
+
+### Fixed
+- **Every empty line is one line.** Each `Enter` and `Backspace` on blank
+  lines moves the cursor by the same step, typing on an empty line moves
+  nothing below, blank lines above a heading show, and the arrows stop on
+  blank lines.
+- **Code and tables read better.** Lines of code and frontmatter get a
+  little air, and a table's header no longer wraps a short word onto two
+  lines.
+- **The right mark under the pointer.** In a PDF, hovering a question
+  right after making a highlight showed the highlight, and `Enter` opened
+  the wrong mark.
 
 ## v0.7.0 — 2026-12-05
 
