@@ -10,6 +10,7 @@ import qs.Ui
 // keys come first (`keyPressed`: Enter sends, as before); Shift+Enter is
 // left to the box, a new line. Drawn as the shell's TextField is.
 FocusScope {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: box
   required property Item page
   // What is written, as plain text: the box itself is rich text only so its
@@ -210,7 +211,7 @@ FocusScope {
         // Emptied by hand (all selected, deleted): the paragraph and its
         // leading went with the words, and what was typed next stood at
         // the default leading, a name drawn over it at the chat's.
-        if (t === "") Qt.callLater(function () { if (box.text === "" && area.length === 0) box._render("") })
+        if (t === "") later.call(function () { if (box.text === "" && area.length === 0) box._render("") })
       }
       Text {
         visible: box._drawn !== ""

@@ -184,6 +184,13 @@ Item {
   readonly property var sidebar: sidebarLoader.item
   readonly property var margin: marginLoader.item
   readonly property var dayPane: dayPaneLoader.item
+  // A loaded sheet's own function, asked for a moment later, only if the
+  // sheet is still there then: one closed before is gone, and since Qt 6.10
+  // Qt.callLater on a function of what was destroyed dies on Windows and
+  // macOS (Later.qml, 2026-12-07). These are the page's, which stays.
+  function focusSettingsSheet() { if (root.settingsSheet) root.settingsSheet.focusActive() }
+  function focusSetupKeys(which) { var s = root[which]; if (s && s.setupRef) s.setupRef.focusKeys() }
+  function releaseSetupHold() { if (!root.setupSheet || !root.setupSheet.shown) root.setupHeld = false }
   property bool setupHeld: false
   property bool sidebarLoaded: false
   property bool marginLoaded: false
@@ -4419,7 +4426,10 @@ Item {
         // earlier in the list than the rail (2026-12-02: the cursor followed
         // it there, a column away): so not by where it went, but by the
         // row that came after it (closedNext).
-        if (root.justClosed === root.taskFocusKey && root.rowClosed(rows[i]) && i !== root.taskFocus) {
+        // A row the list already had closed when it was ticked (read a step
+        // behind its line: Space after Ctrl+Z took a drop back) may close
+        // where it stands; it has gone on all the same (2026-12-07).
+        if (root.justClosed === root.taskFocusKey && root.rowClosed(rows[i]) && (i !== root.taskFocus || root.closedStale)) {
           var after = -1
           for (var n = 0; root.closedNext !== "" && n < rows.length; n++)
             if (root.rowKey(rows[n]) === root.closedNext) { after = n; break }
@@ -7559,7 +7569,7 @@ Item {
       root.runTimetable([])
       root.settingsReadAgent()
       root.readZotero()
-      Qt.callLater(settingsSheet.focusActive)
+      Qt.callLater(root.focusSettingsSheet)
     } else {
       root.giveBack("settings", was, "center")
     }
@@ -7747,7 +7757,7 @@ Item {
     var i = root.settingsFirst(sec)
     if (i >= 0) root.settingsFocus = i
     root.used("settings-section", sec)
-    Qt.callLater(settingsSheet.focusActive)
+    Qt.callLater(root.focusSettingsSheet)
   }
   function settingsSectionStep(d) {
     var ids = root.settingsSections.map(function (s) { return s.id })
@@ -7914,11 +7924,11 @@ Item {
     settingsSheet.fontFieldRef.text = ""
     root.fontFocus = Math.max(0, Faces.indexOf(root.fontList, root.fontInUse(kind)))
     root.used("font-pick", kind)
-    Qt.callLater(settingsSheet.focusActive)
+    Qt.callLater(root.focusSettingsSheet)
   }
   function closeFontPick() {
     root.fontPicking = ""
-    Qt.callLater(settingsSheet.focusActive)
+    Qt.callLater(root.focusSettingsSheet)
   }
   function setFont(kind, family) {
     var cur = root.readSettings()
@@ -7928,7 +7938,7 @@ Item {
     root.used(kind, family === "" ? "default" : family === Faces.SYSTEM ? "system" : "chosen")
     root.fontPicking = ""
     root.scheduleRepaint()
-    Qt.callLater(settingsSheet.focusActive)
+    Qt.callLater(root.focusSettingsSheet)
   }
   function fontKey(event) {
     var seq = Sc.fromEvent(event)
@@ -8037,7 +8047,7 @@ Item {
   function openFallback() {
     root.settingsView = "fallback"
     root.used("fallback-model")
-    Qt.callLater(fallbackSheet.setupRef.focusKeys)
+    Qt.callLater(root.focusSetupKeys, "fallbackSheet")
   }
 
   // The languages written in (settings.json's `languages`, over
@@ -8204,24 +8214,24 @@ Item {
     root.settingsToMain()
     root.settingsFinding = true
     root.used("settings-find")
-    Qt.callLater(settingsSheet.focusActive)
+    Qt.callLater(root.focusSettingsSheet)
   }
   function clearSettingsFind() {
     settingsSheet.findFieldRef.text = ""
     root.settingsFinding = false
-    Qt.callLater(settingsSheet.focusActive)
+    Qt.callLater(root.focusSettingsSheet)
   }
   function settingsFindKey(event) {
     if (root.anywhereKey(event)) return true
     var seq = Sc.fromEvent(event)
     if (seq === "Esc") {
       if (root.settingsFilter !== "") root.clearSettingsFind()
-      else { root.settingsFinding = false; Qt.callLater(settingsSheet.focusActive) }
+      else { root.settingsFinding = false; Qt.callLater(root.focusSettingsSheet) }
       return true
     }
     if (seq === "Tab" || seq === "Shift+Tab") {
       if (root.settingsFirst("") < 0) return true
-      root.settingsFinding = false; Qt.callLater(settingsSheet.focusActive); return true
+      root.settingsFinding = false; Qt.callLater(root.focusSettingsSheet); return true
     }
     if (seq === "Up" || seq === "Down" || seq === "PgUp" || seq === "PgDn") {
       var to = root.settingsMove(seq)
@@ -8233,7 +8243,7 @@ Item {
       root.settingsFinding = false
       var kind = root.settingsPicked()
       if (root.settingsTextKinds.indexOf(kind) < 0) root.changeSetting(kind)
-      if (root.settingsView === "main" && !root.whatsNewOpen && !root.keysOpen) Qt.callLater(settingsSheet.focusActive)
+      if (root.settingsView === "main" && !root.whatsNewOpen && !root.keysOpen) Qt.callLater(root.focusSettingsSheet)
       return true
     }
     return false
@@ -8383,11 +8393,11 @@ Item {
   function openModel() {
     root.settingsView = "model"
     root.used("model")
-    Qt.callLater(modelSheet.setupRef.focusKeys)
+    Qt.callLater(root.focusSetupKeys, "modelSheet")
   }
   function closeModel() {
     root.settingsView = "main"
-    Qt.callLater(settingsSheet.focusActive)
+    Qt.callLater(root.focusSettingsSheet)
   }
   // Where the notes are (Settings → Your notes, 2026-11-29): the first
   // run's folder question again (ModelSheet.qml, view "notes"), so a wrong
@@ -8396,7 +8406,7 @@ Item {
   function openNotes() {
     root.settingsView = "notes"
     root.used("notes-folder")
-    Qt.callLater(notesSheet.setupRef.focusKeys)
+    Qt.callLater(root.focusSetupKeys, "notesSheet")
   }
   function closeNotes() { root.closeModel() }
   function openNotesFolder() {
@@ -8826,7 +8836,7 @@ Item {
     root.settingsView = "main"
     root.notebookCorrecting = false
     root.notebookAsking = false
-    Qt.callLater(settingsSheet.focusActive)
+    Qt.callLater(root.focusSettingsSheet)
   }
 
   function pickNotebook(i) {
@@ -9679,6 +9689,7 @@ Item {
 
   property string justClosed: ""   // the row key of what was just ticked or dropped from here
   property string closedNext: ""   // …and of the open row after it then, where the cursor goes
+  property bool closedStale: false // …and whether the list had it closed already (a read behind its line)
   // A row ticked or dropped from here (`key`): the cursor goes on to the
   // open row after it, or the one before it when it was the last, and not
   // with it to where done things go.
@@ -9686,6 +9697,7 @@ Item {
     root.justClosed = key
     root.closedNext = ""
     var rows = root.taskRows
+    root.closedStale = root.rowClosed(rows[root.taskFocus])
     if (root.rowKey(rows[root.taskFocus]) !== key) return
     var next = function (k) {
       var r = rows[k]
@@ -11297,11 +11309,21 @@ Item {
     // (docs/tasks.md, a task's lasting id): written on its line, once.
     var key = t.key
     root.cardPendingTid = ""
-    if (!t.tid) {
+    // A task read before the list caught up with an id given a moment ago
+    // (C, Esc, then Ctrl+Enter from today's chat, 2026-12-07) keeps that
+    // id: the line has it now, or it is on its way to an older day's file.
+    // A second one was never written (the line has one), so the card was
+    // opened for an id no task has: no title, and nothing sent in it.
+    var given = t.tid ? "" : t.date === svc.noteDate ? ((root.rowOfTask(t) || {}).tid || "")
+      : (root.tidsGiven[t.date + "\n" + t.key] || "")
+    if (given !== "") {
+      if (t.date === svc.noteDate) key = "^t" + given
+      else root.cardPendingTid = given
+    } else if (!t.tid) {
       var id = Task.newTaskId()
       root.editTask(t, "tid", id)
       if (t.date === svc.noteDate) key = "^t" + id
-      else root.cardPendingTid = id
+      else { root.cardPendingTid = id; root.tidsGiven[t.date + "\n" + t.key] = id }
     }
     root.talkId = -1
     root.talkTask = key
@@ -11624,6 +11646,7 @@ Item {
   }
   property var cardCarry: null        // { words, refs, serial }: from the box, sent in the card opened for them, once it is read
   property string cardPendingTid: ""  // a tid just queued for an older-day task, before editFile writes it
+  property var tidsGiven: ({})         // day + key of an older day's id-less task → the tid queued for it (openTaskTalk)
   property int talkSerial: 0          // one more with every talk opened or closed
   function dayToCard() {
     var t = root.dayCardTask
@@ -13382,12 +13405,21 @@ Item {
   // Ticked again: open again, the day taken off.
   function tickTask(t) {
     var key = root.rowKey({ kind: "task", task: t })
+    // As its line is now, when the note is the open one: the list can be a
+    // read behind it (2026-12-07: a drop taken back with Ctrl+Z, then Space
+    // before the list was read again, "brought back" a box already open and
+    // ticked nothing; Ctrl+Z after it took back the step before; Windows
+    // CI, where a read is slow, most runs).
+    var line = t.date === svc.noteDate ? root.rowOfTask(t) : null
+    var box = line ? Task.parse(line.raw) : null
+    var cancelled = box ? box.cancelled : t.cancelled
+    var done = box ? box.done : t.done
     // Dropped: Space brings it back, open, rather than ticking what was
     // decided against.
-    if (t.cancelled) { root.editTask(t, "undrop", ""); root.showHint("back: open again"); return }
+    if (cancelled) { root.editTask(t, "undrop", ""); root.showHint("back: open again"); return }
     // Done, or ticked a moment ago and the list not read again yet (Space
     // twice, quickly: the second is "not done").
-    if (t.done || root.doneNow[key]) {
+    if (done || root.doneNow[key]) {
       if (root.doneNow[key]) {
         var d = Object.assign({}, root.doneNow)
         delete d[key]
@@ -16929,7 +16961,7 @@ Item {
               svc: root.noteService
               onShownChanged: {
                 if (shown) root.setupHeld = true
-                else Qt.callLater(function () { if (!setupSheet || !setupSheet.shown) root.setupHeld = false })
+                else Qt.callLater(root.releaseSetupHold)   // the page's: the sheet may be gone by then (Later.qml)
               }
               Component.onCompleted: if (shown) root.setupHeld = true
               onDone: root.setupPending = true

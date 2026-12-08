@@ -61,6 +61,7 @@ import "Links.js" as Links
 // asks it; a highlight with a note shows the note. Enter does the same for
 // the mark clicked. A click still picks a mark, to change or remove it.
 Item {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: pane
   required property Item page
   property string rel: ""
@@ -100,11 +101,11 @@ Item {
   // picked in the project's list did nothing). Later, once whatever opens
   // in the same breath has opened; a paper still opening bails here and
   // shows it on arrival.
-  onShowAfterChanged: if (showAfter !== "") Qt.callLater(pane.showPending)
+  onShowAfterChanged: if (showAfter !== "") later.call(pane.showPending)
   // Words to light once the PDF is open (a quote of another paper in a
   // chat, 2026-11-19): { page, words }, null when none.
   property var flashAfter: null
-  onFlashAfterChanged: if (flashAfter) Qt.callLater(pane.showPending)
+  onFlashAfterChanged: if (flashAfter) later.call(pane.showPending)
   // A page to go to once the PDF is open (a link's #page=12, a citation of
   // the agent's): { page (from 0), y (points down it) }, null when none.
   // Arriving, it is put there at once (arrive); already open, glided to,
@@ -113,7 +114,7 @@ Item {
   // In the sheet beside the note (Page.qml, besideOn): Esc goes back to
   // the note, the paper kept as its tab; Ctrl+W closes the tab.
   property bool beside: false
-  onPageAfterChanged: if (pageAfter) Qt.callLater(pane.showPending)
+  onPageAfterChanged: if (pageAfter) later.call(pane.showPending)
   function showPending() {
     if (pane.pageAfter && pane.settled) {
       var g = pane.pageAfter
@@ -178,8 +179,8 @@ Item {
     pane.pendingAskMark = ""
     pane.pendingCommentMark = ""
     if (away) return
-    if (ask !== "") Qt.callLater(function () { page.paper.askAbout(ask, pane) })
-    else if (comment !== "") Qt.callLater(function () { pane.picked = comment; pane.startNote() })
+    if (ask !== "") later.call(function () { page.paper.askAbout(ask, pane) })
+    else if (comment !== "") later.call(function () { pane.picked = comment; pane.startNote() })
     else keys.forceActiveFocus()
   }
   // The paper's acronyms (longhand-read acronyms): short → { short, long,
@@ -410,7 +411,7 @@ Item {
       var was = { find: pane.finding && pane.outsideOf(findBar, at), go: pane.jumpingPage && pane.outsideOf(gotoField, at),
                   note: pane.noting && pane.outsideOf(noteBar, at), tag: pane.askingTag && pane.outsideOf(tagAsk, at),
                   acro: pane.acroListing && pane.outsideOf(acroList, at) }
-      Qt.callLater(function () { pane.pressedAway(was) })
+      later.call(function () { pane.pressedAway(was) })
     }
   }
   function pressedAway(was) {
@@ -462,7 +463,7 @@ Item {
     // Outside the vault too: whether Zotero keeps it, and its marks if so.
     if (pane.rel !== "") pane.readRun(["state"])
     if (pane.rel !== "") pane.readRun(["acronyms"], { acro: true })
-    Qt.callLater(pane.arrive)
+    later.call(pane.arrive)
   }
 
   // Where the view is now, or null while there is nothing to read: the
@@ -523,7 +524,7 @@ Item {
         || decodeURIComponent(String(loader.item.doc.source)) !== decodeURIComponent(pane.url())) return
     var p = Places.get(pane.places, pane.rel, pane.pages)
     if (p) { pane.zoom = p.zoom; pane.wholePage = !!p.whole }
-    Qt.callLater(function () {
+    later.call(function () {
       pane.fit()
       // Opened for a page (a link's #page=12, a citation): put there at
       // once, not where it was left and then glided from (2026-11-27: the
@@ -636,11 +637,11 @@ Item {
   // as a pinch is (2026-11-27: every pixel of the drag drew every page in
   // view again).
   function fitLive() { pane.fit(true) }
-  onWidthChanged: Qt.callLater(pane.fitLive)
-  onZoomChanged: { Qt.callLater(pane.fit); if (pane.settled) keepTimer.restart() }
+  onWidthChanged: later.call(pane.fitLive)
+  onZoomChanged: { later.call(pane.fit); if (pane.settled) keepTimer.restart() }
   onWholePageChanged: if (pane.settled) keepTimer.restart()
-  onSpanChanged: Qt.callLater(pane.fit)
-  onReadyChanged: if (ready) { Qt.callLater(pane.fit); Qt.callLater(pane.arrive) }
+  onSpanChanged: later.call(pane.fit)
+  onReadyChanged: if (ready) { later.call(pane.fit); later.call(pane.arrive) }
 
   // A pause in scrolling notes the place.
   Timer { id: keepTimer; interval: 800; onTriggered: pane.keep() }
@@ -835,7 +836,7 @@ Item {
       id: searchErr
       onStreamFinished: { var t = searchErr.text.trim(); if (t !== "") console.warn("longhand.page search: " + t) }
     }
-    onRunningChanged: if (!running && again) { again = false; Qt.callLater(pane.runFind) }
+    onRunningChanged: if (!running && again) { again = false; later.call(pane.runFind) }
   }
 
   // ---------------------------------------------------------- marks
@@ -894,18 +895,18 @@ Item {
       // Wait for the project picker when this first mark opened it.
       if (fresh.length === 1 && fresh[0].kind === "q" && job.ask) {
         if (askedProj) pane.pendingAskMark = fresh[0].id
-        else Qt.callLater(function () { page.paper.askAbout(fresh[0].id, pane) })
+        else later.call(function () { page.paper.askAbout(fresh[0].id, pane) })
       }
       if (commenting && fresh.length === 1) {
         var made = fresh[0].id
         if (askedProj) pane.pendingCommentMark = made
-        else Qt.callLater(function () { pane.picked = made; pane.startNote() })
+        else later.call(function () { pane.picked = made; pane.startNote() })
       }
     }
     if (pane.picked !== "" && !o.marks.some(function (m) { return m.id === pane.picked })) pane.picked = ""
     pane.read = o
     pane.readError = ""
-    Qt.callLater(pane.showPending)
+    later.call(pane.showPending)
   }
 
   // Words quoted in the paper's chat, “like this” (p. 12): found on their
@@ -1072,7 +1073,7 @@ Item {
           pane.read = o
           pane.readRun(["acronyms"], { acro: true })
           // Read already (a small copy, at once) or on its way (onReadyChanged).
-          Qt.callLater(pane.arrive)
+          later.call(pane.arrive)
         }
         else if (o.ocr && typeof o.ocr === "object") pane.ocrProgress = o.ocr
       }
@@ -1135,7 +1136,7 @@ Item {
   }
   function fitToggle() {
     if (Math.abs(pane.zoom - 1) > 0.01) pane.zoom = 1
-    else { pane.wholePage = !pane.wholePage; Qt.callLater(pane.fit) }
+    else { pane.wholePage = !pane.wholePage; later.call(pane.fit) }
   }
   function clearSelection() { if (pane.view) pane.view.clearSelection() }
 
@@ -1185,7 +1186,7 @@ Item {
     pane.lastTap = { at: now, index: index, x: x, y: y }
     if (t && now - t.at < 80 && t.index === index && Math.abs(t.x - x) < 2 && Math.abs(t.y - y) < 2) return
     pane.tapPick = Marks.pick(pane.read.marks || [], index, x, y, pane.picked, 1.5 / Math.max(0.01, s))
-    Qt.callLater(pane.settleTap)
+    later.call(pane.settleTap)
   }
   // A click heard by a mark and by an acronym inside it is one click: the
   // acronym's (its definition), never both. Settled once both have heard it.
@@ -1193,7 +1194,7 @@ Item {
   property string tapAcro: ""
   function acroTap(a) {
     pane.tapAcro = a
-    Qt.callLater(pane.settleTap)
+    later.call(pane.settleTap)
   }
   function settleTap() {
     var a = pane.tapAcro, p = pane.tapPick
@@ -1345,7 +1346,7 @@ Item {
     onRunningChanged: if (!running) {
       // The acronyms' read done, found or not: `a` says what it found.
       if (readProc.job && readProc.job.acro && readProc.job.cmd[3] === pane.rel) pane.acroLoaded = true
-      Qt.callLater(pane.readNext)
+      later.call(pane.readNext)
     }
   }
 

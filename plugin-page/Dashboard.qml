@@ -20,6 +20,7 @@ import "Say.js" as Say
 // Moved out of Page.qml on 2026-10-18 (tools/extract_sheet.py); `page` is
 // the page itself.
 BorderSurface {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: dash
   required property Item page
   readonly property var content: page.contentItem
@@ -58,7 +59,7 @@ BorderSurface {
   // kept (U, or its pane icon; 2026-12-02).
   readonly property bool paneBeside: (page.talkOpen && !page.cardOpen) || page.dayBesideDash
   readonly property bool boardRail: paneBeside ? page.railBeside : !page.railFolded
-  onBoardRailChanged: if (page.dashOrder === "board") Qt.callLater(page.settleBoardFocus)
+  onBoardRailChanged: if (page.dashOrder === "board") later.call(page.settleBoardFocus)
   // The head, the strip and the rows share one left edge: the list's, or
   // the board's when it is shown.
   readonly property int headX: page.dashOrder === "board" ? weekBoard.x : dashFlick.x + dashColumn.x
@@ -377,7 +378,7 @@ BorderSurface {
     }
     // The keys given back to the dashboard while the strip's cursor is on
     // ⌕ (the pane keys, a sheet closed): on to its line of text.
-    onActiveFocusChanged: if (activeFocus) Qt.callLater(dash.syncSearchFocus)
+    onActiveFocusChanged: if (activeFocus) later.call(dash.syncSearchFocus)
 
     // The dashboard's head, two lines as the note's header has (2026-12-02,
     // the seal study, A). The first is the frame the note has too: the
@@ -656,7 +657,7 @@ BorderSurface {
         anchors.left: parent.left
         anchors.right: parent.right
         spacing: page.sp(4)
-        onChildrenChanged: Qt.callLater(strip.measureChips)
+        onChildrenChanged: later.call(strip.measureChips)
         Chip {
           id: searchChip
           page: dash.page
@@ -691,7 +692,7 @@ BorderSurface {
           // chips stay, only their counts move (2026-11-13). Drawn
           // from stripChips itself, every letter drew them anew.
           model: page.stripChipTags
-          onCountChanged: Qt.callLater(strip.measureChips)
+          onCountChanged: later.call(strip.measureChips)
           Chip {
             required property int index
             readonly property var modelData: page.stripChips[index] || ({ tag: "", label: "", count: 0 })
@@ -707,7 +708,7 @@ BorderSurface {
           }
         }
       }
-      Component.onCompleted: Qt.callLater(strip.measureChips)
+      Component.onCompleted: later.call(strip.measureChips)
     }
 
     // What sits under the header bar at full column width: the narrowing
@@ -911,7 +912,7 @@ BorderSurface {
         if (contentY > top) contentY = Math.max(0, top)
         else if (contentY + height < bottom) contentY = Math.min(limit, bottom - height)
       }
-      Connections { target: page; function onTaskFocusChanged() { Qt.callLater(dashFlick.revealFocused) } }
+      Connections { target: page; function onTaskFocusChanged() { later.call(dashFlick.revealFocused) } }
 
       Column {
         id: dashColumn
@@ -1543,7 +1544,7 @@ BorderSurface {
                     laying[line.number] = line.implicitWidth
                     if (line.isLast) {
                       var got = laying.slice()
-                      Qt.callLater(function () { if (String(got) !== String(titleText.lineWidths)) titleText.lineWidths = got })
+                      later.call(function () { if (String(got) !== String(titleText.lineWidths)) titleText.lineWidths = got })
                     }
                   }
 

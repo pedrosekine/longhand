@@ -15,6 +15,7 @@ import Quickshell.Io
 // has passed); and when the person asks (look now, Check for Updates…),
 // on or off. Nothing else goes out.
 Item {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: up
   required property var svc
   visible: false
@@ -73,14 +74,14 @@ Item {
         if (versionProc.asked.indexOf("--check") >= 0) { up.looking = false; up.looked = true }
         // A good end needs no word: what is new says it. A bad one stays
         // until it is seen.
-        if (up.lastUpdate && up.lastUpdate.ok) { up.updating = false; Qt.callLater(up.ack) }
+        if (up.lastUpdate && up.lastUpdate.ok) { up.updating = false; later.call(up.ack) }
         if (up.failed) up.updating = false
         up.statusRead()
       }
     }
     onExited: {
       if (versionProc.asked.indexOf("--check") >= 0 && up.looking) { up.looking = false; up.looked = true }
-      if (up.pendingArgs) { var a = up.pendingArgs; up.pendingArgs = null; Qt.callLater(function () { up.run(a) }) }
+      if (up.pendingArgs) { var a = up.pendingArgs; up.pendingArgs = null; later.call(function () { up.run(a) }) }
     }
   }
 

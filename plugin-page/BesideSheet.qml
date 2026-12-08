@@ -16,6 +16,7 @@ import "Shortcuts.js" as Sc
 // read; Enter or a double click swaps it with the note to write in it
 // (Page.besideWrite), the one editor being the note's.
 BorderSurface {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: bs
   required property Item page
   readonly property var b: page.beside
@@ -32,7 +33,7 @@ BorderSurface {
     target: bs.page
     // Read once the keys have settled: on their way into this sheet they
     // can pass through the note.
-    function onHereChanged() { if (bs.page.here === "center") Qt.callLater(bs.backToNote) }
+    function onHereChanged() { if (bs.page.here === "center") later.call(bs.backToNote) }
   }
   // The page the paper shown is at, from 1 (0: none).
   function currentPage() { return pdfLoader.item && bs.b && bs.b.kind === "pdf" ? pdfLoader.item.current + 1 : 0 }
@@ -52,7 +53,7 @@ BorderSurface {
     bs.front = true
     // Folded away (one at a time), it is shown first, then given the keys.
     if (shown) bs.giveKeys()
-    else Qt.callLater(bs.giveKeys)
+    else later.call(bs.giveKeys)
   }
   function giveKeys() {
     if (pdfLoader.item) pdfLoader.item.keysRef.forceActiveFocus()

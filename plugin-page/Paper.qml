@@ -9,6 +9,7 @@ import "Links.js" as Links
 // strip, the keys. `page` is the page; the conversation itself is the note
 // room's (Page.qml), its pane DayPane.qml.
 Item {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: pp
   required property Item page
   visible: false
@@ -138,11 +139,11 @@ Item {
   function showList() {
     pp.listing = true
     page.dayMention = null
-    Qt.callLater(function () { page.dayPaneItem.paperKeysRef.forceActiveFocus() })
+    later.call(function () { page.dayPaneItem.paperKeysRef.forceActiveFocus() })
   }
   function showChat() {
     pp.listing = false
-    Qt.callLater(function () { page.dayPaneItem.dayFieldRef.forceActiveFocus() })
+    later.call(function () { page.dayPaneItem.dayFieldRef.forceActiveFocus() })
   }
   // A question just marked: its chat, with it attached, the words to come.
   function askAbout(id, pane) {
@@ -166,7 +167,7 @@ Item {
     if (!pp.room) page.openRoom("", true)
     pp.marks = []
     pp.listing = false
-    Qt.callLater(function () { page.dayPaneItem.showTurn(a.student); page.dayPaneItem.dayFieldRef.forceActiveFocus() })
+    later.call(function () { page.dayPaneItem.showTurn(a.student); page.dayPaneItem.dayFieldRef.forceActiveFocus() })
     page.used("paper-talk", "answer-shown")
     return true
   }
@@ -179,7 +180,7 @@ Item {
     pp.toRoom(pane)
     pp.marks = []
     pp.listing = false
-    Qt.callLater(function () {
+    later.call(function () {
       page.sendDay("What does “" + short + "” stand for in this paper? It never spells it out, so answer with your best guess and say that it is one.")
       pp.showChat()
     })
@@ -200,7 +201,7 @@ Item {
   function edit(i) {
     pp.pick(i)
     if (pp.at < 0) return
-    Qt.callLater(function () { if (pp.item) pp.item.keysRef.forceActiveFocus() })
+    later.call(function () { if (pp.item) pp.item.keysRef.forceActiveFocus() })
   }
   // Every waiting question in one message, each by its name, the answer
   // to come back question by question (the runner asks for that).
@@ -254,7 +255,7 @@ Item {
     // Typing in the list goes to the box, as a dashboard row's chat does.
     if (event.text && event.text.length === 1 && event.text >= " " && page.typing(event)) {
       pp.showChat()
-      Qt.callLater(function () { page.dayPaneItem.dayFieldRef.insert(page.dayPaneItem.dayFieldRef.cursorPosition, event.text) })
+      later.call(function () { page.dayPaneItem.dayFieldRef.insert(page.dayPaneItem.dayFieldRef.cursorPosition, event.text) })
       return true
     }
     return false

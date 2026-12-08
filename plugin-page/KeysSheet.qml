@@ -18,6 +18,7 @@ import "Shortcuts.js" as Sc
 // Moved out of Page.qml on 2026-10-18 (tools/extract_sheet.py); `page` is
 // the page itself.
 BorderSurface {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: keysSheet
   required property Item page
   readonly property var content: page.contentItem
@@ -150,8 +151,8 @@ BorderSurface {
         }
         Connections {
           target: page
-          function onKeysFocusChanged() { Qt.callLater(function () { keysFlick.revealFocused(false) }) }
-          function onKeysOpenChanged() { if (page.keysOpen) Qt.callLater(function () { keysFlick.revealFocused(true) }) }
+          function onKeysFocusChanged() { later.call(function () { keysFlick.revealFocused(false) }) }
+          function onKeysOpenChanged() { if (page.keysOpen) later.call(function () { keysFlick.revealFocused(true) }) }
         }
 
         Column {

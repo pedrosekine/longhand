@@ -16,6 +16,7 @@ import "Links.js" as Links
 // write under the daily folder — that rule is what lets the agent say "I never
 // touched your prose" and mean it.
 Item {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: root
 
   readonly property string configPath: (Quickshell.env("XDG_CONFIG_HOME")
@@ -451,7 +452,7 @@ Item {
           root.exists = seed !== ""
           // Not from in here (see `seed`): the write goes a tick later,
           // `saving` from now, so a keystroke meanwhile waits behind it.
-          if (seed !== "") { root.saving = true; Qt.callLater(root.seed, root.notePath, seed) }
+          if (seed !== "") { root.saving = true; later.call(root.seed, root.notePath, seed) }
         } else {
           root.lastWritten = ""
           root.exists = false
@@ -468,7 +469,7 @@ Item {
       // Not from in here: Quickshell says `saved` while the write that
       // landed still counts as its live one, and a `setText` now would
       // finish it again, say `saved` again, and lose the new write's own.
-      if (root.queued) { Qt.callLater(root.writeLatest); return }
+      if (root.queued) { later.call(root.writeLatest); return }
       root.saving = false
       root.pending = false
       root.savedNow()

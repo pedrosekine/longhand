@@ -18,6 +18,7 @@ import "Shortcuts.js" as Sc
 //
 // `page` is the page itself; `sidebar` the pane this sits in.
 Item {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: files
   required property Item page
   required property Item sidebar
@@ -74,7 +75,7 @@ Item {
   // folded tree, so every folder came back closed.
   property int building: 0          // folders still being listed for the tree built aside
   property bool buildAgain: false
-  function refresh() { Qt.callLater(files.rebuild) }
+  function refresh() { later.call(files.rebuild) }
   function rebuild() {
     if (files.query !== "" || files.vault === "") return
     if (files.building > 0) { files.buildAgain = true; return }
@@ -86,7 +87,7 @@ Item {
     var tree = files.roots()
     var done = function () {
       if (--files.building > 0) return
-      if (files.buildAgain) { files.buildAgain = false; Qt.callLater(files.rebuild); return }
+      if (files.buildAgain) { files.buildAgain = false; later.call(files.rebuild); return }
       files.rows = tree
       var k = tree.findIndex(function (x) { return files.key(x) === pickKey })
       files.pick = k >= 0 ? k : Math.min(files.pick, Math.max(0, tree.length - 1))
@@ -382,7 +383,7 @@ Item {
     highlightFollowsCurrentItem: false
     boundsBehavior: Flickable.StopAtBounds
     // A row's neighbour stays in sight, as in Time's lists (sidebar.reveal).
-    onCurrentIndexChanged: Qt.callLater(function () {
+    onCurrentIndexChanged: later.call(function () {
       var it = list.itemAtIndex(list.currentIndex)
       if (!it) { list.positionViewAtIndex(list.currentIndex, ListView.Contain); return }
       var pad = page.sp(24), top = list.contentY, bottom = list.contentY + list.height

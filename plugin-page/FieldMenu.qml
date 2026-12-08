@@ -8,6 +8,7 @@ import "Shortcuts.js" as Sc
 // text fields (since 6.9) is put aside: it looked like no other part of
 // the page. Put it inside the field: `FieldMenu { page: …; field: parent }`.
 MouseArea {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: fm
   required property Item page
   required property Item field   // a TextField, a TextArea
@@ -26,7 +27,7 @@ MouseArea {
   // on the mouse, as every hover mark on the page (docs/hints.md, D; the
   // third pass: a box under a still pointer lit while the keys typed).
   Component.onCompleted: {
-    Qt.callLater(fm.shutQts)
+    later.call(fm.shutQts)
     if (fm.field && fm.field.hoverEnabled !== undefined) fm.field.hoverEnabled = Qt.binding(function () { return fm.page.handOn })
   }
 

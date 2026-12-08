@@ -7,6 +7,7 @@ import qs.Commons
 // its last words. A click, or Enter with the keys on it, unfolds a day or
 // opens what the line is about.
 Rectangle {
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: fold
   required property Item page
   property string rowKey: ""
@@ -17,7 +18,7 @@ Rectangle {
   property int indent: 0
   property Flickable flick: null       // the pane's, scrolled to show it when the keys come to it
   readonly property bool lit: rowKey !== "" && page.dayFoldKey === rowKey
-  onLitChanged: { page.selected(fold, "right", lit); if (lit) Qt.callLater(function () { page.revealIn(fold.flick, fold) }) }
+  onLitChanged: { page.selected(fold, "right", lit); if (lit) later.call(function () { page.revealIn(fold.flick, fold) }) }
   signal act()
 
   height: headText.implicitHeight + page.sp(6)
