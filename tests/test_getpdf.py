@@ -306,6 +306,42 @@ def main() -> int:
     check(getpdf.free_copies({"zotero": {"freeCopies": False}}, "10.1234/free.2020") == {"pdfs": [], "pmc": "", "page": ""} and len(world.asked_free) == n,
           "…turned off: no DOI sent anywhere")
 
+    # ------------------------------------------------ all of To get, one key (2026-12-08)
+    # Five at once: two the web gives, one behind a sign-in, one Zotero
+    # keeps on another computer (never fetched: a second copy), one already
+    # here; the library read once, Zotero written one at a time.
+    for k, title, name in (("ITEMBAT1", "Batch one about gearboxes", "b1.pdf"), ("ITEMBAT2", "Batch two about hinges", "b2.pdf")):
+        web[name] = pdf_bytes(tmp, name, [title, *filler])
+        world.tops.append(item(k, title))
+        world.atts.append(att("ATT" + k[4:] + "X", k, title + ".pdf", url=base + "/web/" + name))
+    world.tops.append(item("ITEMBATW", "Batch behind a wall"))
+    world.atts.append(att("ATTBATWX", "ITEMBATW", "w.pdf", url=base + "/web/wall"))
+    world.tops.append(item("ITEMBATE", "Batch kept elsewhere"))
+    world.atts.append(att("ATTBATEX", "ITEMBATE", "e.pdf", md5="0" * 32, url=base + "/web/b1.pdf"))
+    world.version += 1
+    world.written.clear()
+    keys = "ITEMBAT1,ITEMBAT2,ITEMBATW,ITEMBATE,ITEMLOST,ITEMGONE"
+    r = subprocess.run([sys.executable, str(READ), "zotero-get-all", "--progress", "--items", keys],
+                       capture_output=True, text=True, env=env, timeout=180)
+    lines = [json.loads(x) for x in r.stdout.splitlines() if x.strip()]
+    summary = lines[-1]
+    results = {x["item"]: x for x in lines[:-1] if "state" in x}
+    check(summary.get("done") and summary["here"] == 3 and summary["browser"] == 1 and summary["elsewhere"] == 1
+          and summary["failed"] == 1, f"all of To get: two got, one already here, one for the browser, one left to Zotero, one gone ({summary})")
+    check(results["ITEMBAT1"]["state"] == "here" and results["ITEMBAT2"]["state"] == "here"
+          and (data / "storage" / "ATTBAT1X").is_dir() and (data / "storage" / "ATTBAT2X").is_dir(),
+          "…each into the attachment Zotero lost the file of")
+    check(results["ITEMBATW"]["state"] == "browser" and results["ITEMBATW"]["url"].endswith("/web/wall"),
+          f"…the one behind a sign-in waits for the person, its address kept ({results['ITEMBATW']})")
+    check(results["ITEMBATE"]["state"] == "elsewhere" and not any("ATTBATEX" in w for w in world.written),
+          "…the one Zotero keeps on another computer is not fetched (no second copy)")
+    check(results["ITEMLOST"]["state"] == "here" and results["ITEMGONE"]["state"] == "failed", "…already here: said; gone from Zotero: said")
+    steps = [x for x in lines if "step" in x]
+    check(steps and all(x.get("item") in ("ITEMBAT1", "ITEMBAT2", "ITEMBATW") for x in steps)
+          and {"fetch", "check", "add"} <= {x["step"] for x in steps if x["item"] == "ITEMBAT1"},
+          f"…each step said with its paper, for its row ({[(x['item'], x['step']) for x in steps][:6]})")
+    check(world.authorized == 1, "…Zotero asked nothing more: the key kept")
+
     # ------------------------------------------------ Zotero says no
     (tmp / "state" / "longhand" / "zotero-key.json").unlink()
     world.deny = True

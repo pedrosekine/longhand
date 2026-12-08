@@ -31,6 +31,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import unicodedata
 import urllib.error
@@ -222,9 +223,19 @@ def file_name(item: dict, path: Path) -> str:
     return (" - ".join(parts) or path.stem) + ".pdf"
 
 
+# One write to Zotero at a time (get_all gets several papers at once): its
+# dialog asks once, and the others wait for the answer.
+_ZOTERO = threading.Lock()
+
+
 def attach(cfg: dict, item: dict, lost: str, path: Path, url: str) -> str:
     """Puts the PDF at `path` into Zotero, on the attachment Zotero lost its
     file for (`lost`), else on a new one under the item: its key."""
+    with _ZOTERO:
+        return _attach(cfg, item, lost, path, url)
+
+
+def _attach(cfg: dict, item: dict, lost: str, path: Path, url: str) -> str:
     sid = server_id(cfg)
     key = authorize(cfg, sid)
     progress("add")
@@ -381,13 +392,21 @@ def done(cfg: dict, item_key: str, att: str) -> dict:
             "say": "in Zotero now, and here"}
 
 
-def get(cfg: dict, item_key: str, file: str = "", sure: bool = False, move: bool = False) -> dict:
+def get(cfg: dict, item_key: str, file: str = "", sure: bool = False, move: bool = False,
+        lib: dict | None = None) -> dict:
     """Gets the paper's PDF and puts it in Zotero: {state, say, pdf, url, file}.
     state: "here" (done: `pdf` is where it is), "browser" (only the person
     can get it: `url` to open, then Downloads is looked in), "unsure" (a
     file that may not be it: `file`, asked about), "no" (not this paper),
-    "refused" / "failed"."""
-    lib, item = paper(cfg, item_key)
+    "refused" / "failed". `lib`: the library already read (get_all), and
+    then where the PDF landed is not looked up again."""
+    batch = lib is not None
+    if lib is None:
+        lib, item = paper(cfg, item_key)
+    elif item_key in lib["items"]:
+        item = lib["items"][item_key]
+    else:
+        return {"state": "failed", "say": "Zotero no longer has this paper"}
     lost, _ = lost_of(lib, item)
     tmp = Path(tempfile.mkdtemp(prefix="longhand-pdf-"))
     try:
@@ -453,11 +472,95 @@ def get(cfg: dict, item_key: str, file: str = "", sure: bool = False, move: bool
                 Path(file).unlink()
             except OSError:
                 pass
+        if batch:
+            return {"state": "here", "attachment": att, "say": "in Zotero now"}
         return done(cfg, item_key, att)
     except Failed as e:
         return {"state": e.state, "say": e.say, "url": e.url}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ---------------------------------------------------------- all of To get
+
+WORKERS = 3          # papers looked for at once: the web is slow, Zotero is written one at a time
+_said = threading.local()
+
+
+def get_all(cfg: dict, keys: list[str], emit) -> dict:
+    """Every paper of `keys` (a project's To get) got as `get` gets one,
+    several at once, the library read once (docs/zotero.md, Next 1; Pedro,
+    2026-12-08: "go ahead"). `emit(line)` is given each step as it starts
+    and each paper's result as it ends, both with its `item`; the summary
+    is returned: {done, here, browser, unsure, elsewhere, failed, items}.
+
+    Nothing opens: no PDF, no browser. A paper only a person can get waits
+    for them (its result says where), and one whose PDF Zotero keeps on
+    another computer is left to Zotero, which downloads it when it is
+    opened there: getting it from the web would put a second copy in
+    Zotero. Zotero's dialog, the first time, asks once; the papers behind
+    it wait."""
+    global progress
+    out = {"done": True, "here": 0, "browser": 0, "unsure": 0, "elsewhere": 0, "failed": 0, "items": {}}
+    lock = threading.Lock()
+
+    def say(line: dict) -> None:
+        with lock:
+            emit(line)
+
+    def tally(k: str, r: dict) -> None:
+        st = r.get("state") or "failed"
+        # Another paper's PDF at its address: only a person finds the right one.
+        bucket = "browser" if st in ("browser", "no") else st if st in ("here", "unsure", "elsewhere") else "failed"
+        with lock:
+            out[bucket] += 1
+            out["items"][k] = st
+        say(dict(r, item=k))
+
+    zot.forget()
+    lib, state = zot.library(cfg)
+    if not lib:
+        out.update(done=False, say="Zotero is not open: open it and press the key again" if state != "on" else "Zotero did not answer")
+        return out
+    todo = []
+    for k in dict.fromkeys(keys):
+        item = lib["items"].get(k)
+        if not item:
+            tally(k, {"state": "failed", "say": "Zotero no longer has this paper"})
+        elif zot.where(lib, item)["state"] == "here":
+            tally(k, {"state": "here", "say": "already here"})
+        elif zot.where(lib, item)["state"] == "elsewhere":
+            tally(k, {"state": "elsewhere", "say": "Zotero keeps its PDF on another computer: it downloads it when you open it there"})
+        else:
+            todo.append(k)
+    was = progress
+    progress = lambda step, **said: say({"item": getattr(_said, "item", ""), "step": step, **said})
+
+    def one(k: str) -> None:
+        _said.item = k
+        try:
+            r = get(cfg, k, lib=lib)
+        except Exception as e:                      # one paper's trouble is not the others'
+            r = {"state": "failed", "say": f"Longhand could not do it ({type(e).__name__})"}
+        tally(k, r)
+
+    try:
+        threads = []
+        sem = threading.Semaphore(WORKERS)
+
+        def run(k: str) -> None:
+            with sem:
+                one(k)
+        for k in todo:
+            t = threading.Thread(target=run, args=(k,), daemon=True)
+            t.start()
+            threads.append(t)
+        for t in threads:
+            t.join()
+    finally:
+        progress = was
+    zot.forget()
+    return out
 
 
 # ---------------------------------------------------------- Downloads

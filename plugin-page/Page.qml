@@ -10893,10 +10893,13 @@ Item {
     }
     if (g && g.state === "getting") return
     if (g && g.state === "unsure") { root.zoteroGet(z.item, g.file, true, !!g.move); return }
+    // Left by "get all" for the person: its page opens now, and Downloads is watched.
+    if (g && g.state === "browser" && g.r) { root.zoteroGot(z.item, g.r); return }
     root.zoteroGet(z.item, "", false, false)
   }
   function zoteroGet(item, file, sure, move) {
     if (zoteroGetProc.running) { root.showHint("one PDF at a time: the one being got first"); return }
+    if (zoteroAllProc.running) { root.showHint("getting all of To get first: this one is among them"); return }
     root.used("project-paper", file ? "zotero-file" : "zotero-get")
     root.zoteroGetting = item
     root.setZoteroGet(item, { state: "getting", file: !!file, steps: [] })
@@ -10986,6 +10989,81 @@ Item {
   // Zotero's own dialog (the first time: may Longhand add files?) opens in
   // Zotero, behind the page: Zotero is brought forward to answer it
   // (2026-12-06, Pedro stared at "Getting…" not knowing it was there).
+  // Every PDF of the project's To get at once (2026-12-08, Pedro: "go
+  // ahead"; getpdf.get_all): each row says how it goes, the To get fold
+  // counts, and at the end one line says what came and what waits for the
+  // person. Nothing opens while it runs: a PDF that only the person can get
+  // is left for Enter (its page, then Downloads, as for one paper).
+  property var zoteroBatch: null        // { total, ended, here, browser, unsure, elsewhere, failed }
+  readonly property string zoteroBatchSaid: {
+    var b = root.zoteroBatch
+    if (!b || !zoteroAllProc.running) return ""
+    return "  ·  getting " + Math.min(b.total, b.ended + 1) + " of " + b.total + "…"
+  }
+  function zoteroGetAll() {
+    if (!root.projectOpen) return
+    if (zoteroAllProc.running) { root.showHint("already getting all of To get"); return }
+    if (zoteroGetProc.running) { root.showHint("one PDF is being got: all of To get once it is in"); return }
+    var keys = root.projectPapers.filter(function (p) {
+      var g = p.zotero ? root.zoteroGets[p.zotero.item] : null
+      return p.zotero && !p.pdf && !p.missing && p.zotero.group === "get" && !(g && g.state === "waiting")
+    }).map(function (p) { return p.zotero.item })
+    if (keys.length === 0) { root.showHint("nothing to get: no paper of this project is in To get"); return }
+    root.used("project-paper", "zotero-get-all")
+    var g = Object.assign({}, root.zoteroGets)
+    keys.forEach(function (k) { g[k] = { state: "getting", steps: [], batch: true } })
+    root.zoteroGets = g
+    root.zoteroBatch = { total: keys.length, ended: 0, here: 0, browser: 0, unsure: 0, elsewhere: 0, failed: 0 }
+    root.showHint("getting the " + keys.length + (keys.length === 1 ? " PDF" : " PDFs") + " of To get into Zotero…")
+    zoteroAllProc.command = [svc.readBin, "zotero-get-all", "--progress", "--items", keys.join(",")]
+    zoteroAllProc.running = true
+  }
+  function zoteroAllLine(r) {
+    if (!r) return
+    if (r.step && r.item) { root.zoteroStep(r.item, r); return }
+    if (r.done !== undefined) { root.zoteroAllEnded(r); return }
+    if (!r.item || !r.state) return
+    var b = Object.assign({}, root.zoteroBatch || {})
+    b.ended = (b.ended || 0) + 1
+    root.zoteroBatch = b
+    if (r.state === "here" || r.state === "elsewhere") root.setZoteroGet(r.item, null)
+    else if (r.state === "browser" || r.state === "no")
+      root.setZoteroGet(r.item, { state: "browser", r: r, say: r.state === "no" ? "the PDF at its address is another paper's" : r.say })
+    else if (r.state === "unsure") root.setZoteroGet(r.item, { state: "unsure", file: r.file, say: r.say })
+    else root.setZoteroGet(r.item, r)
+    if (r.state === "here") root.refreshProjectPapers()     // on the Shelf as it comes
+  }
+  function zoteroAllEnded(s) {
+    // Rows still "getting" (the run cut short): said, Enter tries again.
+    var g = Object.assign({}, root.zoteroGets), left = 0
+    for (var k in g) if (g[k].state === "getting" && g[k].batch) { g[k] = { state: "failed", say: "not got: Enter tries again" }; left++ }
+    root.zoteroGets = g
+    root.zoteroBatch = null
+    root.refreshProjectPapers()
+    if (!s || s.done === false) { root.showHint(s && s.say ? s.say : "To get could not be got"); return }
+    root.showHint(Say.gotAll(s))
+  }
+  function zoteroRowSaid(p) {
+    var g = root.zoteroGetOf(p)
+    if (!g) return ""
+    return { getting: "getting…  ·  ", waiting: "waiting for Downloads  ·  ", browser: "needs your browser: Enter  ·  ",
+             unsure: "is it this paper? Enter  ·  ", failed: "not got  ·  ", no: "not got  ·  ", refused: "Zotero said no  ·  " }[g.state] || ""
+  }
+  Process {
+    id: zoteroAllProc
+    property bool ended: false
+    onStarted: ended = false
+    stdout: SplitParser {
+      onRead: function (line) {
+        var r = null
+        try { r = JSON.parse(line) } catch (e) { return }
+        if (r && r.done !== undefined) zoteroAllProc.ended = true
+        root.zoteroAllLine(r)
+      }
+    }
+    onExited: zoteroAllEnd.restart()
+  }
+  Timer { id: zoteroAllEnd; interval: 500; onTriggered: if (!zoteroAllProc.ended && !zoteroAllProc.running) root.zoteroAllEnded(null) }
   function zoteroStep(item, st) {
     var g = root.zoteroGets[item]
     if (!g || g.state !== "getting") return

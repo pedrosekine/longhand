@@ -698,6 +698,9 @@ ShellRoot {
         rows: page.exportRows.map(function (r) { return { text: r.text.split("\n")[0], show: r.show, in: page.exportPicked(r), why: r.why, lost: r.lost || [] } }) })
     }
     function exportAuthor(s: string): void { page.setExportAuthor(s) }
+    // Getting PDFs from Zotero (2026-12-08): each paper's state, and what its row says.
+    function zoteroGets(): string { return JSON.stringify(page.zoteroGets) }
+    function rowSaid(item: string): string { var q = page.zoteroPaperOf(item); return q ? page.zoteroRowSaid(q) : "" }
     // Settings → Notes → Zotero: what its row says (2026-12-06).
     function zoteroSaid(): string { return page.sayZotero() }
     function exportPath(): string { return page.pathHere() }

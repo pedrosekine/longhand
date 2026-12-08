@@ -10,6 +10,15 @@ TestCase {
   readonly property var now: new Date(2026, 9, 13, 8, 57, 30)
   readonly property var projects: [{ tag: "intsem", name: "Interdisciplinary Seminar" }, { tag: "dtm", name: "" }]
 
+  // "Get all of To get" (2026-12-08): what came, then what waits and why.
+  function test_get_all_said_in_one_line() {
+    compare(Say.gotAll({ here: 11, browser: 3, unsure: 0, elsewhere: 2, failed: 0 }),
+            "11 PDFs into Zotero and on the Shelf · 3 need your browser: Enter on each · 2 Zotero keeps on another computer: open them there")
+    compare(Say.gotAll({ here: 1, browser: 1, unsure: 1, elsewhere: 0, failed: 1 }),
+            "1 PDF into Zotero and on the Shelf · 1 needs your browser: Enter on it · 1 may not be the paper: Enter to say · 1 not got")
+    compare(Say.gotAll({ here: 0, browser: 0, unsure: 0, elsewhere: 0, failed: 0 }), "nothing to get")
+  }
+
   function test_a_date_as_a_row_says_it() {
     compare(Say.sayDate("2026-10-13", now), "today")
     compare(Say.sayDate("2026-10-14", now), "tomorrow")

@@ -76,6 +76,7 @@ Rectangle {
   readonly property string gotSaid: !card.got || card.gotState === "getting" ? ""
     : card.gotState === "waiting" ? "Waiting. " + card.cap(card.got.say)
     : card.gotState === "unsure" ? "Is it this paper? " + card.cap(card.got.say)
+    : card.gotState === "browser" ? "Only you can get it: " + card.cap(card.got.say) + " Enter opens its page, and Longhand takes it from Downloads."
     : card.gotState === "refused" ? "Zotero was told not to let Longhand add it. Enter asks Zotero again; choose Always Allow."
     : card.cap(card.got.say)
   function cap(t) { t = String(t || ""); return t.charAt(0).toUpperCase() + t.slice(1) + (/[.?!]$/.test(t) || t === "" ? "" : ".") }
@@ -83,6 +84,7 @@ Rectangle {
     : card.gotState === "getting" ? "Getting…"
     : card.gotState === "unsure" ? "Yes, it is this paper"
     : card.gotState === "waiting" ? "Try getting it again"
+    : card.gotState === "browser" ? "Open its page"
     : card.gotState !== "" ? "Try again"
     : "Get the PDF"
   // While it is being got, its steps, a line each, and nothing else to
@@ -96,7 +98,8 @@ Rectangle {
     var host = ""
     for (var i = 0; i < (card.got.steps || []).length; i++) if (card.got.steps[i].host) host = card.got.steps[i].host
     var looked = seen.indexOf("find") >= 0
-    var plan = (card.got.file ? [] : ["fetch"]).concat(looked ? ["find"] : []).concat(["check"]).concat(seen.indexOf("ask") >= 0 ? ["ask"] : []).concat(["add", "open"])
+    // Got with all of To get, it is not opened: the Shelf has it.
+    var plan = (card.got.file ? [] : ["fetch"]).concat(looked ? ["find"] : []).concat(["check"]).concat(seen.indexOf("ask") >= 0 ? ["ask"] : []).concat(card.got.batch ? ["add"] : ["add", "open"])
     var words = { fetch: "Getting it" + (host && !looked ? " from " + host : ""),
                   find: "Looking for a free copy (OpenAlex, Europe PMC)" + (host && seen[seen.length - 1] === "fetch" ? ": trying " + host : ""),
                   check: "Checking it is this paper",
@@ -112,7 +115,7 @@ Rectangle {
   }
   // Longhand could not get it, or the person is getting it themself: the
   // ways to find it by hand are buttons too.
-  readonly property bool byHand: ["waiting", "failed", "no", "refused"].indexOf(card.gotState) >= 0
+  readonly property bool byHand: ["waiting", "failed", "no", "refused", "browser"].indexOf(card.gotState) >= 0
   // The buttons; the first is Enter's (Page.openInProject).
   readonly property var acts: [
     { act: "listOpen", words: card.enterSaid, primary: true, run: function () { page.openInProject() } },
@@ -127,7 +130,10 @@ Rectangle {
     { act: "listCopyTitle", words: "Copy title", shown: card.byHand, run: function () { page.copyZoteroTitle(card.paper) } },
     { act: "listCopyDoi", words: "Copy DOI", shown: card.byHand && !!card.zo.doi, run: function () { page.copyZoteroDoi(card.paper) } },
     { act: "listZotero", words: "Show in Zotero", shown: card.zo.state !== "none" || card.gotState === "", run: function () { page.showInZotero(card.paper) } },
-    { act: "listCite", words: "Copy [@key]", shown: !!card.zo.citekey, run: function () { page.copyCite(card.paper) } }
+    { act: "listCite", words: "Copy [@key]", shown: !!card.zo.citekey, run: function () { page.copyCite(card.paper) } },
+    // The whole of To get from any of its papers (2026-12-08).
+    { act: "listGetAll", words: "Get all of To get", quiet: true, shown: card.zo.group === "get" && card.gotState === "",
+      run: function () { page.zoteroGetAll() } }
   ].filter(function (a) { return a.shown !== false && !card.busy })
 
   Column {

@@ -232,6 +232,22 @@ agent. A paper Zotero has on another computer needs none of this: Enter
 opens it in Zotero, which downloads it, and the project is read again for
 two minutes so it moves to the Shelf.
 
+**All of To get at once** (2026-12-08, Pedro: "go ahead"). `Alt+A`
+inside a project (or "Get all of To get" on a To get paper's card) gets
+every PDF of To get as Enter gets one (`getpdf.get_all`, `longhand-read
+zotero-get-all --items A,B,…`): three papers looked for at once, the
+library read once, Zotero written one at a time (its dialog, the first
+time, asks once; the others wait). Nothing opens while it runs: no PDF, no
+browser. Each row says how it goes ("getting…"), the To get fold counts
+("getting 4 of 14…"), and a paper got moves to the Shelf as it comes. One
+line says the end: "11 PDFs into Zotero and on the Shelf · 3 need your
+browser: Enter on each · 2 Zotero keeps on another computer: open them
+there". A paper only the person can get waits with "needs your browser:
+Enter", and Enter then does what it does for one (its page in the
+browser, Downloads watched). A PDF Zotero keeps on another computer is
+never fetched from the web (a second copy in Zotero): Zotero downloads it
+when it is opened there.
+
 **Finding it by hand** (2026-12-06, Pedro: "facilitate people to get the
 article themselves if 'get the PDF' does not work"). A site that turns a
 program away says so ("europepmc.org turned Longhand away (it answered
@@ -299,8 +315,9 @@ paid feature on overleaf.com).
 
 ## Next
 
-1. One key for the whole of To get ("11 here, 3 need your browser"). A
-   paper with no Zotero item getting its PDF in the vault.
+1. ~~One key for the whole of To get~~: done ("All of To get at once"
+   above). Still to come: a paper with no Zotero item (a vault `.bib`
+   entry) getting its PDF in the vault.
 2. Pointing at what needs tidying in Zotero (the same paper twice, no
    author or year), without writing to it.
 3. ~~`[@citekey]` citations while writing~~: done, "Citing while writing"

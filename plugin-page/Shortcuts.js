@@ -487,6 +487,10 @@ var actions = [
   // both): the item picked in Zotero, and its key for citing it.
   { id: "listZotero", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: show it in Zotero", keys: ["Alt+O"] },
   { id: "listBrowser", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper with no PDF here: open the article's page in the browser (its DOI), and take its PDF from Downloads", keys: ["Alt+B"] },
+  // One key for the whole of To get (2026-12-08, Pedro: "go ahead";
+  // docs/zotero.md, Next 1): each paper got as Enter gets one, several at
+  // once, nothing opened; what only the person can get waits for them.
+  { id: "listGetAll", group: "lists", places: ["lists"], does: "Inside a project: get every PDF of To get into Zotero at once (those that need your browser wait for Enter)", keys: ["Alt+A"] },
   { id: "listScholar", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: search Google Scholar for its title, and take its PDF from Downloads", keys: ["Alt+G"] },
   { id: "listCopyTitle", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: copy its title", keys: ["Alt+T"] },
   { id: "listCopyDoi", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: copy its DOI", keys: ["Alt+D"] },
