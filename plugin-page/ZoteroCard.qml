@@ -49,6 +49,14 @@ Rectangle {
   readonly property string title: String(card.cite.title || card.paper && card.paper.title || (card.zo.source === "bib" ? "(no title in the .bib)" : "(no title in Zotero)"))
   readonly property string keyLine: (card.zo.citekey ? "[@" + card.zo.citekey + "]" : "")
     + (card.zo.copies > 1 ? (card.zo.citekey ? "  ·  " : "") + "in Zotero " + (card.zo.copies === 2 ? "twice" : card.zo.copies + " times") + ": shown as one paper" : "")
+  readonly property string tidySaid: {
+    var t = card.zo.tidy || []
+    if (t.length === 0) return ""
+    var twice = t.some(function (w) { return /^in Zotero/.test(w) }), rest = t.filter(function (w) { return !/^in Zotero/.test(w) })
+    return [twice ? "In Zotero " + (card.zo.copies === 2 ? "twice" : card.zo.copies + " times") + ": merge them in Zotero's Duplicate Items" : "",
+            rest.length ? card.cap(rest.join(", ")).replace(/\.$/, "") + (rest.length > 1 ? ": add them" : ": add it") + " in Zotero" : ""]
+      .filter(function (x) { return x !== "" }).join(". ") + ". " + page.keyName("listZotero") + " shows it there."
+  }
   // Where its file is, in a sentence, by what Zotero has (agent/zotero.py, `where`).
   readonly property string address: card.zo.state === "doi" ? "doi.org/" + card.zo.doi : String(card.zo.open || "")
   readonly property string pdfSaid: {
@@ -72,6 +80,8 @@ Rectangle {
     // The DOI a link to the article's page; copied with its key (Alt+D).
     { label: "DOI", value: card.zo.doi ? String(card.zo.doi) : "none", url: card.zo.doi ? "https://doi.org/" + card.zo.doi : "",
       tip: "Open the article's page" },
+    // What its record in Zotero lacks (2026-12-08): fixed in Zotero, Alt+O shows it there.
+    { label: "To tidy", value: card.tidySaid },
     { label: "Your reading", value: card.zo.group === "get" ? "not begun · it can be marked once its PDF is here" : "not begun · a reference: cite it with its key" }
   ].filter(function (f) { return f.value !== "" })
   // Getting its PDF (Page.zoteroGets): what is happening now, said under

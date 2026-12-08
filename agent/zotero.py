@@ -632,6 +632,28 @@ def papers_in(lib: dict, keys: list[str]) -> list[dict]:
     return out
 
 
+# What a paper's record in Zotero lacks or has twice (2026-12-08, Next 2):
+# said beside the paper, never fixed here (Zotero is the person's database).
+# A DOI only where a paper of that kind has one: it is what finds its PDF
+# and tells two entries apart.
+TIDY_DOI = {"journalArticle", "conferencePaper", "preprint"}
+
+
+def tidy(z: dict) -> list[str]:
+    """What to tidy in Zotero for this paper, in a few words each: "in
+    Zotero twice", "no author", "no year", "no title", "no DOI"."""
+    out = []
+    n = int(z.get("copies") or 1)
+    if n > 1:
+        out.append("in Zotero twice" if n == 2 else f"in Zotero {n} times")
+    for field, said in (("authors", "no author"), ("year", "no year"), ("title", "no title")):
+        if not str(z.get(field) or "").strip():
+            out.append(said)
+    if not z.get("doi") and z.get("type") in TIDY_DOI:
+        out.append("no DOI")
+    return out
+
+
 def status(cfg: dict, projects: list[dict] | None = None) -> dict:
     """Zotero's state for Settings and `longhand-read zotero`: whether it
     answers, how much it holds, each collection with the projects it is

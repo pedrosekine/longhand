@@ -278,6 +278,21 @@ other PDFs are in, else the .bib's own, named `<key>.pdf`. It is then one of
 the folder's PDFs; nothing is written into the .bib. The end line counts
 them apart: "1 PDF saved beside its bibliography and on the Shelf".
 
+## What to tidy in Zotero (2026-12-08)
+
+Zotero is the person's database, so Longhand says what a paper's record
+lacks and never fixes it. `zotero.tidy` names it in a few words: in Zotero
+twice (or more: the same DOI, else the same title and year), no author, no
+year, no title, and no DOI for a journal article, conference paper or
+preprint (the DOI is what finds its PDF and tells two entries apart). A
+project lists those papers again in a fold of their own, **To tidy in
+Zotero** ("To tidy in Zotero · 12 · 9 twice, 3 no year"), each row saying
+what it lacks; the paper's card has a "To tidy" line saying where to fix it
+(Zotero's Duplicate Items merges two entries) and `Alt+O` shows it in
+Zotero. Once fixed there, the next read of the library drops it. A paper of
+the project's own .bib is never listed: it is the person's file, not
+Zotero's.
+
 ## Citations on export (2026-12-06)
 
 The export (README, "Handing a note in as a PDF") sets a section's
@@ -349,8 +364,8 @@ own template.
 1. ~~One key for the whole of To get~~: done ("All of To get at once"
    above), and for a paper of the project's own .bib too ("A project's
    own .bib").
-2. Pointing at what needs tidying in Zotero (the same paper twice, no
-   author or year), without writing to it.
+2. ~~Pointing at what needs tidying in Zotero~~: done ("What to tidy in
+   Zotero" below).
 3. ~~`[@citekey]` citations while writing~~: done, "Citing while writing"
    above.
 4. ~~A bibliography on export~~: done for PDF (Typst), Word and the

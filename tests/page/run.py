@@ -2020,6 +2020,20 @@ def get_all_pass() -> None:
         check(g.get("ITEMWALL", {}).get("state") == "browser" and "ITEMLOST" not in g,
               f"…the one behind a sign-in waits for the person ({g})")
         check("needs your browser" in p.call("rowSaid", "ITEMWALL"), f"…and its row says so ({p.call('rowSaid', 'ITEMWALL')!r})")
+        # What to tidy in Zotero (2026-12-08, Next 2): both articles lack a
+        # DOI; the one on the Shelf now too, the .bib's paper never.
+        check(p.wait(lambda: "fold|fold:tidy" in rows(), 10), f"a To tidy in Zotero fold ({rows()})")
+        p.call("projectPick", "fold:tidy")
+        p.call("projectOpenRow")
+        check(p.wait(lambda: {"paper|t:ITEMLOST", "paper|t:ITEMWALL"} <= set(rows()), 10)
+              and not any("koren" in r for r in rows() if r.startswith("paper|t:")),
+              f"…its papers, Zotero's only ({rows()})")
+        if SHOTS:
+            p.call("projectPick", "t:ITEMWALL")
+            time.sleep(0.8)
+            p.call("shot", str(SHOTS / "tidy-0-card.png"))
+        p.call("projectPick", "fold:tidy")
+        p.call("projectOpenRow")
         if SHOTS:
             SHOTS.mkdir(parents=True, exist_ok=True)
             p.call("projectPick", "fold:get")

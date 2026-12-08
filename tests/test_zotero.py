@@ -266,6 +266,15 @@ def main() -> int:
     one = next(p for p in ps if "D1" in p["keys"])
     check(len(ps) == 3 and one["copies"] == 2 and one["key"] == "D2" and one["state"] == "elsewhere" and one["group"] == "get",
           f"a paper twice in Zotero: one, as its entry with a PDF, counted twice ({[(p['key'], p['copies']) for p in ps]})")
+    # What to tidy in Zotero (2026-12-08, Next 2): said, never fixed.
+    d3 = next(p for p in ps if p["key"] == "D3")
+    check(zotero.tidy(one) == ["in Zotero twice"] and zotero.tidy(d3) == ["no DOI"]
+          and zotero.tidy({"copies": 3, "authors": "", "year": "", "title": "", "type": "book"}) == ["in Zotero 3 times", "no author", "no year", "no title"]
+          and zotero.tidy({"copies": 1, "authors": "Gu", "year": "2009", "title": "T", "type": "book"}) == [],
+          f"what a paper's record lacks: twice, no author, year or title, no DOI for an article ({zotero.tidy(one)}, {zotero.tidy(d3)})")
+    tidy = {k: r["zotero"]["tidy"] for k, r in away.items()}
+    check(all(isinstance(t, list) for t in tidy.values()) and "no DOI" not in tidy["ITEMIIII"],
+          f"…each paper of a project says it, for its card and the To tidy fold ({tidy})")
     got = run("papers", "--tag", "thesis")["papers"]
     check([r["name"] for r in got] == ["Norman et al. 1988"], f"a project's `Zotero:` line names its collections ({[r['name'] for r in got]})")
 

@@ -1893,9 +1893,9 @@ Item {
   // The day is read when the list is: the sections are read again often
   // enough that a week turning over at midnight shows by morning.
   property string projectRowKey: ""
-  property var projectFolds: ({ shelf: false, files: false, open: false, earlier: false, get: false, refs: false })
+  property var projectFolds: ({ shelf: false, files: false, open: false, earlier: false, get: false, refs: false, tidy: false })
   readonly property var projectRows: PV.rows(root.sections, root.projectPapers, root.projectOpen ? root.projectDocs() : [],
-    { shelf: root.projectFolds.shelf, files: root.projectFolds.files, open: root.projectFolds.open, get: root.projectFolds.get, refs: root.projectFolds.refs,
+    { shelf: root.projectFolds.shelf, files: root.projectFolds.files, open: root.projectFolds.open, get: root.projectFolds.get, refs: root.projectFolds.refs, tidy: root.projectFolds.tidy,
       earlier: root.projectFolds.earlier, iso: root.sectionIso, name: root.projectName,
       today: Qt.formatDate(new Date(root.sideNow), "yyyy-MM-dd") })
   readonly property var projectRow: PV.find(root.projectRows, root.projectRowKey)
@@ -9880,7 +9880,7 @@ Item {
     root.docFocus = -1
     root.projectPaperFocus = -1
     root.projectRowKey = ""
-    root.projectFolds = ({ shelf: false, files: false, open: false, earlier: false, get: false, refs: false })
+    root.projectFolds = ({ shelf: false, files: false, open: false, earlier: false, get: false, refs: false, tidy: false })
     root.projectPapers = []
     if (!root.sidebarOpen) root.ensureRoomFor("left")
     root.sidebarOpen = true

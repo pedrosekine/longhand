@@ -1589,6 +1589,10 @@ def cmd_papers(cfg: dict, tag: str, folder_rel: str = "") -> dict:
     have = {r["zotero"]["item"] for r in out if r.get("zotero")}
     for z in zotero_papers(cfg, tag):
         if have.intersection(z["keys"]):
+            # Its reading note listed it: what Zotero lacks for it, still said.
+            for r in out:
+                if (r.get("zotero") or {}).get("item") in z["keys"]:
+                    r["zotero"].setdefault("tidy", zot.tidy(z))
             continue
         have.update(z["keys"])
         if z["state"] == "here":
@@ -1771,7 +1775,7 @@ def zotero_card(z: dict) -> dict:
     ZoteroCard): its group, what it has and where Enter takes it, its kind,
     DOI and how many entries Zotero has for it."""
     return {"state": z["state"], "group": z["group"], "say": z["say"], "open": z["open"], "doi": z["doi"],
-            "type": z["type"], "venue": z.get("venue", ""), "copies": z["copies"],
+            "type": z["type"], "venue": z.get("venue", ""), "copies": z["copies"], "tidy": zot.tidy(z),
             "select": f"zotero://select/library/items/{z['key']}"}
 
 
