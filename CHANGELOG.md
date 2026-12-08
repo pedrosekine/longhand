@@ -26,6 +26,23 @@ a group with nothing in it.
 
 ## Unreleased
 
+### New
+- **Hand a section to Overleaf.** The export sheet's `W` now cycles PDF,
+  Word and Overleaf: a `.zip` with the section as LaTeX, its citations as
+  `\cite`, its references as a `.bib` and its pictures, ready to upload.
+- **Every PDF of To get at once.** `Alt+A` in a project gets all the PDFs
+  it can into Zotero, three at a time, nothing opened; those only your
+  browser can reach wait for Enter.
+- **Your own .bib counts.** A `.bib` in the project's folder lists its
+  papers too, without Zotero; a PDF got for one is saved beside it, named
+  by its key.
+- **What to tidy in Zotero.** A project lists the papers Zotero has twice
+  or without an author, year, title or DOI; `Alt+O` shows each in Zotero.
+- **Ask about a Zotero PDF.** A paper Zotero keeps has its chat like one
+  in your vault, and the agent may read the project's other Zotero PDFs
+  when a question needs them. What you marked in Zotero's own reader shows
+  on the page. Nothing is written to Zotero.
+
 ### Fixed
 - **Writing on a new item no longer moves the page.** The first letter
   on a new bullet, checkbox, numbered line, quote or heading used to push
