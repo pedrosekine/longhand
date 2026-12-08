@@ -33,6 +33,21 @@ function citeLabel(p) {
   return c.authors ? c.authors + (c.year ? " " + c.year : "") : (p ? p.title : "")
 }
 
+// Where a paper added with Alt+N is now: read, on the Shelf, or still to get.
+function addedWhere(p) {
+  if (p.pdf) return p.days && Object.keys(p.days).length > 0 ? "being read" : "on the Shelf"
+  return p.zotero.group === "get" ? "to get" : "in References"
+}
+
+// "today", "yesterday", "3 days ago": when, by the day (`today` YYYY-MM-DD).
+function addedWhen(at, today) {
+  var d = new Date(at * 1000)
+  var day = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2)
+  if (!today || day >= today) return "today"
+  var n = Math.round((Date.parse(today + "T12:00:00") - Date.parse(day + "T12:00:00")) / 86400000)
+  return n <= 1 ? "yesterday" : n + " days ago"
+}
+
 function citeTitle(p) {
   return (p && p.cite && p.cite.title) || ""
 }
@@ -265,6 +280,29 @@ function rows(sections, papers, docs, opts) {
     if (opts.earlier) out = out.concat(earlier)
   }
 
+  // Added with Alt+N this past week (2026-12-09, Pedro: "i don't see how
+  // the interface helps me visualize any of that"): the newest first,
+  // each saying how it came (new in Zotero, or filed from it) and where it
+  // is now. Each is in its usual place below too. Open until folded.
+  // Where Alt+N is offered: in a project whose papers come from Zotero.
+  if (papers.some(function (p) { return !p.missing && p.zotero && p.zotero.source !== "bib" }))
+    out.push({ kind: "page", pick: true, key: "page:add", page: "add", text: "Add a paper", act: "listAddPaper",
+               role: "Paste its DOI or the article's link: it goes into Zotero, in this project, and its PDF is got" })
+  var fresh = papers.filter(function (p) { return !p.missing && p.zotero && p.zotero.added })
+  if (fresh.length > 0) {
+    fresh.sort(function (x, y) { return y.zotero.added.at - x.zotero.added.at })
+    var shown = opts.added !== false
+    out.push({ kind: "fold", pick: true, key: "fold:added", fold: "added", open: shown,
+               text: "Just added · " + fresh.length })
+    if (shown)
+      for (var na = 0; na < fresh.length; na++) {
+        var np = fresh[na], nz = np.zotero
+        out.push({ kind: "paper", pick: true, key: "n:" + (nz.item || np.pdf), paper: np, away: !np.pdf, added: true,
+                   label: citeLabel(np),
+                   title: [addedWhere(np), (nz.added.how === "filed" ? "was in your Zotero, filed here" : "new in Zotero"),
+                           addedWhen(nz.added.at, opts.today)].join(" · ") })
+      }
+  }
   if (shelf.length > 0) {
     shelf.sort(function (x, y) { return citeLabel(x).toLowerCase() < citeLabel(y).toLowerCase() ? -1 : 1 })
     out.push({ kind: "fold", pick: true, key: "fold:shelf", fold: "shelf", open: !!opts.shelf,

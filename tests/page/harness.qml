@@ -495,6 +495,20 @@ ShellRoot {
     function tasksTrace(): string { return JSON.stringify(page.tasksTrace) }
     // Something copied, as the person copies a DOI in their browser.
     function clip(t: string): void { page.copyPlain(t, "") }
+    // Adding a paper (Alt+N, 2026-12-09): the card, what its field holds,
+    // what it found, and its steps; typed into and pressed on as a person would.
+    function addState(): string {
+      var c = page.addCard
+      return JSON.stringify({ open: page.addOpen, shown: !!c && c.visible, phase: page.addPhase, text: page.addText,
+        state: page.addLook ? page.addLook.state : "", title: page.addLook && page.addLook.found ? page.addLook.found.title : "",
+        collection: page.addLook ? page.addLook.collection : "", enter: c ? c.enterSaid : "", say: page.addSay,
+        steps: c ? c.steps.map(function (s) { return s.mark + " " + s.words }) : [], focus: !!c && c.fieldRef.activeFocus,
+        offered: page.projectRows.some(function (r) { return r.key === "page:add" }),
+        row: page.projectRowKey, rows: page.projectRows.filter(function (r) { return r.added }).map(function (r) { return r.title }) })
+    }
+    function addType(t: string): void { var c = page.addCard; c.fieldRef.text = t; page.addPaperTyped(t) }
+    function addEnter(): void { page.addPaperKey({ key: Qt.Key_Return, text: "", modifiers: 0 }) }
+    function addEsc(): void { page.addPaperKey({ key: Qt.Key_Escape, text: "", modifiers: 0 }) }
     // A PDF Zotero keeps (2026-12-08): what Zotero's own reader marked on
     // it, how many of those are drawn on its first page, and its room.
     function zoteroPdf(): string {

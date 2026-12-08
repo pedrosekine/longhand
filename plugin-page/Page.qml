@@ -1893,9 +1893,9 @@ Item {
   // The day is read when the list is: the sections are read again often
   // enough that a week turning over at midnight shows by morning.
   property string projectRowKey: ""
-  property var projectFolds: ({ shelf: false, files: false, open: false, earlier: false, get: false, refs: false, tidy: false })
+  property var projectFolds: ({ shelf: false, files: false, open: false, earlier: false, get: false, refs: false, tidy: false, added: true })
   readonly property var projectRows: PV.rows(root.sections, root.projectPapers, root.projectOpen ? root.projectDocs() : [],
-    { shelf: root.projectFolds.shelf, files: root.projectFolds.files, open: root.projectFolds.open, get: root.projectFolds.get, refs: root.projectFolds.refs, tidy: root.projectFolds.tidy,
+    { shelf: root.projectFolds.shelf, files: root.projectFolds.files, open: root.projectFolds.open, get: root.projectFolds.get, refs: root.projectFolds.refs, tidy: root.projectFolds.tidy, added: root.projectFolds.added,
       earlier: root.projectFolds.earlier, iso: root.sectionIso, name: root.projectName,
       today: Qt.formatDate(new Date(root.sideNow), "yyyy-MM-dd") })
   readonly property var projectRow: PV.find(root.projectRows, root.projectRowKey)
@@ -9883,7 +9883,7 @@ Item {
     root.docFocus = -1
     root.projectPaperFocus = -1
     root.projectRowKey = ""
-    root.projectFolds = ({ shelf: false, files: false, open: false, earlier: false, get: false, refs: false, tidy: false })
+    root.projectFolds = ({ shelf: false, files: false, open: false, earlier: false, get: false, refs: false, tidy: false, added: true })
     root.projectPapers = []
     if (!root.sidebarOpen) root.ensureRoomFor("left")
     root.sidebarOpen = true
@@ -10832,7 +10832,7 @@ Item {
 
   // A Zotero paper with no PDF here, picked in the project's list with the
   // keys there: its card over the middle says what it has (2026-12-06).
-  readonly property var zoteroCardPaper: root.projectOpen && root.here === "left" && !root.cardOpen && !root.whatsNewOpen
+  readonly property var zoteroCardPaper: root.projectOpen && root.here === "left" && !root.cardOpen && !root.whatsNewOpen && !root.addOpen
     && !root.keysOpen && !root.settingsOpen && root.projectRow && root.projectRow.away ? root.projectRow.paper : null
   // Enter's words on the card, by what Zotero has for it.
   function zoteroBest(state) {
@@ -10940,6 +10940,7 @@ Item {
   }
   function zoteroGot(item, r) {
     if (!r || !r.state) r = { state: "failed", say: "Longhand could not do it" }
+    root.addPaperGot(item, r)
     if (r.state === "here") {
       root.setZoteroGet(item, null)
       // A paper of the project's .bib goes beside it, not into Zotero (2026-12-08).
@@ -11050,67 +11051,198 @@ Item {
     zoteroAllProc.command = [svc.readBin, "zotero-get-all", "--progress", "--items", keys.join(",")]
     zoteroAllProc.running = true
   }
-  // A paper added by its DOI or a link (2026-12-08; agent/addpaper.py):
-  // what was copied is read from the clipboard, the paper found and added
-  // to the project's Zotero collection, then its PDF got as To get's are.
+  // A paper added by its DOI or a link (2026-12-08; agent/addpaper.py),
+  // in a card with a field to paste it into (2026-12-09, Pedro: "but where
+  // do I paste the DOI?"; AddPaperCard.qml). The card looks it up as soon
+  // as it is pasted, says what it found and where it goes, and Enter adds
+  // it to the project's Zotero collection; its PDF is then got as To get's
+  // are, and opened. Esc closes the card; the work goes on in the hint.
+  property bool addOpen: false
+  property string addFrom: "center"
+  // "" (nothing looked up), "looking", "found", "failed", "adding",
+  // "getting" (its PDF), "needs" (only the person can get it), "done".
+  property string addPhase: ""
+  property string addText: ""            // what the field holds
+  property string addLooked: ""          // what the shown result was looked up from
+  property var addLook: null              // `zotero-add --look`'s answer
+  property var addResult: null            // `zotero-add`'s answer
+  property string addSay: ""
+  property var addSteps: []               // the steps `zotero-add` said, as it went
   property string zoteroAdding: ""
+  readonly property var addCard: addPaperLoader.item
+  // A DOI, an arXiv id or an address (agent/addpaper.py, `what`).
+  function addPaperLike(t) {
+    t = String(t || "").trim()
+    return t !== "" && t.indexOf("\n") < 0 && t.length <= 2000
+      && (/10\.\d{4,9}\/\S+/.test(t) || /^(arxiv:)?\d{4}\.\d{4,5}(v\d+)?$/i.test(t) || /arxiv\.org\//i.test(t) || /^https?:\/\/\S+$/i.test(t))
+  }
   function zoteroAddPaper() {
     if (!root.projectOpen || root.projectTag === "") return
-    if (zoteroAddProc.running) { root.showHint("still adding " + root.zoteroAdding); return }
+    if (root.addOpen) { root.addCard.fieldRef.forceActiveFocus(); return }
+    root.addFrom = root.here
+    if (root.switcherOpen) root.switcherDone()
+    root.used("project-paper", "zotero-add")
+    root.addOpen = true
+    Qt.callLater(function () { if (root.addCard) { root.addCard.fieldRef.forceActiveFocus(); root.addCard.fieldRef.selectAll() } })
+    // Still adding the last one: the card shows how that goes.
+    if (zoteroAddProc.running || root.addPhase === "getting") return
     citeClip.text = ""
     citeClip.paste()
     var t = String(citeClip.text || "").trim()
     citeClip.text = ""
-    if (t === "" || t.indexOf("\n") >= 0 || t.length > 2000) {
-      root.showHint("copy a paper's DOI or a link to the article, then " + root.keyName("listAddPaper") + " adds it here")
+    root.addPhase = ""
+    root.addLook = null
+    root.addResult = null
+    root.addSay = ""
+    root.addSteps = []
+    root.addText = root.addPaperLike(t) ? t : ""
+    if (root.addText !== "") root.addPaperFind()
+  }
+  function closeAddPaper() {
+    if (!root.addOpen) return
+    root.addOpen = false
+    addPaperLook.stop()
+    if (!root.pdfShown && !root.focusPane(root.addFrom)) root.focusCenter()
+  }
+  // Typed or pasted into the field: looked up once it reads as a paper's.
+  function addPaperTyped(t) {
+    root.addText = t
+    if (["adding", "getting"].indexOf(root.addPhase) >= 0) return
+    if (t.trim() === root.addLooked && root.addLook) { root.addPhase = "found"; return }
+    root.addPhase = ""
+    root.addLook = null
+    root.addResult = null
+    if (root.addPaperLike(t)) addPaperLook.restart()
+    else addPaperLook.stop()
+  }
+  Timer { id: addPaperLook; interval: 450; onTriggered: root.addPaperFind() }
+  function addPaperFind() {
+    var t = root.addText.trim()
+    if (t === "") { root.addPhase = "failed"; root.addSay = "paste a paper's DOI, an arXiv id or a link to the article"; return }
+    if (zoteroAddProc.running) { addPaperLook.restart(); return }
+    root.addPhase = "looking"
+    root.addLooked = t
+    root.addSteps = []
+    zoteroAddProc.mode = "look"
+    zoteroAddProc.command = [svc.readBin, "zotero-add", "--look", "--tag", root.projectTag, "--text", t]
+    zoteroAddProc.running = true
+  }
+  // Enter, and the card's first button.
+  function addPaperGo() {
+    var ph = root.addPhase
+    if (ph === "" || ph === "failed") { if (root.addResult && root.addResult.item) root.addPaperShow(); else root.addPaperFind(); return }
+    if (ph === "looking" || ph === "adding" || ph === "getting") return
+    if (ph === "found" && root.addLook.state !== "there") {
+      root.addPhase = "adding"
+      root.addSteps = []
+      root.zoteroAdding = String(root.addLook.found && root.addLook.found.title || root.addLooked).slice(0, 60)
+      zoteroAddProc.mode = "add"
+      zoteroAddProc.command = [svc.readBin, "zotero-add", "--progress", "--tag", root.projectTag, "--text", root.addLooked,
+                               "--csl", JSON.stringify(root.addLook.csl || {})]
+      zoteroAddProc.running = true
       return
     }
-    root.used("project-paper", "zotero-add")
-    root.zoteroAdding = t.length > 60 ? t.slice(0, 57) + "…" : t
-    root.showHint("finding " + root.zoteroAdding + "…")
-    zoteroAddProc.command = [svc.readBin, "zotero-add", "--progress", "--tag", root.projectTag, "--text", t]
-    zoteroAddProc.running = true
+    root.addPaperShow()
+  }
+  // The paper picked in the project's list, the card gone.
+  function addPaperShow() {
+    var item = root.addResult && root.addResult.item ? root.addResult.item : root.addLook ? root.addLook.item : ""
+    root.closeAddPaper()
+    if (item === "") return
+    root.projectFolds = Object.assign({}, root.projectFolds, { added: true })
+    root.projectRowKey = root.projectRows.some(function (r) { return r.key === "n:" + item }) ? "n:" + item : "z:" + item
+    root.focusPane("left")
+  }
+  function addPaperKey(event) {
+    if (root.anywhereKey(event)) return true
+    var seq = Sc.fromEvent(event)
+    if (seq === "Esc") { root.closeAddPaper(); return true }
+    if (seq === "Enter") { root.addPaperGo(); return true }
+    return false                           // the field takes the rest (Ctrl+V pastes)
   }
   function zoteroAddLine(r) {
     if (!r) return
-    if (r.step === "look") { root.showHint("finding " + root.zoteroAdding + "…"); return }
-    if (r.step === "ask") { root.showHint("Zotero is asking whether Longhand may add papers: answer it in Zotero (Always Allow)"); return }
-    if (r.step === "add") { root.showHint("adding it to Zotero…"); return }
+    if (zoteroAddProc.mode === "look") {
+      if (r.step) return
+      zoteroAddProc.ended = true
+      if (r.state === "new" || r.state === "elsewhere" || r.state === "there") {
+        root.addLook = r
+        root.addPhase = root.addText.trim() === root.addLooked ? "found" : ""
+      } else {
+        root.addLook = null
+        root.addPhase = "failed"
+        root.addSay = r.say || "Longhand could not find it"
+      }
+      return
+    }
+    if (r.step) {
+      root.addSteps = root.addSteps.concat([r.step])
+      if (!root.addOpen) {
+        if (r.step === "ask") root.showHint("Zotero is asking whether Longhand may add papers: answer it in Zotero (Always Allow)")
+        else if (r.step === "add") root.showHint("adding it to Zotero…")
+      }
+      return
+    }
     if (!r.state) return
     zoteroAddProc.ended = true
     root.zoteroAdded(r)
   }
   function zoteroAdded(r) {
-    if (r && r.state === "nothing") { root.showHint("copy a paper's DOI or a link to the article, then " + root.keyName("listAddPaper") + " adds it here"); return }
-    if (!r || !r.item) { root.showHint(r && r.say ? r.say : "Longhand could not add it"); return }
-    var name = r.label || r.title || "it"
-    root.showHint(r.state === "there" ? name + ": the project has it already"
-      : r.state === "filed" ? name + ": Zotero had it already, now in the project too"
-      : name + " added to Zotero, in the project")
-    // Its row, wherever it lands, picked once the list is read again; its
-    // PDF got as To get's are (one already here needs nothing).
-    root.projectFolds = Object.assign({}, root.projectFolds, { get: true, refs: true })
-    root.projectRowKey = "z:" + r.item
-    root.refreshProjectPapers()
-    if (r.state !== "there") {
-      zoteroAddGet.item = r.item
-      zoteroAddGet.restart()
+    if (!r || !r.item) {
+      root.addPhase = "failed"
+      root.addSay = r && r.say ? r.say : "Longhand could not add it"
+      if (!root.addOpen) root.showHint(root.addSay)
+      return
     }
+    root.addResult = r
+    var name = r.label || r.title || "it"
+    if (!root.addOpen)
+      root.showHint(r.state === "there" ? name + ": the project has it already"
+        : r.state === "filed" ? name + ": Zotero had it already, now in the project too"
+        : name + " added to Zotero, in the project")
+    root.projectFolds = Object.assign({}, root.projectFolds, { added: true })
+    root.projectRowKey = "n:" + r.item
+    root.refreshProjectPapers()
+    // Its PDF got as To get's are (one already in Zotero needs nothing).
+    if (r.state === "there" || root.addLook && root.addLook.pdf) { root.addPhase = "done"; return }
+    root.addPhase = "getting"
+    zoteroAddGet.item = r.item
+    zoteroAddGet.restart()
   }
+  // How getting the added paper's PDF ended (zoteroGot): the card says it.
+  function addPaperGot(item, r) {
+    if (!root.addResult || root.addResult.item !== item || root.addPhase !== "getting") return
+    if (r.state === "here") {
+      root.addPhase = "done"
+      addPaperDone.restart()
+      return
+    }
+    root.addPhase = "needs"
+    root.addSay = r.state === "browser" || r.state === "no" || r.state === "waiting"
+      ? "Only you can get this one: its page opened in your browser. Download the PDF there, and Longhand takes it from Downloads."
+      : (r.say ? r.say.charAt(0).toUpperCase() + r.say.slice(1) : "Longhand could not get its PDF") + ". It waits in To get: Enter on its row tries again."
+  }
+  // The PDF opened under the card: the card goes, its ticks seen first.
+  Timer { id: addPaperDone; interval: 900; onTriggered: if (root.addPhase === "done") root.closeAddPaper() }
   Timer {
     id: zoteroAddGet
     property string item: ""
     interval: 600
     onTriggered: {
       var p = root.projectPapers.filter(function (x) { return x.zotero && x.zotero.item === zoteroAddGet.item })[0]
-      if (p && p.pdf) return
-      if (zoteroGetProc.running || zoteroAllProc.running) return
+      if (p && p.pdf) { root.addPhase = "done"; return }
+      if (zoteroGetProc.running || zoteroAllProc.running) {
+        root.addPhase = "needs"
+        root.addSay = "Another PDF is being got first. This one waits in the project's list: Enter on its row gets it."
+        return
+      }
       root.zoteroGet(zoteroAddGet.item, "", false, false)
     }
   }
   Process {
     id: zoteroAddProc
     property bool ended: false
+    property string mode: "add"
     onStarted: ended = false
     stdout: SplitParser {
       onRead: function (line) {
@@ -11119,7 +11251,7 @@ Item {
         root.zoteroAddLine(r)
       }
     }
-    onExited: if (!zoteroAddProc.ended) root.showHint("Longhand could not add it (longhand-read stopped)")
+    onExited: if (!zoteroAddProc.ended) { root.addPhase = "failed"; root.addSay = "Longhand could not " + (zoteroAddProc.mode === "look" ? "look it up" : "add it") + " (longhand-read stopped)"; if (!root.addOpen) root.showHint(root.addSay) }
   }
   function zoteroAllLine(r) {
     if (!r) return
@@ -11219,6 +11351,7 @@ Item {
     if (!r) return
     if (r.kind === "page") {
       if (r.page === "week") root.openProjectWeek(root.projectTag)
+      else if (r.page === "add") root.zoteroAddPaper()
       else root.openProjectPage(root.projectTag)
       return
     }
@@ -16294,6 +16427,15 @@ Item {
     // is; a press outside it closes it. (WhatsNewSheet.qml)
     Loader { id: whatsNewLoader; active: root.whatsNewOpen; sourceComponent: Component { WhatsNewSheet { parent: content; page: root } } }
 
+    // Adding a paper by its DOI or a link (Alt+N): a card over the middle,
+    // as the update card is; a press outside it closes it. (AddPaperCard.qml)
+    Loader { id: addPaperLoader; active: root.addOpen; sourceComponent: Component { AddPaperCard { parent: content; page: root } } }
+    MouseArea {
+      anchors.fill: parent
+      z: 89
+      visible: root.addOpen
+      onPressed: function (mouse) { mouse.accepted = false; root.closeAddPaper() }
+    }
     TextEdit { id: citeClip; visible: false; textFormat: TextEdit.PlainText }
     // A Zotero paper's card, while one with no PDF here is picked in the
     // project's list (ZoteroCard.qml): quiet, the keys stay in the list.

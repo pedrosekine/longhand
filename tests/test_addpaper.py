@@ -103,6 +103,17 @@ def main() -> int:
         assert r.returncode == 0, r.stderr
         return [json.loads(x) for x in r.stdout.splitlines() if x.strip()]
 
+    n = len(world.tops)
+    seen = run("zotero-add", "--tag", "adaptable", "--text", "https://doi.org/10.9999/reconf", "--look")[-1]
+    f = seen.get("found") or {}
+    check(seen.get("state") == "new" and f.get("title") == "Reconfigurable product platforms" and f.get("authors") == "Koren"
+          and f.get("year") == "2024" and f.get("venue") == "Journal of Platforms" and f.get("doi") == "10.9999/reconf"
+          and seen.get("collection") == "Adaptable Design" and len(world.tops) == n and not world.patched,
+          f"--look: what it found and where it would go, nothing written to Zotero ({seen})")
+    else_ = run("zotero-add", "--tag", "adaptable", "--text", "10.5555/else", "--look")[-1]
+    check(else_.get("state") == "elsewhere" and else_.get("item") == "ITEMELSE" and isinstance(else_.get("where"), list)
+          and "Adaptable Design" not in else_["where"] and len(world.tops) == n and not world.patched,
+          f"--look on one Zotero has in another collection: says where, files nothing ({else_})")
     out = run("zotero-add", "--tag", "adaptable", "--text", "https://doi.org/10.9999/reconf", "--progress")
     got = out[-1]
     steps = [x["step"] for x in out[:-1]]
@@ -119,6 +130,8 @@ def main() -> int:
     row = next((p for p in papers if (p.get("zotero") or {}).get("item") == got["item"]), None)
     check(row is not None and row["zotero"]["state"] == "doi" and row["zotero"]["citekey"] == "koren2024reconfigurable",
           f"…and it is the project's, with its key, its PDF still to get ({row and row['zotero']})")
+    check((row or {}).get("zotero", {}).get("added", {}).get("how") == "added",
+          f"…and said to be just added, for the project's Just added fold ({row and row['zotero'].get('added')})")
     pdf = run("zotero-get", "--item", got["item"])[-1]
     check(pdf["state"] == "here" and (data / "storage").is_dir() and any((data / "storage").rglob("*.pdf")),
           f"…its PDF then got as any paper's of To get: a free copy by its DOI ({pdf})")
@@ -127,12 +140,25 @@ def main() -> int:
     again = run("zotero-add", "--tag", "adaptable", "--text", "10.9999/RECONF")[-1]
     check(again["state"] == "there" and again["item"] == got["item"] and len(world.tops) == n,
           f"the same paper again: the project has it, nothing added ({again})")
+    there = run("zotero-add", "--tag", "adaptable", "--text", "10.9999/reconf", "--look")[-1]
+    check(there.get("state") == "there" and there.get("item") == got["item"], f"--look on one the project has ({there})")
     filed = run("zotero-add", "--tag", "adaptable", "--text", "10.5555/else")[-1]
     check(filed["state"] == "filed" and filed["item"] == "ITEMELSE" and len(world.tops) == n
           and world.patched and world.patched[-1][0] == "ITEMELSE"
           and sorted(world.patched[-1][1]["collections"]) == ["COLLAAAA", "COLLBBBB"],
           f"one Zotero has in another collection: filed into the project's too, its other one kept ({filed}, {world.patched})")
 
+    rec = {"type": "article-journal", "title": "Only in the record the sheet kept", "DOI": "10.4444/kept",
+           "author": [{"family": "Gu"}], "issued": {"date-parts": [[2019]]}}
+    kept = run("zotero-add", "--tag", "adaptable", "--text", "10.4444/kept", "--csl", json.dumps(rec))[-1]
+    kd = next((t["data"] for t in world.tops if t["key"] == kept.get("item")), {})
+    check(kept.get("state") == "added" and kd.get("title") == "Only in the record the sheet kept" and kept.get("collection") == "Adaptable Design",
+          f"--csl: adds the record --look found, without asking doi.org again ({kept})")
+    papers = run("papers", "--tag", "adaptable")[-1]["papers"]
+    fz = next((p["zotero"] for p in papers if (p.get("zotero") or {}).get("item") == "ITEMELSE"), {})
+    pz = next((p["zotero"] for p in papers if (p.get("zotero") or {}).get("item") == got["item"]), {})
+    check((fz.get("added") or {}).get("how") == "filed" and (pz.get("added") or {}).get("how") == "added",
+          f"filed and added both said, each its way, and the PDF got since keeps it ({fz.get('added')}, {pz.get('added')})")
     page = run("zotero-add", "--tag", "adaptable", "--text", base + "/web/article")[-1]
     pd = next((t["data"] for t in world.tops if t["key"] == page.get("item")), {})
     check(page["state"] == "added" and pd.get("itemType") == "conferencePaper" and pd.get("proceedingsTitle") == "Proceedings of Design"

@@ -311,12 +311,24 @@ other Zotero PDFs when a question needs them. Read-only, always.
 
 ## Adding a paper (2026-12-08)
 
-Copy a paper's DOI or a link to the article in the browser, then press
-`Alt+N` inside the project: Longhand finds what it is and adds it to the
-project's Zotero collection, as Zotero's "Add Item by Identifier" would,
-then gets its PDF as for a paper of To get (and opens it once it is in).
-Nothing is typed into a field: what was copied is read once, and only
-then.
+`Alt+N` inside the project (or Enter on its "Add a paper" row, shown
+where the project's papers come from Zotero) opens a card over the middle
+with a field: paste a paper's DOI, an arXiv id or a link to the article
+there. One copied before the key fills the field by itself. Longhand
+looks it up as soon as it reads as a paper's (`zotero-add --look`, which
+writes nothing) and says what it found: its title, who, when, where it was
+published, where it goes (a new item in the project's collection, or the
+item Zotero has filed there too) and what happens to its PDF. Enter adds
+it, as Zotero's "Add Item by Identifier" would, with the record the card
+showed (`--csl`, not looked up twice); its steps tick on the card (found,
+Zotero's question if it asks, added, its PDF got as for a paper of To get,
+opened), and the card goes once the PDF opens. Esc closes it at any time;
+what was started goes on, said in the hint line.
+
+The first version (2026-12-08) read the clipboard and said nothing but a
+hint. Pedro, 2026-12-09: "i don't see how the interface helps me visualize
+any of that", "but where do I paste the DOI?" (design canvas:
+https://claude.ai/artifact/68CAvXDBRDDWkB1MVuLhuq).
 
 - **What it is found by** (`agent/addpaper.py`): a DOI, bare or inside an
   address (`doi.org/…`, a publisher's `…/doi/full/10.…`, a `.pdf` link
@@ -336,9 +348,18 @@ then.
   kept: a collection is a playlist).
 - A project with no Zotero collection is told how to link one (`- Zotero:`
   line). Adding to a project's own `.bib` is not done yet.
-- `longhand-read zotero-add --tag T --text … [--progress]`: steps `look`,
-  `ask` (Zotero's dialog), `add`, then {state: added, filed, there,
-  nothing, failed, refused; item, title, label}.
+- **Just added**: a paper added or filed this way is listed for a week in
+  a "Just added" fold above the Shelf (open until folded), newest first,
+  each saying where it is now (on the Shelf, being read, to get, in
+  References), how it came (new in Zotero, or was in your Zotero, filed
+  here) and when. Kept in `~/.local/state/longhand/zotero-added.json` by
+  project; `papers` says it on a row as `zotero.added` {at, how}.
+- `longhand-read zotero-add --tag T --text … [--look] [--csl JSON]
+  [--progress]`: `--look` gives {state: new, elsewhere, there; found
+  {title, authors, year, venue, kind, doi}, collection, item, where,
+  citekey, pdf, csl} and writes nothing; otherwise steps `look`, `ask`
+  (Zotero's dialog), `add`, then {state: added, filed, there, nothing,
+  failed, refused; item, title, label, collection}.
 
 ## What to tidy in Zotero (2026-12-08)
 

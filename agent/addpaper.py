@@ -244,11 +244,58 @@ def _version(cfg: dict, key: str) -> tuple[int, list]:
     return int(d.get("version") or (d.get("data") or {}).get("version") or 0), list((d.get("data") or {}).get("collections") or [])
 
 
-def add(cfg: dict, text: str, tag: str) -> dict:
-    """Adds the paper `text` names to the project `tag`'s Zotero collection:
-    {state, say, item, title, label}. state: "added", "filed" (Zotero had
-    it elsewhere: now in the project too), "there" (the project has it),
-    "nothing" (nothing to find it by), "failed", "refused"."""
+# ------------------------------------------------------ just added
+
+WEEK = 7 * 86400
+
+
+def _added_file():
+    return zot.cache_file().with_name("zotero-added.json")
+
+
+def added(tag: str, now: float | None = None) -> dict[str, dict]:
+    """The papers added to project `tag` with Alt+N this past week, by
+    Zotero item: {at, how ("added": new in Zotero, "filed": Zotero had it)}."""
+    now = time.time() if now is None else now
+    try:
+        rows = json.loads(_added_file().read_text()).get(tag.lower(), [])
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return {str(r["item"]): {"at": float(r["at"]), "how": str(r.get("how") or "added")}
+            for r in rows if isinstance(r, dict) and r.get("item") and now - float(r.get("at") or 0) < WEEK}
+
+
+def _note_added(tag: str, item: str, how: str) -> None:
+    f = _added_file()
+    try:
+        d = json.loads(f.read_text())
+        d = d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        d = {}
+    now = time.time()
+    rows = [r for r in d.get(tag.lower(), []) if isinstance(r, dict) and r.get("item") != item and now - float(r.get("at") or 0) < WEEK]
+    d[tag.lower()] = rows + [{"item": item, "at": now, "how": how}]
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d))
+        tmp.replace(f)
+    except OSError:
+        pass
+
+
+def _said(csl: dict) -> dict:
+    """What the sheet shows of a found record."""
+    kind = TYPES.get(str(csl.get("type") or ""), "journalArticle" if csl.get("container-title") else "document")
+    people = [{"creatorType": "author", "lastName": str(a.get("family") or a.get("literal") or a.get("name") or "")}
+              for a in csl.get("author") or []]
+    return {"title": _first(csl.get("title")), "authors": zot.creators_label(people), "year": _date(csl)[:4],
+            "venue": _first(csl.get("container-title")) or _first(csl.get("publisher")), "kind": kind,
+            "doi": str(csl.get("DOI") or "").lower(), "url": str(csl.get("URL") or "")}
+
+
+def _open_lib(cfg: dict, tag: str) -> tuple[dict, list[str], str]:
+    """(Zotero's library, the project's collections, the one a new paper goes in)."""
     import projects as projlib
     zot.forget()
     lib, state = zot.library(cfg)
@@ -258,33 +305,74 @@ def add(cfg: dict, text: str, tag: str) -> dict:
     keys = zot.linked(lib, projlib.zotero_of(ptext), name, tag)
     if not keys:
         raise getpdf.Failed(f"#{tag} has no Zotero collection: add a line `- Zotero: <collection>` to its project file", "failed")
-    coll = keys[0]
-    getpdf.progress("look")
-    csl = find(text)
-    doi = str(csl.get("DOI") or "").lower()
-    title = _first(csl.get("title"))
-    same = zot.same({"doi": doi, "title": title, "year": _date(csl)[:4], "key": ""})
+    return lib, keys, keys[0]
+
+
+def _match(lib: dict, keys: list[str], csl: dict) -> tuple[dict | None, bool]:
+    """(Zotero's item for this paper or None, whether the project has it)."""
+    same = zot.same({"doi": str(csl.get("DOI") or "").lower(), "title": _first(csl.get("title")),
+                     "year": _date(csl)[:4], "key": ""})
     want = zot.under(lib, keys)
+    hit = None
     for it in lib["items"].values():
         if zot.same(it) == same:
-            said = {"item": it["key"], "title": it["title"], "label": it.get("label", "")}
             if want.intersection(it["collections"]):
-                return {"state": "there", "say": "the project has it already", **said}
-            with getpdf._ZOTERO:
-                sid = getpdf.server_id(cfg)
-                key = getpdf.authorize(cfg, sid)
-                getpdf.progress("add")
-                version, colls = _version(cfg, it["key"])
-                code, _, _ = getpdf._write(cfg, sid, key, "PATCH", f"items/{it['key']}",
-                                           json.dumps({"collections": sorted(set(colls) | {coll})}).encode(),
-                                           {"Content-Type": "application/json", "If-Unmodified-Since-Version": str(version)})
-            if code == 401:
-                getpdf.forget_key()
-                raise getpdf.Failed("Zotero no longer lets Longhand in: press the key to be asked again")
-            if code >= 300:
-                raise getpdf.Failed(f"Zotero had it already, and did not file it in the project ({code}): Alt+O shows it there")
-            zot.forget()
-            return {"state": "filed", "say": "Zotero had it already: now in the project too", **said}
+                return it, True
+            hit = hit or it
+    return hit, False
+
+
+def look(cfg: dict, text: str, tag: str) -> dict:
+    """What Alt+N would do, writing nothing: {state, found, collection,
+    item, where, csl}. state: "new" (a new Zotero item, in the project),
+    "elsewhere" (Zotero has it: it gets filed in the project too),
+    "there" (the project has it)."""
+    lib, keys, coll = _open_lib(cfg, tag)
+    getpdf.progress("look")
+    csl = find(text)
+    it, here = _match(lib, keys, csl)
+    out = {"found": _said(csl), "collection": zot.coll_path(lib, coll), "csl": csl, "item": "", "where": [],
+           "citekey": ""}
+    if it:
+        out.update(item=it["key"], label=it.get("label", ""), citekey=it.get("citekey", ""),
+                   where=[zot.coll_path(lib, c) for c in it["collections"] if c in lib["collections"]],
+                   pdf=bool(it.get("pdfs")))
+    out["state"] = "there" if here else "elsewhere" if it else "new"
+    return out
+
+
+def add(cfg: dict, text: str, tag: str, csl: dict | None = None) -> dict:
+    """Adds the paper `text` names (or the record `csl`, as `look` found
+    it) to the project `tag`'s Zotero collection: {state, say, item, title,
+    label}. state: "added", "filed" (Zotero had it elsewhere: now in the
+    project too), "there" (the project has it), "nothing" (nothing to find
+    it by), "failed", "refused"."""
+    lib, keys, coll = _open_lib(cfg, tag)
+    getpdf.progress("look")
+    csl = csl or find(text)
+    doi = str(csl.get("DOI") or "").lower()
+    it, here = _match(lib, keys, csl)
+    if it:
+        said = {"item": it["key"], "title": it["title"], "label": it.get("label", ""), "doi": doi,
+                "collection": zot.coll_path(lib, coll)}
+        if here:
+            return {"state": "there", "say": "the project has it already", **said}
+        with getpdf._ZOTERO:
+            sid = getpdf.server_id(cfg)
+            key = getpdf.authorize(cfg, sid)
+            getpdf.progress("add")
+            version, colls = _version(cfg, it["key"])
+            code, _, _ = getpdf._write(cfg, sid, key, "PATCH", f"items/{it['key']}",
+                                       json.dumps({"collections": sorted(set(colls) | {coll})}).encode(),
+                                       {"Content-Type": "application/json", "If-Unmodified-Since-Version": str(version)})
+        if code == 401:
+            getpdf.forget_key()
+            raise getpdf.Failed("Zotero no longer lets Longhand in: press the key to be asked again")
+        if code >= 300:
+            raise getpdf.Failed(f"Zotero had it already, and did not file it in the project ({code}): Alt+O shows it there")
+        zot.forget()
+        _note_added(tag, it["key"], "filed")
+        return {"state": "filed", "say": "Zotero had it already: now in the project too", **said}
     item = zotero_item(csl, coll)
     with getpdf._ZOTERO:
         sid = getpdf.server_id(cfg)
@@ -300,9 +388,10 @@ def add(cfg: dict, text: str, tag: str) -> dict:
         failed = ((got.get("failed") or {}).get("0") or {}).get("message", "") if isinstance(got, dict) else ""
         raise getpdf.Failed(f"Zotero did not take it ({code}{': ' + failed if failed else ''})")
     zot.forget()
+    _note_added(tag, new, "added")
     who = item["creators"][0].get("lastName") or item["creators"][0].get("name") if item["creators"] else ""
     return {"state": "added", "say": "added to Zotero, in the project", "item": new, "title": item.get("title", ""),
-            "label": f"{who} {item.get('date', '')[:4]}".strip(), "doi": doi}
+            "label": f"{who} {item.get('date', '')[:4]}".strip(), "doi": doi, "collection": zot.coll_path(lib, coll)}
 
 
 def _project(cfg: dict, tag: str) -> tuple[str, str]:
