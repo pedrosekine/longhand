@@ -64,7 +64,7 @@ Item {
     Text {
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
-      text: page.exportTo === "docx" ? "EXPORT FOR WORD" : "EXPORT AS A PDF"
+      text: page.exportKind.head
       color: page.dim
       font.family: page.fontFamily
       font.styleName: page.fontStyle
@@ -82,8 +82,8 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       text: page.exportLook === "omarchy" ? "look: your " + page.themeName : "look: minimal"
-      // A Word file takes no look: Word draws it.
-      color: sheet.locked || page.exportTo === "docx" ? page.faint : lookArea.containsMouse && page.handOn ? page.accent : page.foreground
+      // A Word file takes no look (Word draws it), nor does Overleaf's LaTeX.
+      color: sheet.locked || page.exportTo !== "pdf" ? page.faint : lookArea.containsMouse && page.handOn ? page.accent : page.foreground
       font.family: page.fontFamily
       font.styleName: page.fontStyle
       font.pixelSize: page.fs(Style.font.caption)
@@ -107,11 +107,12 @@ Item {
       font.family: page.fontFamily
       font.pixelSize: page.fs(Style.font.caption)
     }
-    // PDF to hand in, or Word for whoever edits in Word (2026-12-06).
+    // PDF to hand in, Word for whoever edits in Word (2026-12-06), or a
+    // .zip for Overleaf (2026-12-08).
     Text {
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
-      text: page.exportTo === "docx" ? "file: Word" : "file: PDF"
+      text: page.exportKind.file
       color: sheet.locked ? page.faint : toArea.containsMouse && page.handOn ? page.accent : page.foreground
       font.family: page.fontFamily
       font.styleName: page.fontStyle
@@ -124,8 +125,8 @@ Item {
         enabled: !sheet.locked
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: { page.exportSetTo(page.exportTo === "docx" ? "pdf" : "docx"); keys.forceActiveFocus() }
-        Tip { host: page; act: "exportFormat"; shown: parent.containsMouse; text: page.tip("Switch between a PDF and a Word file", "exportFormat") }
+        onClicked: { page.exportSetTo(page.exportNextTo()); keys.forceActiveFocus() }
+        Tip { host: page; act: "exportFormat"; shown: parent.containsMouse; text: page.tip("Switch between a PDF, a Word file and a .zip for Overleaf", "exportFormat") }
       }
     }
   }
@@ -516,7 +517,7 @@ Item {
         textFormat: Text.PlainText
         elide: Text.ElideMiddle
         text: page.exportWriting ? (page.exportFetchSaid !== "" ? page.exportFetchSaid
-                                    : page.exportTo === "docx" ? "writing the Word file…" : "writing the PDF…")
+                                    : "writing " + page.exportKind.the + "…")
           : !sheet.info ? ""
           : page.exportWords + (page.exportWords === 1 ? " word" : " words")
             + page.exportCitesSaid
@@ -533,7 +534,7 @@ Item {
         spacing: page.sp(14)
         Text {
           textFormat: Text.PlainText
-          text: page.exportWriting ? "writing…" : page.exportTo === "docx" ? "write the Word file" : "write the PDF"
+          text: page.exportWriting ? "writing…" : page.exportKind.write
           color: !page.exportCanWrite ? page.faint : writeBtnArea.containsMouse && page.handOn ? page.accent : page.foreground
           font.family: page.fontFamily
           font.styleName: page.fontStyle
@@ -548,7 +549,7 @@ Item {
             hoverEnabled: true
             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
             onClicked: page.writeExport()
-            Tip { host: page; act: "exportWrite"; shown: parent.containsMouse; text: page.tip(page.exportTo === "docx" ? "Write the Word file and open it" : "Write the PDF and open it", "exportWrite") }
+            Tip { host: page; act: "exportWrite"; shown: parent.containsMouse; text: page.tip(page.exportKind.tip, "exportWrite") }
           }
         }
         Text {
@@ -580,7 +581,7 @@ Item {
         : authorField.activeFocus ? "Enter: keep the name, for every export · Esc: as it was"
         : "↑↓ move · " + page.keyName("exportPick") + " in or out · "
           + (sheet.from && sheet.from.of > 1 ? "← → section · " : "")
-          + page.keyName("exportLook") + " look · " + page.keyName("exportFormat") + " PDF or Word · "
+          + page.keyName("exportLook") + " look · " + page.keyName("exportFormat") + " PDF, Word or Overleaf · "
           + page.keyName("exportTitle") + " title · " + page.keyName("exportWrite") + " write · "
           + page.keyName("exportClose") + " cancel"
       color: page.faint

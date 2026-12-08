@@ -7396,13 +7396,14 @@ def load_exports() -> list[dict]:
         return []
 
 
-def export_cites(cfg: dict, opts: dict, body: str, project: dict | None) -> tuple[str, dict]:
+def export_cites(cfg: dict, opts: dict, body: str, project: dict | None, fmt: str = "pdf") -> tuple[str, dict]:
     """The body with its citations as pandoc reads them (cites.py), and
     what the export says of them: how many, which papers, the style, the
     keys not found, those cited from Longhand's copy (Zotero closed), and
     for the writer, the papers and pandoc's options. No citation: the body
     as it was (a bare @word made text), and no `@` at all: nothing asked
-    of Zotero."""
+    of Zotero. For Overleaf, the options are natbib's (`\\citep`, the
+    list from references.bib), the style its nearest BibTeX one."""
     if "@" not in body:
         return body, {}
     lib, state = zotlib.library(cfg) if zotlib.enabled(cfg) else (None, "off")
@@ -7413,11 +7414,15 @@ def export_cites(cfg: dict, opts: dict, body: str, project: dict | None) -> tupl
     lang = str(opts.get("lang") or "").strip()
     csl, title = citelib.style(cfg, (project or {}).get("style") or str(opts.get("style") or ""))
     refs, thin = citelib.papers(cfg, lib, state, used, index)
-    body, extra = citelib.place_list(body, lang)
-    return body, {"count": len(used), "papers": len({index[k]["key"] for k in used if k in index}),
-                  "style": title, "unknown": unknown, "thin": thin, "zotero": state,
-                  "refs": refs, "args": lambda path: citelib.args(path, csl, lang) + [
-                      a for k, v in extra.items() for a in ("-M", f"{k}={v}")]}
+    tex = fmt == "overleaf"
+    body, extra = citelib.place_list(body, lang, natbib=tex)
+    out = {"count": len(used), "papers": len({index[k]["key"] for k in used if k in index}),
+           "style": title, "unknown": unknown, "thin": thin, "zotero": state,
+           # The BibTeX style Overleaf's LaTeX will use: the sheet says it.
+           "bst": citelib.natbib_style(csl, title)[0],
+           "refs": refs, "args": lambda path: (citelib.natbib_args(csl, title, lang) if tex else citelib.args(path, csl, lang)) + [
+               a for k, v in extra.items() for a in ("-M", f"{k}={v}")]}
+    return body, out
 
 
 def cmd_export(cfg: dict, args) -> int:
@@ -7532,7 +7537,7 @@ def cmd_export(cfg: dict, args) -> int:
     fmt = args.to or "pdf"
     if fmt not in exportlib.FORMATS:
         raise Fail(f"--to is one of {', '.join(exportlib.FORMATS)}")
-    body, cited = export_cites(cfg, opts, body, next((p for p in projects if p["name"] == course and course), None))
+    body, cited = export_cites(cfg, opts, body, next((p for p in projects if p["name"] == course and course), None), fmt)
     look = args.look or opts.get("look") or "minimal"
     if look not in exportlib.LOOKS:
         raise Fail(f"--look is one of {', '.join(exportlib.LOOKS)}")
@@ -7541,7 +7546,7 @@ def cmd_export(cfg: dict, args) -> int:
     when = exportlib.day_words(day) if day else ""
     meta = {"title": title, "author": author, "date": " · ".join(x for x in (course, when) if x)}
     done = load_exports()
-    out = exportlib.place(folder, title, {x["path"] for x in done}, fmt)
+    out = exportlib.place(folder, title, {x["path"] for x in done}, exportlib.EXT[fmt])
     # The section, by its heading's words: what an earlier export of it is
     # known by (lines move as the day is written).
     section_name = exportlib.title_of(bl[title_at]["text"]) if title_at is not None else ""
@@ -7549,13 +7554,16 @@ def cmd_export(cfg: dict, args) -> int:
               "words": exportlib.words(body), "pdf": str(out), "to": fmt, "replaces": out.exists(), "note": str(note),
               "cites": {k: v for k, v in cited.items() if k not in ("refs", "args")},
               # What the first PDF or Word file will fetch (engines.py): the sheet says so while it does.
-              "fetch": {f: exportlib.needs(f) for f in exportlib.FORMATS}}
+              "fetch": {f: exportlib.needs(f) for f in exportlib.FORMATS},
+              # Where the .zip goes next: Overleaf's projects (an Overleaf
+              # of the person's university, `export.overleaf`, instead).
+              "overleaf": str(opts.get("overleaf") or "https://www.overleaf.com/project")}
     if args.list:
         # The folder's PDFs and Word files, and which an export made: the
         # sheet names the file for any title typed, either kind
         # (export.place's rule), and says when it replaces one.
         try:
-            report["taken"] = sorted(f.name for f in folder.iterdir() if f.suffix.lower() in (".pdf", ".docx"))
+            report["taken"] = sorted(f.name for f in folder.iterdir() if f.suffix.lower() in (".pdf", ".docx", ".zip"))
         except OSError:
             report["taken"] = []
         report["ours"] = sorted({Path(x["path"]).name for x in done if Path(x["path"]).parent == folder})
@@ -7575,11 +7583,13 @@ def cmd_export(cfg: dict, args) -> int:
         raise Fail("nothing is picked")
     guard_write(paths, out)
     try:
-        exportlib.render(body, meta, look, exportlib.theme_colors(Path(args.colors).expanduser()) if args.colors else exportlib.theme_colors(),
+        said = exportlib.render(body, meta, look, exportlib.theme_colors(Path(args.colors).expanduser()) if args.colors else exportlib.theme_colors(),
                          face, out, note.parent, refs=cited.get("refs"), cite_args=cited.get("args"), fmt=fmt,
                          code=exportlib.code_font(str(opts.get("codeFont") or ""), str(cfg.get("codeFont") or "")))
     except (RuntimeError, subprocess.SubprocessError) as e:
         raise Fail(str(e))
+    if said.get("left"):
+        report["left"] = said["left"]          # pictures LaTeX cannot place (an .svg…), their captions kept
     sha = doclib.content_hash(out)
     done = [x for x in done if x["path"] != str(out)][-199:]
     done.append({"path": str(out), "sha256": sha, "title": title, "note": str(note), "section": section_name,
@@ -7895,7 +7905,7 @@ def main(argv: list[str]) -> int:
     p.add_argument("--colors", default="", help="with --look omarchy: this colors.toml in place of Omarchy's current "
                    "one (the theme the page is drawn in, kept for Longhand alone)")
     p.add_argument("--out", default="", help="the folder (default: Settings, else ~/Downloads)")
-    p.add_argument("--to", default="", help="pdf (the default) or docx, for Word")
+    p.add_argument("--to", default="", help="pdf (the default), docx for Word, or overleaf: a .zip of main.tex + references.bib")
     p.add_argument("--list", action="store_true", help="what would go, as JSON; no PDF")
     p.add_argument("--for", dest="for_", default="", help="a deadline's name: its section is found")
     p.add_argument("--tag", default="", help="with --for: the deadline's course")

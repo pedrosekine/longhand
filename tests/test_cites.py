@@ -47,6 +47,15 @@ INDEX = {"eckert2003can": ECKERT, "gero1996exploration": GERO, "gero1996old": GE
 
 
 def units() -> None:
+    # Overleaf's BibTeX style, the nearest to the CSL style picked.
+    num = pathlib.Path(tempfile.mkdtemp(prefix="cites-csl-")) / "ieee.csl"
+    num.write_text((cites.STYLES / "apa.csl").read_text().replace('citation-format="author-date"', 'citation-format="numeric"'))
+    check(cites.natbib_style(num, "IEEE") == ("unsrtnat", "numbers")
+          and cites.natbib_style(cites.STYLES / "apa.csl", "APA Style 7th edition") == ("apalike", "")
+          and cites.natbib_style(None, "Chicago author-date") == ("plainnat", ""),
+          "Overleaf: a numeric style numbers (unsrtnat), APA is apalike, the rest plainnat")
+    check("natbiboptions=numbers" in cites.natbib_args(num, "IEEE", "de") and "lang=de" in cites.natbib_args(num, "IEEE", "de"),
+          "…numbers asked of natbib, the language passed on")
     body, used, unknown = cites.cite("As shown [@eckert2003can, p. 4]. Gero [-@gero1996exploration; see @eckert2003can].",
                                      INDEX)
     check(used == ["eckert2003can", "gero1996exploration"] and unknown == [] and "[@eckert2003can, p. 4]" in body
@@ -105,7 +114,8 @@ class CiteFake(Fake):
                     rows.append({"key": it["key"], "csljson": {
                         "id": "1/" + it["key"], "type": "article-journal", "title": d["title"],
                         "author": [{"family": c["lastName"], "given": c["firstName"]} for c in d["creators"]],
-                        "issued": {"date-parts": [[int(d["date"])]]}}})
+                        "issued": {"date-parts": [[int(d["date"])]]},
+                        **({"DOI": "10.1016/x"} if it["key"] == "ITEMAAAA" else {})}})
             return 200, json.dumps(rows), {"Total-Results": str(len(rows)), "Last-Modified-Version": str(self.version)}
         return super().answer(path, q)
 
@@ -224,6 +234,46 @@ def end_to_end() -> None:
     check("nobody2020x" in text, "…and the unknown key shown, not dropped")
     asked = [a for a in fake.asked if a.startswith("csljson:")]
     check(len(asked) == 1, f"each paper's CSL asked for once, kept since ({asked})")
+
+    # Overleaf (2026-12-08): a .zip of main.tex with natbib's \citep and
+    # \citet, references.bib from the same CSL, and the pictures LaTeX places.
+    made = json.loads(agent("export", "--date", "2026-12-06", "--line", "1", "--to", "overleaf").stdout)
+    zpath = pathlib.Path(made["pdf"])
+    check(zpath.suffix == ".zip" and zpath.is_file() and made["to"] == "overleaf", "--to overleaf: a .zip")
+    with zipfile.ZipFile(zpath) as z:
+        names = z.namelist()
+        tex = z.read("main.tex").decode()
+        bib = z.read("references.bib").decode() if "references.bib" in names else ""
+    check(names[0] == "main.tex" and "references.bib" in names, f"…main.tex first, references.bib beside it ({names})")
+    check("\\citep[p.~4]{eckert2003can}" in tex and "\\citet{eckert2003can}" in tex
+          and "\\citep{gero1996exploration, nobody2020x}" in tex.replace(",nobody", ", nobody"),
+          "…every citation natbib's, the locator kept, the unknown key left for LaTeX to mark")
+    check("\\bibliography{references}" in tex and "\\usepackage[]{natbib}" in tex.replace("[numbers]", "[]")
+          and "@alice" in tex and "\\documentclass" in tex, "…the list from references.bib, a handle as written")
+    check("@article{eckert2003can," in bib.replace("@misc{eckert", "@article{eckert") and "Clarkson" in bib
+          and "doi = {10.1016/x}" in bib and "gero1996exploration" in bib and "nobody2020x" not in bib,
+          f"…references.bib holds the papers cited, the DOI too ({bib[:200]!r})")
+    check(made["cites"].get("bst") == "plainnat", f"…an author-date style is plainnat ({made['cites'].get('bst')})")
+
+    (vault / "Daily" / "fig.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 32)
+    (vault / "Daily" / "chart.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
+    (vault / "Daily" / "2026-12-08.md").write_text(
+        "# Draft #thesis\nAs shown [@eckert2003can] → so.\n\n![[fig.png]]\n\n![[chart.svg|The chart]]\n\n## Literatur\n")
+    made = json.loads(agent("export", "--date", "2026-12-08", "--line", "1", "--to", "overleaf").stdout)
+    with zipfile.ZipFile(made["pdf"]) as z:
+        names = z.namelist()
+        tex = z.read("main.tex").decode()
+    pics = [n for n in names if n.startswith("picture-")]
+    check(pics == ["picture-1.png"] and "\\includegraphics" in tex and "picture-1.png" in tex,
+          f"…a PNG goes in beside main.tex ({names})")
+    check(made.get("left") == ["chart.svg"] and "chart.svg" not in tex, f"…an SVG is left out and said ({made.get('left')})")
+    check("\\renewcommand\\refname{Literatur}" in tex and "\\section{Literatur}" not in tex
+          and "newunicodechar{→}" in tex,
+          "…the section's own Literatur heading names LaTeX's list, not an empty section; → set under pdfLaTeX")
+    plain = json.loads(agent("export", "--date", "2026-12-07", "--line", "1", "--to", "overleaf").stdout)
+    with zipfile.ZipFile(plain["pdf"]) as z:
+        check(z.namelist() == ["main.tex"] and "natbib" not in z.read("main.tex").decode(),
+              "…a section citing nothing: main.tex alone, no natbib")
 
     if fetch or not engines.missing():
         # The PDF: pandoc's citeproc sets the citations, Typst the page.

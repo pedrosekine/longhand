@@ -293,9 +293,25 @@ one. CI fetches the real engines and makes real PDFs
 (`LONGHAND_ENGINE_TEST=1`, `tests/test_engines.py`, `test_export`,
 `test_cites`); the page test never fetches (`LONGHAND_NO_FETCH`).
 
-Next for export: a `.zip` for Overleaf (`main.tex` with natbib's `\cite`, a `.bib`
-from the same CSL data); Overleaf's git sync only where Pedro has it (a
-paid feature on overleaf.com).
+**Overleaf (2026-12-08)**: `W` steps PDF → Word → a `.zip` Overleaf's
+Upload Project takes (`--to overleaf`, `export._overleaf`). `main.tex` is
+pandoc's LaTeX with `--natbib`, so `[@key]` is `\citep`, a bare known
+`@key` is `\citet`, `[-@key]` is `\citeyearpar`; a key Longhand does not
+know stays and LaTeX prints "?" (the sheet names it, as for a PDF).
+`references.bib` is the same CSL JSON through pandoc's BibTeX writer
+(`cites.bibtex`), with the DOI and address it leaves out put back. The
+list goes at the end, under the section's own References/Literatur
+heading's words (`biblio-title`), never an empty section of that name.
+The BibTeX style is the CSL style's nearest (`cites.natbib_style`):
+numeric → `unsrtnat` with natbib's `numbers`, APA → `apalike`, else
+`plainnat`. Arrows and a few signs a note holds (→ ≈ × …) are mapped to
+LaTeX's own (`newunicodechar`), so pdfLaTeX, Overleaf's default, compiles
+it; checked with pdfLaTeX and XeLaTeX. Pictures LaTeX places (PNG, JPG,
+PDF) go beside `main.tex`; an SVG or WebP is left out, its caption kept,
+and said. After writing, the page opens Overleaf's projects
+(`export.overleaf`, for a university's Overleaf). Still to come: git sync
+with an Overleaf project (a paid feature on overleaf.com), and a journal's
+own template.
 
 ## Next
 
@@ -305,9 +321,8 @@ paid feature on overleaf.com).
    author or year), without writing to it.
 3. ~~`[@citekey]` citations while writing~~: done, "Citing while writing"
    above.
-4. A bibliography on export: built for PDF and Word ("Citations on
-   export" above); Typst and the Overleaf `.zip`, where every citation is
-   `\cite`, next.
+4. ~~A bibliography on export~~: done for PDF (Typst), Word and the
+   Overleaf `.zip` ("Citations on export" above).
 5. Whether the agent may read Zotero's PDFs, and Zotero's own annotations
    shown beside Longhand's marks.
 6. Writing back (notes or tags into Zotero), only if it earns its place.
