@@ -1075,7 +1075,23 @@ Item {
   property string exportTitle: ""
   property string exportLook: "minimal"
   property string exportError: ""
-  property string exportTo: "pdf"       // pdf, or docx for Word (2026-12-06)
+  property string exportTo: "pdf"       // pdf, docx for Word (2026-12-06), or overleaf: a .zip (2026-12-08)
+  // The kinds of file, in the order the format key steps through them, and
+  // what the sheet calls each.
+  readonly property var exportKinds: ["pdf", "docx", "overleaf"]
+  readonly property var exportKindWords: ({
+    pdf: { head: "EXPORT AS A PDF", file: "file: PDF", a: "A PDF", the: "the PDF", ext: "pdf",
+           write: "write the PDF", tip: "Write the PDF and open it" },
+    docx: { head: "EXPORT FOR WORD", file: "file: Word", a: "A Word file", the: "the Word file", ext: "docx",
+            write: "write the Word file", tip: "Write the Word file and open it" },
+    overleaf: { head: "EXPORT FOR OVERLEAF", file: "file: Overleaf .zip", a: "An Overleaf .zip", the: "the Overleaf .zip", ext: "zip",
+                write: "write the Overleaf .zip", tip: "Write main.tex and references.bib as a .zip, and open Overleaf to upload it" }
+  })
+  readonly property var exportKind: root.exportKindWords[root.exportTo] || root.exportKindWords.pdf
+  function exportNextTo() {
+    var i = root.exportKinds.indexOf(root.exportTo)
+    return root.exportKinds[(i + 1) % root.exportKinds.length]
+  }
   // What the first file of this kind fetches (`export --list`'s `fetch`,
   // agent/engines.py: Typst and pandoc, pinned, 2026-12-06): said while it
   // is written. Nothing is asked of PATH for a PDF any more.
@@ -1089,7 +1105,7 @@ Item {
   // An engine not made for this computer: said, and nothing to write.
   readonly property string exportMissing: {
     var gone = root.exportFetch.filter(function (e) { return e.made === false })
-    return gone.length === 0 ? "" : (root.exportTo === "docx" ? "A Word file" : "A PDF") + " needs "
+    return gone.length === 0 ? "" : root.exportKind.a + " needs "
       + gone.map(function (e) { return e.name + " " + e.version }).join(" and ") + ", which is not made for this computer"
   }
   // The citations the section makes (cites.py), as the sheet's foot says
@@ -1098,7 +1114,9 @@ Item {
     var c = root.exportData && root.exportData.cites
     if (!c || !c.count && !(c.unknown && c.unknown.length)) return ""
     var s = "   ·   " + c.count + (c.count === 1 ? " citation" : " citations")
-      + (c.papers ? ", " + c.papers + (c.papers === 1 ? " paper" : " papers") : "") + ", " + c.style
+      + (c.papers ? ", " + c.papers + (c.papers === 1 ? " paper" : " papers") : "") + ", "
+      // Overleaf's LaTeX sets them in a BibTeX style, the nearest to it.
+      + (root.exportTo === "overleaf" && c.bst ? c.bst + " (BibTeX, nearest to " + c.style + ")" : c.style)
     if (c.unknown && c.unknown.length) s += "   ·   not found: " + c.unknown.join(", ")
     return s
   }
@@ -1150,7 +1168,7 @@ Item {
     var dir = pdf.replace(/[\\\/][^\\\/]*$/, "")
     var sep = pdf.charAt(dir.length) || "/"
     var title = root.exportTitle.trim() || d.title
-    var ext = root.exportTo === "docx" ? "docx" : "pdf"
+    var ext = root.exportKind.ext
     var name, replaces
     if (d.taken && d.ours) {
       var base = root.exportFileName(title, ext), stem = base.slice(0, -(ext.length + 1))
@@ -1268,7 +1286,7 @@ Item {
     root.exportTitle = stepping ? (root.exportTitle !== root.exportData.title ? root.exportTitle : got.title || "")   // a title written over stays
       : mem ? mem.title : got.title || ""
     if (!stepping) root.exportLook = mem ? mem.look : got.look === "omarchy" ? "omarchy" : "minimal"
-    if (!stepping) root.exportTo = mem && mem.to === "docx" ? "docx" : "pdf"
+    if (!stepping) root.exportTo = mem && root.exportKinds.indexOf(mem.to) >= 0 ? mem.to : "pdf"
     root.exportData = got
     root.exportPicks = picks
     root.exportFocus = 0
@@ -1320,7 +1338,7 @@ Item {
   }
   function exportSetTo(to) {
     if (root.exportWriting) return
-    root.exportTo = to === "docx" ? "docx" : "pdf"
+    root.exportTo = root.exportKinds.indexOf(to) >= 0 ? to : "pdf"
     root.exportError = ""
   }
   function exportEditTitle() {
@@ -1343,7 +1361,7 @@ Item {
     else if (Sc.hit(event, "exportPrevSection")) root.exportSection(-1)
     else if (Sc.hit(event, "exportNextSection")) root.exportSection(1)
     else if (Sc.hit(event, "exportLook")) root.exportSetLook(root.exportLook === "omarchy" ? "minimal" : "omarchy")
-    else if (Sc.hit(event, "exportFormat")) root.exportSetTo(root.exportTo === "docx" ? "pdf" : "docx")
+    else if (Sc.hit(event, "exportFormat")) root.exportSetTo(root.exportNextTo())
     else if (Sc.hit(event, "exportTitle")) root.exportEditTitle()
     else if (Sc.hit(event, "exportWrite")) root.writeExport()
     else if (Sc.hit(event, "exportClose")) root.closeExport()
@@ -1372,7 +1390,7 @@ Item {
     if (!root.exportOpen) return
     var got = null
     try { got = JSON.parse(out) } catch (e) {}
-    if (code !== 0 || !got || !got.pdf) { root.exportError = err.trim().replace(/^longhand-agent: /, "") || (root.exportTo === "docx" ? "the Word file could not be made" : "the PDF could not be made"); return }
+    if (code !== 0 || !got || !got.pdf) { root.exportError = err.trim().replace(/^longhand-agent: /, "") || root.exportKind.the + " could not be made"; return }
     root.used("export", root.exportLook)
     // What went, for the next export of this section.
     var mem = Object.assign({}, root.exportMemory), picks = {}
@@ -1382,6 +1400,16 @@ Item {
     var back = root.exportFromDash
     root.exportFromDash = false
     var lost = got.cites && got.cites.unknown && got.cites.unknown.length ? " · not found: " + got.cites.unknown.join(", ") : ""
+    if (got.to === "overleaf") {
+      // The .zip is for Overleaf's New Project → Upload Project: its
+      // projects page opened (the person's university's Overleaf when
+      // `export.overleaf` names one), the file named to pick there.
+      var left = got.left && got.left.length ? " · left out (LaTeX can't place them): " + got.left.join(", ") : ""
+      root.closeExport()
+      if (got.overleaf) Qt.openUrlExternally(got.overleaf)
+      root.showHint("written to " + root.homeShort(got.pdf) + " · in Overleaf: New Project → Upload Project" + left + lost)
+      return
+    }
     if (got.to === "docx") {
       // Word's own file, opened in Word (or what opens it here); the sheet
       // closes as after a PDF.

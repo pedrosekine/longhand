@@ -26,6 +26,12 @@ a group with nothing in it.
 
 ## Unreleased
 
+### Fixed
+- **Writing on a new item no longer moves the page.** The first letter
+  on a new bullet, checkbox, numbered line, quote or heading used to push
+  every line below it down a little; an empty item is now as tall as a
+  written one.
+
 ## v0.8.0 — 2026-12-07
 
 Your Zotero library in your notes: read, cite and hand in

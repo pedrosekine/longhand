@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -127,16 +128,25 @@ def cite(body: str, index: dict[str, dict]) -> tuple[str, list[str], list[str]]:
     return (got[:-1] if got.endswith("\n") and not body.endswith("\n") else got), used, unknown
 
 
-def place_list(body: str, lang: str = "") -> tuple[str, dict]:
+def place_list(body: str, lang: str = "", natbib: bool = False) -> tuple[str, dict]:
     """Where the bibliography goes: under the section's own heading for it
     (References, Literatur…), else at the end under a new one, in the
-    document's language. (the body, the metadata to add)."""
+    document's language. (the body, the metadata to add). For Overleaf
+    (`natbib`), LaTeX puts the list at the end under its own heading: the
+    section's heading for it is taken out and its words name that list."""
     m = None
     for m in REFS_HEADING.finditer(body):
         pass
+    title = REFS_TITLE.get(lang.split("-")[0].lower(), "References")
+    if natbib:
+        if m:
+            rest = body[m.end():].lstrip("\n")
+            return body[:m.start()].rstrip("\n") + ("\n\n" + rest if rest.strip() else "\n"), {
+                "biblio-title": m.group(2)}
+        return body, {"biblio-title": title}
     if m:
         return body[:m.end()] + "\n\n::: {#refs}\n:::\n" + body[m.end():], {}
-    return body, {"reference-section-title": REFS_TITLE.get(lang.split("-")[0].lower(), "References")}
+    return body, {"reference-section-title": title}
 
 
 # ------------------------------------------------------------ the papers
@@ -305,3 +315,74 @@ def args(refs: Path, csl: Path | None, lang: str) -> list[str]:
     if lang:
         out += ["-M", f"lang={lang}"]
     return out
+
+
+# ------------------------------------------------- Overleaf (natbib, BibTeX)
+
+def natbib_style(csl: Path | None, title: str) -> tuple[str, str]:
+    """(the BibTeX style, natbib's options) nearest the CSL style picked,
+    for the LaTeX Overleaf compiles: a numeric style (IEEE, Vancouver)
+    numbers its citations (unsrtnat, in the order cited), APA is apalike,
+    any other author-date style plainnat. A journal's own .bst is the
+    person's to put in, in Overleaf."""
+    try:
+        head = csl.read_text(errors="replace")[:6000] if csl else ""
+    except OSError:
+        head = ""
+    fmt = re.search(r'citation-format="([\w-]+)"', head)
+    if fmt and fmt.group(1) == "numeric":
+        return "unsrtnat", "numbers"
+    if re.search(r"\bAPA\b", title):
+        return "apalike", ""
+    return "plainnat", ""
+
+
+def natbib_args(csl: Path | None, title: str, lang: str) -> list[str]:
+    """pandoc's options for a main.tex that cites with natbib's \\citep and
+    \\citet, its list from references.bib beside it."""
+    bst, opts = natbib_style(csl, title)
+    out = ["--natbib", "-M", "bibliography=references", "-M", f"biblio-style={bst}"]
+    if opts:
+        out += ["-M", f"natbiboptions={opts}"]
+    if lang:
+        out += ["-M", f"lang={lang}"]
+    return out
+
+
+BIB_ENTRY = re.compile(r"^@\w+\{([^,\s]+),", re.M)
+
+
+def _bib_value(v: str) -> str:
+    """A DOI or URL as a BibTeX field holds it: braces kept out, and the
+    characters LaTeX reads (%, #, &, _) written as text by url.sty's own
+    rule, which natbib's styles use for both."""
+    return re.sub(r"[{}\s]", "", v)
+
+
+def bibtex(pandoc: str, refs: list[dict]) -> str:
+    """references.bib: the papers cited, from the same CSL JSON the PDF and
+    Word use, written by pandoc (its BibTeX writer: names, protected
+    capitals, escapes). pandoc's BibTeX leaves the DOI and the address out,
+    which plainnat and apalike print, so each entry is given them back."""
+    if not refs:
+        return ""
+    r = subprocess.run([pandoc, "-f", "csljson", "-t", "bibtex"], input=json.dumps(refs, ensure_ascii=False),
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        raise RuntimeError("pandoc could not write references.bib: " + (r.stderr or "").strip()[:300])
+    by_id = {str(c.get("id")): c for c in refs}
+    entries = re.split(r"\n(?=@)", r.stdout.strip())
+    out = []
+    for e in entries:
+        m = BIB_ENTRY.match(e)
+        c = by_id.get(m.group(1)) if m else None
+        add = []
+        for field, key in (("doi", "DOI"), ("url", "URL")):
+            v = _bib_value(str((c or {}).get(key) or ""))
+            if v and not re.search(rf"^\s*{field}\s*=", e, re.M | re.I):
+                add.append(f"  {field} = {{{v}}}")
+        if add and e.rstrip().endswith("}"):
+            body = e.rstrip()[:-1].rstrip()
+            e = body + ("," if not body.endswith(",") else "") + "\n" + ",\n".join(add) + "\n}"
+        out.append(e)
+    return "\n\n".join(out) + "\n"

@@ -705,7 +705,15 @@ are here yet.
 
 `W` in the sheet (`--to docx`) writes a Word file instead, for whoever edits
 in Word: the same words, no look; a `pandoc` on PATH serves, else
-Longhand's own.
+Longhand's own. `W` again (`--to overleaf`) writes a `.zip` for Overleaf:
+`main.tex`, its citations natbib's `\citep`/`\citet`, `references.bib`
+with the papers it cites (from the same Zotero data, DOIs included), and
+its pictures (PNG, JPG and PDF; LaTeX places no other, so an SVG is left
+out and said). Overleaf's New Project → Upload Project takes it on every
+plan; the page opens Overleaf's projects for you (`export.overleaf` names
+your university's Overleaf instead). The BibTeX style is the nearest to
+the CSL style: numbered for a numeric one (IEEE), `apalike` for APA,
+`plainnat` otherwise; a journal's own `.bst` goes in in Overleaf.
 
 **Citations.** A section that cites papers from Zotero (`[@eckert2003can, p. 4]`,
 `[see @a; @b]`, `[-@key]`; docs/zotero.md) has them set in a citation style
@@ -724,9 +732,10 @@ longhand-agent export --date 2026-11-02 --line 10 --list    # what would go, blo
 longhand-agent export --date 2026-11-02 --line 10           # the PDF
 longhand-agent export --date 2026-11-02 --select 12:14 --look omarchy --title "Diary 1"
 longhand-agent export --date 2026-11-02 --line 10 --to docx    # a Word file
+longhand-agent export --date 2026-11-02 --line 10 --to overleaf    # main.tex + references.bib, as a .zip
 ```
 
-In `config.json`: `"export": {"author": "Your Name", "dir": "~/Downloads", "look": "minimal", "font": "", "style": "apa", "lang": ""}`
+In `config.json`: `"export": {"author": "Your Name", "dir": "~/Downloads", "look": "minimal", "font": "", "style": "apa", "lang": "", "overleaf": "https://www.overleaf.com/project"}`
 (the font defaults to the page's, iA Writer Quattro S, when installed).
 
 ## How it is used

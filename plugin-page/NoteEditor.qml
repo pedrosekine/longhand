@@ -2616,8 +2616,27 @@ Item {
         height: folded ? 0 : foldTop + foldBottom + room + padBottom
                  + (sunkHead ? baseGap + paperPad : (tableDrawn ? (tableRow === 1 ? Math.round(ed.textSize * 0.5) : baseGap + cellRow.height + Math.round(ed.textSize * 0.5))
                  : img ? baseGap + (reveal ? field.height + imgGap : 0) + picture.height
-                 : baseGap + (blank ? Math.max(field.height, ed.lineHeight) : field.height)))
+                 : baseGap + Math.max(field.height, blank ? ed.lineHeight : row.emptyLine)))
         Binding { when: row.index === ed.roomRow; target: ed; property: "roomTop"; value: row.y + row.height - row.room - row.foldBottom }
+        // A line with its mark and no words yet (a new bullet, checkbox,
+        // number, quote or heading) is as tall as it will be written
+        // (2026-12-08, Pedro's video): Qt draws the empty paragraph at the
+        // face's own height, without its line-height, so the first letter
+        // typed on a new item pushed every line below it down, and taking
+        // it back pulled them up. One written line in this row's face and
+        // leading, measured only while the row is empty.
+        readonly property bool emptyItem: !blank && richText && leadPct > 0 && body === ""
+        Loader {
+          id: oneLine
+          active: row.emptyItem
+          sourceComponent: TextEdit {
+            visible: false
+            textFormat: TextEdit.RichText
+            font: field.font
+            text: "<p style=\"line-height:" + row.leadPct + "%;margin:0\">x</p>"
+          }
+        }
+        readonly property real emptyLine: oneLine.item ? oneLine.item.height : 0
 
         // The folds' marks: how many written lines of the day are folded
         // there. A click (the pointer's, see hitTest) opens the whole day.

@@ -565,7 +565,7 @@ var actions = [
   { id: "exportPrevSection", group: "export", places: ["export"], does: "From a deadline: the section found before (its likelier one)", keys: ["Left"] },
   { id: "exportNextSection", group: "export", places: ["export"], does: "From a deadline: the next section found", keys: ["Right"] },
   { id: "exportLook", group: "export", places: ["export"], does: "The look: minimal or your " + (onWindows ? "Windows colours" : onMac ? "macOS colours" : "Omarchy theme"), keys: ["L"] },
-  { id: "exportFormat", group: "export", places: ["export"], does: "The file: a PDF to hand in, or Word (its citations set, for whoever edits in Word)", keys: ["W"] },
+  { id: "exportFormat", group: "export", places: ["export"], does: "The file: a PDF to hand in, Word (its citations set, for whoever edits in Word), or a .zip for Overleaf (main.tex citing with \\cite, references.bib)", keys: ["W"] },
   { id: "exportTitle", group: "export", places: ["export"], does: "Edit the title (Tab: on to your name; Enter: back to the blocks; Esc: as it was)", keys: ["Tab"] },
   { id: "exportWrite", group: "export", places: ["export"], does: "Write the PDF and open it", keys: ["Enter"] },
   { id: "exportClose", group: "export", places: ["export"], does: "Close it, back to the note (or the dashboard it came from)", keys: ["Esc"] },
