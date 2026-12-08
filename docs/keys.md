@@ -349,7 +349,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | From a deadline: the section found before (its likelier one) | `←` | in the export |
 | From a deadline: the next section found | `→` | in the export |
 | The look: minimal or your Omarchy theme | `l` | in the export |
-| The file: a PDF to hand in, or Word (its citations set, for whoever edits in Word) | `w` | in the export |
+| The file: a PDF to hand in, Word (its citations set, for whoever edits in Word), or a .zip for Overleaf (main.tex citing with \cite, references.bib) | `w` | in the export |
 | Edit the title (Tab: on to your name; Enter: back to the blocks; Esc: as it was) | `Tab` | in the export |
 | Write the PDF and open it | `Enter` | in the export |
 | Close it, back to the note (or the dashboard it came from) | `Esc` | in the export |

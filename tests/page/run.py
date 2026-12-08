@@ -8136,6 +8136,16 @@ def checks() -> int:
         check(ex()["look"] == "omarchy", "L: the Omarchy look")
         p.call("exportKey", KEY_L, 0)
         check(ex()["look"] == "minimal", "…and back to minimal")
+        # W steps through the kinds of file (2026-12-08): PDF, Word, a .zip
+        # for Overleaf, and back; the footer names each.
+        KEY_W = 0x57
+        kinds = []
+        for _ in range(3):
+            p.call("exportKey", KEY_W, 0)
+            kinds.append((ex()["to"], ex()["target"].rsplit(".", 1)[-1], ex()["head"]))
+        check(kinds == [("docx", "docx", "EXPORT FOR WORD"), ("overleaf", "zip", "EXPORT FOR OVERLEAF"),
+                        ("pdf", "pdf", "EXPORT AS A PDF")],
+              f"W: Word, then a .zip for Overleaf, then the PDF again ({kinds})")
         p.call("exportTitle", "Diary 1")
         check(ex()["target"].endswith("Diary 1.pdf"), f"…the file named as the title is typed ({ex()['target']!r})")
         p.call("exportAuthor", "C. Student")

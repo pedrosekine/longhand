@@ -690,7 +690,7 @@ ShellRoot {
     // Export as a PDF (ExportSheet.qml): the sheet as its keys see it.
     function exportState(): string {
       return JSON.stringify({ open: page.exportOpen, busy: page.exportBusy, error: page.exportError, title: page.exportTitle,
-        look: page.exportLook, words: page.exportWords, focus: page.exportFocus, here: page.here,
+        look: page.exportLook, to: page.exportTo, head: page.exportKind.head, words: page.exportWords, focus: page.exportFocus, here: page.here,
         from: page.exportData ? page.exportData.from || null : null,
         listing: page.exportListing, writing: page.exportWriting, missing: page.exportMissing, canWrite: page.exportCanWrite,
         target: page.exportTarget, replaces: page.exportReplaces, author: page.exportData ? page.exportData.author : "",

@@ -14,7 +14,10 @@ pandoc and Typst make the PDF (2026-12-06, xelatex before), both fetched
 pinned the first time (engines.py), only when asked; nothing stays
 resident. Or a Word file (2026-12-06), pandoc alone. A section that cites papers
 (`[@key]`, cites.py) has its citations set in a style and a list of
-what it cites, in both.
+what it cites, in both. Or (2026-12-08) a .zip for Overleaf: main.tex,
+every citation natbib's `\\citep`/`\\citet`, references.bib and the
+pictures, which Overleaf's "Upload Project" takes on every plan and
+compiles; pandoc alone again.
 """
 from __future__ import annotations
 
@@ -514,7 +517,27 @@ def place(folder: Path, title: str, ours: set[str], ext: str = "pdf") -> Path:
 
 
 READER = "markdown+mark-tex_math_dollars-raw_tex-raw_attribute-yaml_metadata_block-implicit_figures"
-FORMATS = ("pdf", "docx")
+FORMATS = ("pdf", "docx", "overleaf")
+EXT = {"pdf": "pdf", "docx": "docx", "overleaf": "zip"}
+# What LaTeX places as a picture (pdfLaTeX, Overleaf's default compiler):
+# any other is left out of main.tex, its words kept, and said.
+TEX_PICTURES = (".png", ".jpg", ".jpeg", ".pdf")
+# main.tex's preamble beside pandoc's: the arrows the export draws (→),
+# and a few more a note holds, set as LaTeX's own signs: pdfLaTeX
+# (Overleaf's default compiler) knows no such character, and Latin Modern,
+# XeLaTeX's default face, has no ≈.
+TEX_HEADER = r"""\usepackage{newunicodechar}
+\newunicodechar{→}{\ensuremath{\rightarrow}}
+\newunicodechar{←}{\ensuremath{\leftarrow}}
+\newunicodechar{↔}{\ensuremath{\leftrightarrow}}
+\newunicodechar{≈}{\ensuremath{\approx}}
+\newunicodechar{≠}{\ensuremath{\neq}}
+\newunicodechar{≤}{\ensuremath{\leq}}
+\newunicodechar{≥}{\ensuremath{\geq}}
+\newunicodechar{×}{\ensuremath{\times}}
+\newunicodechar{·}{\textperiodcentered}
+\newunicodechar{…}{\ldots}
+"""
 TEMPLATE = Path(__file__).resolve().parent / "export.typst"
 PICTURE = re.compile(r"!\[([^\]\n]*)\]\(<([^>\n]+)>\)")
 
@@ -522,16 +545,18 @@ PICTURE = re.compile(r"!\[([^\]\n]*)\]\(<([^>\n]+)>\)")
 def needs(fmt: str = "pdf") -> list[dict]:
     """What the first export of `fmt` will fetch (engines.missing): Word
     needs only a pandoc, which PATH's serves."""
-    if fmt == "docx" and engines.pandoc_for_word():
+    if fmt in ("docx", "overleaf") and engines.pandoc_for_word():
         return []
     got = engines.missing()
     return [m for m in got if fmt == "pdf" or m["name"] == "pandoc"]
 
 
-def pictures(body: str, into: Path) -> str:
+def pictures(body: str, into: Path, only: tuple[str, ...] = (), left: list | None = None) -> str:
     """Each picture the body embeds copied beside the page Typst sets, and
     named there: Typst reads no file outside its folder, and a vault may be
-    on another drive than the temporary one."""
+    on another drive than the temporary one. `only`: the kinds that may go
+    (LaTeX's); another is left out, its caption kept as text, and its name
+    added to `left`."""
     n = 0
 
     def one(m: re.Match) -> str:
@@ -539,6 +564,10 @@ def pictures(body: str, into: Path) -> str:
         src = Path(m.group(2))
         if not src.is_file():
             return m.group(0)
+        if only and src.suffix.lower() not in only:
+            if left is not None:
+                left.append(src.name)
+            return f"*{m.group(1)}*" if m.group(1).strip() else ""
         n += 1
         name = f"picture-{n}{src.suffix.lower()}"
         shutil.copyfile(src, into / name)
@@ -556,14 +585,17 @@ def _run(cmd: list[str], cwd: str, what: str) -> subprocess.CompletedProcess:
 
 
 def render(body: str, meta: dict, look: str, colors: dict, face: str, out: Path, beside: Path,
-           refs: list | None = None, cite_args=None, fmt: str = "pdf", progress=None, code: str = "") -> None:
+           refs: list | None = None, cite_args=None, fmt: str = "pdf", progress=None, code: str = "") -> dict:
     """The file, in a throwaway folder, moved into place whole so the
     Downloads scan never sees half of one. A PDF: pandoc (Longhand's own,
     pinned) writes the note as Typst into export.typst, and Typst sets it;
     both are fetched the first time (engines.py, `progress(name, done,
     total)` as they come). Word: pandoc alone. `refs`: the papers cited,
     as CSL JSON, and `cite_args(refs_path)` pandoc's options for them
-    (cites.args)."""
+    (cites.args). Overleaf: a .zip of main.tex, references.bib (the same
+    papers, as BibTeX) and the pictures. What could not go is returned:
+    {"left": [picture names]}."""
+    said: dict = {}
     if fmt == "pdf":
         try:
             pandoc = str(engines.fetch("pandoc", progress and (lambda d, t: progress("pandoc", d, t))))
@@ -579,15 +611,17 @@ def render(body: str, meta: dict, look: str, colors: dict, face: str, out: Path,
                 raise RuntimeError(str(e)) from None
     with tempfile.TemporaryDirectory(prefix="longhand-export-") as tmp:
         t = Path(tmp)
-        made = t / ("out." + fmt)
+        made = t / ("out." + EXT[fmt])
         cmd = [pandoc, "-f", READER]
-        if refs is not None and cite_args:
+        if refs is not None and cite_args and fmt != "overleaf":
             (t / "refs.json").write_text(json.dumps(refs, ensure_ascii=False))
             cmd += cite_args(t / "refs.json")
         for k, v in meta.items():
             if v:
                 cmd += ["-M", f"{k}={v}"]
-        if fmt == "pdf":
+        if fmt == "overleaf":
+            _overleaf(pandoc, body, meta, t, made, refs, cite_args, said)
+        elif fmt == "pdf":
             body = pictures(body, t)
             # typst-citations: the citations as citeproc set them, not
             # Typst's own #cite (its writer's default).
@@ -614,6 +648,39 @@ def render(body: str, meta: dict, look: str, colors: dict, face: str, out: Path,
         part = out.with_name("." + out.name + ".part")
         shutil.copyfile(made, part)
         part.replace(out)
+    return said
+
+
+def _overleaf(pandoc: str, body: str, meta: dict, t: Path, made: Path, refs: list | None, cite_args,
+              said: dict) -> None:
+    """The .zip Overleaf's New Project → Upload Project takes: main.tex at
+    its top (Overleaf compiles the file holding \\documentclass), every
+    citation natbib's, references.bib from the papers' CSL, the pictures
+    beside it by the names main.tex gives them. A section citing nothing
+    is plain LaTeX with no .bib."""
+    import zipfile
+    work = t / "overleaf"
+    work.mkdir()
+    left: list[str] = []
+    body = pictures(body, work, TEX_PICTURES, left)
+    cmd = [pandoc, "-f", READER, "-t", "latex", "-s", "-o", str(work / "main.tex"),
+           "-V", "papersize=a4", "-V", "geometry=margin=2.5cm", "-V", "colorlinks=true",
+           "-H", str(t / "header.tex")]
+    (t / "header.tex").write_text(TEX_HEADER)
+    if refs and cite_args:
+        from cites import bibtex                      # the papers as BibTeX, by the same pandoc
+        (work / "references.bib").write_text(bibtex(pandoc, refs))
+        cmd += cite_args(work / "references.bib")
+    for k, v in meta.items():
+        if v:
+            cmd += ["-M", f"{k}={v}"]
+    (t / "in.md").write_text(body)
+    _run(cmd + [str(t / "in.md")], str(t), "pandoc")
+    with zipfile.ZipFile(made, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(work.iterdir(), key=lambda f: (f.name != "main.tex", f.name)):
+            z.write(f, f.name)
+    if left:
+        said["left"] = left
 
 
 NAME_WORD = re.compile(r"[^\W\d_]{3,}")
