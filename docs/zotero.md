@@ -263,6 +263,21 @@ in PubMed Central is also tried at Europe PMC's own PDF renderer and PMC's
 too); PMC's own page puts a browser check before the file, which Longhand
 does not get around.
 
+**A project's own .bib** (2026-12-08, Pedro's pick: "any .bib in its
+folder"). A paper may have no Zotero item at all: a thesis written before
+Zotero, with a `references.bib` and its PDFs named by key. Every .bib in
+the project's folder (`Folder:` line, else `projects/<tag>`) is read, and
+its papers are the project's like a Zotero collection's: one whose PDF is
+in the vault (named by its key) is on the Shelf already; one with a DOI or
+a `url` is in To get; one with neither is a reference. A paper Zotero also
+has (the same DOI, else title and year) is listed once, as Zotero's. Enter
+or `Alt+A` gets its PDF as for a Zotero paper (the same fetching, checking
+and browser fallback, `zotero-get --item bib:<key>`), and the rule puts it
+where the paper's record lives: beside the .bib, in the folder most of its
+other PDFs are in, else the .bib's own, named `<key>.pdf`. It is then one of
+the folder's PDFs; nothing is written into the .bib. The end line counts
+them apart: "1 PDF saved beside its bibliography and on the Shelf".
+
 ## Citations on export (2026-12-06)
 
 The export (README, "Handing a note in as a PDF") sets a section's
@@ -316,8 +331,8 @@ paid feature on overleaf.com).
 ## Next
 
 1. ~~One key for the whole of To get~~: done ("All of To get at once"
-   above). Still to come: a paper with no Zotero item (a vault `.bib`
-   entry) getting its PDF in the vault.
+   above), and for a paper of the project's own .bib too ("A project's
+   own .bib").
 2. Pointing at what needs tidying in Zotero (the same paper twice, no
    author or year), without writing to it.
 3. ~~`[@citekey]` citations while writing~~: done, "Citing while writing"

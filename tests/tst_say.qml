@@ -16,6 +16,8 @@ TestCase {
             "11 PDFs into Zotero and on the Shelf · 3 need your browser: Enter on each · 2 Zotero keeps on another computer: open them there")
     compare(Say.gotAll({ here: 1, browser: 1, unsure: 1, elsewhere: 0, failed: 1 }),
             "1 PDF into Zotero and on the Shelf · 1 needs your browser: Enter on it · 1 may not be the paper: Enter to say · 1 not got")
+    compare(Say.gotAll({ here: 2, saved: 1, browser: 0, unsure: 0, elsewhere: 0, failed: 0 }),
+            "2 PDFs into Zotero and on the Shelf · 1 PDF saved beside its bibliography and on the Shelf")
     compare(Say.gotAll({ here: 0, browser: 0, unsure: 0, elsewhere: 0, failed: 0 }), "nothing to get")
   }
 

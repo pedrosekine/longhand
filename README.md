@@ -332,7 +332,9 @@ reading note in the vault known by the paper's Zotero key, with its
 citation key (see [docs/zotero.md](docs/zotero.md)). A paper whose PDF
 Zotero lost is in **To get**: Enter on it gets the PDF and puts it into
 Zotero, and `Alt+A` gets every one of To get at once (those only your
-browser can get wait for Enter). Enter does what the row is: a section or a box goes to the note, a
+browser can get wait for Enter). A `.bib` in the project's folder lists its
+papers too, without Zotero: a PDF got for one of them is saved beside the
+`.bib`, named by its key. Enter does what the row is: a section or a box goes to the note, a
 paper opens where it was left, a question opens its paper on that mark, a
 fold opens.
 Each section says what its tagged heading says, when it was written and

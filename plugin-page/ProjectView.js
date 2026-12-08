@@ -267,7 +267,8 @@ function rows(sections, papers, docs, opts) {
   // has on another computer or lost, whose file can still be fetched.
   // References: no file at all (a DOI, a saved web page, a link), to be
   // cited or found. One entry Zotero has twice is one paper, said once.
-  var order = { elsewhere: 0, lost: 1, page: 2, link: 3, doi: 4, none: 5 }
+  // A paper of a .bib in the project's folder (2026-12-08): "bib" to get.
+  var order = { elsewhere: 0, lost: 1, bib: 1.5, page: 2, link: 3, doi: 4, none: 5 }
   var byState = function (x, y) {
     var a = order[x.zotero.state] || 0, b = order[y.zotero.state] || 0
     if (a !== b) return a - b
@@ -285,7 +286,7 @@ function rows(sections, papers, docs, opts) {
   }
   if (get.length > 0) {
     out.push({ kind: "fold", pick: true, key: "fold:get", fold: "get", open: !!opts.get,
-               text: "To get · " + get.length + " · " + refsSaid(get, { elsewhere: "not downloaded", lost: "lost, address kept" }) })
+               text: "To get · " + get.length + " · " + refsSaid(get, { elsewhere: "not downloaded", lost: "lost, address kept", bib: "from your .bib" }) })
     if (opts.get) out = out.concat(awayRows(get))
   }
   if (refs.length > 0) {

@@ -342,6 +342,40 @@ def main() -> int:
           f"…each step said with its paper, for its row ({[(x['item'], x['step']) for x in steps][:6]})")
     check(world.authorized == 1, "…Zotero asked nothing more: the key kept")
 
+    # ------------------------------------------------ a .bib in the project's folder (2026-12-08)
+    # Pedro's pick: its papers are the project's; one with no PDF in the
+    # vault and an address or DOI is To get, saved beside the .bib, in the
+    # folder its others' PDFs are in, named by its key. No Zotero needed.
+    adapt = vault / "projects" / "adapt"
+    (adapt / "papers").mkdir(parents=True)
+    pdf(adapt / "papers" / "have2019.pdf", [["Already here", *filler]])
+    web["bibok.pdf"] = pdf_bytes(tmp, "bibok.pdf", ["Bib paper about axles", *filler])
+    web["bibtwo.pdf"] = pdf_bytes(tmp, "bibtwo.pdf", ["Second bib paper about levers", *filler])
+    (adapt / "references.bib").write_text(
+        "@article{have2019,\n  title = {Already here},\n  author = {Moser, A.},\n  year = {2019}\n}\n"
+        f"@article{{jensen2021bib,\n  title = {{Bib paper about axles}},\n  author = {{Jensen, B.}},\n  year = {{2021}},\n  url = {{{base}/web/bibok.pdf}}\n}}\n"
+        f"@article{{jensen2022two,\n  title = {{Second bib paper about levers}},\n  author = {{Jensen, B.}},\n  year = {{2022}},\n  url = {{{base}/web/bibtwo.pdf}}\n}}\n"
+        "@book{ref2020none,\n  title = {Only a reference},\n  author = {Roe, C.},\n  year = {2020}\n}\n"
+        "@article{dupzot,\n  title = {Modularity in adaptable machines},\n  author = {Jensen, A.},\n  year = {2021}\n}\n")
+    papers = run("papers", "--tag", "adaptable", "--dir", "projects/adapt")["papers"]
+    bib = {p["zotero"]["item"]: p for p in papers if (p.get("zotero") or {}).get("source") == "bib"}
+    check(sorted(bib) == ["bib:jensen2021bib", "bib:jensen2022two", "bib:ref2020none"],
+          f"the .bib's papers with no PDF here are the project's; one Zotero has, and one here, not again ({sorted(bib)})")
+    check(bib["bib:jensen2021bib"]["zotero"]["group"] == "get" and bib["bib:ref2020none"]["zotero"]["group"] == "refs",
+          "…with an address: To get; with nothing: a reference")
+    got = run("zotero-get", "--item", "bib:jensen2021bib")
+    check(got["state"] == "here" and got["pdf"] == "projects/adapt/papers/jensen2021bib.pdf" and (vault / got["pdf"]).is_file(),
+          f"Enter: its PDF saved beside the .bib, where its others are, named by its key ({got})")
+    r = subprocess.run([sys.executable, str(READ), "zotero-get-all", "--items", "bib:jensen2022two,bib:ref2020none"],
+                       capture_output=True, text=True, env=env, timeout=120)
+    summary = json.loads(r.stdout.splitlines()[-1])
+    check(summary["saved"] == 1 and summary["here"] == 0 and summary["browser"] == 1 and (adapt / "papers" / "jensen2022two.pdf").is_file(),
+          f"…and with all of To get, Zotero or not ({summary})")
+    papers = run("papers", "--tag", "adaptable", "--dir", "projects/adapt")["papers"]
+    check(any(p["pdf"] == "projects/adapt/papers/jensen2021bib.pdf" for p in papers)
+          and not any((p.get("zotero") or {}).get("item") == "bib:jensen2021bib" for p in papers),
+          "…then it is one of the folder's PDFs, on the Shelf")
+
     # ------------------------------------------------ Zotero says no
     (tmp / "state" / "longhand" / "zotero-key.json").unlink()
     world.deny = True

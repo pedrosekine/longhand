@@ -10911,7 +10911,8 @@ Item {
     if (!r || !r.state) r = { state: "failed", say: "Longhand could not do it" }
     if (r.state === "here") {
       root.setZoteroGet(item, null)
-      root.showHint("in Zotero now, and on the Shelf")
+      // A paper of the project's .bib goes beside it, not into Zotero (2026-12-08).
+      root.showHint(item.indexOf("bib:") === 0 ? (r.say || "saved beside its bibliography") + ", and on the Shelf" : "in Zotero now, and on the Shelf")
       if (r.pdf) {
         root.projectRowKey = "p:" + r.pdf
         root.remember()

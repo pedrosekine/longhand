@@ -46,13 +46,18 @@ Rectangle {
     : String(card.cite.year || "")
   readonly property string head: [card.label, card.kindSaid, String(card.zo.venue || "")]
     .filter(function (s) { return s !== "" }).join("  ·  ")
-  readonly property string title: String(card.cite.title || card.paper && card.paper.title || "(no title in Zotero)")
+  readonly property string title: String(card.cite.title || card.paper && card.paper.title || (card.zo.source === "bib" ? "(no title in the .bib)" : "(no title in Zotero)"))
   readonly property string keyLine: (card.zo.citekey ? "[@" + card.zo.citekey + "]" : "")
     + (card.zo.copies > 1 ? (card.zo.citekey ? "  ·  " : "") + "in Zotero " + (card.zo.copies === 2 ? "twice" : card.zo.copies + " times") + ": shown as one paper" : "")
   // Where its file is, in a sentence, by what Zotero has (agent/zotero.py, `where`).
   readonly property string address: card.zo.state === "doi" ? "doi.org/" + card.zo.doi : String(card.zo.open || "")
   readonly property string pdfSaid: {
     var s = card.zo.state
+    // A paper of a .bib in the project's folder (2026-12-08): its PDF is
+    // saved beside the .bib, named by its key, as its others are.
+    if (s === "bib") return "Not in the vault. Your bibliography (" + card.zo.bib + ") lists it; its PDF goes beside it, named "
+      + card.zo.citekey + ".pdf like its others."
+    if (s === "none" && card.zo.source === "bib") return "No file, no DOI or address: only what " + card.zo.bib + " says of it."
     if (s === "elsewhere") return "In Zotero, on another computer, not downloaded to this one. Zotero downloads it when it is opened there; then it is on the Shelf here."
     if (s === "lost") return "Not in Zotero's storage on any computer: the one that saved it never uploaded the file. Its address was kept, where it can be fetched again."
     if (s === "page") return "No PDF. Zotero saved a web page of it."
@@ -62,7 +67,7 @@ Rectangle {
   }
   readonly property var facts: [
     { label: "PDF", value: card.pdfSaid },
-    { label: card.zo.state === "lost" ? "Saved from" : "Address", value: card.zo.state === "none" || card.zo.state === "doi" ? "" : card.address,
+    { label: card.zo.state === "lost" ? "Saved from" : "Address", value: card.zo.state === "none" || card.zo.state === "doi" || card.zo.state === "bib" && card.zo.doi ? "" : card.address,
       url: card.zo.state === "none" || card.zo.state === "doi" ? "" : card.address, tip: "Open it in the browser" },
     // The DOI a link to the article's page; copied with its key (Alt+D).
     { label: "DOI", value: card.zo.doi ? String(card.zo.doi) : "none", url: card.zo.doi ? "https://doi.org/" + card.zo.doi : "",
@@ -104,10 +109,10 @@ Rectangle {
                   find: "Looking for a free copy (OpenAlex, Europe PMC)" + (host && seen[seen.length - 1] === "fetch" ? ": trying " + host : ""),
                   check: "Checking it is this paper",
                   ask: "Zotero is asking whether Longhand may add files. Answer it in Zotero's window: choose Always Allow",
-                  add: "Adding it to this paper in Zotero", open: "Opening it here" }
+                  add: card.zo.source === "bib" ? "Saving it beside " + card.zo.bib : "Adding it to this paper in Zotero", open: "Opening it here" }
     var did = { fetch: looked ? "Not at its own addresses" : "Got it" + (host ? " from " + host : ""),
                 find: "Got a free copy" + (host ? " from " + host : ""), check: "It is this paper", ask: "Zotero let Longhand in",
-                add: "Added to this paper in Zotero", open: "Opened" }
+                add: card.zo.source === "bib" ? "Saved beside " + card.zo.bib : "Added to this paper in Zotero", open: "Opened" }
     var now = seen.length > 0 ? seen[seen.length - 1] : (card.got.file ? "check" : "fetch")
     if (now === "fetch" && looked) now = "find"
     var at = plan.indexOf(now)
@@ -129,7 +134,7 @@ Rectangle {
     { act: "listScholar", words: "Search Google Scholar", shown: card.byHand, run: function () { page.zoteroScholar(card.paper) } },
     { act: "listCopyTitle", words: "Copy title", shown: card.byHand, run: function () { page.copyZoteroTitle(card.paper) } },
     { act: "listCopyDoi", words: "Copy DOI", shown: card.byHand && !!card.zo.doi, run: function () { page.copyZoteroDoi(card.paper) } },
-    { act: "listZotero", words: "Show in Zotero", shown: card.zo.state !== "none" || card.gotState === "", run: function () { page.showInZotero(card.paper) } },
+    { act: "listZotero", words: "Show in Zotero", shown: card.zo.source !== "bib" && (card.zo.state !== "none" || card.gotState === ""), run: function () { page.showInZotero(card.paper) } },
     { act: "listCite", words: "Copy [@key]", shown: !!card.zo.citekey, run: function () { page.copyCite(card.paper) } },
     // The whole of To get from any of its papers (2026-12-08).
     { act: "listGetAll", words: "Get all of To get", quiet: true, shown: card.zo.group === "get" && card.gotState === "",

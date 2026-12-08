@@ -392,6 +392,7 @@ function gotAll(s) {
   var n = function (k, one, many) { return s[k] === 1 ? one : s[k] + " " + many }
   var bits = []
   if (s.here > 0) bits.push(n("here", "1 PDF", "PDFs") + " into Zotero and on the Shelf")
+  if (s.saved > 0) bits.push(n("saved", "1 PDF", "PDFs") + " saved beside " + (s.saved === 1 ? "its bibliography" : "their bibliography") + " and on the Shelf")
   if (s.browser > 0) bits.push(n("browser", "1 needs", "need") + " your browser: Enter on " + (s.browser === 1 ? "it" : "each"))
   if (s.unsure > 0) bits.push(n("unsure", "1 may not be", "may not be") + " the paper: Enter to say")
   if (s.elsewhere > 0) bits.push(s.elsewhere + " Zotero keeps on another computer: open " + (s.elsewhere === 1 ? "it" : "them") + " there")

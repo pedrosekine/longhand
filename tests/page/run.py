@@ -1960,7 +1960,8 @@ def get_all_pass() -> None:
     Alt+A inside a project gets every PDF of To get into Zotero at once,
     nothing opened; one the web gives moves to the Shelf, one behind a
     sign-in waits for the person (its row and card say so, Enter opens its
-    page), and one line says what came and what waits. Against the
+    page), a paper of the project folder's .bib gets its PDF beside the
+    .bib, and one line says what came and what waits. Against the
     stand-in for Zotero's local API and the web of tests/test_getpdf.py."""
     from test_getpdf import World, serve as serve_world, pdf_bytes
     ALT, ENTER = 0x08000000, 0x01000004
@@ -1968,7 +1969,8 @@ def get_all_pass() -> None:
     try:
         data = p.tmp / "Zotero"
         filler = ["Abstract. " + "Products that adapt to changing needs are studied here at length. " * 4] * 3
-        web = {"lost.pdf": pdf_bytes(p.tmp, "lost.pdf", ["Modularity in adaptable", "machines", *filler]), "wall": 403}
+        web = {"lost.pdf": pdf_bytes(p.tmp, "lost.pdf", ["Modularity in adaptable", "machines", *filler]), "wall": 403,
+               "bib.pdf": pdf_bytes(p.tmp, "bib.pdf", ["Reconfigurable product", "platforms", *filler])}
         world = World(data, web)
         base = serve_world(world)
         world.base = base + "/api"
@@ -1982,18 +1984,35 @@ def get_all_pass() -> None:
         pd.mkdir(parents=True, exist_ok=True)
         (pd / "adaptable.md").write_text("# Adaptable Design\n\n- Tag: `#adaptable`\n")
         (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "# Reading #adaptable\n\nTo read.\n")
+        # A paper of the project folder's own bibliography, not in Zotero.
+        folder = p.vault / "projects" / "adaptable"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "references.bib").write_text(
+            "@article{koren2024reconfigurable,\n  author = {Koren, Yoram},\n  title = {Reconfigurable product platforms},\n"
+            f"  year = {{2024}},\n  url = {{{base}/web/bib.pdf}}\n}}\n")
         p.open_fresh()
         p.call("sidebar")
         st = lambda: json.loads(p.call("archiveState"))  # noqa: E731
         check(p.wait(lambda: "adaptable" in st()["current"], 10), f"the project is listed ({st()})")
         p.call("openProject", st()["current"].index("adaptable"))
         rows = lambda: json.loads(p.call("projectRows"))["rows"]  # noqa: E731
-        check(p.wait(lambda: "fold|fold:get" in rows(), 15), f"its To get fold, two papers in it ({rows()})")
+        check(p.wait(lambda: "fold|fold:get" in rows(), 15), f"its To get fold: two of Zotero, one of the .bib ({rows()})")
+        if SHOTS:
+            SHOTS.mkdir(parents=True, exist_ok=True)
+            p.call("projectPick", "fold:get")
+            p.call("projectOpenRow")
+            p.call("projectPick", "z:bib:koren2024reconfigurable")
+            time.sleep(0.8)
+            p.call("shot", str(SHOTS / "getall-0-bib.png"))
+            p.call("projectPick", "fold:get")
+            p.call("projectOpenRow")
         check(p.call("sideKey", 0x41, ALT) == "true", "Alt+A inside the project")
         gets = lambda: json.loads(p.call("zoteroGets"))  # noqa: E731
         check(p.wait(lambda: p.call("hint").startswith("1 PDF into Zotero and on the Shelf"), 60),
               f"…one line says what came and what waits ({p.call('hint')!r})")
         check("1 needs your browser: Enter on it" in p.call("hint"), f"…the one behind a sign-in, for Enter ({p.call('hint')!r})")
+        check("1 PDF saved beside its bibliography" in p.call("hint") and (folder / "koren2024reconfigurable.pdf").is_file(),
+              f"…the .bib's paper saved beside it, named by its key ({p.call('hint')!r})")
         check(p.wait(lambda: any(r.startswith("fold|fold:shelf") or r.startswith("paper|p:") or r.startswith("read|") for r in rows()), 15)
               and (data / "storage" / "ATTLOSTX").is_dir(),
               f"…the PDF the web gave is in Zotero, the paper on the Shelf ({rows()})")
