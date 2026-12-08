@@ -26,13 +26,6 @@ a group with nothing in it.
 
 ## Unreleased
 
-### New
-- **Hand a section to Overleaf.** `W` in the export sheet now steps on to
-  a `.zip` for Overleaf: `main.tex` with every `[@key]` as natbib's
-  `\citep` or `\citet`, `references.bib` with the papers cited, and the
-  pictures. Overleaf's New Project → Upload Project takes it on the free
-  plan and compiles it with pdfLaTeX or XeLaTeX.
-
 ## v0.8.0 — 2026-12-07
 
 Your Zotero library in your notes: read, cite and hand in
