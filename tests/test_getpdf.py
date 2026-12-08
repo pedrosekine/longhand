@@ -306,6 +306,76 @@ def main() -> int:
     check(getpdf.free_copies({"zotero": {"freeCopies": False}}, "10.1234/free.2020") == {"pdfs": [], "pmc": "", "page": ""} and len(world.asked_free) == n,
           "…turned off: no DOI sent anywhere")
 
+    # ------------------------------------------------ all of To get, one key (2026-12-08)
+    # Five at once: two the web gives, one behind a sign-in, one Zotero
+    # keeps on another computer (never fetched: a second copy), one already
+    # here; the library read once, Zotero written one at a time.
+    for k, title, name in (("ITEMBAT1", "Batch one about gearboxes", "b1.pdf"), ("ITEMBAT2", "Batch two about hinges", "b2.pdf")):
+        web[name] = pdf_bytes(tmp, name, [title, *filler])
+        world.tops.append(item(k, title))
+        world.atts.append(att("ATT" + k[4:] + "X", k, title + ".pdf", url=base + "/web/" + name))
+    world.tops.append(item("ITEMBATW", "Batch behind a wall"))
+    world.atts.append(att("ATTBATWX", "ITEMBATW", "w.pdf", url=base + "/web/wall"))
+    world.tops.append(item("ITEMBATE", "Batch kept elsewhere"))
+    world.atts.append(att("ATTBATEX", "ITEMBATE", "e.pdf", md5="0" * 32, url=base + "/web/b1.pdf"))
+    world.version += 1
+    world.written.clear()
+    keys = "ITEMBAT1,ITEMBAT2,ITEMBATW,ITEMBATE,ITEMLOST,ITEMGONE"
+    r = subprocess.run([sys.executable, str(READ), "zotero-get-all", "--progress", "--items", keys],
+                       capture_output=True, text=True, env=env, timeout=180)
+    lines = [json.loads(x) for x in r.stdout.splitlines() if x.strip()]
+    summary = lines[-1]
+    results = {x["item"]: x for x in lines[:-1] if "state" in x}
+    check(summary.get("done") and summary["here"] == 3 and summary["browser"] == 1 and summary["elsewhere"] == 1
+          and summary["failed"] == 1, f"all of To get: two got, one already here, one for the browser, one left to Zotero, one gone ({summary})")
+    check(results["ITEMBAT1"]["state"] == "here" and results["ITEMBAT2"]["state"] == "here"
+          and (data / "storage" / "ATTBAT1X").is_dir() and (data / "storage" / "ATTBAT2X").is_dir(),
+          "…each into the attachment Zotero lost the file of")
+    check(results["ITEMBATW"]["state"] == "browser" and results["ITEMBATW"]["url"].endswith("/web/wall"),
+          f"…the one behind a sign-in waits for the person, its address kept ({results['ITEMBATW']})")
+    check(results["ITEMBATE"]["state"] == "elsewhere" and not any("ATTBATEX" in w for w in world.written),
+          "…the one Zotero keeps on another computer is not fetched (no second copy)")
+    check(results["ITEMLOST"]["state"] == "here" and results["ITEMGONE"]["state"] == "failed", "…already here: said; gone from Zotero: said")
+    steps = [x for x in lines if "step" in x]
+    check(steps and all(x.get("item") in ("ITEMBAT1", "ITEMBAT2", "ITEMBATW") for x in steps)
+          and {"fetch", "check", "add"} <= {x["step"] for x in steps if x["item"] == "ITEMBAT1"},
+          f"…each step said with its paper, for its row ({[(x['item'], x['step']) for x in steps][:6]})")
+    check(world.authorized == 1, "…Zotero asked nothing more: the key kept")
+
+    # ------------------------------------------------ a .bib in the project's folder (2026-12-08)
+    # Pedro's pick: its papers are the project's; one with no PDF in the
+    # vault and an address or DOI is To get, saved beside the .bib, in the
+    # folder its others' PDFs are in, named by its key. No Zotero needed.
+    adapt = vault / "projects" / "adapt"
+    (adapt / "papers").mkdir(parents=True)
+    pdf(adapt / "papers" / "have2019.pdf", [["Already here", *filler]])
+    web["bibok.pdf"] = pdf_bytes(tmp, "bibok.pdf", ["Bib paper about axles", *filler])
+    web["bibtwo.pdf"] = pdf_bytes(tmp, "bibtwo.pdf", ["Second bib paper about levers", *filler])
+    (adapt / "references.bib").write_text(
+        "@article{have2019,\n  title = {Already here},\n  author = {Moser, A.},\n  year = {2019}\n}\n"
+        f"@article{{jensen2021bib,\n  title = {{Bib paper about axles}},\n  author = {{Jensen, B.}},\n  year = {{2021}},\n  url = {{{base}/web/bibok.pdf}}\n}}\n"
+        f"@article{{jensen2022two,\n  title = {{Second bib paper about levers}},\n  author = {{Jensen, B.}},\n  year = {{2022}},\n  url = {{{base}/web/bibtwo.pdf}}\n}}\n"
+        "@book{ref2020none,\n  title = {Only a reference},\n  author = {Roe, C.},\n  year = {2020}\n}\n"
+        "@article{dupzot,\n  title = {Modularity in adaptable machines},\n  author = {Jensen, A.},\n  year = {2021}\n}\n")
+    papers = run("papers", "--tag", "adaptable", "--dir", "projects/adapt")["papers"]
+    bib = {p["zotero"]["item"]: p for p in papers if (p.get("zotero") or {}).get("source") == "bib"}
+    check(sorted(bib) == ["bib:jensen2021bib", "bib:jensen2022two", "bib:ref2020none"],
+          f"the .bib's papers with no PDF here are the project's; one Zotero has, and one here, not again ({sorted(bib)})")
+    check(bib["bib:jensen2021bib"]["zotero"]["group"] == "get" and bib["bib:ref2020none"]["zotero"]["group"] == "refs",
+          "…with an address: To get; with nothing: a reference")
+    got = run("zotero-get", "--item", "bib:jensen2021bib")
+    check(got["state"] == "here" and got["pdf"] == "projects/adapt/papers/jensen2021bib.pdf" and (vault / got["pdf"]).is_file(),
+          f"Enter: its PDF saved beside the .bib, where its others are, named by its key ({got})")
+    r = subprocess.run([sys.executable, str(READ), "zotero-get-all", "--items", "bib:jensen2022two,bib:ref2020none"],
+                       capture_output=True, text=True, env=env, timeout=120)
+    summary = json.loads(r.stdout.splitlines()[-1])
+    check(summary["saved"] == 1 and summary["here"] == 0 and summary["browser"] == 1 and (adapt / "papers" / "jensen2022two.pdf").is_file(),
+          f"…and with all of To get, Zotero or not ({summary})")
+    papers = run("papers", "--tag", "adaptable", "--dir", "projects/adapt")["papers"]
+    check(any(p["pdf"] == "projects/adapt/papers/jensen2021bib.pdf" for p in papers)
+          and not any((p.get("zotero") or {}).get("item") == "bib:jensen2021bib" for p in papers),
+          "…then it is one of the folder's PDFs, on the Shelf")
+
     # ------------------------------------------------ Zotero says no
     (tmp / "state" / "longhand" / "zotero-key.json").unlink()
     world.deny = True

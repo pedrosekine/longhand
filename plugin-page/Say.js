@@ -382,3 +382,20 @@ function zoteroOpen(state) {
     : state === "page" || state === "link" ? "Open it in the browser"
     : "Show it in Zotero"
 }
+
+// What "get all of To get" did, in one line (2026-12-08; getpdf.get_all's
+// summary): what came first, then what waits for the person and why.
+// "11 PDFs into Zotero and on the Shelf · 3 need your browser: Enter on
+// each · 2 Zotero keeps on another computer: open them there".
+function gotAll(s) {
+  if (!s) return ""
+  var n = function (k, one, many) { return s[k] === 1 ? one : s[k] + " " + many }
+  var bits = []
+  if (s.here > 0) bits.push(n("here", "1 PDF", "PDFs") + " into Zotero and on the Shelf")
+  if (s.saved > 0) bits.push(n("saved", "1 PDF", "PDFs") + " saved beside " + (s.saved === 1 ? "its bibliography" : "their bibliography") + " and on the Shelf")
+  if (s.browser > 0) bits.push(n("browser", "1 needs", "need") + " your browser: Enter on " + (s.browser === 1 ? "it" : "each"))
+  if (s.unsure > 0) bits.push(n("unsure", "1 may not be", "may not be") + " the paper: Enter to say")
+  if (s.elsewhere > 0) bits.push(s.elsewhere + " Zotero keeps on another computer: open " + (s.elsewhere === 1 ? "it" : "them") + " there")
+  if (s.failed > 0) bits.push(n("failed", "1 not got", "not got"))
+  return bits.length ? bits.join(" · ") : "nothing to get"
+}

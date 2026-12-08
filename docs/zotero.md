@@ -59,9 +59,9 @@ plan are in the "Longhand vs Zotero" doc).
   answers to the old one. `zotero.cite_index(cfg, lib)` is every key the
   library answers to; the export and the writing pane read keys through it
   and `zotero.pinned(cfg)`, never the file.
-- **The agent.** The vault is what the agent sees. A PDF outside it, a
-  Zotero one included, is read and marked in Longhand but never given to
-  the agent, so a Zotero paper has no chat of its own yet.
+- **The agent.** The vault and Zotero's PDFs are what the agent sees
+  (2026-12-08, Pedro's pick "Yes, any Zotero PDF"; "The agent and Zotero's
+  PDFs" below). Any other PDF outside the vault is never given to it.
 - **Any other PDF outside the vault** is read and shown, never marked, and
   `move` refuses a PDF Zotero keeps (move it in Zotero).
 - **In the project's list** (2026-12-06, the design canvas's A + C + D):
@@ -232,6 +232,22 @@ agent. A paper Zotero has on another computer needs none of this: Enter
 opens it in Zotero, which downloads it, and the project is read again for
 two minutes so it moves to the Shelf.
 
+**All of To get at once** (2026-12-08, Pedro: "go ahead"). `Alt+A`
+inside a project (or "Get all of To get" on a To get paper's card) gets
+every PDF of To get as Enter gets one (`getpdf.get_all`, `longhand-read
+zotero-get-all --items A,B,…`): three papers looked for at once, the
+library read once, Zotero written one at a time (its dialog, the first
+time, asks once; the others wait). Nothing opens while it runs: no PDF, no
+browser. Each row says how it goes ("getting…"), the To get fold counts
+("getting 4 of 14…"), and a paper got moves to the Shelf as it comes. One
+line says the end: "11 PDFs into Zotero and on the Shelf · 3 need your
+browser: Enter on each · 2 Zotero keeps on another computer: open them
+there". A paper only the person can get waits with "needs your browser:
+Enter", and Enter then does what it does for one (its page in the
+browser, Downloads watched). A PDF Zotero keeps on another computer is
+never fetched from the web (a second copy in Zotero): Zotero downloads it
+when it is opened there.
+
 **Finding it by hand** (2026-12-06, Pedro: "facilitate people to get the
 article themselves if 'get the PDF' does not work"). A site that turns a
 program away says so ("europepmc.org turned Longhand away (it answered
@@ -246,6 +262,67 @@ in PubMed Central is also tried at Europe PMC's own PDF renderer and PMC's
 (Zotero had saved Europe PMC's `?pdf=render`, which failed in the browser
 too); PMC's own page puts a browser check before the file, which Longhand
 does not get around.
+
+**A project's own .bib** (2026-12-08, Pedro's pick: "any .bib in its
+folder"). A paper may have no Zotero item at all: a thesis written before
+Zotero, with a `references.bib` and its PDFs named by key. Every .bib in
+the project's folder (`Folder:` line, else `projects/<tag>`) is read, and
+its papers are the project's like a Zotero collection's: one whose PDF is
+in the vault (named by its key) is on the Shelf already; one with a DOI or
+a `url` is in To get; one with neither is a reference. A paper Zotero also
+has (the same DOI, else title and year) is listed once, as Zotero's. Enter
+or `Alt+A` gets its PDF as for a Zotero paper (the same fetching, checking
+and browser fallback, `zotero-get --item bib:<key>`), and the rule puts it
+where the paper's record lives: beside the .bib, in the folder most of its
+other PDFs are in, else the .bib's own, named `<key>.pdf`. It is then one of
+the folder's PDFs; nothing is written into the .bib. The end line counts
+them apart: "1 PDF saved beside its bibliography and on the Shelf".
+
+## The agent and Zotero's PDFs (2026-12-08)
+
+Pedro's pick on the card ("Yes, any Zotero PDF"): a PDF Zotero keeps has
+its chat as one of the vault has, and the agent may read the project's
+other Zotero PDFs when a question needs them. Read-only, always.
+
+- **Its chat.** A Zotero PDF open in the middle (or beside) is the paper's
+  room as any other: marks, questions, Ctrl+Enter. The chat is kept as
+  `zotero:<attachment key>` (`notes/<md5 of that>.json`), not by the file's
+  path, which is another on each computer, so it follows the paper from
+  one machine to the other. The runner (`longhand-agent note --file
+  zotero:KEY`) finds the file through `zotero.pdf_path`; a paper whose PDF
+  is not on this computer is refused before any model is asked.
+- **What the agent is told.** The paper by Zotero's name and its key
+  (`[@key]`), its project (its collection's when no reading note tags it),
+  its marks, what was marked in Zotero's own reader, and the project's
+  other papers Zotero keeps here, as `zotero:<key>` and their names. It
+  asks to read one with `read {"file": "zotero:KEY"}`; one of another
+  project's is refused. The file's place on the computer is never said.
+  Its words go through the same masking and secret check as a vault PDF.
+- **Zotero's own annotations** (`zotero.annotations`, from
+  `items/<attachment>/children?itemType=annotation`; `longhand-read state`
+  turns them into page marks with each page's height): highlights and
+  underlines, notes and text on the page. They are drawn on the page under
+  Longhand's marks in Zotero's colour, lighter and underlined, and a hover
+  says "in Zotero … read-only here, changed in Zotero". Ink and image
+  annotations have no words and are not drawn. Kept as last read
+  (`~/.local/state/longhand/zotero-annotations/`), so they show with
+  Zotero closed. Never written, never turned into Longhand marks.
+- **Any other PDF outside the vault** still has no chat.
+
+## What to tidy in Zotero (2026-12-08)
+
+Zotero is the person's database, so Longhand says what a paper's record
+lacks and never fixes it. `zotero.tidy` names it in a few words: in Zotero
+twice (or more: the same DOI, else the same title and year), no author, no
+year, no title, and no DOI for a journal article, conference paper or
+preprint (the DOI is what finds its PDF and tells two entries apart). A
+project lists those papers again in a fold of their own, **To tidy in
+Zotero** ("To tidy in Zotero · 12 · 9 twice, 3 no year"), each row saying
+what it lacks; the paper's card has a "To tidy" line saying where to fix it
+(Zotero's Duplicate Items merges two entries) and `Alt+O` shows it in
+Zotero. Once fixed there, the next read of the library drops it. A paper of
+the project's own .bib is never listed: it is the person's file, not
+Zotero's.
 
 ## Citations on export (2026-12-06)
 
@@ -315,16 +392,18 @@ own template.
 
 ## Next
 
-1. One key for the whole of To get ("11 here, 3 need your browser"). A
-   paper with no Zotero item getting its PDF in the vault.
-2. Pointing at what needs tidying in Zotero (the same paper twice, no
-   author or year), without writing to it.
+1. ~~One key for the whole of To get~~: done ("All of To get at once"
+   above), and for a paper of the project's own .bib too ("A project's
+   own .bib").
+2. ~~Pointing at what needs tidying in Zotero~~: done ("What to tidy in
+   Zotero" below).
 3. ~~`[@citekey]` citations while writing~~: done, "Citing while writing"
    above.
 4. ~~A bibliography on export~~: done for PDF (Typst), Word and the
    Overleaf `.zip` ("Citations on export" above).
-5. Whether the agent may read Zotero's PDFs, and Zotero's own annotations
-   shown beside Longhand's marks.
+5. ~~Whether the agent may read Zotero's PDFs, and Zotero's own
+   annotations shown beside Longhand's marks~~: done ("The agent and
+   Zotero's PDFs").
 6. Writing back (notes or tags into Zotero), only if it earns its place.
 7. **In-text citations** (Pedro asked to keep it for later, 2026-12-06):
    "Gero (1996) shows…", the name in the sentence and the year in

@@ -6069,6 +6069,13 @@ def day_fetch(cfg: dict, paths: Paths, tag: str, reply: dict, paper: dict | None
             # asking about it is the consent (its folder was checked then).
             if paper and asked == paper["rel"]:
                 r = paper_whole(paper)
+            elif ZOTERO_REL.match(asked):
+                # Another of the project's papers Zotero keeps (2026-12-08,
+                # Pedro: "Yes, any Zotero PDF"): read whole, never written;
+                # one of another project's, never.
+                ok = {h for h, _ in zotero_shelf(tag)}
+                file = zotero_pdf(cfg, asked) if asked in ok else ""
+                r = paper_whole({"rel": asked, "file": file}) if file else {"error": "not one of this project's papers in Zotero"}
             else:
                 # A document it made on a task's shelf: its own, read whole.
                 r = shelf_text(cfg, asked) or searchlib.read(paths.vault, on, asked, SEARCH_TEXT, horizon_hide(cfg))
@@ -6412,10 +6419,36 @@ def paper_state(rel: str) -> dict:
     return json.loads(r.stdout)
 
 
-def paper_talk(paths: Paths, rel: str) -> tuple[str, dict, str]:
+# A PDF Zotero keeps (2026-12-08, Pedro's pick "Yes, any Zotero PDF"): the
+# agent reads it as it reads one of the vault, never writing it. It is
+# known as `zotero:<attachment key>`, the same on every computer (Zotero's
+# storage is in another folder on each), so its chat follows the paper.
+ZOTERO_REL = re.compile(r"^zotero:([A-Z0-9]{8})$")
+
+
+def zotero_pdf(cfg: dict, rel: str) -> str:
+    """Where a `zotero:<key>` PDF is on this computer, "" when it is not."""
+    m = ZOTERO_REL.match(rel.strip())
+    return zotlib.pdf_path(cfg, m.group(1)) if m else ""
+
+
+def paper_talk(paths: Paths, rel: str, cfg: dict | None = None) -> tuple[str, dict, str]:
     """(the path as the vault has it, the paper's state from longhand-read,
-    a hash of its marks as they were shown)."""
+    a hash of its marks as they were shown). A Zotero PDF: `zotero:<key>`."""
     rel = rel.strip().lstrip("/")
+    if ZOTERO_REL.match(rel):
+        file = zotero_pdf(cfg or {}, rel)
+        if not file or not Path(file).is_file():
+            raise Fail(f"Zotero has no PDF of {rel} on this computer")
+        st = paper_state(file)
+        if not st.get("text"):
+            raise Fail("this PDF has no words in it (scanned): read it first (r in the PDF)")
+        st["file"] = file
+        # Its projects, as Zotero files it, when no reading note tags it yet.
+        st["tags"] = st.get("tags") or list((st.get("zotero") or {}).get("projects") or [])
+        seen = hashlib.sha1(json.dumps([[m["id"], m["kind"], m["text"], m["note"]] for m in st["marks"]]
+                                       + [[a["key"], a["text"], a["note"]] for a in st["zotero"].get("annotations") or []]).encode()).hexdigest()[:16]
+        return rel, st, seen
     root = paths.vault.resolve()
     p = (root / rel).resolve()
     if root not in p.parents or not p.is_file() or p.suffix.lower() != ".pdf":
@@ -6435,7 +6468,7 @@ def paper_talk(paths: Paths, rel: str) -> tuple[str, dict, str]:
 def paper_file(paths: Paths, rel: str, st: dict) -> str:
     """Where a paper's words are read from: a scan's copy with its text
     layer (`longhand-read ocr`), else the PDF itself."""
-    return st.get("ocr") or str(paths.vault / rel)
+    return st.get("ocr") or st.get("file") or str(paths.vault / rel)
 
 
 def paper_whole(paper: dict) -> dict:
@@ -6474,6 +6507,33 @@ def paper_page(paths: Paths, rel: str, page: int, file: str = "") -> str:
     return text[:PAGE_MAX] + (" …" if len(text) > PAGE_MAX else "") if text else "(no text on this page)"
 
 
+def zotero_shelf(tag: str) -> list[tuple[str, str]]:
+    """The project's papers whose PDF Zotero keeps on this computer, as
+    (`zotero:<key>`, its name): the agent may read any of them when a
+    question needs it (2026-12-08, Pedro: "Yes, any Zotero PDF")."""
+    if not tag:
+        return []
+    out = []
+    for x in project_papers(tag, ""):
+        z = x.get("zotero") or {}
+        if z.get("key") and (x["pdf"].startswith("/") or os.path.isabs(x["pdf"])) and not x.get("missing"):
+            out.append((f"zotero:{z['key']}", x["name"]))
+    return out
+
+
+def zotero_marks_said(st: dict) -> list[str]:
+    """What they marked in Zotero's own reader (2026-12-08): read-only,
+    without ids (it cannot be pointed at from here)."""
+    out = []
+    for a in ((st.get("zotero") or {}).get("annotations") or []):
+        if not (a.get("text") or a.get("note")):
+            continue
+        kind = "highlight" if a["kind"] == "h" else "comment"
+        out.append(f"- p. {a['page']}, {kind}" + (f": “{searchlib.mask(a['text'])}”" if a.get("text") else "")
+                   + (f"\n  their comment: {searchlib.mask(a['note'])}" if a.get("note") else ""))
+    return ["", "# What they marked in Zotero's own reader, in page order", ""] + out if out else []
+
+
 def paper_marks(st: dict) -> list[str]:
     out = []
     for m in st["marks"]:
@@ -6481,7 +6541,7 @@ def paper_marks(st: dict) -> list[str]:
         out.append(f"- `{m['id']}` p. {m['page']}, {kind}, {m['day']}: “{searchlib.mask(m['text'])}”"
                    + (f"\n  their note: {searchlib.mask(m['note'])}" if m["note"] else "")
                    + ("" if m["placed"] else "\n  (no longer found on its page)"))
-    return out or ["(nothing marked yet)"]
+    return (out or ["(nothing marked yet)"]) + zotero_marks_said(st)
 
 
 def paper_payload(cfg: dict, paths: Paths, rel: str, st: dict, message: str, marks: list[str], first: bool,
@@ -6493,8 +6553,10 @@ def paper_payload(cfg: dict, paths: Paths, rel: str, st: dict, message: str, mar
     parts = [language_line(cfg, message, before), ""]
     if first:
         on = [f for f, y in searchlib.switched(paths.vault, cfg).items() if y]
+        z = st.get("zotero") or {}
         parts += ["# This conversation", "",
-                  "The student is reading a paper, a PDF in their vault, and marks passages in it: a highlight, or a "
+                  "The student is reading a paper, a PDF " + ("their Zotero library keeps" if ZOTERO_REL.match(rel) else "in their vault")
+                  + ", and marks passages in it: a highlight, or a "
                   "question (a passage they want to understand). This is the paper's own conversation, not the day's: "
                   "answer about the paper, briefly, as someone who knows it well. Propose only what the student asks "
                   "for (a task from it, a day to read on), from \"# What you may propose\"; otherwise `proposals` "
@@ -6510,11 +6572,20 @@ def paper_payload(cfg: dict, paths: Paths, rel: str, st: dict, message: str, mar
                   "with a line that is only its name, as `h3:`.", "",
                   "Begin every answer with one sentence that answers it on its own: it is shown alone on the page, "
                   "when the student rests the pointer on their question. Then as much as the question needs.", "",
-                  f"# The paper: `{rel}`", "",
-                  f"{st.get('pages', 0)} pages." + (" Its project: " + ", ".join("#" + t for t in st["tags"]) + "."
+                  f"# The paper: `{rel}`", ""]
+        if z.get("title") or z.get("label"):
+            parts += [" — ".join(x for x in (z.get("label", ""), z.get("title", "")) if x)
+                      + (f" (cited as [@{z['citekey']}])" if z.get("citekey") else ""), ""]
+        parts += [f"{st.get('pages', 0)} pages." + (" Its project: " + ", ".join("#" + t for t in st["tags"]) + "."
                                                      if st.get("tags") else ""),
                   "", "# What they have marked, in page order", ""]
         parts += paper_marks(st)
+        others = [x for x in zotero_shelf((st.get("tags") or [""])[0]) if x[0] != rel]
+        if others:
+            parts += ["", "# The project's other papers in their Zotero library", "",
+                      "When a question needs one of them, ask to read it: `read` with {\"file\": \"zotero:…\"}, as "
+                      "written here. Read only; never more than the question needs.", ""]
+            parts += [f"- `{h}` {n}" for h, n in others[:200]]
         parts += knowledge_parts(paths, (st.get("tags") or [""])[0])
         parts += ["", "# What you may search", "",
                   "The folders the student switched on: " + (", ".join(f"`{f}`" for f in on) or "none") + ". "
@@ -6553,9 +6624,9 @@ def cmd_note(cfg: dict, args) -> int:
     today = dt.date.today()
     paths = Paths(cfg, today)
     marks = [m.strip() for m in (args.marks or "").split(",") if m.strip()]
-    paper = args.file.strip().lower().endswith(".pdf")
+    paper = args.file.strip().lower().endswith(".pdf") or bool(ZOTERO_REL.match(args.file.strip()))
     if paper:
-        rel, st, seen = paper_talk(paths, args.file)
+        rel, st, seen = paper_talk(paths, args.file, cfg)
         tag = (st.get("tags") or [""])[0]
     else:
         rel, shown, seen = note_talk(paths, args.file)

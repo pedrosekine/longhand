@@ -265,12 +265,13 @@ def own_words(pdf: Path) -> list[list[dict]]:
     """Every page's words with their boxes, in reading order, from
     `pdftotext -bbox-layout` — kept by the file's size and time."""
     st = pdf.stat()
-    sig = f"2|{pdf.resolve()}|{st.st_size}|{st.st_mtime_ns}"
+    sig = f"3|{pdf.resolve()}|{st.st_size}|{st.st_mtime_ns}"
     cached = CACHE / (hashlib.sha1(str(pdf.resolve()).encode()).hexdigest() + ".json")
     try:
         c = json.loads(cached.read_text())
         if c.get("sig") == sig:
             WIDTHS[:] = c.get("widths", [])
+            HEIGHTS[:] = c.get("heights", [])
             return c["pages"]
     except (OSError, ValueError):
         pass
@@ -291,33 +292,37 @@ def own_words(pdf: Path) -> list[list[dict]]:
     out, read = r.stdout, r.returncode == 0
     pages: list[list[dict]] = []
     widths: list[float] = []
+    heights: list[float] = []
     line = 0
-    for m in re.finditer(r"<page width=\"([\d.]+)\"|<line\b|<word xMin=\"([\d.]+)\" yMin=\"([\d.]+)\" xMax=\"([\d.]+)\" yMax=\"([\d.]+)\">(.*?)</word>", out):
+    for m in re.finditer(r"<page width=\"([\d.]+)\" height=\"([\d.]+)\"|<line\b|<word xMin=\"([\d.]+)\" yMin=\"([\d.]+)\" xMax=\"([\d.]+)\" yMax=\"([\d.]+)\">(.*?)</word>", out):
         tok = m.group(0)
         if tok.startswith("<page"):
             pages.append([])
             widths.append(float(m.group(1)))
+            heights.append(float(m.group(2)))
         elif tok == "<line":
             line += 1
         elif pages:
-            pages[-1].append({"t": html.unescape(m.group(6)), "x0": float(m.group(2)), "y0": float(m.group(3)),
-                              "x1": float(m.group(4)), "y1": float(m.group(5)), "l": line})
+            pages[-1].append({"t": html.unescape(m.group(7)), "x0": float(m.group(3)), "y0": float(m.group(4)),
+                              "x1": float(m.group(5)), "y1": float(m.group(6)), "l": line})
     if read:
         tmp = cached.with_name(f"{cached.stem}.{os.getpid()}.tmp")    # one of its own: two reads at once
         try:
             CACHE.mkdir(parents=True, exist_ok=True)
-            tmp.write_text(json.dumps({"sig": sig, "pages": pages, "widths": widths}))
+            tmp.write_text(json.dumps({"sig": sig, "pages": pages, "widths": widths, "heights": heights}))
             os.replace(tmp, cached)
         except OSError:
             pass
         finally:
             tmp.unlink(missing_ok=True)
     WIDTHS[:] = widths
+    HEIGHTS[:] = heights
     return pages
 
 
-# Each page's width in points, from the last words_of.
+# Each page's width and height in points, from the last words_of.
 WIDTHS: list[float] = []
+HEIGHTS: list[float] = []
 
 
 def text_span(pages: list[list[dict]]) -> dict | None:
@@ -1287,6 +1292,27 @@ def rel_of(cfg: dict, pdf: str) -> tuple[str, Path]:
     return rel, path
 
 
+# Zotero's own annotations' kinds, as Longhand says its marks.
+ZOTERO_KINDS = {"highlight": "h", "underline": "h", "note": "c", "text": "c", "image": "", "ink": ""}
+
+
+def zotero_marks(cfg: dict, key: str) -> list[dict]:
+    """What the person marked in Zotero's own reader (2026-12-08), as the
+    page draws marks: {id, key, kind (h, c, or "" for a drawing), page
+    (from 1), label, text, note, color, boxes: [{page from 0, rects: [[x,
+    y, w, h]] in points from the page's top]}]. Read-only: never written,
+    neither here nor in Zotero. Call after the PDF's words are read (each
+    page's height turns Zotero's rectangles, measured from the bottom)."""
+    out = []
+    for n, a in enumerate(zot.annotations(cfg, key), 1):
+        h = HEIGHTS[a["page"]] if a["page"] < len(HEIGHTS) else 0
+        rects = [[r[0], h - r[3], r[2] - r[0], r[3] - r[1]] for r in a["rects"]] if h else []
+        out.append({"id": f"z{n}", "key": a["key"], "kind": ZOTERO_KINDS.get(a["type"], ""), "page": a["page"] + 1,
+                    "label": a["label"], "text": a["text"], "note": a["comment"], "color": a["color"],
+                    "boxes": [{"page": a["page"], "rects": rects}] if rects else []})
+    return out
+
+
 def state(cfg: dict, rel: str, path: Path, note: Note | None) -> dict:
     # The PDF's own words read once (a mark, a note, a kind changed: each
     # reads the state again); a scan's from its copy.
@@ -1302,7 +1328,7 @@ def state(cfg: dict, rel: str, path: Path, note: Note | None) -> dict:
     zk = zotero_key(cfg, rel)
     if zk:
         z = zot.about(cfg, zk) or {"key": zk}
-        out["zotero"] = {**z, "projects": zotero_projects(cfg, z)}
+        out["zotero"] = {**z, "projects": zotero_projects(cfg, z), "annotations": zotero_marks(cfg, zk)}
         out["name"] = paper_name(cfg, rel)
     if not note:
         return out
@@ -1507,7 +1533,9 @@ def cmd_days(cfg: dict) -> dict:
 def answered_marks(cfg: dict, rel: str) -> set[str]:
     """The marks a paper's conversation has answered: pointed at by a
     message that has an answer (the agent's notes/<md5 of the path>.json,
-    as the page reads it)."""
+    as the page reads it). A PDF Zotero keeps talks as `zotero:<key>`."""
+    zk = zotero_key(cfg, rel)
+    rel = f"zotero:{zk}" if zk else rel
     where = Path(cfg["vault"]) / str(cfg.get("agentDir") or "agents/longhand") / "notes" / \
         (hashlib.md5(rel.encode("utf-8")).hexdigest()[:16] + ".json")
     try:
@@ -1589,6 +1617,10 @@ def cmd_papers(cfg: dict, tag: str, folder_rel: str = "") -> dict:
     have = {r["zotero"]["item"] for r in out if r.get("zotero")}
     for z in zotero_papers(cfg, tag):
         if have.intersection(z["keys"]):
+            # Its reading note listed it: what Zotero lacks for it, still said.
+            for r in out:
+                if (r.get("zotero") or {}).get("item") in z["keys"]:
+                    r["zotero"].setdefault("tidy", zot.tidy(z))
             continue
         have.update(z["keys"])
         if z["state"] == "here":
@@ -1608,6 +1640,7 @@ def cmd_papers(cfg: dict, tag: str, folder_rel: str = "") -> dict:
                     or any(part.startswith(".") for part in Path(rel).parts):
                 continue
             out.append(paper_row(cfg, rel, load_note(cfg, rel), folder_rel))
+        out += bib_rows(cfg, folder_rel, out)
     # The marked first, the newest marked first (on the same day, the note
     # saved last first); then those not begun, A to Z.
     marked = sorted((r for r in out if r["last"]), key=lambda r: (r["last"], r["saved"], r["title"]), reverse=True)
@@ -1770,8 +1803,60 @@ def zotero_card(z: dict) -> dict:
     ZoteroCard): its group, what it has and where Enter takes it, its kind,
     DOI and how many entries Zotero has for it."""
     return {"state": z["state"], "group": z["group"], "say": z["say"], "open": z["open"], "doi": z["doi"],
-            "type": z["type"], "venue": z.get("venue", ""), "copies": z["copies"],
+            "type": z["type"], "venue": z.get("venue", ""), "copies": z["copies"], "tidy": zot.tidy(z),
             "select": f"zotero://select/library/items/{z['key']}"}
+
+
+# A CSL type in Zotero's words, as the project's other papers say theirs.
+CSL_KINDS = {"article-journal": "journal article", "article-magazine": "magazine article",
+             "article-newspaper": "newspaper article", "paper-conference": "conference paper",
+             "chapter": "book section", "webpage": "web page", "post-weblog": "blog post"}
+
+
+def bib_rows(cfg: dict, folder_rel: str, rows: list[dict]) -> list[dict]:
+    """The papers of a bibliography in the project's folder whose PDF is not
+    in the vault (2026-12-08, Pedro's pick: "any .bib in its folder"), as
+    the project's other papers with no PDF here: with a DOI or an address,
+    To get (Enter or Alt+A gets the PDF and saves it beside the .bib, named
+    by its key: getpdf.into_vault); with neither, a reference. A paper
+    already listed (Zotero's, by its DOI, else its title and year) is not
+    listed again. Its PDF, once here, is one of the folder's PDFs."""
+    vault = Path(cfg["vault"])
+    if not (vault / folder_rel).is_dir():
+        return []
+    seen = set()
+    for r in rows:
+        z, c = r.get("zotero") or {}, r.get("cite") or {}
+        if z.get("doi"):
+            seen.add("doi:" + str(z["doi"]).lower())
+        t = zot.norm(c.get("title") or "")
+        if t:
+            seen.add(f"t:{t}:{c.get('year', '')}")
+    every = zot.vault_papers(cfg)
+    out = []
+    for rel, recs in namelib.Bibs(vault, folder_rel).whole:
+        for key, _kind, _fields in recs:
+            b = every.get(key)
+            if not b or b.get("pdf"):
+                continue
+            same = zot.same({**b, "key": "bib:" + key})
+            if same in seen:
+                continue
+            seen.add(same)
+            url = str(b["csl"].get("URL") or "")
+            doi = b.get("doi") or ""
+            state = "bib" if doi or url else "none"
+            say = ("no PDF here: " + ("its DOI is known" if doi else "its address is known")) if state == "bib" \
+                else "no PDF, no DOI or address"
+            out.append({"pdf": "", "title": b["title"] or key, "kind": "paper", "missing": False, "note": "", "h": 0, "q": 0,
+                        "waiting": 0, "questions": [], "last": "", "saved": 0, "days": {},
+                        "zotero": {"key": "", "item": "bib:" + key, "citekey": key, "state": state,
+                                   "group": "get" if state == "bib" else "refs", "say": say,
+                                   "open": "https://doi.org/" + doi if doi else url, "doi": doi, "type": CSL_KINDS.get(b["csl"].get("type", ""), b["csl"].get("type", "")),
+                                   "venue": b.get("venue", ""), "copies": 1, "select": "", "source": "bib", "bib": rel},
+                        "cite": {"authors": b["authors"], "year": b["year"], "title": b["title"]},
+                        "name": b.get("label") or key})
+    return out
 
 
 def zotero_row(z: dict) -> dict:
@@ -1798,6 +1883,10 @@ def main() -> int:
     gp.add_argument("--sure", action="store_true", help="the person said it is this paper")
     gp.add_argument("--move", action="store_true", help="the file goes from where it is (Downloads) once Zotero has it")
     gp.add_argument("--progress", action="store_true", help="each step as it starts, a JSON line each, before the result")
+    ap_all = sub.add_parser("zotero-get-all", help="get the missing PDFs of several Zotero papers (a project's To get) "
+                            "and put them in Zotero: a JSON line per step and per paper, then the summary")
+    ap_all.add_argument("--items", required=True, help="the papers' Zotero keys, comma-separated")
+    ap_all.add_argument("--progress", action="store_true", help="each paper's steps too, as they start")
     wp = sub.add_parser("zotero-wait", help="a PDF of this paper downloaded since a time, in Downloads")
     wp.add_argument("--item", required=True)
     wp.add_argument("--since", type=float, required=True, help="seconds since the epoch")
@@ -1846,6 +1935,13 @@ def main() -> int:
         if a.progress:
             getpdf.progress = lambda step, **said: print(json.dumps({"step": step, **said}), flush=True)
         print(json.dumps(getpdf.get(cfg, a.item, a.file, a.sure, a.move), ensure_ascii=False))
+        return 0
+    if a.cmd == "zotero-get-all":
+        def emit(line: dict) -> None:
+            if a.progress or "step" not in line:
+                print(json.dumps(line, ensure_ascii=False), flush=True)
+        keys = [k for k in a.items.split(",") if k.strip()]
+        print(json.dumps(getpdf.get_all(cfg, keys, emit), ensure_ascii=False), flush=True)
         return 0
     if a.cmd == "zotero-wait":
         try:

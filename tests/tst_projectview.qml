@@ -122,6 +122,32 @@ TestCase {
     compare([c.all, c.here, c.get, c.refs], [8, 3, 2, 3])
   }
 
+  function test_what_to_tidy_in_zotero_folds_apart() {
+    // 2026-12-08 (Next 2): papers whose record lacks something, listed
+    // again in a fold of their own, each saying what; none, no fold.
+    function zp(item, authors, state, group, tidy, pdf) {
+      return { pdf: pdf || "", title: "T " + item, kind: "paper", days: {}, questions: [],
+               cite: { authors: authors, year: "2011", title: "T " + item },
+               zotero: { item: item, state: state, group: group, say: "says " + state, copies: 1, tidy: tidy } }
+    }
+    var z = papers.concat([zp("ITEMAAAA", "Dorst", "doi", "refs", ["in Zotero twice", "no year"]),
+                           zp("ITEMBBBB", "", "lost", "get", ["no author", "no year"]),
+                           zp("ITEMCCCC", "Cross", "here", "shelf", ["in Zotero 3 times"], "/z/c.pdf"),
+                           zp("ITEMDDDD", "Abel", "doi", "refs", [])])
+    var r = PV.rows(sections, z, [], at)
+    compare(r.filter(function (x) { return x.fold === "tidy" })[0].text, "To tidy in Zotero · 3 · 2 no year, 2 twice, 1 no author")
+    verify(!r.some(function (x) { return x.tidy }))
+    r = PV.rows(sections, z, [], at2({ tidy: true }))
+    var t = r.filter(function (x) { return x.tidy })
+    compare(t.map(function (x) { return x.key }), ["t:ITEMCCCC", "t:ITEMAAAA", "t:ITEMBBBB"])
+    compare(t.map(function (x) { return x.away }), [false, true, true])
+    compare(t[1].title, "in Zotero twice, no year · T ITEMAAAA")
+    // After the references, before the files.
+    var folds = r.filter(function (x) { return x.kind === "fold" }).map(function (x) { return x.fold })
+    verify(folds.indexOf("refs") < folds.indexOf("tidy"))
+    verify(!PV.rows(sections, papers, [], at).some(function (x) { return x.fold === "tidy" }))
+  }
+
   function test_a_filed_document_in_the_folder_is_listed_once() {
     // 2026-12-03: the folder's PDFs and the filed documents both named the
     // papers filed into the project's docs/, and Files said 4 for 2.

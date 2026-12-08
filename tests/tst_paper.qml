@@ -33,6 +33,7 @@ Item {
       property Item dayFieldRef: Item {}
     }
     property Item pdfItem: Item {
+      property string rel: fakePage.pdfRel
       property string readPath: "/bin/true"
       property string picked: ""
       property var shownMark: ""
@@ -77,6 +78,25 @@ Item {
       paper.filter = "all"
       paper.at = -1
       paper.listing = true
+    }
+
+    function test_a_zotero_pdf_has_its_room_by_its_key() {
+      // 2026-12-08 (Pedro: "Yes, any Zotero PDF"): one Zotero keeps is
+      // asked about as one of the vault, its chat kept as zotero:<key>; any
+      // other PDF outside the vault is not.
+      var was = fakePage.pdfRel, read = fakePage.pdfItem.read
+      compare(paper.talk, "lit/Smith 2020.pdf")
+      fakePage.pdfRel = "/home/p/Zotero/storage/ATTAAAAA/Eckert 2003.pdf"
+      fakePage.pdfItem.read = Object.assign({}, read, { zotero: { key: "ATTAAAAA", annotations: [] } })
+      verify(paper.shown)
+      verify(paper.paneAskable(fakePage.pdfItem))
+      compare(paper.talk, "zotero:ATTAAAAA")
+      fakePage.pdfItem.read = Object.assign({}, read, { zotero: null })
+      verify(!paper.shown)
+      verify(!paper.paneAskable(fakePage.pdfItem))
+      compare(paper.unaskableOf(fakePage.pdfItem), "a PDF outside the vault and Zotero is never sent to the agent")
+      fakePage.pdfRel = was
+      fakePage.pdfItem.read = read
     }
 
     function test_rows_and_what_waits() {

@@ -1955,6 +1955,137 @@ def cite_library(p, real_pdf: bool = False) -> pathlib.Path:
     return paper
 
 
+def get_all_pass() -> None:
+    """All of To get with one key (2026-12-08; docs/zotero.md, Next 1):
+    Alt+A inside a project gets every PDF of To get into Zotero at once,
+    nothing opened; one the web gives moves to the Shelf, one behind a
+    sign-in waits for the person (its row and card say so, Enter opens its
+    page), a paper of the project folder's .bib gets its PDF beside the
+    .bib, and one line says what came and what waits. Against the
+    stand-in for Zotero's local API and the web of tests/test_getpdf.py."""
+    from test_getpdf import World, serve as serve_world, pdf_bytes
+    ALT, ENTER = 0x08000000, 0x01000004
+    p = Page()
+    try:
+        data = p.tmp / "Zotero"
+        filler = ["Abstract. " + "Products that adapt to changing needs are studied here at length. " * 4] * 3
+        web = {"lost.pdf": pdf_bytes(p.tmp, "lost.pdf", ["Modularity in adaptable", "machines", *filler]), "wall": 403,
+               "bib.pdf": pdf_bytes(p.tmp, "bib.pdf", ["Reconfigurable product", "platforms", *filler])}
+        world = World(data, web)
+        base = serve_world(world)
+        world.base = base + "/api"
+        world.tops = [t for t in world.tops if t["key"] in ("ITEMLOST", "ITEMWALL")]
+        for a in world.atts:
+            a["data"]["url"] = base + "/web/" + a["data"]["url"][4:]
+        cfg = json.loads(p.cfg_file.read_text())
+        cfg["zotero"] = {"url": world.base, "dir": data.as_posix()}
+        p.cfg_file.write_text(json.dumps(cfg))
+        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
+        pd.mkdir(parents=True, exist_ok=True)
+        (pd / "adaptable.md").write_text("# Adaptable Design\n\n- Tag: `#adaptable`\n")
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "# Reading #adaptable\n\nTo read.\n")
+        # A paper of the project folder's own bibliography, not in Zotero.
+        folder = p.vault / "projects" / "adaptable"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "references.bib").write_text(
+            "@article{koren2024reconfigurable,\n  author = {Koren, Yoram},\n  title = {Reconfigurable product platforms},\n"
+            f"  year = {{2024}},\n  url = {{{base}/web/bib.pdf}}\n}}\n")
+        p.open_fresh()
+        p.call("sidebar")
+        st = lambda: json.loads(p.call("archiveState"))  # noqa: E731
+        check(p.wait(lambda: "adaptable" in st()["current"], 10), f"the project is listed ({st()})")
+        p.call("openProject", st()["current"].index("adaptable"))
+        rows = lambda: json.loads(p.call("projectRows"))["rows"]  # noqa: E731
+        check(p.wait(lambda: "fold|fold:get" in rows(), 15), f"its To get fold: two of Zotero, one of the .bib ({rows()})")
+        if SHOTS:
+            SHOTS.mkdir(parents=True, exist_ok=True)
+            p.call("projectPick", "fold:get")
+            p.call("projectOpenRow")
+            p.call("projectPick", "z:bib:koren2024reconfigurable")
+            time.sleep(0.8)
+            p.call("shot", str(SHOTS / "getall-0-bib.png"))
+            p.call("projectPick", "fold:get")
+            p.call("projectOpenRow")
+        check(p.call("sideKey", 0x41, ALT) == "true", "Alt+A inside the project")
+        gets = lambda: json.loads(p.call("zoteroGets"))  # noqa: E731
+        check(p.wait(lambda: p.call("hint").startswith("1 PDF into Zotero and on the Shelf"), 60),
+              f"…one line says what came and what waits ({p.call('hint')!r})")
+        check("1 needs your browser: Enter on it" in p.call("hint"), f"…the one behind a sign-in, for Enter ({p.call('hint')!r})")
+        check("1 PDF saved beside its bibliography" in p.call("hint") and (folder / "koren2024reconfigurable.pdf").is_file(),
+              f"…the .bib's paper saved beside it, named by its key ({p.call('hint')!r})")
+        check(p.wait(lambda: any(r.startswith("fold|fold:shelf") or r.startswith("paper|p:") or r.startswith("read|") for r in rows()), 15)
+              and (data / "storage" / "ATTLOSTX").is_dir(),
+              f"…the PDF the web gave is in Zotero, the paper on the Shelf ({rows()})")
+        g = gets()
+        check(g.get("ITEMWALL", {}).get("state") == "browser" and "ITEMLOST" not in g,
+              f"…the one behind a sign-in waits for the person ({g})")
+        check("needs your browser" in p.call("rowSaid", "ITEMWALL"), f"…and its row says so ({p.call('rowSaid', 'ITEMWALL')!r})")
+        # What to tidy in Zotero (2026-12-08, Next 2): both articles lack a
+        # DOI; the one on the Shelf now too, the .bib's paper never.
+        check(p.wait(lambda: "fold|fold:tidy" in rows(), 10), f"a To tidy in Zotero fold ({rows()})")
+        p.call("projectPick", "fold:tidy")
+        p.call("projectOpenRow")
+        check(p.wait(lambda: {"paper|t:ITEMLOST", "paper|t:ITEMWALL"} <= set(rows()), 10)
+              and not any("koren" in r for r in rows() if r.startswith("paper|t:")),
+              f"…its papers, Zotero's only ({rows()})")
+        if SHOTS:
+            p.call("projectPick", "t:ITEMWALL")
+            time.sleep(0.8)
+            p.call("shot", str(SHOTS / "tidy-0-card.png"))
+        p.call("projectPick", "fold:tidy")
+        p.call("projectOpenRow")
+        if SHOTS:
+            SHOTS.mkdir(parents=True, exist_ok=True)
+            p.call("projectPick", "fold:get")
+            p.call("projectOpenRow")
+            p.call("projectPick", "z:ITEMWALL")
+            time.sleep(0.8)
+            p.call("shot", str(SHOTS / "getall-1-after.png"))
+            time.sleep(0.6)
+    finally:
+        p.close()
+
+
+def zotero_pdf_pass() -> None:
+    """A PDF Zotero keeps (2026-12-08, Pedro: "Yes, any Zotero PDF"): what
+    was marked in Zotero's own reader is drawn on its pages beside
+    Longhand's, and the paper has its chat like one of the vault, kept as
+    `zotero:<key>`. Against the stand-in for Zotero's local API of
+    tests/test_zotero_chat.py."""
+    from test_zotero_chat import Annotated
+    from test_zotero import serve as serve_zotero
+    from test_read import pdf as lined_pdf
+    p = Page()
+    try:
+        data = p.tmp / "Zotero"
+        fake = Annotated()
+        _srv, url = serve_zotero(fake)
+        eckert = data / "storage" / "ATTAAAAA" / "Eckert and Clarkson - 2003 - Can Pahl.pdf"
+        lined_pdf(eckert, [["Designers follow the model only loosely.", "Procedures are adapted to the task."] + ["filler one"] * 8,
+                           ["The second page says why.", "Models describe, they do not prescribe."] + ["filler two"] * 8])
+        cfg = json.loads(p.cfg_file.read_text())
+        cfg["zotero"] = {"url": url, "dir": data.as_posix()}
+        p.cfg_file.write_text(json.dumps(cfg))
+        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
+        pd.mkdir(parents=True, exist_ok=True)
+        (pd / "adaptable.md").write_text("# Adaptable Design\n\n- Tag: `#adaptable`\n")
+        p.open_fresh()
+        p.call("openFile", eckert.as_posix(), "false")
+        z = lambda: json.loads(p.call("zoteroPdf"))  # noqa: E731
+        check(p.wait(lambda: json.loads(p.call("pdf"))["ready"] and z()["annotations"] == 3, 20),
+              f"a PDF Zotero keeps opens, with what was marked in Zotero's own reader ({z()})")
+        check(p.wait(lambda: z()["drawn"] == 1, 10), f"…the highlight drawn on its first page, the drawing (no place) not ({z()})")
+        check(z()["askable"] and z()["shown"] and z()["talk"] == "zotero:ATTAAAAA",
+              f"…and the paper is the agent's to talk about, its chat kept by its Zotero key ({z()})")
+        if SHOTS:
+            SHOTS.mkdir(parents=True, exist_ok=True)
+            time.sleep(1.0)
+            p.call("shot", str(SHOTS / "zotero-pdf-0-marks.png"))
+            time.sleep(0.6)
+    finally:
+        p.close()
+
+
 def cite_pass() -> None:
     """Citing a paper while writing (2026-12-06; docs/zotero.md, "Citing";
     Cites.js): `[@` lists the library's papers, the note's project's first,
@@ -2709,6 +2840,8 @@ def checks() -> int:
     archive_pass()
     fonts_pass()
     cite_pass()
+    get_all_pass()
+    zotero_pdf_pass()
     p = Page()
     try:
         # 0. The first open after the shell starts asks the note for the keys

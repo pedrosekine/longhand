@@ -135,6 +135,18 @@ function refsSaid(list, words) {
     .map(function (k) { return n[k] + " " + words[k] }).join(", ")
 }
 
+// What to tidy in Zotero among the project's papers (2026-12-08, Next 2),
+// most first: "9 twice, 3 no year". A paper is counted once per thing.
+function tidySaid(list) {
+  var n = {}, word = function (t) { return /^in Zotero/.test(t) ? "twice" : t }
+  for (var i = 0; i < list.length; i++) {
+    var t = list[i].zotero.tidy || []
+    for (var j = 0; j < t.length; j++) n[word(t[j])] = (n[word(t[j])] || 0) + 1
+  }
+  return Object.keys(n).sort(function (a, b) { return n[b] - n[a] || (a < b ? -1 : 1) })
+    .map(function (k) { return n[k] + " " + k }).join(", ")
+}
+
 // The project's papers in three: a PDF here (to read), a PDF to get, and
 // references with no file (Zotero's; 2026-12-06). For the summary and its bar.
 function paperCounts(papers) {
@@ -267,7 +279,8 @@ function rows(sections, papers, docs, opts) {
   // has on another computer or lost, whose file can still be fetched.
   // References: no file at all (a DOI, a saved web page, a link), to be
   // cited or found. One entry Zotero has twice is one paper, said once.
-  var order = { elsewhere: 0, lost: 1, page: 2, link: 3, doi: 4, none: 5 }
+  // A paper of a .bib in the project's folder (2026-12-08): "bib" to get.
+  var order = { elsewhere: 0, lost: 1, bib: 1.5, page: 2, link: 3, doi: 4, none: 5 }
   var byState = function (x, y) {
     var a = order[x.zotero.state] || 0, b = order[y.zotero.state] || 0
     if (a !== b) return a - b
@@ -285,13 +298,28 @@ function rows(sections, papers, docs, opts) {
   }
   if (get.length > 0) {
     out.push({ kind: "fold", pick: true, key: "fold:get", fold: "get", open: !!opts.get,
-               text: "To get · " + get.length + " · " + refsSaid(get, { elsewhere: "not downloaded", lost: "lost, address kept" }) })
+               text: "To get · " + get.length + " · " + refsSaid(get, { elsewhere: "not downloaded", lost: "lost, address kept", bib: "from your .bib" }) })
     if (opts.get) out = out.concat(awayRows(get))
   }
   if (refs.length > 0) {
     out.push({ kind: "fold", pick: true, key: "fold:refs", fold: "refs", open: !!opts.refs,
                text: "References · " + refs.length + " · " + refsSaid(refs, { doi: "DOI", page: "web page", link: "link", none: "nothing" }) })
     if (opts.refs) out = out.concat(awayRows(refs))
+  }
+  // Papers whose record in Zotero lacks something or is there twice
+  // (2026-12-08, Next 2): listed again here as a list to work through in
+  // Zotero, never fixed by Longhand. Each says what it lacks.
+  var tidy = papers.filter(function (p) { return !p.missing && p.zotero && (p.zotero.tidy || []).length > 0 })
+  if (tidy.length > 0) {
+    tidy.sort(function (x, y) { return citeLabel(x).toLowerCase() < citeLabel(y).toLowerCase() ? -1 : 1 })
+    out.push({ kind: "fold", pick: true, key: "fold:tidy", fold: "tidy", open: !!opts.tidy,
+               text: "To tidy in Zotero · " + tidy.length + " · " + tidySaid(tidy) })
+    if (opts.tidy)
+      for (var u = 0; u < tidy.length; u++) {
+        var tp = tidy[u], tl = citeLabel(tp), tt = citeTitle(tp)
+        out.push({ kind: "paper", pick: true, key: "t:" + (tp.zotero.item || tp.pdf), paper: tp, away: !tp.pdf, tidy: true,
+                   label: tl, title: tp.zotero.tidy.join(", ") + (tt !== "" && tt !== tl ? " · " + tt : "") })
+      }
   }
   if (files.length > 0) {
     out.push({ kind: "fold", pick: true, key: "fold:files", fold: "files", open: !!opts.files,

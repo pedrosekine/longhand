@@ -31,6 +31,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import unicodedata
 import urllib.error
@@ -222,9 +223,19 @@ def file_name(item: dict, path: Path) -> str:
     return (" - ".join(parts) or path.stem) + ".pdf"
 
 
+# One write to Zotero at a time (get_all gets several papers at once): its
+# dialog asks once, and the others wait for the answer.
+_ZOTERO = threading.Lock()
+
+
 def attach(cfg: dict, item: dict, lost: str, path: Path, url: str) -> str:
     """Puts the PDF at `path` into Zotero, on the attachment Zotero lost its
     file for (`lost`), else on a new one under the item: its key."""
+    with _ZOTERO:
+        return _attach(cfg, item, lost, path, url)
+
+
+def _attach(cfg: dict, item: dict, lost: str, path: Path, url: str) -> str:
     sid = server_id(cfg)
     key = authorize(cfg, sid)
     progress("add")
@@ -272,6 +283,52 @@ def attach(cfg: dict, item: dict, lost: str, path: Path, url: str) -> str:
 
 
 # ---------------------------------------------------------- the paper
+
+def bib_paper(cfg: dict, key: str) -> dict | None:
+    """A paper of the vault's own bibliographies ("bib:<citekey>", as
+    zotero.cite_index names it) as `get` takes a Zotero item: its title,
+    DOI and address, no attachment."""
+    ck = key[4:]
+    b = zot.vault_papers(cfg).get(ck)
+    if not b:
+        return None
+    return {"key": key, "citekey": ck, "title": b.get("title") or "", "doi": b.get("doi") or "",
+            "url": str((b.get("csl") or {}).get("URL") or ""), "pdfs": [], "authors": b.get("authors") or "",
+            "year": b.get("year") or "", "bib": b["bib"], "have": b.get("pdf") or ""}
+
+
+def into_vault(cfg: dict, item: dict, path: Path, keep: bool = False) -> str:
+    """Where a bibliography's paper's PDF goes (2026-12-08, Pedro's rule:
+    the PDF goes where the paper's record lives): beside the .bib, in the
+    folder its other papers' PDFs are in (most of them), else the .bib's
+    own folder, named by its key as theirs are. `keep`: copied, the file
+    left where it is. Its path in the vault."""
+    vault = Path(cfg["vault"])
+    homes: dict[str, int] = {}
+    for b in zot.vault_papers(cfg).values():
+        if b.get("bib") == item["bib"] and b.get("pdf"):
+            d = str(Path(b["pdf"]).parent)
+            homes[d] = homes.get(d, 0) + 1
+    folder = max(homes, key=lambda d: (homes[d], -len(d))) if homes else str(Path(item["bib"]).parent)
+    dest = vault / folder / f"{item['citekey']}.pdf"
+    if dest.exists():
+        raise Failed(f"{dest.relative_to(vault).as_posix()} is already there: open it from the project's folder", "failed")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    (shutil.copyfile if keep else shutil.move)(str(path), str(dest))
+    zot.forget()
+    return dest.relative_to(vault).as_posix()
+
+
+def _item(cfg: dict, key: str) -> tuple[dict, dict]:
+    """(a library holding it, the paper): Zotero's, or the vault's own
+    bibliography's for a "bib:" key."""
+    if key.startswith("bib:"):
+        it = bib_paper(cfg, key)
+        if not it:
+            raise Failed("the bibliography no longer lists this paper", "failed")
+        return {"items": {key: it}, "pdfs": {}}, it
+    return paper(cfg, key)
+
 
 def paper(cfg: dict, key: str) -> tuple[dict, dict]:
     """(the library, the item) for an item's key, read fresh."""
@@ -381,13 +438,26 @@ def done(cfg: dict, item_key: str, att: str) -> dict:
             "say": "in Zotero now, and here"}
 
 
-def get(cfg: dict, item_key: str, file: str = "", sure: bool = False, move: bool = False) -> dict:
+def get(cfg: dict, item_key: str, file: str = "", sure: bool = False, move: bool = False,
+        lib: dict | None = None) -> dict:
     """Gets the paper's PDF and puts it in Zotero: {state, say, pdf, url, file}.
     state: "here" (done: `pdf` is where it is), "browser" (only the person
     can get it: `url` to open, then Downloads is looked in), "unsure" (a
     file that may not be it: `file`, asked about), "no" (not this paper),
-    "refused" / "failed"."""
-    lib, item = paper(cfg, item_key)
+    "refused" / "failed". `lib`: the library already read (get_all), and
+    then where the PDF landed is not looked up again."""
+    batch = lib is not None
+    if item_key.startswith("bib:"):
+        try:
+            lib, item = _item(cfg, item_key)
+        except Failed as e:
+            return {"state": e.state, "say": e.say}
+    elif lib is None:
+        lib, item = paper(cfg, item_key)
+    elif item_key in lib["items"]:
+        item = lib["items"][item_key]
+    else:
+        return {"state": "failed", "say": "Zotero no longer has this paper"}
     lost, _ = lost_of(lib, item)
     tmp = Path(tempfile.mkdtemp(prefix="longhand-pdf-"))
     try:
@@ -429,7 +499,7 @@ def get(cfg: dict, item_key: str, file: str = "", sure: bool = False, move: bool
             if path is None:
                 go = next((e for e in tried if e.state == "browser"), None)
                 vpn = any(e.url == doi_url and e.state == "browser" for e in tried)
-                said = (go.say if go else tried[0].say if tried else "Zotero has no address for it, and no free copy was found")
+                said = (go.say if go else tried[0].say if tried else ("its bibliography gives no address for it" if item_key.startswith("bib:") else "Zotero has no address for it") + ", and no free copy was found")
                 if vpn:
                     said += "; no free copy was found, and the publisher wants a subscription: on your university's network or VPN, Try again gets it if your library has it"
                 if go or not tried or vpn:
@@ -442,22 +512,126 @@ def get(cfg: dict, item_key: str, file: str = "", sure: bool = False, move: bool
         if said == "unsure" and not sure:
             keep = path
             if not file:
-                keep = Path(tempfile.gettempdir()) / f"longhand-{item_key}.pdf"
+                keep = Path(tempfile.gettempdir()) / f"longhand-{item_key.replace(':', '-')}.pdf"
                 shutil.move(str(path), keep)
             return {"state": "unsure", "say": "Longhand cannot tell from its words whether it is this paper", "file": str(keep), "url": url}
+        if item_key.startswith("bib:"):
+            # Not Zotero's: the vault's, beside its bibliography. A file of
+            # the person's own (not Downloads, not one kept while asking)
+            # is copied; any other is moved there.
+            mine = bool(file) and not move and Path(file).name != f"longhand-{item_key.replace(':', '-')}.pdf"
+            progress("add")
+            rel = into_vault(cfg, item, path, keep=mine)
+            return {"state": "here", "pdf": rel, "say": "saved beside its bibliography, as " + rel}
         att = attach(cfg, item, lost, path, url)
         # Moved, not copied (Pedro, 2026-12-06): a PDF taken from Downloads,
         # or the one kept while asking, is gone from there once Zotero has it.
-        if file and (move or Path(file).name == f"longhand-{item_key}.pdf"):
+        if file and (move or Path(file).name == f"longhand-{item_key.replace(':', '-')}.pdf"):
             try:
                 Path(file).unlink()
             except OSError:
                 pass
+        if batch:
+            return {"state": "here", "attachment": att, "say": "in Zotero now"}
         return done(cfg, item_key, att)
     except Failed as e:
         return {"state": e.state, "say": e.say, "url": e.url}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ---------------------------------------------------------- all of To get
+
+WORKERS = 3          # papers looked for at once: the web is slow, Zotero is written one at a time
+_said = threading.local()
+
+
+def get_all(cfg: dict, keys: list[str], emit) -> dict:
+    """Every paper of `keys` (a project's To get) got as `get` gets one,
+    several at once, the library read once (docs/zotero.md, Next 1; Pedro,
+    2026-12-08: "go ahead"). `emit(line)` is given each step as it starts
+    and each paper's result as it ends, both with its `item`; the summary
+    is returned: {done, here, saved, browser, unsure, elsewhere, failed,
+    items}; `saved` counts the bibliography's papers saved in the vault.
+
+    Nothing opens: no PDF, no browser. A paper only a person can get waits
+    for them (its result says where), and one whose PDF Zotero keeps on
+    another computer is left to Zotero, which downloads it when it is
+    opened there: getting it from the web would put a second copy in
+    Zotero. Zotero's dialog, the first time, asks once; the papers behind
+    it wait."""
+    global progress
+    out = {"done": True, "here": 0, "saved": 0, "browser": 0, "unsure": 0, "elsewhere": 0, "failed": 0, "items": {}}
+    lock = threading.Lock()
+
+    def say(line: dict) -> None:
+        with lock:
+            emit(line)
+
+    def tally(k: str, r: dict) -> None:
+        st = r.get("state") or "failed"
+        # Another paper's PDF at its address: only a person finds the right one.
+        bucket = "browser" if st in ("browser", "no") else st if st in ("here", "unsure", "elsewhere") else "failed"
+        if bucket == "here" and k.startswith("bib:"):
+            bucket = "saved"                        # in the vault, not in Zotero
+        with lock:
+            out[bucket] += 1
+            out["items"][k] = st
+        say(dict(r, item=k))
+
+    # A paper of the vault's own bibliography needs no Zotero (2026-12-08).
+    todo = [k for k in dict.fromkeys(keys) if k.startswith("bib:")]
+    zkeys = [k for k in dict.fromkeys(keys) if not k.startswith("bib:")]
+    zot.vault_papers(cfg)                           # read once, before the threads
+    lib, state = (None, "on")
+    if zkeys:
+        zot.forget()
+        lib, state = zot.library(cfg)
+    if zkeys and not lib:
+        if not todo:
+            out.update(done=False, say="Zotero is not open: open it and press the key again" if state != "on" else "Zotero did not answer")
+            return out
+        for k in zkeys:
+            tally(k, {"state": "failed", "say": "Zotero is not open: open it and press Enter"})
+        zkeys = []
+    for k in zkeys:
+        item = lib["items"].get(k)
+        if not item:
+            tally(k, {"state": "failed", "say": "Zotero no longer has this paper"})
+        elif zot.where(lib, item)["state"] == "here":
+            tally(k, {"state": "here", "say": "already here"})
+        elif zot.where(lib, item)["state"] == "elsewhere":
+            tally(k, {"state": "elsewhere", "say": "Zotero keeps its PDF on another computer: it downloads it when you open it there"})
+        else:
+            todo.append(k)
+    was = progress
+    progress = lambda step, **said: say({"item": getattr(_said, "item", ""), "step": step, **said})
+
+    def one(k: str) -> None:
+        _said.item = k
+        try:
+            r = get(cfg, k, lib=None if k.startswith("bib:") else lib)
+        except Exception as e:                      # one paper's trouble is not the others'
+            r = {"state": "failed", "say": f"Longhand could not do it ({type(e).__name__})"}
+        tally(k, r)
+
+    try:
+        threads = []
+        sem = threading.Semaphore(WORKERS)
+
+        def run(k: str) -> None:
+            with sem:
+                one(k)
+        for k in todo:
+            t = threading.Thread(target=run, args=(k,), daemon=True)
+            t.start()
+            threads.append(t)
+        for t in threads:
+            t.join()
+    finally:
+        progress = was
+    zot.forget()
+    return out
 
 
 # ---------------------------------------------------------- Downloads
@@ -479,7 +653,7 @@ def waiting(cfg: dict, item_key: str, since: float, folder: Path | None = None) 
     """A PDF downloaded since `since` that is this paper: {file, match}
     ("yes" / "unsure"), or {} while none is."""
     folder = folder or downloads()
-    _, item = paper(cfg, item_key)
+    _, item = _item(cfg, item_key)
     try:
         new = sorted((p for p in folder.iterdir() if p.suffix.lower() == ".pdf" and p.is_file() and p.stat().st_mtime >= since),
                      key=lambda p: p.stat().st_mtime, reverse=True)
