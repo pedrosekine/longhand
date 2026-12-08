@@ -341,7 +341,10 @@ A PDF Zotero keeps has its chat like one in the vault (kept by its Zotero
 key, so it follows you between computers), the agent may read the
 project's other Zotero PDFs when a question needs them, and what you marked
 in Zotero's own reader is drawn on the page beside your marks. Nothing is
-written to Zotero. Enter does what the row is: a section or a box goes to the note, a
+written to Zotero but what you ask for: `Alt+N` in the project opens a box
+to paste a paper's DOI or a link to it into, shows what it found and where
+it goes, and Enter adds it to the project's Zotero collection and gets its
+PDF; "Just added" lists the week's additions. Enter does what the row is: a section or a box goes to the note, a
 paper opens where it was left, a question opens its paper on that mark, a
 fold opens.
 Each section says what its tagged heading says, when it was written and

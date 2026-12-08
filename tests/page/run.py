@@ -2046,6 +2046,103 @@ def get_all_pass() -> None:
         p.close()
 
 
+def add_paper_pass() -> None:
+    """A paper added by its DOI (2026-12-08; agent/addpaper.py), in a card
+    (2026-12-09, Pedro: "but where do I paste the DOI?"): Alt+N inside the
+    project opens it, its field filled in when a DOI was copied; pasted, it
+    says what it found and where it goes; Enter adds it to the project's
+    Zotero collection and gets its PDF, which opens, and the project lists
+    it under Just added. Against the stand-in for Zotero, doi.org and the
+    web of tests/test_getpdf.py."""
+    from test_getpdf import World, serve as serve_world, pdf_bytes
+    ALT = 0x08000000
+    # doi.org and OpenAlex stood in for before the page starts: its runs
+    # take the page's environment.
+    own = pathlib.Path(tempfile.mkdtemp(prefix="page-add-paper-"))
+    data = own / "Zotero"
+    filler = ["Abstract. " + "Products that adapt to changing needs are studied here at length. " * 4] * 3
+    web = {"reconf.pdf": pdf_bytes(own, "reconf.pdf", ["Reconfigurable product platforms", *filler])}
+    world = World(data, web)
+    base = serve_world(world)
+    world.base = base + "/api"
+    os.environ.update(LONGHAND_DOI_URL=base + "/doi", LONGHAND_OPENALEX_URL=base + "/openalex", LONGHAND_EUROPEPMC_URL=base + "/epmc")
+    try:
+        p = Page()
+    finally:
+        for k in ("LONGHAND_DOI_URL", "LONGHAND_OPENALEX_URL", "LONGHAND_EUROPEPMC_URL"):
+            os.environ.pop(k, None)
+    try:
+        world.tops = [t for t in world.tops if t["key"] == "ITEMLOST"]
+        world.atts = [a for a in world.atts if a["data"]["parentItem"] == "ITEMLOST"]
+        world.dois["10.9999/reconf"] = {"type": "article-journal", "title": "Reconfigurable product platforms", "DOI": "10.9999/reconf",
+                                        "author": [{"family": "Koren", "given": "Yoram"}], "issued": {"date-parts": [[2024]]},
+                                        "container-title": "Journal of Platforms"}
+        world.free["10.9999/reconf"] = base + "/web/reconf.pdf"
+        cfg = json.loads(p.cfg_file.read_text())
+        cfg["zotero"] = {"url": world.base, "dir": data.as_posix()}
+        p.cfg_file.write_text(json.dumps(cfg))
+        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
+        pd.mkdir(parents=True, exist_ok=True)
+        (pd / "adaptable.md").write_text("# Adaptable Design\n\n- Tag: `#adaptable`\n")
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "# Reading #adaptable\n\nTo read.\n")
+        p.open_fresh()
+        p.call("sidebar")
+        st = lambda: json.loads(p.call("archiveState"))  # noqa: E731
+        check(p.wait(lambda: "adaptable" in st()["current"], 10), f"the project is listed ({st()})")
+        p.call("openProject", st()["current"].index("adaptable"))
+        ad = lambda: json.loads(p.call("addState"))  # noqa: E731
+        # For the mouse too: a row of its own in the project's list, its key on it.
+        check(p.wait(lambda: ad()["offered"], 10), f"the project offers Add a paper as a row ({ad()})")
+        # Nothing to find a paper by on the clipboard: the card, its field
+        # empty and taking the keys, saying what to paste there.
+        p.call("clip", "just a sentence I was writing")
+        check(p.call("sideKey", 0x4E, ALT) == "true" and p.wait(lambda: ad()["shown"], 5),
+              f"Alt+N opens the card to add a paper ({ad()})")
+        a = ad()
+        check(a["text"] == "" and a["phase"] == "" and a["focus"] and a["enter"] == "Find it",
+              f"…its field empty (a sentence is no paper), and the keys in it ({a})")
+        if SHOTS:
+            SHOTS.mkdir(parents=True, exist_ok=True)
+            time.sleep(0.6)
+            p.call("shot", str(SHOTS / "add-paper-1-empty.png"))
+        # Pasted into it: looked up at once, what it found and where it
+        # goes said before anything is written to Zotero.
+        n = len(world.tops)
+        p.call("addType", "https://doi.org/10.9999/reconf")
+        check(p.wait(lambda: ad()["phase"] == "found", 30), f"a DOI pasted into the field: looked up ({ad()})")
+        a = ad()
+        check(a["state"] == "new" and a["title"] == "Reconfigurable product platforms" and a["collection"] == "Adaptable Design"
+              and a["enter"] == "Add to Zotero" and len(world.tops) == n,
+              f"…its title, where it goes, and Enter's words; nothing in Zotero yet ({a})")
+        if SHOTS:
+            time.sleep(0.6)
+            p.call("shot", str(SHOTS / "add-paper-2-found.png"))
+        p.call("addEnter")
+        check(p.wait(lambda: len(world.tops) == n + 1, 30), f"Enter: the paper is added to Zotero ({ad()})")
+        new = world.tops[-1]["data"] if len(world.tops) > n else {}
+        check(new.get("title") == "Reconfigurable product platforms" and new.get("collections") == ["COLLAAAA"],
+              f"…as doi.org has it, in the project's collection ({new})")
+        check(p.wait(lambda: any(s.startswith("✓ Added to Zotero") for s in ad()["steps"]), 10),
+              f"…its steps said on the card as they pass ({ad()['steps']})")
+        check(p.wait(lambda: str(p.call("pdfOpen")).endswith(".pdf") and "storage" in str(p.call("pdfOpen")), 60),
+              f"…its PDF got into Zotero, and opened ({p.call('pdfOpen')!r}, {ad()})")
+        check(p.wait(lambda: not ad()["open"], 5), f"…and the card goes once it is open ({ad()})")
+        check(p.wait(lambda: any(t.startswith("on the Shelf · new in Zotero · today") for t in ad()["rows"]), 15),
+              f"the project lists it under Just added: where it is, how it came, when ({ad()['rows']})")
+        # The same DOI again: the project has it, nothing added; Esc closes.
+        p.call("clip", "10.9999/reconf")
+        p.call("sideKey", 0x4E, ALT)
+        check(p.wait(lambda: ad()["phase"] == "found", 30) and ad()["state"] == "there" and ad()["enter"] == "Show it in the list",
+              f"copied before Alt+N: filled in and looked up; the project has it already ({ad()})")
+        p.call("addEsc")
+        check(p.wait(lambda: not ad()["open"], 5) and len(world.tops) == n + 1, f"Esc closes it, nothing added ({ad()})")
+        if SHOTS:
+            time.sleep(0.6)
+            p.call("shot", str(SHOTS / "add-paper-3-just-added.png"))
+    finally:
+        p.close()
+
+
 def zotero_pdf_pass() -> None:
     """A PDF Zotero keeps (2026-12-08, Pedro: "Yes, any Zotero PDF"): what
     was marked in Zotero's own reader is drawn on its pages beside
@@ -2842,6 +2939,7 @@ def checks() -> int:
     cite_pass()
     get_all_pass()
     zotero_pdf_pass()
+    add_paper_pass()
     p = Page()
     try:
         # 0. The first open after the shell starts asks the note for the keys

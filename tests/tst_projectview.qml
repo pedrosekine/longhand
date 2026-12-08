@@ -122,6 +122,41 @@ TestCase {
     compare([c.all, c.here, c.get, c.refs], [8, 3, 2, 3])
   }
 
+  function test_just_added_shows_where_each_went() {
+    // 2026-12-09: papers added with Alt+N this past week, newest first,
+    // open until folded, each saying where it is now and how it came.
+    function zp(item, authors, state, group, added, pdf) {
+      return { pdf: pdf || "", title: "T " + item, kind: "paper", days: {}, questions: [],
+               cite: { authors: authors, year: "2018", title: "T " + item },
+               zotero: { item: item, state: state, group: group, say: "says " + state, copies: 1, added: added } }
+    }
+    var noon = Date.parse(at.today + "T12:00:00") / 1000
+    var z = papers.concat([zp("ITEMAAAA", "Koren", "doi", "refs", { at: noon, how: "added" }),
+                           zp("ITEMBBBB", "Gu", "here", "shelf", { at: noon - 86400, how: "filed" }, "/z/b.pdf"),
+                           zp("ITEMCCCC", "Abel", "lost", "get", { at: noon - 3 * 86400, how: "added" }),
+                           zp("ITEMDDDD", "Cross", "doi", "refs", null)])
+    var r = PV.rows(sections, z, [], at)
+    var fold = r.filter(function (x) { return x.fold === "added" })[0]
+    compare(fold.text, "Just added · 3")
+    verify(fold.open)
+    var n = r.filter(function (x) { return x.added })
+    compare(n.map(function (x) { return x.key }), ["n:ITEMAAAA", "n:ITEMBBBB", "n:ITEMCCCC"])
+    compare(n.map(function (x) { return x.title }), ["in References · new in Zotero · today",
+                                                     "on the Shelf · was in your Zotero, filed here · yesterday",
+                                                     "to get · new in Zotero · 3 days ago"])
+    compare(n.map(function (x) { return x.away }), [true, false, true])
+    // Before the Shelf; folded, its papers go.
+    var folds = r.filter(function (x) { return x.kind === "fold" }).map(function (x) { return x.fold })
+    verify(folds.indexOf("added") < folds.indexOf("shelf"))
+    verify(!PV.rows(sections, z, [], at2({ added: false })).some(function (x) { return x.added }))
+    verify(!PV.rows(sections, papers, [], at).some(function (x) { return x.fold === "added" }))
+    // Alt+N offered as a row of its own where the papers come from Zotero.
+    var add = r.filter(function (x) { return x.key === "page:add" })[0]
+    compare(add.act, "listAddPaper")
+    verify(r.indexOf(add) < r.indexOf(fold))
+    verify(!PV.rows(sections, papers, [], at).some(function (x) { return x.key === "page:add" }))
+  }
+
   function test_what_to_tidy_in_zotero_folds_apart() {
     // 2026-12-08 (Next 2): papers whose record lacks something, listed
     // again in a fold of their own, each saying what; none, no fold.

@@ -65,6 +65,8 @@ class World:
         self.uploads: dict[str, dict] = {}
         self.written: list[str] = []
         self.free: dict[str, str] = {}
+        self.dois: dict[str, dict] = {}       # doi.org's records (tests/test_addpaper.py)
+        self.patched: list[tuple[str, dict, str]] = []
         self.asked_free: list[str] = []
         self.tops = [item("ITEMLOST", "Modularity in adaptable machines"),
                      item("ITEMLAND", "Landing pages and their papers", url="WEB/landing"),
@@ -82,13 +84,18 @@ class World:
                 "/api/users/0/items/top": self.tops}.get(path)
         if path == "/api/users/0/items" and q.get("itemType") == "attachment":
             rows = self.atts
+        if rows is None and path.startswith("/api/users/0/items/") and path.count("/") == 5:
+            it = next((t for t in self.tops if t["key"] == path.rsplit("/", 1)[1]), None)
+            if not it:
+                return 404, b"Not found", {}
+            return 200, json.dumps({"key": it["key"], "version": it["version"], "data": {**it["data"], "version": it["version"]}}).encode(), {}
         if rows is None:
             return 404, b"Not found", {}
         start, limit = int(q.get("start", 0)), int(q.get("limit", 25))
         return 200, json.dumps(rows[start:start + limit]).encode(), {"Total-Results": str(len(rows)),
                                                                      "Last-Modified-Version": str(self.version)}
 
-    def write(self, path, heads, body):
+    def write(self, path, heads, body, method="POST"):
         """A write: its key and server checked, as Zotero does."""
         # The upload's own address needs neither: its key is in it.
         if heads.get("Zotero-Server-ID") != "SRVTEST1" and not path.startswith("/api/local/uploads/"):
@@ -102,6 +109,13 @@ class World:
             return 401, b"", {}
         if not path.startswith("/api/local/uploads/"):
             self.written.append(path)
+        if path == "/api/users/0/items" and json.loads(body)[0].get("itemType") != "attachment":
+            doc = json.loads(body)[0]
+            key = f"ITEMNW{len(self.tops):02d}"
+            self.tops.append({"key": key, "version": self.version + 1, "meta": {"parsedDate": doc.get("date", "")},
+                              "data": {**doc, "key": key}})
+            self.version += 1
+            return 200, json.dumps({"success": {"0": key}, "successful": {}, "failed": {}}).encode(), {}
         if path == "/api/users/0/items":
             doc = json.loads(body)[0]
             key = f"ATTNEW{len(self.atts):02d}"
@@ -124,6 +138,18 @@ class World:
             self.uploads[uk] = {**form, "key": key, "bytes": None}
             return 200, json.dumps({"url": f"{self.base}/local/uploads/{uk}", "contentType": "application/pdf",
                                     "prefix": "", "suffix": "", "uploadKey": uk}).encode(), {}
+        if method == "PATCH":
+            it = next((t for t in self.tops if t["key"] == path.rsplit("/", 1)[1]), None)
+            if not it:
+                return 404, b"", {}
+            if heads.get("If-Unmodified-Since-Version") != str(it["version"]):
+                return 412, b"", {}
+            change = json.loads(body)
+            self.patched.append((it["key"], change, heads.get("If-Unmodified-Since-Version")))
+            it["data"].update(change)
+            self.version += 1
+            it["version"] = self.version
+            return 204, b"", {"Last-Modified-Version": str(self.version)}
         if path.startswith("/api/local/uploads/"):
             uk = path.rsplit("/", 1)[1]
             if hashlib.md5(body).hexdigest() != self.uploads[uk]["md5"]:
@@ -167,6 +193,12 @@ def serve(world: World) -> str:
                     {"documentStyle": "html", "availabilityCode": "OA", "url": "x"},
                     {"documentStyle": "pdf", "availabilityCode": "S", "url": "paid"}]}} if "10.1234/free.2020" in q else {}
                 return self.reply(200, json.dumps({"resultList": {"result": [hit] if hit else []}}).encode(), {})
+            if u.path.startswith("/doi/"):
+                doi = urllib.parse.unquote(u.path[5:])
+                got = world.dois.get(doi.lower())
+                if got is None or "csl+json" not in (self.headers.get("Accept") or ""):
+                    return self.reply(404, b"<html>DOI Not Found</html>", {}, "text/html")
+                return self.reply(200, json.dumps(got).encode(), {}, "application/vnd.citationstyles.csl+json")
             if u.path in ("/api", "/api/"):
                 return self.reply(200, b"Nothing to see here.", {}, "text/plain")
             code, body, heads = world.library(u.path, dict(urllib.parse.parse_qsl(u.query)))
@@ -176,6 +208,11 @@ def serve(world: World) -> str:
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             code, out, heads = world.write(urllib.parse.urlparse(self.path).path, self.headers, body)
             self.reply(code, out, heads)
+
+        def do_PATCH(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            code, out, rheads = world.write(urllib.parse.urlparse(self.path).path, self.headers, body, "PATCH")
+            self.reply(code, out, rheads)
 
         def log_message(self, *a):
             pass

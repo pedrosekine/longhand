@@ -309,6 +309,58 @@ other Zotero PDFs when a question needs them. Read-only, always.
   Zotero closed. Never written, never turned into Longhand marks.
 - **Any other PDF outside the vault** still has no chat.
 
+## Adding a paper (2026-12-08)
+
+`Alt+N` inside the project (or Enter on its "Add a paper" row, shown
+where the project's papers come from Zotero) opens a card over the middle
+with a field: paste a paper's DOI, an arXiv id or a link to the article
+there. One copied before the key fills the field by itself. Longhand
+looks it up as soon as it reads as a paper's (`zotero-add --look`, which
+writes nothing) and says what it found: its title, who, when, where it was
+published, where it goes (a new item in the project's collection, or the
+item Zotero has filed there too) and what happens to its PDF. Enter adds
+it, as Zotero's "Add Item by Identifier" would, with the record the card
+showed (`--csl`, not looked up twice); its steps tick on the card (found,
+Zotero's question if it asks, added, its PDF got as for a paper of To get,
+opened), and the card goes once the PDF opens. Esc closes it at any time;
+what was started goes on, said in the hint line.
+
+The first version (2026-12-08) read the clipboard and said nothing but a
+hint. Pedro, 2026-12-09: "i don't see how the interface helps me visualize
+any of that", "but where do I paste the DOI?" (design canvas:
+https://claude.ai/artifact/68CAvXDBRDDWkB1MVuLhuq).
+
+- **What it is found by** (`agent/addpaper.py`): a DOI, bare or inside an
+  address (`doi.org/…`, a publisher's `…/doi/full/10.…`, a `.pdf` link
+  named by it), gives the record from doi.org as CSL JSON (content
+  negotiation, any registry); an arXiv address or id, arXiv's own DOI
+  (`10.48550/arXiv.<id>`); any other address, the page's own DOI
+  (`citation_doi`, `dc.identifier`, the tags Zotero reads), else the page
+  as a web page, by its title. Only the DOI goes to doi.org, and the
+  address to its own site.
+- **Into Zotero**: the record becomes an item of its Zotero type with only
+  the fields that type has (a DOI a type has no field for goes in Extra,
+  as `DOI: …`, Zotero's own way), written through the local API with the
+  same "Always Allow" as getting a PDF.
+- **Never twice**: a paper the project has already (its DOI, else its
+  title and year) is said and picked; one Zotero has in another collection
+  is filed into the project's too (PATCH of its collections, its others
+  kept: a collection is a playlist).
+- A project with no Zotero collection is told how to link one (`- Zotero:`
+  line). Adding to a project's own `.bib` is not done yet.
+- **Just added**: a paper added or filed this way is listed for a week in
+  a "Just added" fold above the Shelf (open until folded), newest first,
+  each saying where it is now (on the Shelf, being read, to get, in
+  References), how it came (new in Zotero, or was in your Zotero, filed
+  here) and when. Kept in `~/.local/state/longhand/zotero-added.json` by
+  project; `papers` says it on a row as `zotero.added` {at, how}.
+- `longhand-read zotero-add --tag T --text … [--look] [--csl JSON]
+  [--progress]`: `--look` gives {state: new, elsewhere, there; found
+  {title, authors, year, venue, kind, doi}, collection, item, where,
+  citekey, pdf, csl} and writes nothing; otherwise steps `look`, `ask`
+  (Zotero's dialog), `add`, then {state: added, filed, there, nothing,
+  failed, refused; item, title, label, collection}.
+
 ## What to tidy in Zotero (2026-12-08)
 
 Zotero is the person's database, so Longhand says what a paper's record

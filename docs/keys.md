@@ -270,6 +270,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Inside a project, a Zotero paper: show it in Zotero | `Alt+O` | in the sidebar's lists |
 | Inside a project, a Zotero paper with no PDF here: open the article's page in the browser (its DOI), and take its PDF from Downloads | `Alt+B` | in the sidebar's lists |
 | Inside a project: get every PDF of To get into Zotero at once (those that need your browser wait for Enter) | `Alt+A` | in the sidebar's lists |
+| Inside a project: add the paper whose DOI or link you copied to its Zotero collection, and get its PDF | `Alt+N` | in the sidebar's lists |
 | Inside a project, a Zotero paper: search Google Scholar for its title, and take its PDF from Downloads | `Alt+G` | in the sidebar's lists |
 | Inside a project, a Zotero paper: copy its title | `Alt+T` | in the sidebar's lists |
 | Inside a project, a Zotero paper: copy its DOI | `Alt+D` | in the sidebar's lists |

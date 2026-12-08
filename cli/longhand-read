@@ -1643,6 +1643,14 @@ def cmd_papers(cfg: dict, tag: str, folder_rel: str = "") -> dict:
         out += bib_rows(cfg, folder_rel, out)
     # The marked first, the newest marked first (on the same day, the note
     # saved last first); then those not begun, A to Z.
+    # Added with Alt+N this past week (2026-12-09, Pedro's pick C): said on
+    # its row, for the "Just added" fold at the top of the project.
+    import addpaper
+    fresh = addpaper.added(tag.lstrip("#"))
+    for r in out:
+        z = r.get("zotero") or {}
+        if z.get("item") in fresh:
+            z["added"] = fresh[z["item"]]
     marked = sorted((r for r in out if r["last"]), key=lambda r: (r["last"], r["saved"], r["title"]), reverse=True)
     return {"tag": tag, "papers": marked + sorted((r for r in out if not r["last"]), key=lambda r: r["title"].lower())}
 
@@ -1887,6 +1895,14 @@ def main() -> int:
                             "and put them in Zotero: a JSON line per step and per paper, then the summary")
     ap_all.add_argument("--items", required=True, help="the papers' Zotero keys, comma-separated")
     ap_all.add_argument("--progress", action="store_true", help="each paper's steps too, as they start")
+    # A paper added by its DOI or a link, into the project's Zotero
+    # collection (agent/addpaper.py, 2026-12-08).
+    adp = sub.add_parser("zotero-add", help="add a paper, by its DOI or a link to it, to a project's Zotero collection")
+    adp.add_argument("--tag", required=True, help="the project's tag")
+    adp.add_argument("--text", required=True, help="a DOI, an arXiv id, or an address of the article")
+    adp.add_argument("--progress", action="store_true", help="each step as it starts, a JSON line each, before the result")
+    adp.add_argument("--look", action="store_true", help="only say what it found and what adding would do: writes nothing")
+    adp.add_argument("--csl", default="", help="the record --look printed (its csl), so it is not looked up again")
     wp = sub.add_parser("zotero-wait", help="a PDF of this paper downloaded since a time, in Downloads")
     wp.add_argument("--item", required=True)
     wp.add_argument("--since", type=float, required=True, help="seconds since the epoch")
@@ -1942,6 +1958,20 @@ def main() -> int:
                 print(json.dumps(line, ensure_ascii=False), flush=True)
         keys = [k for k in a.items.split(",") if k.strip()]
         print(json.dumps(getpdf.get_all(cfg, keys, emit), ensure_ascii=False), flush=True)
+        return 0
+    if a.cmd == "zotero-add":
+        import addpaper
+        if a.progress:
+            getpdf.progress = lambda step, **said: print(json.dumps({"step": step, **said}), flush=True)
+        try:
+            tag = a.tag.lstrip("#")
+            if a.look:
+                print(json.dumps(addpaper.look(cfg, a.text, tag), ensure_ascii=False))
+            else:
+                csl = json.loads(a.csl) if a.csl.strip() else None
+                print(json.dumps(addpaper.add(cfg, a.text, tag, csl if isinstance(csl, dict) else None), ensure_ascii=False))
+        except getpdf.Failed as e:
+            print(json.dumps({"state": e.state, "say": e.say}, ensure_ascii=False))
         return 0
     if a.cmd == "zotero-wait":
         try:

@@ -491,6 +491,7 @@ var actions = [
   // docs/zotero.md, Next 1): each paper got as Enter gets one, several at
   // once, nothing opened; what only the person can get waits for them.
   { id: "listGetAll", group: "lists", places: ["lists"], does: "Inside a project: get every PDF of To get into Zotero at once (those that need your browser wait for Enter)", keys: ["Alt+A"] },
+  { id: "listAddPaper", group: "lists", places: ["lists"], does: "Inside a project: add the paper whose DOI or link you copied to its Zotero collection, and get its PDF", keys: ["Alt+N"] },
   { id: "listScholar", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: search Google Scholar for its title, and take its PDF from Downloads", keys: ["Alt+G"] },
   { id: "listCopyTitle", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: copy its title", keys: ["Alt+T"] },
   { id: "listCopyDoi", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: copy its DOI", keys: ["Alt+D"] },
