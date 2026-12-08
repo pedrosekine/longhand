@@ -2046,6 +2046,46 @@ def get_all_pass() -> None:
         p.close()
 
 
+def zotero_pdf_pass() -> None:
+    """A PDF Zotero keeps (2026-12-08, Pedro: "Yes, any Zotero PDF"): what
+    was marked in Zotero's own reader is drawn on its pages beside
+    Longhand's, and the paper has its chat like one of the vault, kept as
+    `zotero:<key>`. Against the stand-in for Zotero's local API of
+    tests/test_zotero_chat.py."""
+    from test_zotero_chat import Annotated
+    from test_zotero import serve as serve_zotero
+    from test_read import pdf as lined_pdf
+    p = Page()
+    try:
+        data = p.tmp / "Zotero"
+        fake = Annotated()
+        _srv, url = serve_zotero(fake)
+        eckert = data / "storage" / "ATTAAAAA" / "Eckert and Clarkson - 2003 - Can Pahl.pdf"
+        lined_pdf(eckert, [["Designers follow the model only loosely.", "Procedures are adapted to the task."] + ["filler one"] * 8,
+                           ["The second page says why.", "Models describe, they do not prescribe."] + ["filler two"] * 8])
+        cfg = json.loads(p.cfg_file.read_text())
+        cfg["zotero"] = {"url": url, "dir": data.as_posix()}
+        p.cfg_file.write_text(json.dumps(cfg))
+        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
+        pd.mkdir(parents=True, exist_ok=True)
+        (pd / "adaptable.md").write_text("# Adaptable Design\n\n- Tag: `#adaptable`\n")
+        p.open_fresh()
+        p.call("openFile", eckert.as_posix(), "false")
+        z = lambda: json.loads(p.call("zoteroPdf"))  # noqa: E731
+        check(p.wait(lambda: json.loads(p.call("pdf"))["ready"] and z()["annotations"] == 3, 20),
+              f"a PDF Zotero keeps opens, with what was marked in Zotero's own reader ({z()})")
+        check(p.wait(lambda: z()["drawn"] == 1, 10), f"…the highlight drawn on its first page, the drawing (no place) not ({z()})")
+        check(z()["askable"] and z()["shown"] and z()["talk"] == "zotero:ATTAAAAA",
+              f"…and the paper is the agent's to talk about, its chat kept by its Zotero key ({z()})")
+        if SHOTS:
+            SHOTS.mkdir(parents=True, exist_ok=True)
+            time.sleep(1.0)
+            p.call("shot", str(SHOTS / "zotero-pdf-0-marks.png"))
+            time.sleep(0.6)
+    finally:
+        p.close()
+
+
 def cite_pass() -> None:
     """Citing a paper while writing (2026-12-06; docs/zotero.md, "Citing";
     Cites.js): `[@` lists the library's papers, the note's project's first,
@@ -2801,6 +2841,7 @@ def checks() -> int:
     fonts_pass()
     cite_pass()
     get_all_pass()
+    zotero_pdf_pass()
     p = Page()
     try:
         # 0. The first open after the shell starts asks the note for the keys

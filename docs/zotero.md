@@ -59,9 +59,9 @@ plan are in the "Longhand vs Zotero" doc).
   answers to the old one. `zotero.cite_index(cfg, lib)` is every key the
   library answers to; the export and the writing pane read keys through it
   and `zotero.pinned(cfg)`, never the file.
-- **The agent.** The vault is what the agent sees. A PDF outside it, a
-  Zotero one included, is read and marked in Longhand but never given to
-  the agent, so a Zotero paper has no chat of its own yet.
+- **The agent.** The vault and Zotero's PDFs are what the agent sees
+  (2026-12-08, Pedro's pick "Yes, any Zotero PDF"; "The agent and Zotero's
+  PDFs" below). Any other PDF outside the vault is never given to it.
 - **Any other PDF outside the vault** is read and shown, never marked, and
   `move` refuses a PDF Zotero keeps (move it in Zotero).
 - **In the project's list** (2026-12-06, the design canvas's A + C + D):
@@ -278,6 +278,37 @@ other PDFs are in, else the .bib's own, named `<key>.pdf`. It is then one of
 the folder's PDFs; nothing is written into the .bib. The end line counts
 them apart: "1 PDF saved beside its bibliography and on the Shelf".
 
+## The agent and Zotero's PDFs (2026-12-08)
+
+Pedro's pick on the card ("Yes, any Zotero PDF"): a PDF Zotero keeps has
+its chat as one of the vault has, and the agent may read the project's
+other Zotero PDFs when a question needs them. Read-only, always.
+
+- **Its chat.** A Zotero PDF open in the middle (or beside) is the paper's
+  room as any other: marks, questions, Ctrl+Enter. The chat is kept as
+  `zotero:<attachment key>` (`notes/<md5 of that>.json`), not by the file's
+  path, which is another on each computer, so it follows the paper from
+  one machine to the other. The runner (`longhand-agent note --file
+  zotero:KEY`) finds the file through `zotero.pdf_path`; a paper whose PDF
+  is not on this computer is refused before any model is asked.
+- **What the agent is told.** The paper by Zotero's name and its key
+  (`[@key]`), its project (its collection's when no reading note tags it),
+  its marks, what was marked in Zotero's own reader, and the project's
+  other papers Zotero keeps here, as `zotero:<key>` and their names. It
+  asks to read one with `read {"file": "zotero:KEY"}`; one of another
+  project's is refused. The file's place on the computer is never said.
+  Its words go through the same masking and secret check as a vault PDF.
+- **Zotero's own annotations** (`zotero.annotations`, from
+  `items/<attachment>/children?itemType=annotation`; `longhand-read state`
+  turns them into page marks with each page's height): highlights and
+  underlines, notes and text on the page. They are drawn on the page under
+  Longhand's marks in Zotero's colour, lighter and underlined, and a hover
+  says "in Zotero … read-only here, changed in Zotero". Ink and image
+  annotations have no words and are not drawn. Kept as last read
+  (`~/.local/state/longhand/zotero-annotations/`), so they show with
+  Zotero closed. Never written, never turned into Longhand marks.
+- **Any other PDF outside the vault** still has no chat.
+
 ## What to tidy in Zotero (2026-12-08)
 
 Zotero is the person's database, so Longhand says what a paper's record
@@ -370,8 +401,9 @@ own template.
    above.
 4. ~~A bibliography on export~~: done for PDF (Typst), Word and the
    Overleaf `.zip` ("Citations on export" above).
-5. Whether the agent may read Zotero's PDFs, and Zotero's own annotations
-   shown beside Longhand's marks.
+5. ~~Whether the agent may read Zotero's PDFs, and Zotero's own
+   annotations shown beside Longhand's marks~~: done ("The agent and
+   Zotero's PDFs").
 6. Writing back (notes or tags into Zotero), only if it earns its place.
 7. **In-text citations** (Pedro asked to keep it for later, 2026-12-06):
    "Gero (1996) shows…", the name in the sentence and the year in

@@ -24,27 +24,33 @@ Item {
   // comes back. Above the list a strip: all, highlights, questions (the
   // waiting ones first); Ctrl+Enter asks every waiting question at once.
   // `^` in the box attaches a mark, as `@` points at a block.
-  readonly property bool shown: page.pdfShown && page.pdfRel !== "" && !Links.isAbs(page.pdfRel)
+  // A PDF Zotero keeps is the agent's to read too (2026-12-08, Pedro: "Yes,
+  // any Zotero PDF"), its room known as `zotero:<key>` on every computer.
+  function zoteroOf(pane) { return pane && pane.read && pane.read.zotero && pane.read.zotero.key ? String(pane.read.zotero.key) : "" }
+  readonly property bool shown: page.pdfShown && page.pdfRel !== "" && (!Links.isAbs(page.pdfRel) || pp.zoteroOf(page.pdfItem) !== "")
   // A paper on its tab beside the note (2026-12-06, Pedro: "how to see the
   // notes that a person made about an article while in this
   // visualization"): the pane's chat held to it is its room too, its marks
   // listed as the paper in the middle has them. `item` and `rel` are the
   // paper the room is about, whichever place it is in.
   readonly property Item besideItem: page.besideSheetRef ? page.besideSheetRef.pdfItem : null
-  readonly property bool besideOn: !!page.beside && page.beside.kind === "pdf" && !Links.isAbs(page.beside.rel)
+  readonly property bool besideOn: !!page.beside && page.beside.kind === "pdf" && (!Links.isAbs(page.beside.rel) || pp.zoteroOf(pp.besideItem) !== "")
     && page.noteRoom && page.paneHeld === page.beside.rel && !!pp.besideItem
   readonly property Item item: pp.besideOn ? pp.besideItem : page.pdfItem
   readonly property string rel: pp.besideOn ? page.beside.rel : page.pdfRel
+  // What its chat is kept as: the path, or a Zotero PDF's `zotero:<key>`.
+  readonly property string talk: Links.isAbs(pp.rel) && pp.zoteroOf(pp.item) !== "" ? "zotero:" + pp.zoteroOf(pp.item) : pp.rel
   readonly property bool askable: (pp.shown || pp.besideOn) && pp.paneAskable(pp.item)
   function paneAskable(pane) {
-    return !!pane && !Links.isAbs(pane.rel) && pane.read.text !== false && !pane.read.private
+    return !!pane && (!Links.isAbs(pane.rel) || pp.zoteroOf(pane) !== "") && pane.read.text !== false && !pane.read.private
   }
   // Why a PDF open is not the agent's to read, said where it is asked.
-  // One outside the vault (Zotero's, 2026-12-06) is read and marked here,
-  // never given to the agent: the vault is what it sees.
+  // One outside the vault and Zotero is read here, never given to the
+  // agent: the vault and Zotero's PDFs are what it sees.
   function unaskableOf(pane) {
     return !pane ? "" : pane.read.private ? "a private PDF is never sent to the agent"
-      : Links.isAbs(pane.rel) ? "a PDF outside the vault is never sent to the agent" : "this PDF has no words to ask about"
+      : Links.isAbs(pane.rel) && pp.zoteroOf(pane) === "" ? "a PDF outside the vault and Zotero is never sent to the agent"
+      : "this PDF has no words to ask about"
   }
   readonly property string unaskable: pp.unaskableOf(pp.item)
   readonly property bool room: page.noteRoom && ((pp.shown && page.paneHeld === "") || pp.besideOn)

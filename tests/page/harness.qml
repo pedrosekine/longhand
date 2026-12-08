@@ -493,6 +493,20 @@ ShellRoot {
     function paneFolded(): string { return JSON.stringify({ folded: page.dayPaneItem.folded, earlier: page.dayPaneItem.earlier, ask: page.dayPaneItem.askAt }) }
     function paneAsk(d: int): void { page.dayPaneItem.jumpQuestion(d) }
     function tasksTrace(): string { return JSON.stringify(page.tasksTrace) }
+    // A PDF Zotero keeps (2026-12-08): what Zotero's own reader marked on
+    // it, how many of those are drawn on its first page, and its room.
+    function zoteroPdf(): string {
+      var p = page.pdfItem
+      var drawn = 0
+      for (var i = 0; i < 1; i++) {
+        var sh = p && p.view ? p.view.sheet(i) : null
+        var kids = sh && sh.marks ? sh.marks.children : []
+        for (var k = 0; k < kids.length; k++)
+          if (kids[k].modelData !== undefined && kids[k].modelData.color !== undefined && kids[k].width > 4) drawn++
+      }
+      return JSON.stringify({ annotations: p && p.read.zotero ? (p.read.zotero.annotations || []).length : -1, drawn: drawn,
+        talk: page.roomTalk, askable: !!p && page.paper.paneAskable(p), shown: page.paper.shown })
+    }
     // Marks (plan.md, item 15): what longhand-read said, the marks drawn on
     // the first page (those with a size: a mark once came out with none),
     // what is selected.

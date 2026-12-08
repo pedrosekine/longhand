@@ -2777,8 +2777,11 @@ Item {
   // The room's name in the pane: the middle's, or the one held there.
   readonly property string roomLabel: root.paneHeld === "" ? root.noteLabel
     : (root.besides.filter(function (b) { return b.rel === root.paneHeld })[0] || { name: root.paneHeld.replace(/^.*\//, "").replace(/\.(md|pdf)$/i, "") }).name
-  readonly property string noteTalkPath: svc.agentDir !== "" && root.roomRel !== ""
-    ? svc.agentDir + "/notes/" + Qt.md5(root.roomRel).slice(0, 16) + ".json" : ""
+  // What the room's chat is kept as: its path, or a Zotero PDF's
+  // `zotero:<key>`, the same on every computer (2026-12-08).
+  readonly property string roomTalk: root.roomRel !== "" && root.roomRel === root.paper.rel ? root.paper.talk : root.roomRel
+  readonly property string noteTalkPath: svc.agentDir !== "" && root.roomTalk !== ""
+    ? svc.agentDir + "/notes/" + Qt.md5(root.roomTalk).slice(0, 16) + ".json" : ""
   property var noteTalk: null
   onNoteTalkPathChanged: if (root.noteTalkPath === "") root.noteTalk = null
   readonly property int noteTalkTurns: root.noteTalk && root.noteTalk.turns ? root.noteTalk.turns.length : 0
@@ -3089,7 +3092,7 @@ Item {
     var savedReplies = root.dayReplies.slice()
     var savedRefs = root.dayRefs.slice()
     root.clearReplies("day")
-    var cmd = root.noteRoom ? [svc.runner, "note", "--file", root.roomRel, "--message", msg] : [svc.runner, "day", "--message", msg]
+    var cmd = root.noteRoom ? [svc.runner, "note", "--file", root.roomTalk, "--message", msg] : [svc.runner, "day", "--message", msg]
     var chips = root.noteRoom ? savedRefs : root.dayChips.slice()
     if (root.noteRoom) {
       if (root.dayBlock !== "") cmd = cmd.concat(["--block", root.dayBlock])
@@ -3602,7 +3605,7 @@ Item {
     for (var j in root.dayRatingNow) m[j] = root.dayRatingNow[j]
     m[root.ratingKey(i)] = v
     root.dayRatingNow = m
-    if (root.noteRoom) root.runInTurn(rateProc, [svc.runner, "rate", v, "--note", root.roomRel, "--turn", String(i)])
+    if (root.noteRoom) root.runInTurn(rateProc, [svc.runner, "rate", v, "--note", root.roomTalk, "--turn", String(i)])
     else root.runInTurn(rateProc, [svc.runner, "rate", v, "--day", String(i), "--date", root.todayStamp])
     root.used("rate", (root.noteRoom ? "note-" : "day-") + v)
   }

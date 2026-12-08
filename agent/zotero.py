@@ -515,6 +515,61 @@ def about(cfg: dict, key: str) -> dict:
             "collections": it.get("collections", [])}
 
 
+# ------------------------------------------------- Zotero's annotations
+#
+# What the person highlighted and wrote in Zotero's own reader (2026-12-08,
+# Pedro's pick "Yes, any Zotero PDF"): shown beside Longhand's marks and
+# given to the agent with them, never written or changed. They hang under
+# the PDF's attachment and are listed only when asked for by their type
+# (plain /children leaves them out). Kept as last read, so they show with
+# Zotero closed.
+
+def _notes_cache(key: str) -> Path:
+    return cache_file().with_name("zotero-annotations") / f"{key}.json"
+
+
+def annotations(cfg: dict, key: str) -> list[dict]:
+    """Zotero's annotations on the PDF with this attachment key, in page
+    order: {key, type (highlight, underline, note, text, image, ink), page
+    (from 0), rects ([x1, y1, x2, y2] in the page's PDF points, from its
+    bottom), text, comment, color, label (the page's printed number)}."""
+    if not KEY.match(key or ""):
+        return []
+    try:
+        rows, _ = get_all(cfg, f"items/{key}/children", {"itemType": "annotation"})
+    except (Closed, ApiOff, urllib.error.HTTPError, ValueError):
+        try:
+            return json.loads(_notes_cache(key).read_text())
+        except (OSError, ValueError):
+            return []
+    out = []
+    for it in rows:
+        d = it.get("data") or {}
+        if d.get("itemType") != "annotation" or d.get("deleted"):
+            continue
+        try:
+            pos = json.loads(d.get("annotationPosition") or "{}")
+        except ValueError:
+            pos = {}
+        rects = [[float(v) for v in r[:4]] for r in pos.get("rects") or [] if isinstance(r, list) and len(r) >= 4]
+        if not isinstance(pos.get("pageIndex"), int):
+            continue
+        out.append({"key": str(it.get("key") or d.get("key")), "type": str(d.get("annotationType") or ""),
+                    "page": pos["pageIndex"], "rects": rects, "text": str(d.get("annotationText") or "").strip(),
+                    "comment": str(d.get("annotationComment") or "").strip(), "color": str(d.get("annotationColor") or ""),
+                    "label": str(d.get("annotationPageLabel") or ""), "sort": str(d.get("annotationSortIndex") or "")})
+    out.sort(key=lambda a: (a["sort"], a["key"]))
+    try:
+        f = _notes_cache(key)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_name(f"{f.stem}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(out))
+        os.replace(tmp, f)
+    except OSError:
+        pass
+    return out
+
+
 # ------------------------------------------------------- the collections
 
 def norm(s: str) -> str:

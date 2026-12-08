@@ -336,7 +336,12 @@ browser can get wait for Enter). A `.bib` in the project's folder lists its
 papers too, without Zotero: a PDF got for one of them is saved beside the
 `.bib`, named by its key. **To tidy in Zotero** lists the papers whose
 record there lacks an author, year, title or DOI, or is there twice;
-Longhand says it and `Alt+O` shows the paper in Zotero, where it is fixed. Enter does what the row is: a section or a box goes to the note, a
+Longhand says it and `Alt+O` shows the paper in Zotero, where it is fixed.
+A PDF Zotero keeps has its chat like one in the vault (kept by its Zotero
+key, so it follows you between computers), the agent may read the
+project's other Zotero PDFs when a question needs them, and what you marked
+in Zotero's own reader is drawn on the page beside your marks. Nothing is
+written to Zotero. Enter does what the row is: a section or a box goes to the note, a
 paper opens where it was left, a question opens its paper on that mark, a
 fold opens.
 Each section says what its tagged heading says, when it was written and

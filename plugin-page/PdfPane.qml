@@ -955,6 +955,26 @@ Item {
             out.push({ id: ms[i].id, kind: ms[i].kind, r: ms[i].boxes[b].rects[r] })
     return out
   }
+  // What was marked in Zotero's own reader (2026-12-08, Pedro: "Yes, any
+  // Zotero PDF"), on this page: drawn beside Longhand's marks in Zotero's
+  // colour, never changed here (it is fixed in Zotero).
+  readonly property var zoteroMarks: pane.read.zotero && pane.read.zotero.annotations ? pane.read.zotero.annotations : []
+  function zoteroOn(index) {
+    var out = []
+    for (var i = 0; i < pane.zoteroMarks.length; i++) {
+      var a = pane.zoteroMarks[i]
+      for (var b = 0; b < (a.boxes || []).length; b++)
+        if (a.boxes[b].page === index)
+          for (var r = 0; r < a.boxes[b].rects.length; r++)
+            out.push({ id: a.id, kind: a.kind, color: a.color, text: a.text, note: a.note, r: a.boxes[b].rects[r] })
+    }
+    return out
+  }
+  function zoteroSaid(a) {
+    return "in Zotero" + (a.kind === "c" ? ", a comment" : a.kind === "h" ? ", highlighted" : "")
+      + (a.note ? ": " + a.note : a.text && a.kind !== "h" ? ": " + a.text : "")
+      + " · read-only here, changed in Zotero"
+  }
   function markById(id) {
     var ms = pane.read.marks || []
     for (var i = 0; i < ms.length; i++) if (ms[i].id === id) return ms[i]
@@ -1365,6 +1385,35 @@ Item {
       TapHandler {
         acceptedDevices: PointerDevice.AllDevices
         onTapped: function (point) { pane.tapAway(sheet.index, point.position.x / sheet.s, point.position.y / sheet.s, sheet.s) }
+      }
+      // Zotero's own marks, under Longhand's: in its colour, lighter, with a
+      // line under each so they read as another reader's (2026-12-08).
+      Repeater {
+        model: pane.zoteroOn(sheet.index)
+        delegate: Item {
+          id: zbox
+          required property var modelData
+          readonly property color ink: zbox.modelData.color !== "" ? zbox.modelData.color : page.palette.yellow
+          x: modelData.r[0] * sheet.s
+          y: modelData.r[1] * sheet.s
+          width: Math.max(modelData.r[2] * sheet.s, sheet.s * 6)
+          height: Math.max(modelData.r[3] * sheet.s, sheet.s * 6)
+          Rectangle {
+            anchors.fill: parent
+            color: Qt.rgba(zbox.ink.r, zbox.ink.g, zbox.ink.b, zbox.modelData.kind === "c" ? 0.5 : 0.22)
+            radius: zbox.modelData.kind === "c" ? 2 : 0
+          }
+          Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: Math.max(1, sheet.s * 0.8)
+            color: Qt.rgba(zbox.ink.r, zbox.ink.g, zbox.ink.b, 0.85)
+          }
+          HoverHandler {
+            onHoveredChanged: if (hovered) page.showHint(pane.zoteroSaid(zbox.modelData))
+          }
+        }
       }
       // The marks see-through, each place painted once: where two cover the
       // same words the colour is the same, never darker (2026-11-15), and
