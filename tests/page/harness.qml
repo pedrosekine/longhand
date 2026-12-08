@@ -493,6 +493,8 @@ ShellRoot {
     function paneFolded(): string { return JSON.stringify({ folded: page.dayPaneItem.folded, earlier: page.dayPaneItem.earlier, ask: page.dayPaneItem.askAt }) }
     function paneAsk(d: int): void { page.dayPaneItem.jumpQuestion(d) }
     function tasksTrace(): string { return JSON.stringify(page.tasksTrace) }
+    // Something copied, as the person copies a DOI in their browser.
+    function clip(t: string): void { page.copyPlain(t, "") }
     // A PDF Zotero keeps (2026-12-08): what Zotero's own reader marked on
     // it, how many of those are drawn on its first page, and its room.
     function zoteroPdf(): string {

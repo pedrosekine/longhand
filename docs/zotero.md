@@ -309,6 +309,37 @@ other Zotero PDFs when a question needs them. Read-only, always.
   Zotero closed. Never written, never turned into Longhand marks.
 - **Any other PDF outside the vault** still has no chat.
 
+## Adding a paper (2026-12-08)
+
+Copy a paper's DOI or a link to the article in the browser, then press
+`Alt+N` inside the project: Longhand finds what it is and adds it to the
+project's Zotero collection, as Zotero's "Add Item by Identifier" would,
+then gets its PDF as for a paper of To get (and opens it once it is in).
+Nothing is typed into a field: what was copied is read once, and only
+then.
+
+- **What it is found by** (`agent/addpaper.py`): a DOI, bare or inside an
+  address (`doi.org/…`, a publisher's `…/doi/full/10.…`, a `.pdf` link
+  named by it), gives the record from doi.org as CSL JSON (content
+  negotiation, any registry); an arXiv address or id, arXiv's own DOI
+  (`10.48550/arXiv.<id>`); any other address, the page's own DOI
+  (`citation_doi`, `dc.identifier`, the tags Zotero reads), else the page
+  as a web page, by its title. Only the DOI goes to doi.org, and the
+  address to its own site.
+- **Into Zotero**: the record becomes an item of its Zotero type with only
+  the fields that type has (a DOI a type has no field for goes in Extra,
+  as `DOI: …`, Zotero's own way), written through the local API with the
+  same "Always Allow" as getting a PDF.
+- **Never twice**: a paper the project has already (its DOI, else its
+  title and year) is said and picked; one Zotero has in another collection
+  is filed into the project's too (PATCH of its collections, its others
+  kept: a collection is a playlist).
+- A project with no Zotero collection is told how to link one (`- Zotero:`
+  line). Adding to a project's own `.bib` is not done yet.
+- `longhand-read zotero-add --tag T --text … [--progress]`: steps `look`,
+  `ask` (Zotero's dialog), `add`, then {state: added, filed, there,
+  nothing, failed, refused; item, title, label}.
+
 ## What to tidy in Zotero (2026-12-08)
 
 Zotero is the person's database, so Longhand says what a paper's record

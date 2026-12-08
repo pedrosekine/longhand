@@ -42,6 +42,9 @@ a group with nothing in it.
   in your vault, and the agent may read the project's other Zotero PDFs
   when a question needs them. What you marked in Zotero's own reader shows
   on the page. Nothing is written to Zotero.
+- **Add a paper by its DOI or a link.** Copy it, press `Alt+N` in the
+  project: it goes into the project's Zotero collection and its PDF is
+  got and opened.
 
 ### Fixed
 - **Writing on a new item no longer moves the page.** The first letter

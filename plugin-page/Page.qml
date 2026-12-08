@@ -11050,6 +11050,77 @@ Item {
     zoteroAllProc.command = [svc.readBin, "zotero-get-all", "--progress", "--items", keys.join(",")]
     zoteroAllProc.running = true
   }
+  // A paper added by its DOI or a link (2026-12-08; agent/addpaper.py):
+  // what was copied is read from the clipboard, the paper found and added
+  // to the project's Zotero collection, then its PDF got as To get's are.
+  property string zoteroAdding: ""
+  function zoteroAddPaper() {
+    if (!root.projectOpen || root.projectTag === "") return
+    if (zoteroAddProc.running) { root.showHint("still adding " + root.zoteroAdding); return }
+    citeClip.text = ""
+    citeClip.paste()
+    var t = String(citeClip.text || "").trim()
+    citeClip.text = ""
+    if (t === "" || t.indexOf("\n") >= 0 || t.length > 2000) {
+      root.showHint("copy a paper's DOI or a link to the article, then " + root.keyName("listAddPaper") + " adds it here")
+      return
+    }
+    root.used("project-paper", "zotero-add")
+    root.zoteroAdding = t.length > 60 ? t.slice(0, 57) + "…" : t
+    root.showHint("finding " + root.zoteroAdding + "…")
+    zoteroAddProc.command = [svc.readBin, "zotero-add", "--progress", "--tag", root.projectTag, "--text", t]
+    zoteroAddProc.running = true
+  }
+  function zoteroAddLine(r) {
+    if (!r) return
+    if (r.step === "look") { root.showHint("finding " + root.zoteroAdding + "…"); return }
+    if (r.step === "ask") { root.showHint("Zotero is asking whether Longhand may add papers: answer it in Zotero (Always Allow)"); return }
+    if (r.step === "add") { root.showHint("adding it to Zotero…"); return }
+    if (!r.state) return
+    zoteroAddProc.ended = true
+    root.zoteroAdded(r)
+  }
+  function zoteroAdded(r) {
+    if (r && r.state === "nothing") { root.showHint("copy a paper's DOI or a link to the article, then " + root.keyName("listAddPaper") + " adds it here"); return }
+    if (!r || !r.item) { root.showHint(r && r.say ? r.say : "Longhand could not add it"); return }
+    var name = r.label || r.title || "it"
+    root.showHint(r.state === "there" ? name + ": the project has it already"
+      : r.state === "filed" ? name + ": Zotero had it already, now in the project too"
+      : name + " added to Zotero, in the project")
+    // Its row, wherever it lands, picked once the list is read again; its
+    // PDF got as To get's are (one already here needs nothing).
+    root.projectFolds = Object.assign({}, root.projectFolds, { get: true, refs: true })
+    root.projectRowKey = "z:" + r.item
+    root.refreshProjectPapers()
+    if (r.state !== "there") {
+      zoteroAddGet.item = r.item
+      zoteroAddGet.restart()
+    }
+  }
+  Timer {
+    id: zoteroAddGet
+    property string item: ""
+    interval: 600
+    onTriggered: {
+      var p = root.projectPapers.filter(function (x) { return x.zotero && x.zotero.item === zoteroAddGet.item })[0]
+      if (p && p.pdf) return
+      if (zoteroGetProc.running || zoteroAllProc.running) return
+      root.zoteroGet(zoteroAddGet.item, "", false, false)
+    }
+  }
+  Process {
+    id: zoteroAddProc
+    property bool ended: false
+    onStarted: ended = false
+    stdout: SplitParser {
+      onRead: function (line) {
+        var r = null
+        try { r = JSON.parse(line) } catch (e) { return }
+        root.zoteroAddLine(r)
+      }
+    }
+    onExited: if (!zoteroAddProc.ended) root.showHint("Longhand could not add it (longhand-read stopped)")
+  }
   function zoteroAllLine(r) {
     if (!r) return
     if (r.step && r.item) { root.zoteroStep(r.item, r); return }

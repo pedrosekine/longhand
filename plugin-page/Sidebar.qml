@@ -159,6 +159,7 @@ BorderSurface {
       else if (Sc.hit(event, "listBrowser") && row && row.away) page.zoteroBrowser(row.paper)
       else if (Sc.hit(event, "listScholar") && row && row.away) page.zoteroScholar(row.paper)
       else if (Sc.hit(event, "listGetAll")) page.zoteroGetAll()
+      else if (Sc.hit(event, "listAddPaper")) page.zoteroAddPaper()
       else if (Sc.hit(event, "listCopyTitle") && row && row.paper && row.paper.zotero) page.copyZoteroTitle(row.paper)
       else if (Sc.hit(event, "listCopyDoi") && row && row.paper && row.paper.zotero) page.copyZoteroDoi(row.paper)
       else if (Sc.hit(event, "openTab")) page.openInProjectTab()

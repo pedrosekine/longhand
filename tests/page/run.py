@@ -2046,6 +2046,69 @@ def get_all_pass() -> None:
         p.close()
 
 
+def add_paper_pass() -> None:
+    """A paper added by its DOI (2026-12-08; agent/addpaper.py): copied in
+    the browser, Alt+N inside the project adds it to the project's Zotero
+    collection and gets its PDF, which opens; with nothing to find a paper
+    by on the clipboard, it says what to copy. Against the stand-in for
+    Zotero, doi.org and the web of tests/test_getpdf.py."""
+    from test_getpdf import World, serve as serve_world, pdf_bytes
+    ALT = 0x08000000
+    # doi.org and OpenAlex stood in for before the page starts: its runs
+    # take the page's environment.
+    own = pathlib.Path(tempfile.mkdtemp(prefix="page-add-paper-"))
+    data = own / "Zotero"
+    filler = ["Abstract. " + "Products that adapt to changing needs are studied here at length. " * 4] * 3
+    web = {"reconf.pdf": pdf_bytes(own, "reconf.pdf", ["Reconfigurable product platforms", *filler])}
+    world = World(data, web)
+    base = serve_world(world)
+    world.base = base + "/api"
+    os.environ.update(LONGHAND_DOI_URL=base + "/doi", LONGHAND_OPENALEX_URL=base + "/openalex", LONGHAND_EUROPEPMC_URL=base + "/epmc")
+    try:
+        p = Page()
+    finally:
+        for k in ("LONGHAND_DOI_URL", "LONGHAND_OPENALEX_URL", "LONGHAND_EUROPEPMC_URL"):
+            os.environ.pop(k, None)
+    try:
+        world.tops = [t for t in world.tops if t["key"] == "ITEMLOST"]
+        world.atts = [a for a in world.atts if a["data"]["parentItem"] == "ITEMLOST"]
+        world.dois["10.9999/reconf"] = {"type": "article-journal", "title": "Reconfigurable product platforms", "DOI": "10.9999/reconf",
+                                        "author": [{"family": "Koren", "given": "Yoram"}], "issued": {"date-parts": [[2024]]},
+                                        "container-title": "Journal of Platforms"}
+        world.free["10.9999/reconf"] = base + "/web/reconf.pdf"
+        cfg = json.loads(p.cfg_file.read_text())
+        cfg["zotero"] = {"url": world.base, "dir": data.as_posix()}
+        p.cfg_file.write_text(json.dumps(cfg))
+        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
+        pd.mkdir(parents=True, exist_ok=True)
+        (pd / "adaptable.md").write_text("# Adaptable Design\n\n- Tag: `#adaptable`\n")
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "# Reading #adaptable\n\nTo read.\n")
+        p.open_fresh()
+        p.call("sidebar")
+        st = lambda: json.loads(p.call("archiveState"))  # noqa: E731
+        check(p.wait(lambda: "adaptable" in st()["current"], 10), f"the project is listed ({st()})")
+        p.call("openProject", st()["current"].index("adaptable"))
+        p.call("clip", "just a sentence I was writing")
+        check(p.call("sideKey", 0x4E, ALT) == "true" and p.wait(lambda: "copy a paper's DOI or a link" in p.call("hint"), 5),
+              f"Alt+N with nothing to find a paper by: says what to copy ({p.call('hint')!r})")
+        n = len(world.tops)
+        p.call("clip", "https://doi.org/10.9999/reconf")
+        p.call("sideKey", 0x4E, ALT)
+        check(p.wait(lambda: len(world.tops) == n + 1, 30), f"Alt+N with a DOI copied: the paper is added to Zotero ({p.call('hint')!r})")
+        new = world.tops[-1]["data"] if len(world.tops) > n else {}
+        check(new.get("title") == "Reconfigurable product platforms" and new.get("collections") == ["COLLAAAA"],
+              f"…as doi.org has it, in the project's collection ({new})")
+        check(p.wait(lambda: str(p.call("pdfOpen")).endswith(".pdf") and "storage" in str(p.call("pdfOpen")), 60),
+              f"…its PDF got into Zotero, and opened ({p.call('pdfOpen')!r}, {p.call('hint')!r})")
+        if SHOTS:
+            SHOTS.mkdir(parents=True, exist_ok=True)
+            time.sleep(1.0)
+            p.call("shot", str(SHOTS / "add-paper-0-opened.png"))
+            time.sleep(0.6)
+    finally:
+        p.close()
+
+
 def zotero_pdf_pass() -> None:
     """A PDF Zotero keeps (2026-12-08, Pedro: "Yes, any Zotero PDF"): what
     was marked in Zotero's own reader is drawn on its pages beside
@@ -2842,6 +2905,7 @@ def checks() -> int:
     cite_pass()
     get_all_pass()
     zotero_pdf_pass()
+    add_paper_pass()
     p = Page()
     try:
         # 0. The first open after the shell starts asks the note for the keys
