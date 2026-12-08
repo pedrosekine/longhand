@@ -160,6 +160,27 @@ after")
       ed.leading = 0
     }
 
+    // The same for a line with only its mark (2026-12-08, Pedro's video): a
+    // new bullet was drawn as an empty paragraph, short, and the first
+    // letter typed on it pushed every line below down. Every kind of line
+    // that has a mark and no words yet is as tall as it is once written.
+    function test_the_first_letter_on_an_empty_item_moves_nothing() {
+      ed.leading = 1.6
+      var marks = ["- ", "- [ ] ", "1. ", "> ", "# ", "## ", "  - "]
+      for (var k = 0; k < marks.length; k++) {
+        var t = "- one\n" + marks[k] + "\nbelow"
+        start(t, ("- one\n" + marks[k]).length)
+        tryVerify(function () { return ed.rowItem(2).field.height > 20 })
+        var y = ed.rowItem(2).y
+        type("a")
+        compare(ed.text, "- one\n" + marks[k] + "a\nbelow")
+        compare(ed.rowItem(2).y, y, "'" + marks[k] + "': the line below stays")
+        keyClick(Qt.Key_Backspace)
+        compare(ed.rowItem(2).y, y, "'" + marks[k] + "': and stays as the letter goes")
+      }
+      ed.leading = 0
+    }
+
     // A blank line before a heading moves it down by a line, every one.
     function test_each_blank_line_before_a_heading_shows() {
       var tops = []
