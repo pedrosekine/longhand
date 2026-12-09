@@ -154,6 +154,15 @@ fi
 exit 0
 """
 
+# Quickshell, as longhand-window asks it: no page's process answers (so an
+# update's `restart` and the uninstall's `quit` find none), and each call is
+# kept. Without it the update restarted the page's window of the session
+# the test ran in, on the test's copy of the page.
+FAKE_QUICKSHELL = """#!/bin/sh
+echo "$@" >> "$HOME/quickshell-calls"
+exit 1
+"""
+
 
 def linux_upkeep() -> None:
     import json
@@ -173,6 +182,9 @@ def linux_upkeep() -> None:
     env.pop("LONGHAND_CONFIG", None)
     (tmp / "fakebin" / "omarchy").write_text(FAKE_OMARCHY)
     (tmp / "fakebin" / "omarchy").chmod(0o755)
+    (tmp / "fakebin" / "quickshell").write_text(FAKE_QUICKSHELL)
+    (tmp / "fakebin" / "quickshell").chmod(0o755)
+    env["LONGHAND_WINDOW_ROOT"] = str(tmp / "window")
     # The config names an opencode model: its program is there to find, as
     # on a machine that chose it (CI's Arch has none, and the doctor warned).
     (tmp / "fakebin" / "opencode").write_text("#!/bin/sh\nexit 0\n")
@@ -293,11 +305,17 @@ def linux_upkeep() -> None:
     run("git", "-C", other, "commit", "-qm", "a change to the page")
     run("git", "-C", other, "push", "-q", "origin", "main")
     old = run("git", "-C", co, "rev-parse", "--short", "HEAD").stdout.strip()
+    # A file the repo no longer has (a QML file deleted or renamed) left in
+    # the install: the update takes it away.
+    (plugins / "longhand.page" / "Gone.qml").write_text("// taken out of the repo\n")
     r = run(longhand, "update")
     new = run("git", "-C", co, "rev-parse", "--short", "HEAD").stdout.strip()
     check(r.returncode == 0 and old != new and f"{old} → {new} (1 commit)" in r.stdout,
           f"update pulls, and says old → new ({r.stdout.strip()[-200:]!r} {r.stderr.strip()[-200:]!r})")
     check((plugins / "longhand.page" / "Updated.qml").is_file(), "…and the installed page has the change (copied again)")
+    check(not (plugins / "longhand.page" / "Gone.qml").exists(), "…and not a file the repo no longer has")
+    qs = (home / "quickshell-calls").read_text() if (home / "quickshell-calls").exists() else ""
+    check(f"ipc -p {tmp / 'window'} call page state" in qs, f"…the page's window asked to restart, the test's own ({qs.strip()!r})")
     calls = (home / "omarchy-calls").read_text() if (home / "omarchy-calls").exists() else ""
     check("reloads by itself" in r.stdout and "restart" not in calls,
           f"…the page reloads by itself, nothing restarted ({calls.strip()!r})")
@@ -320,6 +338,8 @@ def linux_upkeep() -> None:
     (bindir / "longhand-check").symlink_to(other / "cli" / "longhand-check")   # another checkout's
     r = run(longhand, "uninstall")                  # no terminal: not asked
     check(r.returncode == 0, f"uninstall ends well ({r.stdout[-300:]!r} {r.stderr[-300:]!r})")
+    qs = (home / "quickshell-calls").read_text() if (home / "quickshell-calls").exists() else ""
+    check(qs.strip().endswith(f"ipc -p {tmp / 'window'} call page quit"), f"…the page's window asked to quit first ({qs.strip()[-120:]!r})")
     check(not any(p.is_symlink() for p in links if p.name != "longhand-check") and (bindir / "mine").is_file()
           and (bindir / "longhand-check").is_symlink(),
           "the links into the checkout gone; the person's own file and another checkout's link left")

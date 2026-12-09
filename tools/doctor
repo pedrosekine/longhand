@@ -365,6 +365,14 @@ def _omarchy_rows() -> list[tuple[str, str, str]]:
         rows.append(("ok", "omarchy plugins", str(plugins_dir)))
     else:
         rows.append(("warn", "omarchy plugins", f"missing {', '.join(missing_plugins)} — run `tools/install-plugins --restart`"))
+    # The page's window runs in a process of its own (linux/omarchy-window):
+    # the bar's seal and the page's keys start it by this command.
+    window = os.environ.get("LONGHAND_WINDOW") or _bin_found("longhand-window")
+    if window and os.access(window, os.X_OK):
+        rows.append(("ok", "page window", tilde(window)))
+    else:
+        rows.append(("fail", "page window", "longhand-window not on PATH or in ~/.local/bin (the bar's seal and the keys "
+                                            "open the page with it) — run tools/install"))
 
     shell_json = xdg_cfg / "omarchy" / "shell.json"
     if shell_json.is_file():

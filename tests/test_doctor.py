@@ -49,7 +49,8 @@ def main() -> int:
         ("opencode", ""),
         # Omarchy's shell, so Linux's rows are Omarchy's (without it they
         # are the host's: tests/test_linux_desktop.py).
-        *((("omarchy-shell", ""),) if not (WINDOWS or MACOS) else ()),
+        *((("omarchy-shell", ""), ("longhand-window", "linux/omarchy-window/longhand-window"))
+          if not (WINDOWS or MACOS) else ()),
     ):
         if WINDOWS:
             # pip's .exe launchers stand where Linux has links: a .cmd is
@@ -293,6 +294,22 @@ def main() -> int:
     r5 = subprocess.run([sys.executable, str(DOCTOR)], env=base_env, capture_output=True, text=True)
     check("WARN shell.json" in r5.stdout and "longhand.deadline" in r5.stdout and "longhand.pomo" not in
           next(l for l in r5.stdout.splitlines() if "shell.json" in l), "…and one in neither is still named")
+
+    # The page's window (linux/omarchy-window): the bar's seal and the keys
+    # start it by longhand-window.
+    check(any(l.startswith("ok") and "page window" in l for l in r5.stdout.splitlines()),
+          "Omarchy: longhand-window found")
+    no_window = tmp / "no-window-bin"
+    no_window.mkdir()
+    for name in os.listdir(bin_dir):
+        if name != "longhand-window":
+            (no_window / name).symlink_to(bin_dir / name)
+    env = dict(base_env, PATH=f"{no_window}{os.pathsep}/usr/bin{os.pathsep}/bin", HOME=str(tmp / "no-window-home"))
+    env.pop("LONGHAND_WINDOW", None)
+    rw = subprocess.run([sys.executable, str(DOCTOR)], env=env, capture_output=True, text=True)
+    missing = [l for l in rw.stdout.splitlines() if "page window" in l]
+    check(rw.returncode == 1 and missing and missing[0].startswith("FAIL") and "tools/install" in missing[0],
+          f"…and without it, a failure saying what puts it there ({missing})")
 
     print("PASS" if failures == 0 else f"{failures} FAILED")
     return 1 if failures else 0

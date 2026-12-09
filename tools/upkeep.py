@@ -1094,9 +1094,14 @@ def uninstall(yes: bool = False, out=None) -> int:
 
     # 2. The page's window, in its own process (linux/omarchy-window): saved
     # and stopped before the page it runs is taken away.
+    # A window that does not answer (or a launcher that will not run) is
+    # said, and the rest is still taken away.
     window = pathlib.Path.home() / ".local" / "bin" / "longhand-window"
     if window.exists():
-        subprocess.run([str(window), "quit"], capture_output=True, timeout=30)
+        try:
+            subprocess.run([str(window), "quit"], capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            say(f"the page's window did not quit ({'no answer in 30 s' if isinstance(e, subprocess.TimeoutExpired) else e})")
 
     # The plugins: out of shell.json, then their folders.
     unregister_plugins(xdg_cfg, say)
