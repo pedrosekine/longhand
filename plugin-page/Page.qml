@@ -14009,7 +14009,55 @@ Item {
     root.used("rename")
   }
 
+  // Q on the dashboard (2026-12-09, Todoist's quick add): a box written into
+  // today's note, where a step's line goes (addToToday). The note is where a
+  // task lives (docs/tasks.md), so it is the person's line, and nothing
+  // else holds it. Narrowed to one course, the box is that course's.
+  function startDashAdd() {
+    if (root.dashWhenFor) { root.dashWhenFor = null; root.dashWhenText = "" }
+    root.dashFieldKind = "add"
+    root.dashFieldStart = ""
+    root.dashWhenText = ""
+    root.dashWhenFor = { add: true }
+  }
+  function commitDashAdd() {
+    var words = root.dashWhenText.replace(/\s+/g, " ").trim()
+    root.dashWhenFor = null
+    root.dashWhenText = ""
+    if (words === "") return
+    var tag = root.dashLens.length === 1 ? String(root.dashLens[0]).replace(/^#/, "") : ""
+    if (!/^[\w\/-]+$/.test(tag)) tag = ""
+    var line = "- [ ] " + words + (tag !== "" && !/(^|\s)#[\w\/-]/.test(words) ? " #" + tag : "")
+    root.addToToday(line, tag)
+    Qt.callLater(root.refreshTasks)
+    root.showHint("written into today's note" + (tag !== "" ? ", under #" + tag : ""))
+    root.used("dash-add")
+  }
+  // Every do-on day gone by, on the rows shown, to today, in one step that
+  // one Ctrl+Z takes back (2026-12-09, for a week that got away). A
+  // deadline's own date is not moved: it is the store's, changed on its line.
+  function lateToToday() {
+    var now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+    var iso = Qt.formatDate(now, "yyyy-MM-dd")
+    var seen = {}, moved = []
+    root.taskRows.forEach(function (r) {
+      var t = r.kind === "task" ? r.task : r.kind === "deadline" ? root.lineTaskOf(r.deadline) : null
+      if (!t || !t.when || t.done || t.cancelled || t.ghost || Say.taskMs({ when: t.when }) >= today) return
+      var k = root.rowKey({ kind: "task", task: t })
+      if (seen[k]) return
+      seen[k] = true
+      moved.push({ task: t, arg: t.when })
+    })
+    if (moved.length === 0) { root.showHint("nothing late to bring to today"); return }
+    root.rememberUndo({ batch: moved, say: "bringing " + moved.length + (moved.length === 1 ? " task" : " tasks") + " to today" })
+    moved.forEach(function (m) { root.editTask(m.task, "when", iso) })
+    root.showHint(moved.length + (moved.length === 1 ? " late task is" : " late tasks are") + " on today now · "
+      + root.keyName("dashUndo") + " takes them back")
+    root.used("late-to-today", String(moved.length))
+  }
+
   function commitDashWhen() {
+    if (root.dashFieldKind === "add") { root.commitDashAdd(); return }
     if (root.dashFieldKind === "rename") { root.commitDashRename(); return }
     if (root.dashFieldKind === "due") { root.commitCardDue(); return }
     if (root.dashFieldKind === "under") { root.commitCardLine(); return }
@@ -14187,6 +14235,8 @@ Item {
     if (Sc.hit(e, "dashPriority")) { root.cyclePriorityFocused(); return true }
     if (Sc.hit(e, "dashWhen")) { root.startDashWhen(); return true }
     if (Sc.hit(e, "dashNoDate")) { root.noDateFocused(); return true }
+    if (Sc.hit(e, "dashAdd")) { root.startDashAdd(); return true }
+    if (Sc.hit(e, "dashLateToday")) { root.lateToToday(); return true }
     if (Sc.hit(e, "dashRename")) { root.startDashRename(); return true }
     if (Sc.hit(e, "dashShelve")) { root.shelveFocused(); return true }
     if (Sc.hit(e, "dashKeep")) { root.keepFocused(); return true }
@@ -14703,6 +14753,7 @@ Item {
     if (t.unfile) { root.unfile(t.unfile); return }
     if (t.box) { root.touchBox(t.box, t.how); return }
     if (t.field) { root.editTask(t.task, t.field, t.arg); return }
+    if (t.batch) { t.batch.forEach(function (b) { root.editTask(b.task, "when", b.arg) }); return }
     if (t.retitle) { dl.set(t.retitle, ["--title", t.arg]); return }
     if (t.regrade) { dl.grade(t.regrade, t.arg); return }
     if (t.shelfRestore) { root.restoreRemovedDoc(t.shelfRestore); return }

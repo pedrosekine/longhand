@@ -69,8 +69,8 @@ var places = {
   folders: "in the folders the agent may search",
   checkin: "in the check-in",
   whatsnew: "in what's new",
-  theme: "in Settings → Theme",
-  themeEdit: "in your own theme's colours (Settings → Theme)",
+  theme: "in Settings → Appearance → Theme",
+  themeEdit: "in your own theme's colours (Settings → Appearance → Theme)",
   setup: "in the first run's questions, and the model's from Settings",
   daytasks: "in the day's tasks (For today, above the note)"
 }
@@ -358,6 +358,11 @@ var actions = [
   { id: "dashDone", group: "dash", places: ["dash", "card"], does: "Done (again: not done); on the agent's proposal, accept", keys: ["Space", "E", "Ctrl+L"] },
   { id: "dashWhen", group: "dash", places: ["dash", "card"], does: "Do on: set the day you mean to work on it (⏳)", keys: ["T", "Ctrl+D"] },
   { id: "dashNoDate", group: "dash", places: ["dash", "card"], does: "Take its date off (the day to work on it)", keys: ["Shift+T"] },
+  // A week that got away (2026-12-09): every do-on day gone by, to today,
+  // one Ctrl+Z taking them all back.
+  { id: "dashLateToday", group: "dash", places: ["dash"], does: "Every task shown whose day to work on it has gone by: to today (one Ctrl+Z takes them all back)", keys: ["Alt+T"] },
+  // Todoist's quick add (2026-12-09): a box written into today's note.
+  { id: "dashAdd", group: "dash", places: ["dash"], does: "Add a task: a box written into today's note (narrowed to one course, under it)", keys: ["Q"] },
   { id: "dashPriority", group: "dash", places: ["dash", "card"], does: "Cycle its priority", keys: ["P"] },
   { id: "dashRename", group: "dash", places: ["dash", "card"], does: "Rename it (its line's words)", keys: ["Ctrl+E", "F2"] },
   { id: "dashDrop", group: "dash", places: ["dash"], does: "Cancel it (the line stays, as cancelled); on the agent's proposal, decline", keys: ["Del", "Backspace"] },
@@ -876,6 +881,7 @@ var macDefaults = {
   listBrowser: ["Ctrl+Alt+B"],
   listScholar: ["Ctrl+Alt+G"],
   listCopyTitle: ["Ctrl+Alt+T"],
+  dashLateToday: ["Ctrl+Alt+T"],
   listCopyDoi: ["Ctrl+Alt+I"],
   // Cmd+Opt+P is the window's pin there: the project's page takes Shift too.
   listPage: ["Ctrl+Alt+Shift+P"],

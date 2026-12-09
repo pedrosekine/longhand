@@ -190,6 +190,8 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Done (again: not done); on the agent's proposal, accept | `Space` · `e` · `Ctrl+L` | in the dashboard, in a task's card |
 | Do on: set the day you mean to work on it (⏳) | `t` · `Ctrl+D` | in the dashboard, in a task's card |
 | Take its date off (the day to work on it) | `Shift+T` | in the dashboard, in a task's card |
+| Every task shown whose day to work on it has gone by: to today (one Ctrl+Z takes them all back) | `Alt+T` | in the dashboard |
+| Add a task: a box written into today's note (narrowed to one course, under it) | `q` | in the dashboard |
 | Cycle its priority | `p` | in the dashboard, in a task's card |
 | Rename it (its line's words) | `Ctrl+E` · `F2` | in the dashboard, in a task's card |
 | Cancel it (the line stays, as cancelled); on the agent's proposal, decline | `Del` · `Backspace` | in the dashboard |
@@ -386,12 +388,12 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Open the picked folder in the file manager (the notes', the papers', the exports') | `Ctrl+Shift+F` | in settings |
 | The next section of Settings | `Tab` | in settings |
 | The section before | `Shift+Tab` | in settings |
-| The sample note in the theme's other mode, light or dark (in its colours: that mode's colours) | `Tab` | in Settings → Theme, in your own theme's colours (Settings → Theme, Ctrl+E) |
-| Change your own theme's colours, here; on another theme, make your own from it first | `Ctrl+E` | in Settings → Theme |
-| Type the colour's hex (#a1b2c3), or paste one | `#` | in your own theme's colours (Settings → Theme, Ctrl+E) |
-| Give the colour back to the page: its key taken out of the file, the page's own choice in its place | `Del` · `Backspace` | in your own theme's colours (Settings → Theme, Ctrl+E) |
-| Take back the last colour changed | `Ctrl+Z` | in your own theme's colours (Settings → Theme, Ctrl+E) |
-| Open the theme's file in your editor | `Ctrl+Shift+E` | in your own theme's colours (Settings → Theme, Ctrl+E) |
+| The sample note in the theme's other mode, light or dark (in its colours: that mode's colours) | `Tab` | in Settings → Appearance → Theme, in your own theme's colours (Settings → Appearance → Theme, Ctrl+E) |
+| Change your own theme's colours, here; on another theme, make your own from it first | `Ctrl+E` | in Settings → Appearance → Theme |
+| Type the colour's hex (#a1b2c3), or paste one | `#` | in your own theme's colours (Settings → Appearance → Theme, Ctrl+E) |
+| Give the colour back to the page: its key taken out of the file, the page's own choice in its place | `Del` · `Backspace` | in your own theme's colours (Settings → Appearance → Theme, Ctrl+E) |
+| Take back the last colour changed | `Ctrl+Z` | in your own theme's colours (Settings → Appearance → Theme, Ctrl+E) |
+| Open the theme's file in your editor | `Ctrl+Shift+E` | in your own theme's colours (Settings → Appearance → Theme, Ctrl+E) |
 | Find a setting, in every section | `Ctrl+F` · `/` | in settings |
 | Rename the picked calendar | `Ctrl+E` · `F2` | in settings |
 | Remove the picked calendar (it asks first); on a font, back to the page's own | `Del` · `Backspace` | in settings |
