@@ -388,8 +388,40 @@ def packaged_modules() -> None:
                               f"not there {sorted(named - there)})")
 
 
+def own_files_kept() -> None:
+    """A command's link in ~/.local/bin (tools/install's `link`, on
+    Omarchy): a program of the person's under the same name is left and
+    said (it was deleted until 2026-12-09); a link elsewhere, an older
+    checkout's, is replaced."""
+    install = load_install()
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="install-link-test-"))
+    src, other = tmp / "repo" / "cli" / "pomo", tmp / "old" / "cli" / "pomo"
+    for path in (src, other):
+        path.parent.mkdir(parents=True)
+        path.write_text("#!/bin/sh\n")
+    bindir = tmp / "bin"
+    bindir.mkdir()
+    mine = bindir / "pomo"
+    mine.write_text("#!/bin/sh\necho mine\n")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        made = install.link(src, mine)
+    check(not made and not mine.is_symlink() and "echo mine" in mine.read_text() and "left as it is" in out.getvalue(),
+          f"a program of the person's named like a command is left, and said ({out.getvalue().strip()!r})")
+    theirs = bindir / "longhand-check"
+    theirs.symlink_to(other)
+    with contextlib.redirect_stdout(io.StringIO()):
+        made = install.link(src, theirs)
+    check(made and theirs.resolve() == src.resolve(), "…a link to another checkout is replaced")
+    with contextlib.redirect_stdout(io.StringIO()):
+        again = install.link(src, theirs)
+    check(not again, "…and linked again, nothing is made")
+
+
 def main() -> int:
     packaged_modules()
+    if os.name != "nt":
+        own_files_kept()
     if os.name == "nt":
         windows_tools()
     elif sys.platform.startswith("linux"):

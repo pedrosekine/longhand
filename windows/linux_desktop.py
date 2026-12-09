@@ -204,20 +204,31 @@ def tilde(path) -> str:
     return "~" + text[len(home):] if len(home) > 1 and text.startswith(home + "/") else text
 
 
+def place_link(src: Path, dst: Path) -> str:
+    """`dst` a link to `src`: "same" when it is one already, "made" when
+    made now (a link that was there to elsewhere, an older checkout's or
+    Omarchy's, replaced), "kept" when something not a link is there: a
+    program or a file of the person's, never replaced (tools/install's
+    links on Omarchy deleted it until 2026-12-09)."""
+    if dst.is_symlink() and dst.resolve() == src.resolve():
+        return "same"
+    if dst.exists() and not dst.is_symlink():
+        return "kept"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.is_symlink():
+        dst.unlink()
+    dst.symlink_to(src)
+    return "made"
+
+
 def place_icon(say) -> bool:
     """The icon linked where the icon theme looks; whether it changed (said
     with the app menu's entry, not on a line of its own)."""
     dst = icon_path()
-    if dst.is_symlink() and dst.resolve() == ICON.resolve():
-        return False
-    if dst.exists() and not dst.is_symlink():
+    got = place_link(ICON, dst)
+    if got == "kept":
         say(f"icon → {tilde(dst)} is there already (left as it is)")
-        return False
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    if dst.is_symlink():
-        dst.unlink()
-    dst.symlink_to(ICON)
-    return True
+    return got == "made"
 
 
 def set_autostart(on: bool, longhand: Path) -> bool:
@@ -261,18 +272,13 @@ def place_commands(scripts: Path, say, path_note: bool = True) -> bool:
     for name in COMMANDS:
         if name in unmade:
             continue
-        src, dst = scripts / name, folder / name
-        if dst.is_symlink() and dst.resolve() == src.resolve():
-            placed.append(name)
+        got = place_link(scripts / name, folder / name)
+        if got == "kept":
+            kept.append(str(folder / name))
             continue
-        if dst.exists() and not dst.is_symlink():
-            kept.append(str(dst))
-            continue
-        if dst.is_symlink():
-            dst.unlink()                         # a link elsewhere: an older checkout's, Omarchy's
-        dst.symlink_to(src)
         placed.append(name)
-        made.append(name)
+        if got == "made":
+            made.append(name)
     if made:
         say(f"commands → {tilde(folder)} ({', '.join(made)})")
     for path in kept:
