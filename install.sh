@@ -339,15 +339,21 @@ main() {
 # failed (the copies are then where the swap left them).
 put_back() {
     cd "$parent" || return 1
+    moved_venv=""
     if [ -d "$app/.venv" ] && [ ! -e "$app.old/.venv" ]; then
         mv "$app/.venv" "$app.old/.venv" || return 1
+        moved_venv=1
     fi
     if ! mv "$app" "$work/failed"; then
-        mv "$app.old/.venv" "$app/.venv" 2>/dev/null || true
+        [ -z "$moved_venv" ] || mv "$app.old/.venv" "$app/.venv" 2>/dev/null || true
         return 1
     fi
     if ! mv "$app.old" "$app"; then
-        mv "$work/failed" "$app" || true
+        # The new copy back in $app, its Python with it (until 2026-12-09
+        # that stayed in app.old, and the copy in $app had none).
+        if mv "$work/failed" "$app" && [ -n "$moved_venv" ]; then
+            mv "$app.old/.venv" "$app/.venv" 2>/dev/null || true
+        fi
         return 1
     fi
     if [ -d "$work/older" ]; then

@@ -180,16 +180,33 @@ def install_tools(packages: list[str], env: dict) -> None:
     print("\nopen a new terminal for PATH to have them")
 
 
-def link(src: pathlib.Path, dst: pathlib.Path) -> bool:
+def link(src: pathlib.Path, dst: pathlib.Path, ours: bool = False) -> bool:
     """`dst` a link to `src`; whether it was made now (the caller says so,
-    once for all of them)."""
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    if dst.is_symlink() or dst.exists():
-        if dst.is_symlink() and dst.resolve() == src.resolve():
-            return False
+    once for all of them). A file there that is not a link is the
+    person's, and left, and said (linux_desktop.place_link: until
+    2026-12-09 a script of their own in ~/.local/bin named like one of
+    Longhand's commands was deleted); `ours`: a file only Longhand writes
+    there (the launcher's themed entry), replaced."""
+    if ours and dst.is_file() and not dst.is_symlink():
         dst.unlink()
-    dst.symlink_to(src)
-    return True
+    got = linux_desktop().place_link(src, dst)
+    if got == "kept":
+        print(f"longhand: {tilde(dst)} is a file of its own, not a link: left as it is")
+    return got == "made"
+
+
+def linux_desktop():
+    """windows/linux_desktop.py (stdlib only), by its path: the windows
+    folder is not put on sys.path for it, where its shortcuts.py would
+    stand in for macos'."""
+    name = "linux_desktop"
+    if name not in sys.modules:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(name, ROOT / "windows" / "linux_desktop.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
 
 
 def tilde(path) -> str:
@@ -201,11 +218,33 @@ def tilde(path) -> str:
     return "~" + text[len(home):] if text == home or text.startswith(home + "/") else text
 
 
+def private_folder(folder: pathlib.Path) -> None:
+    """Longhand's config folder readable by its owner only, and the files in
+    it that can hold a calendar's address with its token (`timetable`):
+    config.json (agent/firstrun.py writes it 0600 since 2026-12-09, 0644
+    before) and settings.json, which the page writes through Quickshell's
+    FileView at the umask's mode, which nothing here can set; the folder's
+    0700 covers it. Not on Windows, whose profile folder is the person's."""
+    if WINDOWS:
+        return
+    try:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if folder.stat().st_mode & 0o077:
+            folder.chmod(0o700)
+        for name in ("config.json", "config.json.bak", "settings.json"):
+            path = folder / name
+            if path.is_file() and not path.is_symlink() and path.stat().st_mode & 0o077:
+                path.chmod(0o600)
+    except OSError:
+        pass
+
+
 def scaffold_config(cfg_path: pathlib.Path, vault: str) -> None:
     """With a vault given, the config the first run would write
     (agent/firstrun.py): its daily notes as Obsidian has them, the first
     model found signed in, else none. Without one, nothing: the page asks
     where the notes are the first time it opens."""
+    private_folder(cfg_path.parent)
     if cfg_path.exists():
         if vault:
             print(f"{cfg_path} is there already: \"vault\" left as it is")
@@ -387,7 +426,7 @@ def launcher_entry(dst: pathlib.Path) -> None:
         theme_icon.write(theme_icon.theme(theme_icon.COLORS), out=theme_icon.OUT, desktop=dst)
     except (OSError, AssertionError) as e:
         print(f"launcher → {tilde(dst)}, the plain icon (not in the theme's colours: {e})")
-        link(src, dst)
+        link(src, dst, ours=True)
         return
     changed = dst.read_text(errors="replace") != before
     hooked = False
@@ -413,7 +452,7 @@ def theme_hook_path() -> pathlib.Path:
 def theme_hook_there(theme_icon) -> bool:
     """The theme-set hook is there, running this copy's theme_icon.py."""
     try:
-        return theme_hook_path().read_text() == theme_icon.HOOK.format(script=pathlib.Path(theme_icon.__file__).resolve())
+        return theme_hook_path().read_text() == theme_icon.hook_text()
     except OSError:
         return False
 

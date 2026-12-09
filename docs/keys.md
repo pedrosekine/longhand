@@ -95,6 +95,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | | Keys | Works |
 |---|---|---|
 | Chat about this block (with a sign for the agent: it answers first; else the agent's pane, the block attached) | `Ctrl+Enter` | in the note |
+| A reply waiting in this note (the header says “a reply”): open it | `Alt+R` | in the note |
 | The agent's chat (beside a PDF: the paper's) | `Ctrl+Shift+Enter` | everywhere |
 | In the agent's pane, on one of an answer's cards (↑ from the box): accept all the cards of that answer | `Shift+Enter` | in the margin |
 | In the agent's pane, on one of an answer's cards: decline all the cards of that answer | `Shift+Del` | in the margin |
@@ -247,7 +248,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | A month back | `Ctrl+←` · `PgUp` | in the calendar |
 | A month on | `Ctrl+→` · `PgDn` | in the calendar |
 | Today | `Home` | in the calendar |
-| Open the day in the sheet | `Enter` | in the calendar |
+| Open the day here | `Enter` | in the calendar |
 | Down into the lists under it: the day's deadlines, the papers read that day, the projects | `Tab` | in the calendar |
 | Straight to the projects | `Shift+Tab` | in the calendar |
 | Close the sidebar (back where you were; letters being typed stop first) | `Esc` | in the calendar, in the sidebar's lists |
@@ -290,7 +291,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 |---|---|---|
 | Move up | `↑` · `k` | in the files |
 | Move down | `↓` · `j` | in the files |
-| Open the file in the sheet (a folder: open or fold it) | `Enter` | in the files |
+| Open the file here (a folder: open or fold it) | `Enter` | in the files |
 | Open the folder (open: into it) | `→` · `l` | in the files |
 | Fold the folder (folded: up to the one it is in) | `←` · `h` | in the files |
 | Filter by name | `/` · `Ctrl+F` | in the files |
@@ -314,6 +315,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Fit again; fitted, switch between its text and the whole page | `0` | in a PDF |
 | Find in it, every place listed (Enter: next, Shift+Enter: before) | `Ctrl+F` · `/` | in a PDF |
 | Open it in its own application | `o` | in a PDF |
+| Open the paper's reading note, its marks and comments written out (the back key returns) | `n` | in a PDF |
 | Dark pages: the paper in the theme's colours (again: as printed); kept for this paper | `i` | in a PDF |
 | A scan: read its words (OCR), into a copy that takes its place; the scan is not written | `r` | in a PDF |
 | Highlight the words selected; on a mark clicked, make it a highlight | `f` · `m` | in a PDF |
@@ -401,7 +403,22 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | An update that did not finish: what it said, in its log | `l` | in what's new |
 | Correct the picked note in your words (Enter too) | `Ctrl+E` · `F2` | in what the agent knows |
 | Forget the picked note, or take a correction back (it asks first) | `Del` · `Backspace` | in what the agent knows |
+| In the check-in: the picked line a step to the left (an empty one: the middle) | `←` | in the check-in |
+| In the check-in: the picked line a step to the right (an empty one: the middle) | `→` | in the check-in |
+| In the check-in: clear the picked line | `Backspace` | in the check-in |
+| Keep this week's check-in | `Enter` | in the check-in |
+| Skip this week's check-in (it asks first once anything is answered) | `Del` · `Shift+Backspace` | in the check-in |
+| What the agent may do: the picked kind's level to the left (ask me · do it and tell me · never) | `←` | in what the agent may do |
+| What the agent may do: the picked kind's level to the right | `→` | in what the agent may do |
+| What the agent may do: the picked kind's next level, round | `Space` · `Enter` | in what the agent may do |
+| The folders the agent may search: switch the picked one; on how far back it reads, whether a day before it may still be attached to a message | `Space` · `Enter` | in the folders the agent may search |
+| How far back the agent reads: a month earlier | `←` | in the folders the agent may search |
+| How far back the agent reads: a month later | `→` | in the folders the agent may search |
+| How far back the agent reads: a year earlier | `Shift+←` | in the folders the agent may search |
+| How far back the agent reads: a year later | `Shift+→` | in the folders the agent may search |
+| How far back the agent reads: back to the default, the first day it kept | `Del` · `Backspace` | in the folders the agent may search |
 | In settings and its sheets: a few rows up or down | `PgUp` · `PgDn` | |
+| In the check-in: the picked line's answer, 1 to 7, then on to the next line | `1` · `7` | |
 
 ## The first run
 

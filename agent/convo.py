@@ -26,7 +26,10 @@ from it:
 
 A turn marked `closed` was said about something shown for that conversation
 only (a private note the student asked about): it is kept, and never
-carried anywhere else.
+carried anywhere else. What is out of reach is also decided again each
+time the log is read (`hidden`, 2026-12-09): a note, a block or a day the
+student made private after a turn about it was said is not carried
+either, though the turn was kept open.
 """
 from __future__ import annotations
 
@@ -34,6 +37,8 @@ import datetime as dt
 import hashlib
 import json
 from pathlib import Path
+
+import dsync
 
 FOLDER = "conversation"
 PER_SUBJECT = 12      # a subject's last turns carried with a message
@@ -105,13 +110,9 @@ class Log:
                 new.append(dict(t, host=self.host))
         if not new:
             return []
-        self.folder.mkdir(parents=True, exist_ok=True)
-        try:
-            cut = self.mine.is_file() and not self.mine.read_bytes().endswith(b"\n") and self.mine.stat().st_size > 0
-        except OSError:
-            cut = False
-        with open(self.mine, "a", encoding="utf-8") as f:
-            f.write(("\n" if cut else "") + "".join(json.dumps(t, ensure_ascii=False) + "\n" for t in new))
+        # A line cut short is ended first; its last byte is looked at, not
+        # the whole log read (dsync.append_jsonl).
+        dsync.append_jsonl(self.mine, new)
         return new
 
 
@@ -125,24 +126,32 @@ def name_of(turns: list[dict], subject: str) -> str:
     return rest.split("\t")[-1].lstrip("- ").strip() or rest
 
 
+def usable(t: dict, hidden=None) -> bool:
+    """Whether a turn may be carried: words, not closed when it was kept,
+    and about nothing out of reach now (`hidden(subject)`, asked as the log
+    is read: a note, a block, a day made private since)."""
+    return bool(not t.get("closed") and str(t.get("text") or "").strip()
+                and not (hidden and any(hidden(s) for s in t.get("subjects") or [])))
+
+
 def memory(turns: list[dict], subjects: list[str], thread: str, today: str,
-           carried: list[str] | None = None) -> tuple[list[tuple[str, list[dict]]], list[dict]]:
+           carried: list[str] | None = None, hidden=None) -> tuple[list[tuple[str, list[dict]]], list[dict]]:
     """What a message carries from the rest of the conversation: per
     subject, its last turns said elsewhere; and today's turns elsewhere.
     Never this place's own turns (its session, or its own history, has
-    them), never a closed one, never what was carried before."""
+    them), never a closed one or one about what `hidden` says is out of
+    reach now, never what was carried before."""
     had = set(carried or [])
-    usable = [t for t in turns if t.get("thread") != thread and not t.get("closed")
-              and str(t.get("text") or "").strip()]
+    said = [t for t in turns if t.get("thread") != thread and usable(t, hidden)]
     used: set = set()
     groups = []
     for s in dict.fromkeys(subjects):
-        ts = [t for t in usable if s in (t.get("subjects") or [])][-PER_SUBJECT:]
+        ts = [t for t in said if s in (t.get("subjects") or [])][-PER_SUBJECT:]
         ts = [t for t in ts if t["id"] not in had and t["id"] not in used]
         used |= {t["id"] for t in ts}
         if ts:
             groups.append((s, ts))
-    rest = [t for t in usable if str(t.get("at") or "")[:10] == today][-TODAY:]
+    rest = [t for t in said if str(t.get("at") or "")[:10] == today][-TODAY:]
     rest = [t for t in rest if t["id"] not in had and t["id"] not in used]
     return groups, rest
 
@@ -155,34 +164,33 @@ def _words(s: str) -> set[str]:
     return {w for w in "".join(c.lower() if c.isalnum() else " " for c in s).split() if len(w) > 2}
 
 
-def recall(turns: list[dict], day: str = "", words: str = "", hidden=None) -> list[dict]:
+def recall(turns: list[dict], day: str = "", words: str = "", hidden=None, before=None) -> list[dict]:
     """What was said, fetched when the agent asks for it (2026-11-21): the
     student pointed back at something ("like we said yesterday", "the
     second option you gave") that the session does not hold. A day's turns
     (`day`, an ISO date), the turns with most of these words (`words`), or
     both; each found turn with the one before and after it in its place, so
-    a question comes with its answer. Never a closed turn, never one
-    `hidden(date)` says is out of reach (the agent's horizon); the latest
-    RECALL_TURNS."""
-    usable = [t for t in turns if not t.get("closed") and str(t.get("text") or "").strip()
-              and not (hidden and hidden(str(t.get("at") or "")[:10]))]
+    a question comes with its answer. Never a closed turn, never one about
+    what `hidden(subject)` says is out of reach now, never one of a day
+    `before(date)` says is (the agent's horizon); the latest RECALL_TURNS."""
+    found = [t for t in turns if usable(t, hidden) and not (before and before(str(t.get("at") or "")[:10]))]
     if day:
-        usable = [t for t in usable if str(t.get("at") or "")[:10] == day]
+        found = [t for t in found if str(t.get("at") or "")[:10] == day]
     want = _words(words)
     if not want:
-        return usable[-RECALL_TURNS:] if day else []
+        return found[-RECALL_TURNS:] if day else []
     need = max(1, (len(want) + 1) // 2)
-    hit = {t["id"] for t in usable
+    hit = {t["id"] for t in found
            if len(want & _words(str(t.get("text") or "") + " " + " ".join((t.get("names") or {}).values()))) >= need}
     keep: set = set()
     by_thread: dict[str, list[dict]] = {}
-    for t in usable:
+    for t in found:
         by_thread.setdefault(t["thread"], []).append(t)
     for ts in by_thread.values():
         for i, t in enumerate(ts):
             if t["id"] in hit:
                 keep |= {x["id"] for x in ts[max(0, i - 1):i + 2]}
-    return [t for t in usable if t["id"] in keep][-RECALL_TURNS:]
+    return [t for t in found if t["id"] in keep][-RECALL_TURNS:]
 
 
 def recall_lines(turns: list[dict], found: list[dict], today: str, day: str = "", words: str = "") -> list[str]:

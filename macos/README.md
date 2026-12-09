@@ -91,13 +91,20 @@ its own, so on a Mac the page's own actions have the Mac's keys instead (`macDef
 | The pane to the left / right | `Alt+←/→` | `Cmd+Opt+←/→` | `Opt+←/→` is a word; a browser's tabs |
 | The agent's pane wider / narrower | `Alt+Shift+←/→` | `Cmd+Opt+Shift+←/→` | `Opt+Shift+←/→` selects a word |
 | Back / on again | `Ctrl+[` · `Ctrl+Alt+←`, `Ctrl+]` · `Ctrl+Alt+→` | `Cmd+[`, `Cmd+]` | Safari's and Finder's |
-| The block's start / end | `Ctrl+↑/↓` | `Cmd+Opt+↑/↓` | `Cmd+↑/↓` is the note's start and end |
+| The block's start / end (with Shift, selecting) | `Ctrl+↑/↓` | `Cmd+Opt+↑/↓` | `Cmd+↑/↓` is the note's start and end |
 | The note's start / end | `Ctrl+Home/End` | `Cmd+↑/↓` · `Cmd+Home/End` | as in every Mac text |
 | Put the page away | — | `Cmd+W` | as a Mac app closes its window |
+| Close a tab beside the note | `Ctrl+W` | `Cmd+Shift+W` | `Cmd+W` puts the page away |
+| The next tab / the one before | `Ctrl+Tab` / `Ctrl+Shift+Tab` | `Ctrl+Tab` / `Ctrl+Shift+Tab` (the Control key) | `Cmd+Tab` switches apps |
 | The sidebar's first… ninth project | `Alt+1…9` | `Ctrl+1…9` | `Opt+digit` types (`#`, `[`, `]`, `|`, `{`, `}` on many layouts) |
 | The agent's pane: reading ↔ discussing | `Alt+Z` | `Cmd+Opt+Z` | `Opt+Z` types Ω |
 | The day before / after | `Alt+[` / `Alt+]` | `Cmd+Opt+[` / `Cmd+Opt+]` | `Opt+[` types “ |
 | The agent's answer helpful / not | `Alt+=` / `Alt+-` | `Cmd+Opt+=` / `Cmd+Opt+-` | `Opt+=` types ≠ |
+| A project's page / week, in the sidebar | `Alt+P` / `Alt+W` | `Cmd+Opt+Shift+P` / `Cmd+Opt+W` | `Opt+P` types π; `Cmd+Opt+P` keeps the overlay |
+| Inside a project: get every PDF of To get / add a paper | `Alt+A` / `Alt+N` | `Cmd+Opt+A` / `Cmd+Opt+N` | `Opt+A` types å |
+| A Zotero paper: show it in Zotero, copy its citation | `Alt+O`, `Alt+C` | `Cmd+Opt+O`, `Cmd+Opt+C` | `Opt+O` types ø |
+| A Zotero paper: its page in the browser, Google Scholar | `Alt+B`, `Alt+G` | `Cmd+Opt+B`, `Cmd+Opt+G` | `Opt+B` types ∫ |
+| A Zotero paper: copy its title, its DOI | `Alt+T`, `Alt+D` | `Cmd+Opt+T`, `Cmd+Opt+I` | `Cmd+Opt+D` shows or hides the Dock |
 | Next / previous match in find | `F3` / `Shift+F3` (and `Enter`, `↓` / `Shift+Enter`, `↑`) | `Cmd+G` / `Cmd+Shift+G` (and the same) | `F3` is Mission Control |
 
 In the note, text moves as it does everywhere on a Mac: `Opt+←/→` a word
@@ -217,7 +224,7 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
   What it says goes to `~/Library/Logs/Longhand/longhand.log`, as at login.
   A Longhand already running is told over its socket instead, and `longhand
   quit` never starts one, so there is one Longhand however it is started:
-  the one holding a lock beside the socket (`/tmp/longhand-<uid>-<hash>.lock`,
+  the one holding a lock beside the socket (`~/Library/Caches/Longhand/longhand-<hash>.lock`,
   `longhand_host.the_one`), taken before anything else. One started while
   another is still starting (the login item and the page the install opens,
   in the same second: two Longhands on 2026-11-29) waits for it to answer,
@@ -244,7 +251,7 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
   Settings → Privacy & Security → Files and Folders)" and the dashboard's
   other proposals stay.
 - **Notifications**: `pomo` hands them to the running Longhand over its
-  Unix domain socket (`/tmp/longhand-<uid>-<hash>.sock`, the same one a
+  Unix domain socket (`~/Library/Caches/Longhand/longhand-<hash>.sock`, the same one a
   second `longhand` uses), which posts them through macOS's notification
   centre (`macos/usernotify.py`): Longhand's name and icon, and a click
   opens today's note. One of a kind replaces the one before (one

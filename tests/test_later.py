@@ -11,7 +11,8 @@ Checked here, offscreen with PySide6 (skip without it):
   - a call queued by a part a Loader then takes away never runs, nor one a
     list's row queued on its own Later before the list dropped the row;
   - Qt.callLater's own rules: queued twice before it runs, a function runs
-    once, with the last arguments; one that throws does not stop the rest;
+    once, with the last arguments, in the last place it was queued; one
+    that throws does not stop the rest;
   - no part of the page but Page.qml itself (and PageStub.qml, which stays)
     queues with Qt.callLater: they all go through Later. Nor do the bar's
     widgets (plugin/, plugin-deadline/: the deadline popup's rows went
@@ -284,8 +285,8 @@ def main() -> int:
     check("row 1" not in said and "row 0" in said, f"…nor one a list's row queued on its own Later before the list dropped it ({said})")
     check(said.count("f 2") == 1 and "f 1" not in said, f"queued twice, a function runs once, with the last arguments ({said})")
     check("g" in said and "after" in said, f"one that throws does not stop the rest ({said})")
-    check(said.index("f 2") < said.index("g") if "f 2" in said and "g" in said else False,
-          f"…in the order first queued ({said})")
+    check(said.index("g") < said.index("f 2") if "f 2" in said and "g" in said else False,
+          f"…in the place it was last queued, as Qt.callLater runs a, b, a as b, a ({said})")
 
     print(f"\n{failures} failure(s)")
     return 1 if failures else 0

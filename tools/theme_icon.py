@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -120,8 +121,15 @@ def write(t: dict, out: Path = OUT, desktop: Path = DESKTOP) -> Path:
 
 HOOK = """#!/bin/bash
 # Longhand's launcher icon in the new theme's colours (tools/theme_icon.py).
-exec python3 "{script}"
+exec python3 {script}
 """
+
+
+def hook_text() -> str:
+    """The hook, this script's path in it as one shell word (until
+    2026-12-09 in double quotes, where a `$` or a quote in the path was the
+    shell's)."""
+    return HOOK.format(script=shlex.quote(str(Path(__file__).resolve())))
 
 
 def install_hook(quiet: bool = False) -> int:
@@ -129,7 +137,7 @@ def install_hook(quiet: bool = False) -> int:
     kept back (tools/install says it in its own line)."""
     with tempfile.TemporaryDirectory() as d:
         hook = Path(d) / "longhand-icon"
-        hook.write_text(HOOK.format(script=Path(__file__).resolve()))
+        hook.write_text(hook_text())
         hook.chmod(0o755)
         return subprocess.run(["omarchy", "hook", "install", "theme-set", str(hook)], capture_output=quiet).returncode
 

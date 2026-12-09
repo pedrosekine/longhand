@@ -179,6 +179,7 @@ def day_stamp(cfg: dict, date: dt.date) -> str:
 
 class Paths:
     def __init__(self, cfg: dict, date: dt.date):
+        self.cfg = cfg
         self.vault = Path(cfg["vault"])
         self.stamp = day_stamp(cfg, date)
         self.daily_dir = self.vault / cfg["daily"]["dir"]
@@ -327,9 +328,13 @@ BRIEF_CHARS = 1500
 
 
 def brief_parts(paths: Paths) -> list[str]:
+    """The last few briefs. Never one of a day marked private, or put
+    before the horizon, since it was written (2026-12-09): what was said
+    there stops travelling as the day does."""
     folder = paths.knowledge / BRIEFS_DIR
     today = dt.date.today().isoformat()
-    files = sorted(f for f in folder.glob("????-??-??.md") if f.stem < today) if folder.is_dir() else []
+    files = sorted(f for f in folder.glob("????-??-??.md") if f.stem < today
+                   and not day_closed(paths.cfg, f.stem)) if folder.is_dir() else []
     if not files:
         return []
     parts = ["", "# The last days, in brief (what each day's conversation came to, written the morning after; "
@@ -349,10 +354,7 @@ def append_text(paths: Paths, target: Path, text: str) -> None:
 # ----------------------------------------------------------------- context
 
 def note_is_private(blks: list[dict]) -> bool:
-    for b in blks:
-        if b["kind"] == "frontmatter":
-            return re.search(r"^agent:\s*false\s*$", b["text"], re.M) is not None
-    return False
+    return searchlib.marked_private(blks)
 
 
 # The agent's horizon (docs/files.md, 2026-10-26): a daily note from before
@@ -398,6 +400,21 @@ def stamp_date(cfg: dict, stamp: str) -> dt.date | None:
     return None
 
 
+def day_closed(cfg: dict, iso: str) -> bool:
+    """Whether a day (an ISO date) is out of the agent's reach: before the
+    horizon, or its note marked private."""
+    try:
+        date = dt.date.fromisoformat(iso)
+    except ValueError:
+        return False
+    if before_horizon(cfg, date):
+        return True
+    try:
+        return note_is_private(blocklib.split(Paths(cfg, date).note.read_text(errors="replace")))
+    except OSError:
+        return False
+
+
 def before_horizon(cfg: dict, day: dt.date | str | None) -> bool:
     if isinstance(day, str):
         day = stamp_date(cfg, day)
@@ -413,13 +430,39 @@ def horizon_attach(cfg: dict) -> bool:
 
 
 def horizon_hide(cfg: dict):
-    """For search.py: true for a daily note (by its path in the vault) from
-    before the horizon."""
-    daily = str(cfg["daily"]["dir"]).strip("/")
+    """For search.py: true for a file (by its path in the vault) of a day
+    before the horizon: its daily note, and whatever sits in the daily
+    folder under a name of that day (`<date>.assets/`, a pasted picture or
+    PDF; 2026-12-09: those were still searched and read), and the
+    attachments of a day whose note is marked private."""
+    daily = Path(str(cfg["daily"]["dir"]).strip("/"))
+
+    def dated(part: str) -> bool:
+        return any(before_horizon(cfg, x) for x in dict.fromkeys((part, Path(part).stem, part.split(".", 1)[0])) if x)
 
     def hide(rel: str) -> bool:
-        p = Path(rel)
-        return p.parent.as_posix() == daily and p.suffix.lower() == ".md" and before_horizon(cfg, p.stem)
+        try:
+            parts = Path(rel).relative_to(daily).parts
+        except ValueError:
+            return False
+        # A vault whose daily notes are its root: only what stands there,
+        # or in a folder of a day's attachments there.
+        if any(dated(p) for p in (parts[:1] if not daily.parts else parts)):
+            return True
+        # A day's attachments go with its note: a day marked private keeps
+        # them back too (2026-12-09).
+        return len(parts) > 1 and parts[0].endswith(".assets") and private_day(parts[0][:-len(".assets")])
+
+    seen: dict[str, bool] = {}
+
+    def private_day(stem: str) -> bool:
+        if stem not in seen:
+            try:
+                head = (Path(cfg["vault"]) / daily / f"{stem}.md").read_text(errors="replace")[:600]
+            except (OSError, KeyError):
+                head = ""
+            seen[stem] = head.startswith("---") and searchlib.agent_off(head)
+        return seen[stem]
     return hide
 
 
@@ -439,12 +482,87 @@ def read_tree(root: Path | None, suffix: str = ".md") -> list[tuple[str, str]]:
     return out
 
 
+CURRICULUM_MAX = 40_000   # characters of the curriculum folder a payload carries
+
+
+def curriculum_parts(paths: Paths) -> list[str]:
+    """The curriculum folder, given as the vault's other files are
+    (2026-12-09: it went whole, every file, into every margin and day
+    payload): never a file search never shares, a note marked private or a
+    private callout; what looks like a secret withheld, IBAN and card
+    numbers masked; up to CURRICULUM_MAX characters in all, the files past
+    it named."""
+    shown = []
+    for name, text in read_tree(paths.curriculum):
+        try:
+            rel = (paths.curriculum / name).relative_to(paths.vault).as_posix()
+        except ValueError:
+            rel = name
+        blks = blocklib.split(text)
+        if searchlib._never(rel) or searchlib.marked_private(blks):
+            continue
+        body = "\n\n".join(b["text"] for b in visible_blocks(blks) if b["kind"] != "frontmatter").strip()
+        if body:
+            shown.append((name, body))
+    if not shown:
+        return []
+    bad = searchlib.leaks([body for _, body in shown])
+    parts, left, cut = ["", "# Curriculum (student-provided, read-only)", ""], CURRICULUM_MAX, []
+    for i, (name, body) in enumerate(shown):
+        if left <= 0:
+            cut.append(name)
+            continue
+        body = "[withheld: looked like a secret]" if i in bad else searchlib.mask(body)
+        if len(body) > left:
+            body = body[:left].rstrip() + "\n\n[…cut here: the curriculum is longer than a message carries]"
+        left -= len(body)
+        parts += [f"## {name}", "", body, ""]
+    if cut:
+        parts += ["(Not carried, for length: " + ", ".join(f"`{n}`" for n in cut) + ")", ""]
+    return parts
+
+
 def pomo_report() -> str:
     try:
         r = subprocess.run(["pomo", "report", "--json"], capture_output=True, text=True, timeout=10)
         return r.stdout.strip() if r.returncode == 0 else ""
     except (OSError, subprocess.TimeoutExpired):
         return ""
+
+
+_HELD: set = set()
+
+
+class hold_day:
+    """A day's state file to one writer at a time, from its reading to its
+    writing (as plan.hold the ledger; 2026-12-09). The page asks several
+    things of a day at once — a card accepted, a reply read or rated, a
+    margin pass, the day's chat — each reading the file, changing it and
+    writing it back, and the last to write won. The lock is this machine's,
+    beside the runner's state, never in the synced vault. Held again in the
+    same process it is the one already held."""
+
+    def __init__(self, paths: Paths):
+        self.key, self.f = paths.stamp, None
+        if self.key in _HELD:
+            return
+        lock = STATE_HOME / "locks" / f"day-{paths.stamp}.lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        self.f = open(lock, "w")
+        fcntl.flock(self.f, fcntl.LOCK_EX)
+        _HELD.add(self.key)
+
+    def close(self) -> None:
+        if self.f is not None:
+            _HELD.discard(self.key)
+            self.f.close()
+            self.f = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
 
 
 def load_state(paths: Paths) -> dict:
@@ -689,15 +807,21 @@ def is_known(text: str, known: list[str]) -> bool:
     return any(similar(text, k) for k in known)
 
 
-def earlier_today(paths: Paths, fired: list[dict]) -> list[str]:
+def earlier_today(paths: Paths, fired: list[dict], visible: list[dict]) -> list[str]:
     """What the agent already said today, compact: one line of the block,
-    then the reply. Lets the next call refer back instead of repeating."""
+    then the reply. Lets the next call refer back instead of repeating.
+    Only about blocks still visible: one made private since it was answered
+    (or a day marked private, `visible` empty) is left out, its words and
+    the reply with them (2026-12-09)."""
     state = load_state(paths)
     skip = {b["hash"] for b in fired}
+    carried = carried_threads(paths, visible) if visible else {}
     seen_groups: set[str] = set()
     out = []
     for h, rec in state.get("blocks", {}).items():
-        if rec.get("state") != "reply" or not rec.get("reply") or h in skip:
+        if not isinstance(rec, dict) or rec.get("state") != "reply" or not rec.get("reply") or h in skip:
+            continue
+        if not block_present(paths, visible, h, rec, carried):
             continue
         key = ",".join(rec["group"]) if isinstance(rec.get("group"), list) else h
         if key in seen_groups:
@@ -710,7 +834,10 @@ def earlier_today(paths: Paths, fired: list[dict]) -> list[str]:
         out.append(f"- {rec.get('at', '')[11:16]} on \"{head[:80]}\": {reply}"
                    + (f" [then a chat of {len(rec['chat'])} turns]" if rec.get("chat") else ""))
     raised: list[str] = []
-    for x in state.get("suggestions", []) + state.get("observations", []):
+    for x in state.get("suggestions", []) + (state.get("observations", []) if visible else []):
+        if x.get("block") and not block_present(paths, visible, x["block"],
+                                                       (state.get("blocks") or {}).get(x["block"]), carried):
+            continue
         text = " ".join(str(x.get("text", "")).split())
         if text and not is_known(text, raised):
             raised.append(text[:160])
@@ -782,13 +909,9 @@ def build_payload(paths: Paths, trigger: str, fired: list[dict], visible: list[d
                       " you chose to share whole (titles, times, places); nothing else of your calendars is shown to you", ""]
         parts += sessions
 
-    curriculum = read_tree(paths.curriculum)
-    if curriculum:
-        parts += ["", "# Curriculum (student-provided, read-only)", ""]
-        for name, text in curriculum:
-            parts += [f"## {name}", "", text.rstrip(), ""]
+    parts += curriculum_parts(paths)
 
-    earlier = earlier_today(paths, fired)
+    earlier = earlier_today(paths, fired, visible)
     if earlier:
         parts += ["", "# What you already said today (refer back, do not repeat)", ""] + earlier
 
@@ -1580,6 +1703,7 @@ def routed(cfg: dict) -> dict:
     for model, variant in (("model", "variant"), ("planModel", "planVariant")):
         if out.get(model) and model_of(dict(cfg, model=cfg[model], variant=cfg.get(variant, "")), "") == down["model"]:
             out[model], out[variant] = fb, ""
+            out["_down"] = down["model"]          # tried once more should the fallback fail too (run_model)
     return out
 
 
@@ -1645,8 +1769,15 @@ def run_model(cfg: dict, paths: Paths, payload: str, session: str = "", message:
     words unused. A pass that failed is answered by `fallbackModel` when
     the config names one: afresh, since no route resumes another's session
     — so a resumed pass falls back only when `fresh` can give the whole
-    context again, as (payload, message), logged before it is sent."""
+    context again, as (payload, message), logged before it is sent.
+
+    The model that failed is passed over only once the fallback has
+    answered (2026-12-09): when both failed, nothing is learned from it,
+    and every pass for half an hour went to a fallback that did not work.
+    A pass routed to the fallback (`routed`) that fails tries the model it
+    stands in for once; its answer ends the while it was passed over."""
     fb = cfg.get("fallbackModel") or ""
+    fb_model = model_of(dict(cfg, model=fb, variant=""), "") if fb else ""
     show_thinking("")
     try:
         out = _run_model(cfg, paths, payload, session, message, env)
@@ -1654,21 +1785,41 @@ def run_model(cfg: dict, paths: Paths, payload: str, session: str = "", message:
         if not fb or _STOP["asked"]:
             raise
         out = failed_run(cfg, str(e))
-    if out["error"] and fb and not _STOP["asked"] and out.get("model") != model_of(dict(cfg, model=fb, variant=""), ""):
-        if not session or fresh is not None:
+    if out["error"] and fb and not _STOP["asked"] and (not session or fresh is not None):
+        failed = out
+        if out.get("model") != fb_model:
             if session:
                 payload, message = fresh()
-            failed = out
-            FALLBACK_STATE.parent.mkdir(parents=True, exist_ok=True)
-            until = dt.datetime.now() + dt.timedelta(minutes=FALLBACK_MINUTES)
-            FALLBACK_STATE.write_text(json.dumps({"model": failed["model"], "until": until.isoformat(timespec="seconds"),
-                                                  "error": " ".join(str(failed["error"]).split())[:300]}) + "\n")
-            print(f"warning: {failed['model']} failed ({' '.join(str(failed['error']).split())[:200]}); "
-                  f"answered on {fb}, and {failed['model']} is passed over until {until:%H:%M}", file=sys.stderr, flush=True)
             emit_status(f"retrying on {fb}")
-            out = _run_model(dict(cfg, model=fb, variant=""), paths, payload, "", message, env)
+            try:
+                out = _run_model(dict(cfg, model=fb, variant=""), paths, payload, "", message, env)
+            except Fail as e:
+                out = failed_run(dict(cfg, model=fb, variant=""), str(e))
             out["fell_back"] = {"from": failed["model"], "error": failed["error"]}
             out["events"] = failed["events"] + out["events"]
+            said = " ".join(str(failed["error"]).split())
+            if out["error"]:
+                print(f"warning: {failed['model']} failed ({said[:200]}), and {fb} too", file=sys.stderr, flush=True)
+            else:
+                FALLBACK_STATE.parent.mkdir(parents=True, exist_ok=True)
+                until = dt.datetime.now() + dt.timedelta(minutes=FALLBACK_MINUTES)
+                FALLBACK_STATE.write_text(json.dumps({"model": failed["model"], "until": until.isoformat(timespec="seconds"),
+                                                      "error": said[:300]}) + "\n")
+                print(f"warning: {failed['model']} failed ({said[:200]}); answered on {fb}, and {failed['model']} "
+                      f"is passed over until {until:%H:%M}", file=sys.stderr, flush=True)
+        elif cfg.get("_down"):
+            if session:
+                payload, message = fresh()
+            emit_status(f"retrying on {cfg['_down']}")
+            try:
+                out = _run_model(dict(cfg, model=cfg["_down"], variant=""), paths, payload, "", message, env)
+            except Fail as e:
+                out = failed_run(dict(cfg, model=cfg["_down"], variant=""), str(e))
+            out["events"] = failed["events"] + out["events"]
+            if not out["error"]:
+                FALLBACK_STATE.unlink(missing_ok=True)
+                print(f"warning: {fb} failed, standing in; {cfg['_down']} answered, and is no longer passed over",
+                      file=sys.stderr, flush=True)
     if _STOP["asked"]:
         out.update(error=STOPPED, text="")
     return out
@@ -1893,6 +2044,7 @@ def apply(cfg: dict, paths: Paths, trigger: str, fired: list[dict], visible: lis
     saying which item it is."""
     now = dt.datetime.now()
     at = now.isoformat(timespec="seconds")
+    held = hold_day(paths)
     state = load_state(paths)
     hashes = [b["hash"] for b in fired] if fired else ([hash_] if hash_ else [])
     keys = {b["hash"]: block_key(b["text"]) for b in visible}
@@ -1987,6 +2139,7 @@ def apply(cfg: dict, paths: Paths, trigger: str, fired: list[dict], visible: lis
                           "knowledge": written, "error": result["error"],
                           "documents": result.get("reads", []), "read_payload": result.get("read_payload", "")})
     write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+    held.close()
 
     # Transcript: for the student, one section per run.
     if not paths.transcript.exists():
@@ -2601,6 +2754,7 @@ def cmd_chat(cfg: dict, args) -> int:
             unoffered += not_linked
         else:
             unoffered += ["link: only added in a task's card"]
+    held = hold_day(paths)                               # apply's writing and the turn's own, as one
     state = apply(cfg, paths, "chat", [], visible, result, reply, payload_file, hash_=args.hash, message=message,
                   ledger_cards=cards, unoffered=unoffered, carried=convolib.carry(carried, mem_ids))
     if not result["error"]:
@@ -2625,6 +2779,7 @@ def cmd_chat(cfg: dict, args) -> int:
             if last is not None and linked:
                 last["linked"] = linked
         write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+    held.close()
     convo_merge(cfg)
     if result["error"]:
         print(f"error: {result['error']}", file=sys.stderr)
@@ -2733,19 +2888,30 @@ def cmd_accept(cfg: dict, args) -> int:
     if prop.get("superseded"):
         raise Fail(f"block {args.hash}'s proposal #{args.index} was replaced by a later one")
     at = dt.datetime.now().isoformat(timespec="seconds")
+
+    def settle(change, group: bool = True) -> None:
+        """What came of the card, written on the day's state read again
+        under its lock (2026-12-09): pomo was asked meanwhile (up to 15 s a
+        call), and the page or a pass may have written the file since. A
+        list's copies of the card on its other items (`group`) too."""
+        with hold_day(paths):
+            fresh = load_state(paths)
+            for h in group_of(fresh, args.hash) if group else [args.hash]:
+                other = (fresh["blocks"].get(h) or {}).get("proposals") or []
+                if args.index < len(other) and all(other[args.index].get(k) == prop.get(k) for k in ("kind", "title", "when")):
+                    change(other[args.index])
+            write_atomic(paths, paths.state, json.dumps(fresh, indent=2, ensure_ascii=False) + "\n")
+
+    def failed(error: str) -> None:
+        settle(lambda x: x.update(error=error), group=False)
+        raise Fail(error)
+
     if args.decline:
         # Said no to (2026-11-20): kept on the card, as an accept is, so it
         # is not offered again when the page starts over. Nothing runs.
         if prop.get("declined"):
             return 0
-        for h in group_of(state, args.hash):
-            other = (state["blocks"][h].get("proposals") or [])
-            if args.index < len(other) and all(other[args.index].get(k) == prop.get(k) for k in ("kind", "title", "when")):
-                other[args.index]["declined"] = {"at": at}
-                other[args.index].pop("error", None)
-        prop["declined"] = {"at": at}
-        prop.pop("error", None)
-        write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+        settle(lambda x: (x.update(declined={"at": at}), x.pop("error", None)))
         append_text(paths, paths.transcript,
                     f"\n- [-] declined {dt.datetime.now().strftime('%H:%M')}: {prop.get('title') or prop.get('kind') or ''}\n")
         return 0
@@ -2764,9 +2930,7 @@ def cmd_accept(cfg: dict, args) -> int:
             except (ValueError, KeyError, TypeError):
                 live = None
             if not live or live.get("status") != "open":
-                prop["error"] = f"deadline #{moves['id']} is not open any more"
-                write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
-                raise Fail(prop["error"])
+                failed(f"deadline #{moves['id']} is not open any more")
             code, out = run_pomo(["deadline", "set", str(moves["id"]), *when])
             if code == 0:
                 out = f"pomo: deadline #{moves['id']} moved · {live['title']}"
@@ -2784,23 +2948,14 @@ def cmd_accept(cfg: dict, args) -> int:
                 argv += ["--link", str(prop["link"])]
             code, out = run_pomo(argv + when)
         if code != 0:
-            prop["error"] = out
-            write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
-            raise Fail(out or "pomo failed")
+            failed(out or "pomo failed")
         m = re.search(r"#(\d+)", out)
         accepted = {"at": at, "id": int(m.group(1)) if m else 0, "result": out}
         if moves:
             accepted["moved"] = True
         # A list submission keeps a copy of the proposals on every item:
         # accepted on one is accepted on all, or the next item offers it again.
-        for h in group_of(state, args.hash):
-            other = (state["blocks"][h].get("proposals") or [])
-            if args.index < len(other) and all(other[args.index].get(k) == prop.get(k) for k in ("kind", "title", "when")):
-                other[args.index]["accepted"] = accepted
-                other[args.index].pop("error", None)
-        prop["accepted"] = accepted
-        prop.pop("error", None)
-        write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+        settle(lambda x: (x.update(accepted=accepted), x.pop("error", None)))
         append_text(paths, paths.transcript,
                     f"\n- [x] accepted {dt.datetime.now().strftime('%H:%M')}: {out}\n")
         print(out)
@@ -3423,17 +3578,18 @@ def cmd_dismiss(cfg: dict, args) -> int:
     reads and never writes, so it stays waved off."""
     date = dt.datetime.strptime(args.date, moment_to_strftime(cfg["daily"].get("format", "YYYY-MM-DD"))).date()
     paths = Paths(cfg, date)
-    state = load_state(paths)
-    key = "suggestions" if args.kind == "suggestion" else "observations"
-    items = state.get(key, [])
-    if not 0 <= args.index < len(items):
-        raise Fail(f"no {args.kind} #{args.index} on {paths.stamp}")
-    item = items[args.index]
-    if item.get("dismissed"):
-        return 0
-    item["dismissed"] = True
-    item["read"] = True
-    write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+    with hold_day(paths):
+        state = load_state(paths)
+        key = "suggestions" if args.kind == "suggestion" else "observations"
+        items = state.get(key, [])
+        if not 0 <= args.index < len(items):
+            raise Fail(f"no {args.kind} #{args.index} on {paths.stamp}")
+        item = items[args.index]
+        if item.get("dismissed"):
+            return 0
+        item["dismissed"] = True
+        item["read"] = True
+        write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
     if args.kind == "suggestion":
         if not paths.dismissed.exists():
             append_text(paths, paths.dismissed, "# Dismissed suggestions\n\nWritten by the runner when the student "
@@ -3472,15 +3628,16 @@ def cmd_ack(cfg: dict, args) -> int:
     date = dt.datetime.strptime(args.date, moment_to_strftime(cfg["daily"].get("format", "YYYY-MM-DD"))).date() \
         if args.date else dt.date.today()
     paths = Paths(cfg, date)
-    state = load_state(paths)
-    changed = False
-    for h in group_of(state, args.hash):
-        rec = state["blocks"].get(h)
-        if rec and not rec.get("read"):
-            rec["read"] = True
-            changed = True
-    if changed:
-        write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+    with hold_day(paths):
+        state = load_state(paths)
+        changed = False
+        for h in group_of(state, args.hash):
+            rec = state["blocks"].get(h)
+            if rec and not rec.get("read"):
+                rec["read"] = True
+                changed = True
+        if changed:
+            write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
     return 0
 
 
@@ -3519,6 +3676,7 @@ def cmd_rate(cfg: dict, args) -> int:
         feedback(at, paths.stamp, f"note:{rel}#{i}", rec, args.value)
         print(json.dumps({"note": rel, "turn": i, "rating": args.value}))
         return 0
+    held = hold_day(paths)
     state = load_state(paths)
     if args.day is not None:
         # An answer in the day's conversation, by its place among the turns.
@@ -3555,6 +3713,7 @@ def cmd_rate(cfg: dict, args) -> int:
         raise Fail(f"no answer at turn {turn} of block {args.hash} on {paths.stamp}" if turn is not None
                    else f"no block {args.hash} on {paths.stamp}")
     write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+    held.close()
     feedback(at, paths.stamp, args.hash + (f"#{turn}" if turn is not None else ""), rec, args.value)
     print(json.dumps({"hash": args.hash, "rating": args.value}))
     return 0
@@ -5127,7 +5286,7 @@ def file_refs_list(cfg: dict, paths: Paths) -> list[dict]:
             if f.suffix.lower() == ".md":
                 with open(f, errors="replace") as fh:
                     head = fh.read(600)
-                if head.startswith("---") and re.search(r"^agent:\s*false\s*$", head, re.M):
+                if head.startswith("---") and searchlib.agent_off(head):
                     continue
         except OSError:
             continue
@@ -5425,6 +5584,69 @@ def convo_merge(cfg: dict, everything: bool = False) -> int:
         return 0
 
 
+def block_present(paths: Paths, visible: list[dict], h: str, rec: dict | None = None,
+                  carried: dict | None = None) -> bool:
+    """Whether the block a record or a turn was kept for is still one the
+    agent may see: by its hash, else (its words moved on) by its task's
+    lasting id, its words, or the line the page carried its conversation
+    on. A block made private since — wrapped in a private callout, its
+    day marked — is none of the visible ones."""
+    if any(b["hash"] == h for b in visible):
+        return True
+    rec = rec or {}
+    if rec.get("tid") and any(block_tid(b["text"]) == rec["tid"] for b in visible):
+        return True
+    if rec.get("key") and any(block_key(b["text"]) == rec["key"] for b in visible):
+        return True
+    return h in (carried_threads(paths, visible) if carried is None else carried).values()
+
+
+def convo_hidden(cfg: dict):
+    """For convo.memory and recall: whether a turn's subject is out of
+    reach now (2026-12-09). Decided as the log is read, not when a turn was
+    kept: a note, a block or a day the student made private after talking
+    about it is not carried, though its turns were kept open. A note or a
+    paper: not one the agent may see anyway (`note_shared`); a block: not
+    among its day's visible blocks; a day: marked private, or before the
+    horizon."""
+    paths = Paths(cfg, dt.date.today())
+    notes: dict = {}
+    days: dict = {}
+    seen: dict = {}
+
+    def day(stamp: str) -> tuple | None:
+        """A day's visible blocks, its margin's records, and its carried
+        lines; None when the agent may not see the day."""
+        if stamp not in days:
+            blks, _, hidden = stamp_note(cfg, stamp, notes)
+            date = stamp_date(cfg, stamp)
+            if hidden or date is None:
+                days[stamp] = None
+            else:
+                p = Paths(cfg, date)
+                vis = visible_blocks(blks)
+                days[stamp] = (vis, load_state(p).get("blocks") or {}, carried_threads(p, vis), p)
+        return days[stamp]
+
+    def hidden(s: str) -> bool:
+        if s not in seen:
+            kind, _, rest = s.partition(":")
+            if kind == "day":
+                blks, _, _ = stamp_note(cfg, rest, notes)
+                seen[s] = note_is_private(blks) or before_horizon(cfg, rest)
+            elif kind == "block":
+                stamp, _, h = rest.partition(":")
+                d = day(stamp)
+                seen[s] = d is None or not block_present(d[3], d[0], h, d[1].get(h) if isinstance(d[1].get(h), dict)
+                                                         else None, d[2])
+            elif kind in ("note", "paper"):
+                seen[s] = not note_shared(cfg, paths, rest)
+            else:
+                seen[s] = False
+        return seen[s]
+    return hidden
+
+
 def convo_memory(cfg: dict, subjects: list[str], thread: str, carried: list[str] | None = None,
                  again: bool = False) -> tuple[list[str], list[str]]:
     """What a message carries from the rest of the conversation (the
@@ -5434,7 +5656,7 @@ def convo_memory(cfg: dict, subjects: list[str], thread: str, carried: list[str]
         convo_merge(cfg)
         turns = convo_log(cfg).read()
         today = dt.date.today().isoformat()
-        groups, rest = convolib.memory(turns, subjects, thread, today, carried)
+        groups, rest = convolib.memory(turns, subjects, thread, today, carried, convo_hidden(cfg))
         return convolib.lines(turns, groups, rest, today, again), convolib.ids(groups, rest)
     except Exception as e:  # noqa: BLE001
         print(f"warning: the conversation's memory was not read: {e}", file=sys.stderr)
@@ -5965,13 +6187,6 @@ def margin_proposable(cfg: dict, block: dict) -> tuple[dict, str]:
     return data, hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
-def margin_proposable_parts(data: dict, again: bool = False) -> list[str]:
-    return ["", "# What you may propose about this box" + (", as it stands now" if again else ""), "",
-            "Computed by local code; trust it. A `do-date` or a `drop` names a `key` from these lists, exactly; "
-            "a drop of a deadline with no line names its number (`deadline`). Nothing else may be proposed this way.",
-            "", "```json", json.dumps(data, indent=1, ensure_ascii=False, default=str), "```"]
-
-
 def day_payload(cfg: dict, paths: Paths, visible: list[dict], private: bool, message: str, pointed: list[str],
                 proposable: dict | None = None, memory: list[str] | None = None) -> str:
     """The day conversation's first message of the day: what the margin
@@ -6041,11 +6256,12 @@ def day_fetch(cfg: dict, paths: Paths, tag: str, reply: dict, paper: dict | None
             print(f"warning: the conversation was not read: {e}", file=sys.stderr)
             turns = []
         today = dt.date.today().isoformat()
+        hide = convo_hidden(cfg)
         for q in asked:
             day = str(q.get("day") or "").strip() if re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(q.get("day") or "").strip()) else ""
             words = str(q.get("words") or "").strip()[:200]
             emit_status("looking back" + (f" at {day}" if day else "") + (f" for “{words[:30]}”" if words else ""))
-            found = convolib.recall(turns, day, words, lambda d: before_horizon(cfg, d))
+            found = convolib.recall(turns, day, words, hide, lambda d: before_horizon(cfg, d))
             rec["recalled"].append({"day": day, "words": words, "turns": len(found)})
             parts += convolib.recall_lines(turns, found, today, day, words)
     for q in (reply.get("search") or [])[:3]:
@@ -6282,6 +6498,7 @@ def cmd_day(cfg: dict, args) -> int:
     proposed, unoffered = day_proposals(cfg, reply, result, payload_file, at) if not result["error"] else ([], [])
     filed, unfiled = day_file(cfg, reply.get("file") or [], message, at) if not result["error"] else ([], [])
 
+    held = hold_day(paths)
     state = load_state(paths)                            # the page or a margin run may have written meanwhile
     day = day_of(state)
     day["session"] = result["session"] if result["session"] and not result["error"] else day.get("session", "")
@@ -6314,6 +6531,7 @@ def cmd_day(cfg: dict, args) -> int:
                                          "prompt": result.get("prompt", ""), "model": result.get("model", ""),
                                          "knowledge": written, "error": result["error"]})
     write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+    held.close()
     record_cost(paths.ledger, at, paths.stamp, "day", first_block, result)
     convo_merge(cfg)
     if result["error"]:
@@ -6781,6 +6999,10 @@ def brief_payload(cfg: dict, date: dt.date, turns: list[dict]) -> str:
     return "\n".join(parts) + "\n"
 
 
+BRIEF_TRIES = 4       # a brief that fails this often is given up
+BRIEF_WAIT = 1        # hours before a failed brief is tried again, doubled each time
+
+
 def ensure_briefs(cfg: dict) -> list[str]:
     """The first run of a day writes the briefs the days before it are
     missing: each of the last BRIEF_DAYS days whose conversation the agent
@@ -6788,56 +7010,101 @@ def ensure_briefs(cfg: dict) -> list[str]:
     so a brief the student forgot line by line is not written again. A
     day whose note is marked private gets none — what was said there does
     not travel into the days after. Runs that start together (the page's
-    plan and the morning pass) wait for each other."""
-    STATE_HOME.mkdir(parents=True, exist_ok=True)
-    written = []
-    today = dt.date.today()
-    with open(STATE_HOME / "briefs.lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        for back in range(BRIEF_DAYS, 0, -1):
-            date = today - dt.timedelta(days=back)
-            paths = Paths(cfg, date)
-            if not paths.state.exists():
-                continue
-            state = load_state(paths)
-            day = state.get("day") or {}
-            if day.get("brief") or not any(t["role"] == "agent" and t.get("text") for t in day.get("turns") or []):
-                continue
-            at = dt.datetime.now().isoformat(timespec="seconds")
-            try:
-                private = note_is_private(blocklib.split(paths.note.read_text()))
-            except FileNotFoundError:
-                private = False
-            private = private or before_horizon(cfg, date)
-            if private:
-                day["brief"] = {"at": at, "skipped": "the note is private"}
-                write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
-                continue
-            payload = brief_payload(cfg, date, day["turns"])
-            now = Paths(cfg, today)
-            now.payloads.mkdir(parents=True, exist_ok=True)
-            payload_file = now.payloads / f"{dt.datetime.now():%Y%m%d-%H%M%S}-brief-{date.isoformat()}.md"
-            payload_file.write_text(payload)               # logged before inference
-            result = run_model(dict(cfg, agent=cfg.get("dayAgent", "longhand-day")), now, payload,
-                               message="Write the day's brief. The context follows on stdin.")
-            payload_file.with_suffix(".events.jsonl").write_text(result["events"])
-            text = "" if result["error"] else parse_reply(result["text"])["reply"].strip()[:BRIEF_CHARS]
-            state = load_state(paths)                      # read again: the page may have written meanwhile
-            day = day_of(state)
-            if text:
-                target = paths.knowledge / BRIEFS_DIR / f"{date.isoformat()}.md"
-                body = nb.enforce(text, nb.corrections(paths.knowledge))
-                write_atomic(paths, target, f"# {date:%A} {date.day} {date:%B} — the day in brief\n\n{body.rstrip()}\n")
-                written.append(target.name)
-            # An error is tried again by the next run; an empty answer is the agent's word that
-            # nothing in the day is worth carrying.
-            if not result["error"]:
-                day["brief"] = {"at": at, "file": f"{BRIEFS_DIR}/{date.isoformat()}.md" if text else "",
-                                "cost": result["cost"], "payload": str(payload_file),
-                                "prompt": result.get("prompt", ""), "model": result.get("model", "")}
-                write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
-            record_cost(now.ledger, at, paths.stamp, "brief", "", result)
+    plan and the morning pass) wait for each other.
+
+    A brief is never the reason a run fails (2026-12-09: it runs before the
+    student's message, and an error in it failed the message): a failure
+    is kept on its day (`brief_tries`), tried again after BRIEF_WAIT hours,
+    doubled each time, and given up after BRIEF_TRIES."""
+    written: list[str] = []
+    try:
+        STATE_HOME.mkdir(parents=True, exist_ok=True)
+        today = dt.date.today()
+        with open(STATE_HOME / "briefs.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            for back in range(BRIEF_DAYS, 0, -1):
+                date = today - dt.timedelta(days=back)
+                try:
+                    brief_of(cfg, date, today, written)
+                except Exception as e:  # noqa: BLE001 — a brief is never a reason a run fails
+                    brief_failed(cfg, date, str(e) or type(e).__name__)
+    except Exception as e:  # noqa: BLE001
+        print(f"warning: the days' briefs were not written: {e}", file=sys.stderr)
     return written
+
+
+def brief_failed(cfg: dict, date: dt.date, error: str) -> None:
+    """A brief that could not be written, kept on its day: when, how often,
+    why; given up after BRIEF_TRIES."""
+    print(f"warning: the brief of {date.isoformat()} was not written: {' '.join(error.split())[:200]}", file=sys.stderr)
+    try:
+        paths = Paths(cfg, date)
+        state = load_state(paths)
+        day = day_of(state)
+        tries = dict(day.get("brief_tries") or {})
+        tries = {"n": int(tries.get("n") or 0) + 1, "at": dt.datetime.now().isoformat(timespec="seconds"),
+                 "error": " ".join(error.split())[:300]}
+        day["brief_tries"] = tries
+        if tries["n"] >= BRIEF_TRIES:
+            day["brief"] = {"at": tries["at"], "skipped": f"could not be written ({tries['n']} tries)"}
+        write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+    except Exception as e:  # noqa: BLE001
+        print(f"warning: the brief's failure was not kept: {e}", file=sys.stderr)
+
+
+def brief_of(cfg: dict, date: dt.date, today: dt.date, written: list[str]) -> None:
+    """One day's brief, when it is missing and due (`ensure_briefs`)."""
+    paths = Paths(cfg, date)
+    if not paths.state.exists():
+        return
+    state = load_state(paths)
+    day = state.get("day") or {}
+    if day.get("brief") or not any(t["role"] == "agent" and t.get("text") for t in day.get("turns") or []):
+        return
+    tries = day.get("brief_tries") or {}
+    try:
+        last = dt.datetime.fromisoformat(str(tries.get("at") or ""))
+    except ValueError:
+        last = None
+    if last and dt.datetime.now() - last < dt.timedelta(hours=BRIEF_WAIT * 2 ** max(0, int(tries.get("n") or 1) - 1)):
+        return
+    at = dt.datetime.now().isoformat(timespec="seconds")
+    try:
+        private = note_is_private(blocklib.split(paths.note.read_text()))
+    except FileNotFoundError:
+        private = False
+    private = private or before_horizon(cfg, date)
+    if private:
+        day["brief"] = {"at": at, "skipped": "the note is private"}
+        write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+        return
+    payload = brief_payload(cfg, date, day["turns"])
+    now = Paths(cfg, today)
+    now.payloads.mkdir(parents=True, exist_ok=True)
+    payload_file = now.payloads / f"{dt.datetime.now():%Y%m%d-%H%M%S}-brief-{date.isoformat()}.md"
+    payload_file.write_text(payload)               # logged before inference
+    result = run_model(dict(cfg, agent=cfg.get("dayAgent", "longhand-day")), now, payload,
+                       message="Write the day's brief. The context follows on stdin.")
+    payload_file.with_suffix(".events.jsonl").write_text(result["events"])
+    record_cost(now.ledger, at, paths.stamp, "brief", "", result)
+    # An error is tried again later (`brief_failed`); an empty answer is the
+    # agent's word that nothing in the day is worth carrying.
+    if result["error"]:
+        brief_failed(cfg, date, str(result["error"]))
+        return
+    text = parse_reply(result["text"])["reply"].strip()[:BRIEF_CHARS]
+    state = load_state(paths)                      # read again: the page may have written meanwhile
+    day = day_of(state)
+    if text:
+        target = paths.knowledge / BRIEFS_DIR / f"{date.isoformat()}.md"
+        body = nb.enforce(text, nb.corrections(paths.knowledge))
+        write_atomic(paths, target, f"# {date:%A} {date.day} {date:%B} — the day in brief\n\n{body.rstrip()}\n")
+        written.append(target.name)
+    day.pop("brief_tries", None)
+    day["brief"] = {"at": at, "file": f"{BRIEFS_DIR}/{date.isoformat()}.md" if text else "",
+                    "cost": result["cost"], "payload": str(payload_file),
+                    "prompt": result.get("prompt", ""), "model": result.get("model", "")}
+    write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
 
 
 def talk_payload(cfg: dict, item: dict, ledger: dict, key: str, tasks: list[dict], fresh: str, message: str) -> str:
@@ -7765,6 +8032,29 @@ def cmd_install(cfg: dict, args) -> int:
 # What runs a model: refused while the config says "none" (the first run's
 # "not now"); the page does not offer them then either.
 MODEL_COMMANDS = ("run", "chat", "day", "note", "talk", "plan", "review")
+PAYLOADS_KEPT = 30    # days the payload log keeps what was sent
+
+
+def prune_payloads() -> None:
+    """The payload log keeps the last PAYLOADS_KEPT days (2026-12-09: it was
+    never pruned, and kept whole notes the student made private since).
+    Long enough for what reads it back: the week's review, whose misses
+    `eval add` turns into cases (a case is a copy, in the vault), a
+    proposal's talk (its plan's payload; today's inputs when gone), a
+    note's later message joined to its first. Once a day; never fails a
+    run."""
+    folder = STATE_HOME / "payloads"
+    mark = folder / ".pruned"
+    try:
+        if not folder.is_dir() or (mark.exists() and time.time() - mark.stat().st_mtime < 86400):
+            return
+        old = time.time() - PAYLOADS_KEPT * 86400
+        for f in folder.iterdir():
+            if f.is_file() and f.name != mark.name and f.stat().st_mtime < old:
+                f.unlink(missing_ok=True)
+        mark.touch()
+    except OSError as e:
+        print(f"warning: the payload log was not pruned: {e}", file=sys.stderr)
 
 
 def cmd_setup(args) -> int:
@@ -8061,6 +8351,8 @@ def main(argv: list[str]) -> int:
         doc_folders(cfg)
         if args.cmd != "eval":
             cfg = routed(cfg)                         # a model passed over runs as the fallback
+        if args.cmd in MODEL_COMMANDS:
+            prune_payloads()
         return {"run": cmd_run, "chat": cmd_chat, "ack": cmd_ack, "accept": cmd_accept, "tasks": cmd_tasks, "sections": cmd_sections, "project-page": cmd_project_page, "week": cmd_week,
                 "next": cmd_next, "dated": cmd_dated, "box": cmd_box, "rate": cmd_rate, "eval": cmd_eval, "review": cmd_review, "plan": cmd_plan, "proposals": cmd_proposals, "proposal": cmd_proposal, "talk": cmd_talk, "thread": cmd_thread, "timetable": cmd_timetable, "notebook": cmd_notebook, "documents": cmd_documents, "day": cmd_day, "search": cmd_search, "find": cmd_find, "horizon": cmd_horizon, "note": cmd_note, "autonomy": cmd_autonomy, "dismiss": cmd_dismiss, "curriculum": cmd_curriculum,
                 "context": cmd_context, "state": cmd_state, "install": cmd_install, "stats": cmd_stats,

@@ -258,12 +258,15 @@ Item {
       if (pp.kept.length > 0) { pp.kept = []; return true }
       page.closeDay(); return true
     }
-    // Typing in the list goes to the box, as a dashboard row's chat does.
-    if (event.text && event.text.length === 1 && event.text >= " " && page.typing(event)) {
+    // Typing in the list goes to the box, as a dashboard row's chat does:
+    // the letter whole, a dead key's accent on it (page.typedChar).
+    var typed = page.typedChar(event)
+    if (typed !== "") {
       pp.showChat()
-      later.call(function () { page.dayPaneItem.dayFieldRef.insert(page.dayPaneItem.dayFieldRef.cursorPosition, event.text) })
+      later.call(function () { page.dayPaneItem.dayFieldRef.insert(page.dayPaneItem.dayFieldRef.cursorPosition, typed) })
       return true
     }
+    if (page.deadMark !== "") return true
     return false
   }
   // `^` in the paper's box: its marks, narrowing as you type. `@`: the

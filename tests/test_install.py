@@ -263,6 +263,8 @@ def linux_upkeep() -> None:
     check(r.returncode == 0 and not any(line.startswith(("commands →", "plugins →", "launcher →", "shell.json →"))
                                         for line in said) and calls.count("hook install theme-set") == 1,
           f"run again: nothing said of steps that changed nothing, the hook not installed again ({said[:4]}, {calls.count('hook install')})")
+    modes = (oct((cfg / "longhand").stat().st_mode & 0o777), oct((cfg / "longhand" / "config.json").stat().st_mode & 0o777))
+    check(modes == ("0o700", "0o600"), f"the config folder and config.json its owner's alone (a calendar's token) ({modes})")
     links = [bindir / n for n in ("pomo", "longhand-agent", "longhand-check", "longhand-read", "longhand-doctor", "longhand", "longhand-window")]
     check(all(p.is_symlink() and os.path.realpath(p).startswith(str(co)) for p in links),
           "every command linked into the checkout, `longhand` too")
@@ -388,8 +390,58 @@ def packaged_modules() -> None:
                               f"not there {sorted(named - there)})")
 
 
+def own_files_kept() -> None:
+    """A command's link in ~/.local/bin (tools/install's `link`, on
+    Omarchy): a program of the person's under the same name is left and
+    said (it was deleted until 2026-12-09); a link elsewhere, an older
+    checkout's, is replaced."""
+    install = load_install()
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="install-link-test-"))
+    src, other = tmp / "repo" / "cli" / "pomo", tmp / "old" / "cli" / "pomo"
+    for path in (src, other):
+        path.parent.mkdir(parents=True)
+        path.write_text("#!/bin/sh\n")
+    bindir = tmp / "bin"
+    bindir.mkdir()
+    mine = bindir / "pomo"
+    mine.write_text("#!/bin/sh\necho mine\n")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        made = install.link(src, mine)
+    check(not made and not mine.is_symlink() and "echo mine" in mine.read_text() and "left as it is" in out.getvalue(),
+          f"a program of the person's named like a command is left, and said ({out.getvalue().strip()!r})")
+    theirs = bindir / "longhand-check"
+    theirs.symlink_to(other)
+    with contextlib.redirect_stdout(io.StringIO()):
+        made = install.link(src, theirs)
+    check(made and theirs.resolve() == src.resolve(), "…a link to another checkout is replaced")
+    with contextlib.redirect_stdout(io.StringIO()):
+        again = install.link(src, theirs)
+    check(not again, "…and linked again, nothing is made")
+
+
+def config_private() -> None:
+    """config.json written by agent/firstrun.py (the first run, Settings'
+    model and notes folder) is its owner's alone, its .bak too: it can hold
+    a calendar's address with its token (0644 until 2026-12-09)."""
+    sys.path.insert(0, str(ROOT / "agent"))
+    import firstrun
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="install-config-test-"))
+    cfg_path = tmp / "config" / "longhand" / "config.json"
+    firstrun.write(cfg_path, str(tmp / "vault"), {}, "none", create=True)
+    first = oct(cfg_path.stat().st_mode & 0o777)
+    cfg_path.chmod(0o644)                    # one written before
+    firstrun.set_key(cfg_path, "fallbackModel", "opencode-go/kimi-k2")
+    bak = cfg_path.with_name("config.json.bak")
+    modes = (first, oct(cfg_path.stat().st_mode & 0o777), oct(bak.stat().st_mode & 0o777))
+    check(modes == ("0o600", "0o600", "0o600"), f"config.json written 0600, and again over a 0644 one, its .bak too ({modes})")
+
+
 def main() -> int:
     packaged_modules()
+    if os.name != "nt":
+        own_files_kept()
+        config_private()
     if os.name == "nt":
         windows_tools()
     elif sys.platform.startswith("linux"):

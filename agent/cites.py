@@ -159,7 +159,7 @@ def place_list(body: str, lang: str = "", natbib: bool = False) -> tuple[str, di
     for got in REFS_HEADING.finditer(body):
         if not in_fence(body, got.start()):            # a "# References" in code is code
             m = got
-    title =REFS_TITLE.get(lang.split("-")[0].lower(), "References")
+    title = REFS_TITLE.get(lang.split("-")[0].lower(), "References")
     if natbib:
         if m:
             rest = body[m.end():].lstrip("\n")

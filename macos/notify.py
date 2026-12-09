@@ -34,12 +34,25 @@ def instance_name() -> str:
     """Stable Unix domain socket path for one Longhand config on macOS.
 
     Qt's QLocalServer puts relative names in $TMPDIR, which differs between a
-    LaunchAgent, Spotlight, and a terminal on macOS. An explicit path in /tmp
-    (scoped by uid and config hash) lets every caller reach the same host and
-    stays well under macOS's 104-byte sun_path limit.
+    LaunchAgent, Spotlight, and a terminal on macOS. An explicit path, scoped
+    by config hash, lets every caller reach the same host and stays under
+    macOS's 104-byte sun_path limit. In the person's own
+    ~/Library/Caches/Longhand (made 0700): until 2026-12-09 it was in /tmp,
+    where another user of the Mac could make the socket or the lock beside
+    it first, and keep Longhand from starting or answer in its place. /tmp
+    under the uid only when that path is too long for a socket.
     """
     config = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
     digest = hashlib.md5(os.path.abspath(config).encode("utf-8")).hexdigest()[:12]
+    folder = Path.home() / "Library" / "Caches" / "Longhand"
+    path = str(folder / f"longhand-{digest}.sock")
+    if len(path.encode("utf-8")) < 100:
+        try:
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            folder.chmod(0o700)         # made before by another (a cache's default 0755): its owner's alone
+            return path
+        except OSError:
+            pass
     uid = os.getuid() if hasattr(os, "getuid") else 0
     return f"/tmp/longhand-{uid}-{digest}.sock"
 

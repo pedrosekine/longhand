@@ -192,8 +192,12 @@ def main() -> int:
     import notify as mac_notify
     sock_path = mac_notify.instance_name()
     sock_p = pathlib.Path(sock_path)
-    check(sock_p.name.startswith("longhand-") and sock_p.suffix == ".sock" and len(sock_path) < 95,
-          f"notify: stable short socket path ({sock_path})")
+    own = sock_p.parent.parts[-3:] == ("Library", "Caches", "Longhand")
+    check(sock_p.name.startswith("longhand-") and sock_p.suffix == ".sock" and len(sock_path.encode()) < 100
+          and (own or f"longhand-{os.getuid()}-" in sock_p.name),
+          f"notify: stable short socket path, in the person's own folder unless too long for one ({sock_path})")
+    if own:
+        check(sock_p.parent.stat().st_mode & 0o077 == 0, "notify: …a folder only its owner may enter")
     if os.path.exists(sock_path):
         os.unlink(sock_path)
     check(not mac_notify.to_longhand("Pomodoro", "done"), "notify: False when no host socket exists")
@@ -509,7 +513,9 @@ def main() -> int:
     check(r.returncode == 0 and len(lines) == 3, f"one Longhand: the probe runs ({r.stderr.strip()[-300:]})")
     if len(lines) == 3:
         check(lines[0] == lines[1], f"one Longhand: asking and listening name one socket ({lines[0]} / {lines[1]})")
-        check(os.path.isabs(lines[1]) and os.path.basename(lines[1]).startswith(f"longhand-{os.getuid()}-")
+        name = os.path.basename(lines[1])
+        own = pathlib.Path(lines[1]).parent.parts[-3:] == ("Library", "Caches", "Longhand")
+        check(os.path.isabs(lines[1]) and name.startswith("longhand-" if own else f"longhand-{os.getuid()}-")
               and lines[1].endswith(".sock"),
               f"one Longhand: the socket is macOS's own, a full path ({lines[1]})")
         check(lines[2].replace("\\", "/").endswith("windows/notify.py"),

@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import "../plugin-page/Notes.js" as Notes
+import "../plugin-page/Shortcuts.js" as Sc
 
 // A version's notes as What's new draws them (Notes.js, 2026-11-29): a
 // release's Markdown, or CHANGELOG.md's section, a line each, its marks off.
@@ -27,9 +28,24 @@ TestCase {
   // The update card (2026-12-05): keys in an item's words drawn as keys,
   // nothing else of it taken for markup; the highlights split from the rest.
   function test_styled_keys() {
-    compare(Notes.styled("Press `Ctrl+E` <b> & go", "#ff0000"), "Press <font color=\"#ff0000\">Ctrl+E</font> &lt;b&gt; &amp; go")
-    compare(Notes.bare("Press `Ctrl+E` now"), "Press Ctrl+E now")
+    var e = Qt.platform.os === "osx" ? "Cmd+E" : "Ctrl+E"     // an action's key, as this computer has it
+    compare(Notes.styled("Press `Ctrl+E` <b> & go", "#ff0000"), "Press <font color=\"#ff0000\">" + e + "</font> &lt;b&gt; &amp; go")
+    compare(Notes.bare("Press `Ctrl+E` now"), "Press " + e + " now")
     compare(Notes.styled(undefined, "#000"), "")
+  }
+
+  // The notes write Omarchy's keys (2026-12-09, the review: a Mac read
+  // `Alt+A` where it presses Cmd+Opt+A): an action's key is drawn as it is
+  // here, as this person has it; anything else as written.
+  function test_keys_as_here() {
+    var mac = Qt.platform.os === "osx"
+    compare(Notes.bare("`Alt+A` in a project"), (mac ? "Cmd+Opt+A" : "Alt+A") + " in a project")
+    compare(Notes.bare("`Ctrl+E` or `Ctrl+Tab`"), mac ? "Cmd+E or Ctrl+Tab" : "Ctrl+E or Ctrl+Tab")
+    compare(Notes.bare("`W`, `@key`, `\\cite`, `Ctrl+Alt+…`"), "W, @key, \\cite, Ctrl+Alt+…")
+    compare(Notes.styled("`Alt+N` <b>", "#123"), "<font color=\"#123\">" + (mac ? "Cmd+Opt+N" : "Alt+N") + "</font> &lt;b&gt;")
+    Sc.load({ listGetAll: ["Ctrl+G"] })
+    compare(Notes.bare("`Alt+A`"), mac ? "Cmd+G" : "Ctrl+G")
+    Sc.load({})
   }
 
   function test_arrange() {

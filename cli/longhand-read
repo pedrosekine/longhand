@@ -105,6 +105,7 @@ LINK_RE = re.compile(
 QUESTION_RE = re.compile(r"^>\s*\[!question\][-+]?\s*$", re.I)
 PDF_FIELD_RE = re.compile(r"^pdf:\s*\"?\[\[(?P<target>[^\]|#]+)(?:\|[^\]]*)?\]\]\"?\s*$")
 ZOTERO_FIELD_RE = re.compile(r"^zotero:\s*\"?(?P<key>[A-Z0-9]{8})\"?\s*$")
+ZOTERO_KEY_RE = re.compile(r"^[A-Z0-9]{8}$")
 TAG_LINE_RE = re.compile(r"^(?:#[\w/-]+\s*)+$")
 TAG_RE = re.compile(r"#([\w/-]+)")
 
@@ -216,7 +217,10 @@ def ocr_languages(cfg: dict) -> str:
     """The person's languages (`languages` in the config) that tesseract
     has, English when none of them is there."""
     try:
-        have = set(subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True, timeout=20).stdout.split()[1:])
+        # Its first line says where they are ("List of available languages
+        # in …"): a language a line after it.
+        have = {ln.strip() for ln in subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True,
+                                                      timeout=20).stdout.splitlines()[1:] if ln.strip()}
     except (OSError, subprocess.TimeoutExpired):
         have = set()
     want = [TESSERACT.get(str(x).lower()) for x in cfg.get("languages") or ["English"]]
@@ -237,7 +241,12 @@ def cmd_ocr(cfg: dict, path: Path) -> None:
     for tool in ("pdftoppm", "tesseract", "qpdf"):
         if not shutil.which(tool):
             fail(f"{tool} is not installed: a scan cannot be read")
-    n = int(subprocess.run(["qpdf", "--show-npages", str(path)], capture_output=True, text=True, timeout=60).stdout.strip() or 0)
+    try:
+        n = int(subprocess.run(["qpdf", "--show-npages", str(path)], capture_output=True, text=True, timeout=60).stdout.strip() or 0)
+    except subprocess.TimeoutExpired:
+        fail("qpdf took too long to count the scan's pages")
+    except (OSError, ValueError) as e:
+        fail(f"qpdf could not count the scan's pages: {e}")
     langs = ocr_languages(cfg)
     work = Path(tempfile.mkdtemp(prefix="longhand-ocr-"))
     try:
@@ -258,6 +267,10 @@ def cmd_ocr(cfg: dict, path: Path) -> None:
         os.replace(tmp, out)
     except subprocess.CalledProcessError as e:
         fail(f"{e.cmd[0]} failed: {(e.stderr or b'').decode(errors='replace').strip()[:200]}")
+    except subprocess.TimeoutExpired as e:
+        fail(f"{e.cmd[0]} took too long (over {int(e.timeout)} s): the scan was not read")
+    except OSError as e:
+        fail(f"the scan could not be read: {e}")
     finally:
         shutil.rmtree(work, ignore_errors=True)
         own_tmp(out).unlink(missing_ok=True)
@@ -269,6 +282,11 @@ def own_words(pdf: Path) -> list[list[dict]]:
     st = pdf.stat()
     sig = f"3|{pdf.resolve()}|{st.st_size}|{st.st_mtime_ns}"
     cached = CACHE / (hashlib.sha1(str(pdf.resolve()).encode()).hexdigest() + ".json")
+    if sig in UNREAD:
+        # Not read a moment ago in this run: not tried again (a state read
+        # the words twice, each with its retries: 3.6 s, 2026-12-09 review).
+        WIDTHS[:], HEIGHTS[:] = [], []
+        return []
     try:
         c = json.loads(cached.read_text())
         if c.get("sig") == sig:
@@ -317,6 +335,8 @@ def own_words(pdf: Path) -> list[list[dict]]:
             pass
         finally:
             tmp.unlink(missing_ok=True)
+    else:
+        UNREAD.add(sig)
     WIDTHS[:] = widths
     HEIGHTS[:] = heights
     return pages
@@ -325,6 +345,8 @@ def own_words(pdf: Path) -> list[list[dict]]:
 # Each page's width and height in points, from the last words_of.
 WIDTHS: list[float] = []
 HEIGHTS: list[float] = []
+# The PDFs pdftotext could not read in this run (own_words), by their sig.
+UNREAD: set[str] = set()
 
 
 def text_span(pages: list[list[dict]]) -> dict | None:
@@ -681,8 +703,18 @@ def definitions(pages: list[list[dict]]) -> dict:
                 long = best_long_form(short, cand)
                 if not (long and long_ok(short, long)):
                     continue
-                # The long form is the window's end, word for word.
-                first, last = window[-len(long.split())], end
+                # The long form is the window's end: its first word is the
+                # token where it starts, counted in characters, as a word
+                # may hold a space of its own (U+00A0, a tab) that split()
+                # would count as two.
+                raw = " ".join(toks[k][0] for k in window)
+                start = len(raw) - len(raw.lstrip(OPEN_PUNCT + CLOSE_PUNCT)) + len(cand) - len(long)
+                first, pos = window[0], 0
+                for k in window:
+                    if pos > start:
+                        break
+                    first, pos = k, pos + len(toks[k][0]) + 1
+                last = end
             # "LF (Long Form)"
             elif len(text.split()) > 1:
                 short = toks[before[-1]][0].strip(OPEN_PUNCT + CLOSE_PUNCT)
@@ -810,6 +842,10 @@ def cmd_acronyms(cfg: dict, rel: str, path: Path) -> dict:
     except (OSError, ValueError, KeyError):
         pass
     found = acronyms(words_of(path))
+    if UNREAD:
+        # The PDF could not be read (held, broken): nothing kept, or it had
+        # no acronyms until it changed.
+        return {"pdf": rel, **found}
     try:
         cached.parent.mkdir(parents=True, exist_ok=True)
         replace_with(cached, json.dumps({"sig": sig, "found": found}, ensure_ascii=False))
@@ -914,9 +950,11 @@ class Note:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         text = "\n".join(self.lines).rstrip("\n") + "\n"
         fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".longhand-read-")
+        zot.same_mode(tmp, self.path)
         with os.fdopen(fd, "w") as f:
             f.write(text)
         os.replace(tmp, self.path)
+        forget_notes()
 
 
 def block_lines(kind: str, text: str, rel: str, page: int, day: str, after: str, mid: str, zkey: str = "") -> list[str]:
@@ -925,27 +963,47 @@ def block_lines(kind: str, text: str, rel: str, page: int, day: str, after: str,
     return (["> [!question]"] if kind == "q" else []) + [f"> {text}", link]
 
 
-def find_note(cfg: dict, rel: str) -> Path | None:
-    """The PDF's reading note: the one whose `pdf` links to it, or, for a
-    PDF Zotero keeps, the one with its attachment's key."""
+# The reading notes' tops, read once a run (a project of 300 papers asked
+# for each of its PDFs' note, and read every note's top each time: 2026-12-09
+# review), read again after a note is written (Note.save, relink).
+_NOTES: dict = {}
+
+
+def forget_notes() -> None:
+    _NOTES.clear()
+
+
+def note_index(cfg: dict) -> dict:
+    """{("pdf", its link) or ("zotero", its key): (its place A to Z, the
+    note's path)}, the first note A to Z for each."""
     folder = Path(cfg["vault"]) / readings_dir(cfg)
-    if not folder.is_dir():
-        return None
-    zk = zotero_key(cfg, rel)
-    for p in sorted(folder.glob("*.md")):
+    if folder in _NOTES:
+        return _NOTES[folder]
+    out: dict = {}
+    for i, p in enumerate(sorted(folder.glob("*.md")) if folder.is_dir() else []):
         try:
-            with p.open() as f:
+            with p.open(errors="replace") as f:
                 head = [next(f, "") for _ in range(12)]
         except OSError:
             continue
         for line in head:
             m = PDF_FIELD_RE.match(line.strip())
-            if m and m.group("target").strip() == rel:
-                return p
-            z = ZOTERO_FIELD_RE.match(line.strip()) if zk else None
-            if z and z.group("key") == zk:
-                return p
-    return None
+            if m:
+                out.setdefault(("pdf", m.group("target").strip()), (i, p))
+            z = ZOTERO_FIELD_RE.match(line.strip())
+            if z:
+                out.setdefault(("zotero", z.group("key")), (i, p))
+    _NOTES[folder] = out
+    return out
+
+
+def find_note(cfg: dict, rel: str) -> Path | None:
+    """The PDF's reading note: the one whose `pdf` links to it, or, for a
+    PDF Zotero keeps, the one with its attachment's key."""
+    index = note_index(cfg)
+    zk = zotero_key(cfg, rel)
+    hits = [index[k] for k in (("pdf", rel), ("zotero", zk)) if k in index and k[1]]
+    return min(hits, key=lambda h: h[0])[1] if hits else None
 
 
 # ------------------------------------------------------------- Zotero
@@ -967,6 +1025,9 @@ _ZKEYS: dict = {}
 def zotero_key(cfg: dict, rel: str) -> str:
     """The attachment's key of a PDF outside the vault that Zotero keeps,
     else ""."""
+    if away(rel):
+        # A Zotero paper not on this computer, known by its key (note_pdf).
+        return rel[7:] if ZOTERO_KEY_RE.match(rel[7:]) else ""
     if not outside(rel):
         return ""
     if rel not in _ZKEYS:
@@ -976,12 +1037,31 @@ def zotero_key(cfg: dict, rel: str) -> str:
 
 def note_pdf(cfg: dict, note: "Note") -> str:
     """The PDF a reading note is about: where Zotero keeps it now, for one
-    known by its key ("" when it is not on this computer), else its link."""
+    known by its key, else its link. One Zotero keeps that is not on this
+    computer (read on the other one; Zotero closed, its folder not synced
+    yet) is `zotero:<key>`, as the agent and the page's chat know it, so
+    its marks still count (2026-12-09 review)."""
     for line in note.lines[:12]:
         z = ZOTERO_FIELD_RE.match(line.strip())
         if z:
-            return zot.pdf_path(cfg, z.group("key"))
+            return zot.pdf_path(cfg, z.group("key")) or f"zotero:{z.group('key')}"
     return note_target(note)
+
+
+def away(pdf: str) -> bool:
+    """A Zotero paper not on this computer (note_pdf)."""
+    return pdf.startswith("zotero:")
+
+
+def shown_as(cfg: dict, pdf: str, note: "Note") -> tuple[str, str]:
+    """(title, name) a paper is listed by: a PDF's stem and paper_name; one
+    not on this computer, as Zotero has it, else its note's heading."""
+    title, name = Path(pdf).stem, paper_name(cfg, pdf)
+    if away(pdf):
+        head = next((ln[2:].strip() for ln in note.lines[note.body_start():] if ln.startswith("# ")), "")
+        title = zot.about(cfg, pdf[7:]).get("title") or head or title
+        name = title if name == Path(pdf).stem else name
+    return title, name
 
 
 def project_text(cfg: dict, tag: str) -> tuple[str, str]:
@@ -1048,16 +1128,21 @@ def new_note_path(cfg: dict, rel: str) -> Path:
 # from before either was kept is matched by its marks: a moved paper's
 # quotes are still on their pages.
 
+_IDS: dict = {}   # ids.json, read once a run
+
+
 def pdf_id(path: Path) -> str:
     """The file's size and the start of its sha1, kept by its path, size
     and time in the state folder so a folder of papers is read once."""
     st = path.stat()
     sig = f"{path.resolve()}|{st.st_size}|{st.st_mtime_ns}"
     ids = CACHE / "ids.json"
-    try:
-        known = json.loads(ids.read_text())
-    except (OSError, ValueError):
-        known = {}
+    if "ids" not in _IDS:
+        try:
+            _IDS["ids"] = json.loads(ids.read_text())
+        except (OSError, ValueError):
+            _IDS["ids"] = {}
+    known = _IDS["ids"]
     if sig in known:
         return known[sig]
     h = hashlib.sha1()
@@ -1165,6 +1250,7 @@ def relink(cfg: dict, note: Note, old: str, new: str, path: Path) -> list[str]:
                     break
             note.save()
             os.replace(note.path, dest)
+            forget_notes()
             note.path = dest
             if old_rel:
                 move_talk(cfg, old_rel, dest.relative_to(vault).as_posix())
@@ -1176,21 +1262,32 @@ def relink(cfg: dict, note: Note, old: str, new: str, path: Path) -> list[str]:
 
 
 
+def read_note(f: Path) -> "Note":
+    """A reading note as it is on disk; a byte that is not UTF-8 (a note
+    saved in another encoding) is read as U+FFFD, as Obsidian shows it,
+    so one such note never hides every other paper."""
+    return Note(f, f.read_text(errors="replace").split("\n"))
+
+
 def reading_notes(cfg: dict) -> list[Note]:
     folder = Path(cfg["vault"]) / readings_dir(cfg)
     out = []
     for f in sorted(folder.glob("*.md")) if folder.is_dir() else []:
         try:
-            out.append(Note(f, f.read_text().split("\n")))
+            out.append(read_note(f))
         except OSError:
             continue
     return out
 
 
 def orphans(cfg: dict) -> list[Note]:
-    """Reading notes whose PDF is not where they say."""
-    vault = Path(cfg["vault"])
-    return [n for n in reading_notes(cfg) if (t := note_target(n)) and not (vault / t).is_file()]
+    """Reading notes whose PDF is not where they say: read once a run, again
+    after a note is written."""
+    key = ("orphans", str(cfg["vault"]))
+    if key not in _NOTES:
+        vault = Path(cfg["vault"])
+        _NOTES[key] = [n for n in reading_notes(cfg) if (t := note_target(n)) and not (vault / t).is_file()]
+    return _NOTES[key]
 
 
 def by_marks(note: Note, path: Path) -> bool:
@@ -1228,7 +1325,7 @@ def settle(cfg: dict, rel: str, path: Path, marks: bool = True) -> Note | None:
             note.save()
         return note
     lost = orphans(cfg)
-    if not lost:
+    if not lost or not (marks or any(n.field("pdf-id") for n in lost)):
         return None
     pid = pdf_id(path)
     hits = [n for n in lost if n.field("pdf-id") == pid]
@@ -1253,9 +1350,8 @@ def cmd_move(cfg: dict, src: str, to: str) -> dict:
     dest = Path(to) if to.startswith("/") else vault / to
     if dest.is_dir() or to.endswith("/"):
         dest = dest / path.name
-    try:
-        new = dest.resolve().relative_to(vault.resolve()).as_posix()
-    except ValueError:
+    new = vault_rel(vault, dest)
+    if not new:
         fail(f"not in the vault: {dest}")
     if dest.suffix.lower() != ".pdf":
         fail("the new name must end in .pdf")
@@ -1281,11 +1377,29 @@ def cmd_move(cfg: dict, src: str, to: str) -> dict:
 
 # -------------------------------------------------------------- commands
 
+def vault_rel(vault: Path, path: Path) -> str:
+    """The path within the vault, as the vault's own folders name it, or ""
+    when it is not in it. A folder linked into the vault (a symlink to the
+    papers elsewhere) is the vault's (2026-12-09 review: its PDFs were taken
+    for outside ones); `..` never leads out of it. Followed links only when
+    the plain path is not in it (the vault given by a link of its own)."""
+    plain = os.path.normpath(os.path.abspath(path))
+    root = os.path.normpath(os.path.abspath(vault))
+    if os.path.normcase(plain).startswith(os.path.normcase(root.rstrip(os.sep) + os.sep)):
+        return Path(plain[len(root.rstrip(os.sep)) + 1:]).as_posix()
+    try:
+        return path.resolve().relative_to(vault.resolve()).as_posix()
+    except (ValueError, OSError):
+        return ""
+
+
 def rel_of(cfg: dict, pdf: str) -> tuple[str, Path]:
     vault = Path(cfg["vault"])
     path = Path(pdf) if pdf.startswith("/") or os.path.isabs(pdf) else vault / pdf
     try:
-        rel = path.resolve().relative_to(vault.resolve()).as_posix()
+        rel = vault_rel(vault, path)
+        if not rel:
+            raise ValueError(pdf)
     except ValueError:
         # As it was given: the page knows the paper by that (a path with
         # `/` on Windows stays so).
@@ -1324,7 +1438,8 @@ def state(cfg: dict, rel: str, path: Path, note: Note | None) -> dict:
     pages = words_of(path) if scanned else own
     has_text = any(pages)
     copy = ocr_copy(path) if scanned else None
-    out = {"pdf": rel, "name": paper_name(cfg, rel), "note": "", "tags": [], "marks": [], "unplaced": 0,
+    key = pdf_key(cfg, rel)
+    out = {"pdf": rel, "name": paper_name(cfg, rel, key=key), "note": "", "tags": [], "marks": [], "unplaced": 0,
            "text": has_text, "pages": len(pages),
            "span": text_span(pages), "private": is_private(cfg, rel), "scanned": scanned,
            "ocr": str(copy) if copy and copy.is_file() else "", "outside": outside(rel), "zotero": None}
@@ -1334,10 +1449,10 @@ def state(cfg: dict, rel: str, path: Path, note: Note | None) -> dict:
         out["zotero"] = {**z, "projects": zotero_projects(cfg, z), "annotations": zotero_marks(cfg, zk),
                          # Its reading in Zotero (2026-12-09): written, due, or why not.
                          "sent": zoteronotes.state(cfg, zk, reading_of(note))}
-        out["name"] = paper_name(cfg, rel)
+        out["name"] = paper_name(cfg, rel, key=key)
     # How it is cited (2026-12-09): its key, or why it has none yet; the
     # foot shows it, and "new" has the pane look it up (`key`).
-    out["key"] = pdf_key(cfg, rel)
+    out["key"] = key
     if out["key"] and out["key"]["state"] == "new" and note_doi(note):
         out["key"]["state"] = "due"
     if not note:
@@ -1401,7 +1516,7 @@ def new_note(cfg: dict, rel: str, path: Path) -> Note:
 
 def load_note(cfg: dict, rel: str) -> Note | None:
     p = find_note(cfg, rel)
-    return Note(p, p.read_text().split("\n")) if p else None
+    return read_note(p) if p else None
 
 
 def next_id(note: Note) -> str:
@@ -1547,7 +1662,7 @@ def cmd_days(cfg: dict) -> dict:
     days: dict[str, dict] = {}
     for f in sorted(folder.glob("*.md")) if folder.is_dir() else []:
         try:
-            note = Note(f, f.read_text().split("\n"))
+            note = read_note(f)
         except OSError:
             continue
         pdf = note_pdf(cfg, note)
@@ -1556,8 +1671,11 @@ def cmd_days(cfg: dict) -> dict:
         for m in note.marks():
             if not m["day"]:
                 continue
-            row = days.setdefault(m["day"], {}).setdefault(pdf, {"pdf": pdf, "title": Path(pdf).stem, "name": paper_name(cfg, pdf), "h": 0, "q": 0,
-                                                                  "note": f.relative_to(Path(cfg["vault"])).as_posix()})
+            if pdf not in days.get(m["day"], {}):
+                title, name = shown_as(cfg, pdf, note)
+                days.setdefault(m["day"], {})[pdf] = {"pdf": pdf, "title": title, "name": name, "h": 0, "q": 0,
+                                                      "note": f.relative_to(Path(cfg["vault"])).as_posix()}
+            row = days[m["day"]][pdf]
             row[m["kind"]] += 1
     return {"days": {d: sorted(v.values(), key=lambda r: r["name"].lower()) for d, v in sorted(days.items())}}
 
@@ -1594,7 +1712,7 @@ def cmd_reading(cfg: dict, days: int, today: dt.date | None = None) -> dict:
     papers = []
     for f in sorted(folder.glob("*.md")) if folder.is_dir() else []:
         try:
-            note = Note(f, f.read_text().split("\n"))
+            note = read_note(f)
         except OSError:
             continue
         pdf = note_pdf(cfg, note)
@@ -1610,7 +1728,8 @@ def cmd_reading(cfg: dict, days: int, today: dt.date | None = None) -> dict:
                    for m in marks if m["kind"] == "q" and m["id"] not in answered]
         if not recent and not waiting:
             continue
-        papers.append({"pdf": pdf, "title": Path(pdf).stem, "name": paper_name(cfg, pdf), "tags": note.tags(),
+        title, name = shown_as(cfg, pdf, note)
+        papers.append({"pdf": pdf, "title": title, "name": name, "tags": note.tags(),
                        "days": [{"day": d, **c} for d, c in sorted(recent.items())],
                        "last": max((m["day"] for m in marks if m["day"]), default=""), "waiting": waiting})
     papers.sort(key=lambda r: r["last"], reverse=True)
@@ -1634,7 +1753,7 @@ def cmd_papers(cfg: dict, tag: str, folder_rel: str = "") -> dict:
     out = []
     for f in sorted(folder.glob("*.md")) if folder.is_dir() else []:
         try:
-            note = Note(f, f.read_text().split("\n"))
+            note = read_note(f)
         except OSError:
             continue
         if tag not in [t.lower() for t in note.tags()]:
@@ -1642,7 +1761,7 @@ def cmd_papers(cfg: dict, tag: str, folder_rel: str = "") -> dict:
         pdf = note_pdf(cfg, note)
         if not pdf:
             continue
-        out.append(paper_row(cfg, pdf, note, folder_rel))
+        out.append(away_row(cfg, pdf, note) if away(pdf) else paper_row(cfg, pdf, note, folder_rel))
     # Every paper of the project's Zotero collections (2026-12-06): one
     # whose PDF is here as any paper, with its reading note when it has
     # one; any other as what Zotero has for it, to be opened there.
@@ -1709,9 +1828,10 @@ def bibs(cfg: dict) -> "namelib.Bibs":
     return _BIBS[v]
 
 
-def paper_name(cfg: dict, pdf: str, near: str = "") -> str:
+def paper_name(cfg: dict, pdf: str, near: str = "", key: dict | None = None) -> str:
     """ "Moser et al. 2023", else the file's stem. A PDF Zotero keeps, as
-    Zotero has the paper."""
+    Zotero has the paper. `key`: its pdf_key, when the caller has it
+    already (a project's list worked each PDF's out twice)."""
     zk = zotero_key(cfg, pdf)
     z = zot.about(cfg, zk) if zk else {}
     if z.get("label"):
@@ -1719,7 +1839,9 @@ def paper_name(cfg: dict, pdf: str, near: str = "") -> str:
     name, title = bibs(cfg).paper(pdf, near)
     if not title and not outside(pdf):
         # Known by its DOI (agent/pdfkeys.py): as its record has it.
-        name = (pdfkeys.known(cfg).get(pdf) or {}).get("csl") and pdfkeys.state(cfg, pdf)["label"] or name
+        if key is None:
+            key = (pdfkeys.known(cfg).get(pdf) or {}).get("csl") and pdfkeys.state(cfg, pdf) or {}
+        name = key.get("label") or name
     return name
 
 
@@ -1796,7 +1918,7 @@ def paper_row(cfg: dict, pdf: str, note: "Note | None", near: str = "") -> dict:
             "days": {d: {"h": sum(1 for m in marks if m["day"] == d and m["kind"] == "h"),
                          "q": sum(1 for m in marks if m["day"] == d and m["kind"] == "q")}
                      for d in sorted({m["day"] for m in marks if m["day"]})},
-            "cite": cite, "name": paper_name(cfg, pdf, near)}
+            "cite": cite, "name": paper_name(cfg, pdf, near, key)}
 
 
 def cmd_cites(cfg: dict) -> dict:
@@ -1955,6 +2077,26 @@ def bib_rows(cfg: dict, folder_rel: str, rows: list[dict]) -> list[dict]:
                         "cite": {"authors": b["authors"], "year": b["year"], "title": b["title"]},
                         "name": b.get("label") or key})
     return out
+
+
+def away_row(cfg: dict, pdf: str, note: "Note") -> dict:
+    """A Zotero paper marked here whose PDF is not on this computer: its
+    marks counted, listed as a Zotero paper to get (`zotero_row`)."""
+    row = paper_row(cfg, pdf, note)
+    key, item = pdf[7:], row["zotero"]["item"]
+    lib, _ = zot.library(cfg)
+    it = (lib or {}).get("items", {}).get(item) or {}
+    row["title"], row["name"] = shown_as(cfg, pdf, note)
+    row.update(pdf="", missing=False, kind="paper", key=None)
+    w = zot.where(lib, it) if it else {}
+    if w.get("state") in (None, "here"):
+        w = {"state": "elsewhere", "say": zot.SAY["elsewhere"], "open": f"zotero://open-pdf/library/items/{key}"}
+    row["zotero"].update({"state": w["state"], "group": zot.GROUP[w["state"]], "say": w["say"],
+                          "open": w["open"], "doi": it.get("doi", ""),
+                          "type": it.get("type", ""), "venue": it.get("venue", ""), "copies": 1,
+                          "tidy": zot.tidy(it) if it else [],
+                          "select": f"zotero://select/library/items/{item or key}"})
+    return row
 
 
 def zotero_row(z: dict) -> dict:

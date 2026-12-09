@@ -15,15 +15,16 @@ import QtQuick
 //   later.call(root.seed, a, b)     // with arguments, as Qt.callLater takes them
 //
 // As Qt.callLater does, a function queued twice before it runs runs once,
-// with the arguments of the last time it was queued.
+// with the arguments of the last time it was queued, and in that last
+// place: a, b, a runs b, then a (until 2026-12-09 it kept its first place,
+// a then b, unlike Qt.callLater).
 Timer {
   id: later
   interval: 0
   property var queued: []
   function call(fn) {
     var args = Array.prototype.slice.call(arguments, 1)
-    for (var i = 0; i < later.queued.length; i++)
-      if (later.queued[i].fn === fn) { later.queued[i].args = args; return }
+    later.queued = later.queued.filter(function (q) { return q.fn !== fn })
     later.queued.push({ fn: fn, args: args })
     later.start()
   }

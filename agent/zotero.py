@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -150,12 +151,30 @@ def kept_json(f: Path):
     return data
 
 
-def write_json(f: Path, data, indent: int | None = None) -> None:
+def same_mode(tmp: str | Path, f: Path, shared: bool = True) -> None:
+    """The file about to replace `f` given `f`'s permissions; a new one, a
+    plain file's (rw-r--r--) when it is `shared` (a note or a ledger in the
+    vault), else the owner's alone, as mkstemp made it. A vault file stayed
+    the owner's alone after its first write (2026-12-09 review)."""
+    try:
+        mode = f.stat().st_mode & 0o777
+    except OSError:
+        mode = 0o644 if shared else None
+    try:
+        if mode is not None:
+            os.chmod(tmp, mode)
+    except OSError:
+        pass
+
+
+def write_json(f: Path, data, indent: int | None = None, shared: bool = False) -> None:
     """`data` written to `f` whole or not at all (another reader never sees
-    half of it); OSError when it cannot be."""
+    half of it); OSError when it cannot be. `shared`: a file of the vault,
+    readable as the person's other files are (same_mode)."""
     f.parent.mkdir(parents=True, exist_ok=True)
     _JSON.pop(str(f), None)                   # read anew, whatever the file system's clock
     fd, tmp = tempfile.mkstemp(dir=f.parent, prefix=f".{f.stem}-")
+    same_mode(tmp, f, shared)
     try:
         with os.fdopen(fd, "w") as out:
             json.dump(data, out, ensure_ascii=False, indent=indent)
@@ -189,7 +208,7 @@ def get(cfg: dict, path: str, params: dict | None = None) -> tuple[object, dict]
         if e.code in (403, 404) and path.startswith(("items", "collections")):
             raise (Missing if e.code == 404 else ApiOff)(f"Zotero's local API answered {e.code}") from None
         raise
-    except (urllib.error.URLError, OSError) as e:
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
         raise Closed(str(e)) from None
     return (json.loads(body.decode("utf-8")) if body.strip() else None), heads
 
@@ -474,22 +493,25 @@ def pinned(cfg: dict, fresh: bool = False) -> dict[str, str]:
     return {str(c): str(i) for c, i in keys.items() if c and i} if isinstance(keys, dict) else {}
 
 
-def pin(cfg: dict, new: dict[str, str]) -> None:
+def pin(cfg: dict, new: dict[str, str]) -> dict[str, str]:
     """Add keys to the ledger. One already there keeps its paper (the first
-    to be given it, on whichever computer)."""
+    to be given it, on whichever computer). Returns the ledger as it is
+    now, so a writer can tell whether its key went to another paper in
+    the meantime ({} when there is no ledger)."""
     f = ledger_file(cfg)
     if not f or not new:
-        return
+        return {}
     with held(f):
         keys = pinned(cfg, fresh=True)
         add = {c: i for c, i in new.items() if c not in keys}
         if not add:
-            return
+            return keys
         keys.update(add)
         try:
-            write_json(f, {"version": LEDGER, "keys": dict(sorted(keys.items()))}, indent=1)
+            write_json(f, {"version": LEDGER, "keys": dict(sorted(keys.items()))}, indent=1, shared=True)
         except OSError:
             pass
+        return keys
 
 
 def settle(cfg: dict, lib: dict | None) -> None:

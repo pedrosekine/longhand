@@ -72,6 +72,10 @@ a group with nothing in it.
   one restart with nothing to wait for) or *Install on quit* (it
   downloads, then installs when you quit Longhand; on Omarchy when you
   put the page away). What's new shows when you are back.
+- **Keys for two more things.** `N` in a PDF opens its reading note,
+  and `Alt+R` in the note opens a reply that is waiting. The check-in,
+  autonomy and folders sheets' keys are in the keys sheet, and can be
+  moved.
 
 ### Fixed
 - **Writing on a new item no longer moves the page.** The first letter
@@ -79,8 +83,14 @@ a group with nothing in it.
   every line below it down a little; an empty item is now as tall as a
   written one. Empty headings now do this too.
 - **Typing stays quick in long notes.** A keystroke reads only the line
-  it changed. On a 1000-line note each letter takes about a third of the
-  time it did.
+  it changed, and the page splits the note once a keystroke. On a
+  1000-line note the page's work for each letter went from about 37 ms
+  to 4, and with find open from about 100 ms to 7.
+- **Long notes take half the memory.** A line makes only the marks it
+  draws: a 1000-line note takes about 220 MB, not 450, and opens in
+  about 0.4 s, not 1. Undo keeps what changed, not a copy of the note
+  for every step, and a PDF zoomed far in no longer asks for pictures of
+  hundreds of MB.
 - **Long tables print whole.** A table longer than a page went on past
   the page's edge in the PDF, and its rows were lost. It now breaks across
   pages and repeats its header. A `---` rule shows on dark themes too.
@@ -123,6 +133,57 @@ a group with nothing in it.
   on a cold start, and a stuck start no longer blocks every later one.
   On Windows and macOS a window hidden and shown quickly keeps its
   graphics, and a second launch no longer touches the running one's log.
+- **Private stays private.** Making a note, a block or a day private
+  now also stops what you and the agent said about it from reaching the
+  model, and its day briefs with it. A private callout indented under a
+  list item counts as private, and `Ctrl+P` unwraps it. The attachments
+  of a day before the agent's horizon, or of a day marked private, are no
+  longer searched. The agent's log of what it sent keeps a month.
+- **Your words survive a write that fails.** A note that can't be written
+  (made read-only, or held by a scanner on Windows) keeps your words in
+  the page and is written again until it lands, and another day waits
+  for it. A note deleted outside Longhand no longer comes back as the
+  template over the words you had. A change synced in while Longhand
+  saves is taken in, not overwritten. Marks, comments and tags made just
+  before leaving a paper are written, and a comment half typed comes back
+  with its paper.
+- **Typing.** Backspace, Delete and the arrows keep an emoji whole on a
+  line with bold, a link or a citation. A letter from an input method
+  replaces the lines selected, and what it is composing shows in the chat
+  box. Type-to-find in the sidebar, the dashboard and a paper takes
+  accented letters. On a French keyboard, the digit keys with `Ctrl` or
+  `Alt` work without Shift.
+- **Tabs, the rest of the way.** A page, heading or line opened for a
+  paper or note that has a tab lands in that tab, days included. A note
+  opened over a PDF goes to its tab. Back no longer gains empty steps.
+- **On the Mac, the Mac's words.** Tips say Cmd+click, and What's new
+  names each key as this computer has it.
+- **Reading lists.** A project's papers list about ten times faster. A
+  reading note saved in another encoding, a word with an odd space in a
+  paper, or a paper whose PDF is only on your other laptop no longer
+  drops papers from the lists; that paper opens in Zotero. Searching a
+  PDF or writing to the agent with a word that starts with `-` works.
+- **The timer.** Two timer commands at once no longer log a session
+  twice. "8 feb at 17" is the 8th of February, skip just after a phase
+  ends starts the next one, and a count-up paused in its first second is
+  kept.
+- **The agent.** A fallback model that fails too no longer keeps the
+  agent off its own model for half an hour, and a brief that fails no
+  longer fails your message. Accepting a card while another is answered
+  no longer loses one of them.
+- **Installing and updating.** On Windows a failed update starts
+  Longhand again. Installing never replaces a program of your own in
+  `~/.local/bin`. The menu entry works from a folder with a space in its
+  name. `config.json` is readable by you alone, and on a Mac Longhand's
+  socket is in a folder of your own. `longhand update` in a terminal
+  waits for an update the app started. The release download is a quarter
+  of the size.
+- **Smaller fixes from before.** Ledgers written by several processes at
+  once no longer lose entries. A paper's page can no longer make
+  Longhand read a file of this computer. After `Ctrl+Z` on the board,
+  Space ticks the box as its line is now. An archive asked about in the
+  sidebar is let go when you leave, so a later Enter no longer archives
+  the project. A task's card opens on the id just written on its line.
 
 ## v0.8.0 — 2026-12-07
 

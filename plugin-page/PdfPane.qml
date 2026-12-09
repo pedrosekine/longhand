@@ -149,6 +149,12 @@ Item {
   property var removed: null
   property bool noting: false
   property string notingId: ""
+  // A comment being written when its paper was left (another paper or a
+  // note opened, the page put away): { rel: { id, text } }, its field
+  // opened again with its words when the paper is (2026-12-09: they were
+  // dropped, where a click away keeps them). For this session only.
+  property var noteDrafts: ({})
+  property string relShown: ""
   // The project asked for on a paper's first mark: the projects, narrowing
   // as a name or tag is typed.
   property bool askingTag: false
@@ -446,6 +452,12 @@ Item {
   }
   onRelChanged: if (pane.readyForRel) pane.relLoaded()
   function relLoaded() {
+    if (pane.relShown !== "" && pane.noting && pane.notingId !== "" && noteField.text.trim() !== "") {
+      var kept = Object.assign({}, pane.noteDrafts)
+      kept[pane.relShown] = { id: pane.notingId, text: noteField.text }
+      pane.noteDrafts = kept
+    }
+    pane.relShown = pane.rel
     pane.zoom = 1; pane.finding = false; findField.text = ""; pane.clearFind()
     pane.settled = false; pane.resumed = null; pane.fitBase = 0
     pane.read = ({ marks: [], unplaced: 0, text: true, note: "", tags: [] })
@@ -455,7 +467,12 @@ Item {
     pane.pendingAskMark = ""; pane.pendingCommentMark = ""; pane.commentAfter = ""
     pane.picked = ""; pane.lastMade = ""; pane.readError = ""; pane.noting = false; noteField.text = ""
     pane.footSaid = ""; pane.removed = null
-    pane.readQueue = []
+    // What the paper left was still to be told (its state, its acronyms,
+    // words to find) goes; a change to it still waiting (a mark, a
+    // comment, a removal, a tag) is written all the same: each names its
+    // own paper (--pdf). Until 2026-12-09 those went too, unsaid.
+    pane.readQueue = pane.readQueue.filter(function (j) { return ["state", "acronyms", "find"].indexOf(j.cmd[1]) < 0 })
+      .map(function (j) { return { cmd: j.cmd, mark: false, ask: false, sel: "", acro: false } })
     pane.acro = ({ byShort: {}, list: [], spots: {} }); pane.acroLoaded = false
     pane.hoverAcro = null; pane.tipOn = false; pane.markHovers = []; pane.acroListing = false
     pane.jumpBacks = []; pane.jumpKind = ""; pane.jumpLanding = -1
@@ -465,6 +482,16 @@ Item {
     // Outside the vault too: whether Zotero keeps it, and its marks if so.
     if (pane.rel !== "") pane.readRun(["state"])
     if (pane.rel !== "") pane.readRun(["acronyms"], { acro: true })
+    var draft = pane.noteDrafts[pane.rel]
+    if (draft) {
+      var rest = Object.assign({}, pane.noteDrafts)
+      delete rest[pane.rel]
+      pane.noteDrafts = rest
+      pane.notingId = draft.id
+      pane.picked = draft.id
+      noteField.text = draft.text
+      pane.noting = true
+    }
     later.call(pane.arrive)
   }
 
@@ -542,6 +569,8 @@ Item {
       }
       pane.settled = true
       pane.showPending()
+      // A comment left half written here: its field has the keys again.
+      if (pane.noting) noteField.forceActiveFocus()
     })
   }
 
@@ -749,7 +778,7 @@ Item {
     var q = findField.text.trim()
     if (q.length < 2 || pane.rel === "") { pane.clearFind(); return }
     if (searchProc.running) { searchProc.again = true; return }
-    searchProc.command = [pane.readPath, "search", "--pdf", pane.rel, "--text", q]
+    searchProc.command = [pane.readPath, "search", "--pdf", pane.rel, "--text=" + q]
     searchProc.running = true
   }
   function findDone(out) {
@@ -1022,7 +1051,7 @@ Item {
   function flash(page1, words) {
     pane.flashBoxes = []
     pane.flashMissed = ""
-    pane.readRun(["find", "--page", String(page1), "--text", words])
+    pane.readRun(["find", "--page", String(page1), "--text=" + words])
   }
   function flashDone(o) {
     if (!o.boxes || o.boxes.length === 0) { pane.flashMissed = "not found on that page"; flashTimer.restart(); return }
@@ -1273,7 +1302,7 @@ Item {
   // are not taken for it (2026-11-27).
   function markText(pageIndex, text, y, kind, x) {
     if (!pane.markable) { pane.readError = Links.isAbs(pane.rel) ? "only a PDF in the vault, or one Zotero keeps, takes marks" : "a scan, no words to mark: " + page.keyName("pdfOcr") + " reads it"; return false }
-    var args = ["mark", "--page", String(pageIndex + 1), "--text", text, "--kind", kind]
+    var args = ["mark", "--page", String(pageIndex + 1), "--text=" + text, "--kind", kind]
     if (y !== undefined && y !== null && !isNaN(y)) args.push("--y", String(Math.round(y * 10) / 10))
     if (x !== undefined && x !== null && !isNaN(x)) args.push("--x", String(Math.round(x * 10) / 10))
     pane.readRun(args, { mark: true, ask: kind === "q", sel: text })
@@ -1398,9 +1427,9 @@ Item {
     if (!r) { pane.say("nothing removed to bring back"); return }
     pane.removed = null
     pane.footSaid = ""
-    var args = ["mark", "--page", String(r.page), "--text", r.text, "--kind", r.kind, "--id", r.id]
+    var args = ["mark", "--page", String(r.page), "--text=" + r.text, "--kind", r.kind, "--id", r.id]
     if (r.day !== "") args.push("--day", r.day)
-    if (r.note !== "") args.push("--note", r.note)
+    if (r.note !== "") args.push("--note=" + r.note)
     pane.readRun(args)
     page.used("pdf", "remove-undone")
   }
@@ -1454,7 +1483,7 @@ Item {
     if (!away) keys.forceActiveFocus()
   }
   function saveNote() {
-    if (pane.notingId !== "") pane.readRun(["note", "--id", pane.notingId, "--text", noteField.text])
+    if (pane.notingId !== "") pane.readRun(["note", "--id", pane.notingId, "--text=" + noteField.text])
     page.used("pdf", "note")
     pane.noting = false
     keys.forceActiveFocus()
@@ -1719,6 +1748,7 @@ Item {
     else if (Sc.hit(event, "pdfFit")) pane.fitToggle()
     else if (Sc.hit(event, "pdfFind")) pane.openFind()
     else if (Sc.hit(event, "pdfOpen")) { page.used("pdf", "open-elsewhere"); Qt.openUrlExternally(pane.url()) }
+    else if (Sc.hit(event, "pdfReadingNote")) noteBtnArea.go()
     else if (Sc.hit(event, "pdfClose")) { if (pane.beside) page.besideOut(); else page.closePdf() }
     else return false
     return true
@@ -2783,9 +2813,14 @@ Item {
           anchors.margins: -page.sp(4)
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
-          onClicked: page.openFile(pane.read.note, false)
-          // No key opens the reading note; the back key returns from it.
-          Tip { host: page; shown: parent.containsMouse; text: page.tips([["Open this paper's reading note", ""], ["Back here from it", "linkBack"]]) }
+          onClicked: go()
+          // Its key too (pdfReadingNote); the back key returns from it.
+          function go() {
+            if (!pane.read || !pane.read.note) { page.showHint("no reading note for this paper yet"); return }
+            page.used("pdf", "reading-note")
+            page.openFile(pane.read.note, false)
+          }
+          Tip { host: page; act: "pdfReadingNote"; shown: parent.containsMouse; text: page.tips([["Open this paper's reading note", "pdfReadingNote"], ["Back here from it", "linkBack"]]) }
         }
       }
     }

@@ -105,6 +105,8 @@ def main() -> int:
     ledger = json.loads((vault / ".longhand" / "citekeys.json").read_text())["keys"]
     kept = json.loads((vault / ".longhand" / "papers.json").read_text())["papers"]
     check(ledger.get("gero1990design") == "doi:10.1609/aimag.v11i4.854", f"the key pinned to its DOI ({ledger})")
+    modes = {n: (vault / ".longhand" / n).stat().st_mode & 0o777 for n in ("citekeys.json", "papers.json")}
+    check(os.name == "nt" or set(modes.values()) == {0o644}, f"…the vault's ledgers plain files, as the vault's others ({modes})")
     check(kept[lit + "gero.pdf"]["how"] == "found" and kept[lit + "gero.pdf"]["csl"]["title"].startswith("Design prototypes")
           and kept[lit + "nodoi.pdf"]["how"] == "none", "what was found kept in the vault, for the other computers")
 
@@ -165,6 +167,31 @@ def main() -> int:
     check(sorted(used) == ["dorst2011core", "gero1990design"] and not unknown
           and {r["id"]: r.get("container-title") for r in refs} == {"gero1990design": "AI Magazine", "dorst2011core": "Design Studies"},
           f"the export cites them, each with its record ({used}, {unknown}, {[r['id'] for r in refs]})")
+
+    # A reading note's DOI doi.org does not know: tried, then not asked
+    # again at every listing, only after an hour (2026-12-09 review).
+    import pdfkeys
+    os.environ["LONGHAND_DOI_URL"] = base + "/doi"
+    off = {**cfg, "zotero": {"enabled": False}}
+    rel = lit + "twodois.pdf"
+    was = pdfkeys.due(off, rel, "10.9999/nobody")
+    pdfkeys.look(off, rel, doi="10.9999/nobody", how="note")
+    check(was and not pdfkeys.due(off, rel, "10.9999/nobody") and pdfkeys.state(off, rel)["citekey"] == "lee2019modular",
+          "a note's DOI that comes to nothing is tried once an hour, the key it had kept")
+
+    # Two processes giving a key at once: the one that finds its key pinned
+    # to another paper meanwhile takes the next (2026-12-09 review).
+    real = pdfkeys.zot.pinned
+    zot.pin(off, {"smith2020race": "doi:10.1/first"})
+    pdfkeys.zot.pinned = lambda c, fresh=False: real(c, fresh) if fresh else {}
+    try:
+        k = pdfkeys.give_key(off, lit + "race.pdf", {"DOI": "10.1/second", "title": "Race conditions", "type": "article-journal",
+                                                   "author": [{"family": "Smith"}], "issued": {"date-parts": [[2020]]}})
+    finally:
+        pdfkeys.zot.pinned = real
+    ledger = zot.pinned(off, fresh=True)
+    check(k == "smith2020racea" and ledger.get("smith2020race") == "doi:10.1/first" and ledger.get(k) == "doi:10.1/second",
+          f"a key pinned to another paper in between is not taken twice ({k})")
 
     shutil.rmtree(tmp, ignore_errors=True)
     print("PASS" if failures == 0 else f"{failures} FAILED")

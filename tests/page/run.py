@@ -123,7 +123,11 @@ CHAT_STUB = """import datetime, json, os, pathlib, sys, time
 at = datetime.datetime.now().isoformat(timespec="seconds")   # as the runner does: the one conversation orders by it
 daily, args = pathlib.Path(sys.argv[1]), sys.argv[2:]
 h = args[args.index("--hash") + 1]
-msg = args[args.index("--message") + 1]
+# The page sends `--message=…`, so a message starting with "-" is not read
+# as an option (2026-12-09).
+msg = next((a[len("--message="):] for a in args if a.startswith("--message=")), None)
+if msg is None:
+    msg = args[args.index("--message") + 1]
 stem = args[args.index("--date") + 1]
 path = daily / (stem + ".json")
 # With `fail` in the stub's folder, the run fails before writing anything,
@@ -3003,9 +3007,11 @@ def peek_pass() -> None:
         if "thesisdraft" in projs:
             p.call("openProject", projs.index("thesisdraft"))
             # Yesterday is under the fold of the earlier days: Enter opens it.
-            p.wait(lambda: "fold|fold:earlier" in json.loads(p.call("projectRows"))["rows"], 8)
-            p.call("pickProjectRow", "fold:earlier")
-            p.call("sideKey", ENTER, 0)
+            # Not folded (the pass run alone, the project's only day): Enter
+            # there would open the section itself, here.
+            if p.wait(lambda: "fold|fold:earlier" in json.loads(p.call("projectRows"))["rows"], 8):
+                p.call("pickProjectRow", "fold:earlier")
+                p.call("sideKey", ENTER, 0)
             p.wait(lambda: any(r.startswith("section|") for r in json.loads(p.call("projectRows"))["rows"]), 8)
             prow = json.loads(p.call("projectRows"))["rows"]
             check(any(r.startswith("section|") for r in prow), f"the project lists yesterday's section ({prow})")
@@ -3045,6 +3051,52 @@ def peek_pass() -> None:
             p.call("openRelHere", tab_rel, "")
             check(p.wait(lambda: tabbed("Method chapter notes") and "open in a tab" in p.call("hint")),
                   f"a note open in a tab, opened again: its tab shown, not a second copy ({beside()}, {p.call('noteRel')!r}, {p.call('hint')!r})")
+            # …and opened for a place in it (2026-12-09, the review): the
+            # place goes to its tab; nothing is left for the note's place to
+            # land on later, and Back gains no step (the note did not move).
+            pend = lambda: json.loads(p.call("pendings"))  # noqa: E731
+            steps = pend()["back"]
+            p.call("focusCenter")
+            p.call("followTo", "Method chapter notes", "Sources")
+            check(p.wait(lambda: tabbed("Method chapter notes") and (beside() or {}).get("heading") == "Sources"),
+                  f"[[note#Heading]], the note in a tab: its tab, at the heading ({beside()}, {p.call('noteRel')!r})")
+            check(pend()["link"] is None and pend()["line"] == -1 and pend()["words"] == "" and pend()["back"] == steps,
+                  f"…nothing left waiting for the note's place, no step back ({pend()}, {steps})")
+            # Over a PDF in the middle a note with a tab is shown in its tab,
+            # the PDF left for the note (a step back to it), not opened twice.
+            tp = "Readings/tabpaper.pdf"
+            (p.vault / "Readings").mkdir(exist_ok=True)
+            text_pdf(p.vault / tp, "A paper in a tab", pages=4)
+            p.call("freshIndex")
+            p.call("openPdfHere", tp)
+            p.wait(lambda: p.call("pdfOpen") == tp)
+            p.call("openFile", tab_rel, False)
+            check(p.wait(lambda: p.call("pdfOpen") == "" and tabbed("Method chapter notes") and pend()["backPdf"] == tp),
+                  f"a note with a tab, opened over a PDF: its tab, the PDF a step back ({p.call('pdfOpen')!r}, {beside()}, {pend()})")
+            # A paper's #page=N link, the paper in a tab: its tab, at that
+            # page; the middle's reader is not left to go there later.
+            p.call("openInTab", tp)
+            p.wait(lambda: (beside() or {}).get("rel") == tp)
+            p.call("focusCenter")
+            p.call("followTo", tp, "page=3")
+            check(p.wait(lambda: (beside() or {}).get("rel") == tp and pend()["besidePage"] == 3 and p.call("pdfOpen") == "", 8),
+                  f"[[paper.pdf#page=3]], the paper in a tab: its tab at p. 3, nothing opened here ({beside()}, {pend()}, {p.call('pdfOpen')!r})")
+            check(pend()["pageAfter"] is None, f"…the middle's reader not left a page to go to ({pend()})")
+            # The calendar's Enter on a day with a tab: that tab.
+            yrel = day_rel.rsplit("/", 1)[0] + f"/{YDAY}.md"
+            p.call("openInTab", yrel)
+            p.wait(lambda: (beside() or {}).get("rel") == yrel)
+            p.call("focusCenter")
+            p.call("showBeside", tab_rel)
+            y, m, d = (int(x) for x in YDAY.split("."))
+            p.call("calendarOpen", y, m, d)
+            check(p.wait(lambda: tabbed(YDAY) and "open in a tab" in p.call("hint")),
+                  f"the calendar's Enter on a day with a tab: that tab, the note kept ({beside()}, {p.call('noteRel')!r}, {p.call('hint')!r})")
+            for _ in range(4):
+                if beside() is None:
+                    break
+                p.call("closeBeside")
+                p.wait(lambda: beside() is None, 1)
         p.call("closeBeside")
         p.wait(lambda: beside() is None)
         # The note already in the note's tab: shown there, not twice.
@@ -6323,8 +6375,14 @@ def checks() -> int:
         p.call("cursor", p.offset_of_line(next(i for i, l in enumerate(p.lines()) if re.match(r"- \[.\] " + re.escape(talked) + r"( |$)", l))) + 8)
         # The box's own chat is read when the cursor lands on it: a cold
         # `longhand-agent` on the macOS runner took past the 6 s (2026-12-03).
-        check(p.wait(lambda: "planner agent: Another day, then." in p.call("noteTurns")
-                     and "agent: stub answer to: help me think it through" in p.call("noteTurns"), 15),
+        shown = p.wait(lambda: "planner agent: Another day, then." in p.call("noteTurns")
+                       and "agent: stub answer to: help me think it through" in p.call("noteTurns"), 15)
+        if not shown:   # where the box's chat comes from, for a failure seen only on the macOS runner
+            at, lines = p.call("cursorLine"), p.lines()
+            print(f"     the box's chat source: thread {th_key!r} → "
+                  f"{subprocess.run([str(p.runner), 'thread', '--key', th_key], capture_output=True, text=True, env=p.env).stdout[-600:]!r}; "
+                  f"line {lines[int(at)] if at.isdigit() and int(at) < len(lines) else at!r}", flush=True)
+        check(shown,
               f"the note's margin on the box shows the same one conversation ({p.call('noteTurns')}; chat {p.call('chat')}; line {p.call('cursorLine')})")
         p.call("dash")
         # A box never proposed about. The first candidate by date is the
@@ -7657,6 +7715,16 @@ def checks() -> int:
               f"Backspace on a private block's first line unwraps it, and says so ({journal.read_text()!r}, {p.call('hint')!r})")
         p.call("undo")
         check(p.wait(lambda: journal.read_text() == before), "…and one undo puts it back")
+        # One under a list item, indented (2026-12-09): Ctrl+P unwraps it and
+        # keeps its indent.
+        nested = course / "Nested.md"
+        nested.write_text("- a point\n  > [!private]\n  > Only mine.\n- the next\n")
+        p.call("openFile", "Studies/Course A/Nested.md", "false")
+        p.wait(lambda: "Only mine." in p.call("text"))
+        p.call("cursor", p.call("text").index("Only mine.") + 2)
+        p.call("pageKey", 0x50, CTRL)
+        check(p.wait(lambda: nested.read_text() == "- a point\n  Only mine.\n- the next\n"),
+              f"Ctrl+P unwraps a private callout under a list item, its indent kept ({nested.read_text()!r})")
         p.call("openFile", "Studies/Course A/Locked.md", "false")
         check(p.wait(lambda: look()["sunk"]), f"a note marked private: the whole sheet is sunk ({look()})")
         # A box in a private block (2026-10-27): drawn as a box, never bound

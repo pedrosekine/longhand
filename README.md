@@ -21,7 +21,7 @@ when you ask.
 | **The page** (`plugin-page/`) | Today's note as a full-screen overlay or a window, drawn in the Omarchy theme or another kept for Longhand alone, or off Omarchy in a theme picked in Settings ([`themes/`](themes/README.md)): headings, checkboxes, emphasis, private callouts. Month calendar and your projects in a sidebar. |
 | **The agent** (`agent/longhand-agent`) | `Ctrl+Enter` sends the block you are in; the reply and the conversation appear beside it. Tool-less, sandboxed opencode, with a cost ledger. |
 | **Deadlines in the notes** | Write `- [ ] essay draft #course due fri 17:00` and the line becomes a deadline, still readable in Obsidian. |
-| **The dashboard** (`Ctrl+T`) | Every open task and deadline across all your notes, laid out as the next seven days: the week (`w`, a band a day) or the board (`b`, a column a day), each task on the day you work on it, else its deadline; or by course. |
+| **The dashboard** (`Ctrl+2`) | Every open task and deadline across all your notes, laid out as the next seven days: the week (`w`, a band a day) or the board (`b`, a column a day), each task on the day you work on it, else its deadline; or by course. |
 | **Bar widgets** (`plugin/`, `plugin-deadline/`) | A Pomodoro countdown and the next deadline, with popups. |
 | **`pomo`** (`cli/pomo`) | The timer and deadline store behind it all, scriptable from a terminal or Hyprland bindings. |
 
@@ -136,7 +136,8 @@ The details:
   notes at the vault's top (Longhand keeps them in `Daily/`) and a date
   format with words in it (`YYYY-MM-DD`); the page says so and asks before
   changing Obsidian's setting to match. A path typed completes with Tab
-  (on a Mac and Windows, Ctrl+B opens Finder's or Explorer's picker); one
+  (Ctrl+B opens Explorer's picker on Windows, or the file chooser on another
+  Linux desktop; Cmd+B Finder's on a Mac); one
   not there yet is offered to be made, and a vault Longhand wrote in before
   (synced from another computer) is kept as it is.
 - **What the install does**: on Omarchy it links the commands into
@@ -253,7 +254,8 @@ nothing.
 blank sheet in the current theme, saved on every keystroke. `SUPER+ALT+=` or
 the `󰏫` bar glyph opens it, `Esc` closes. `SUPER+ALT+\` opens the same
 sheet as a normal window to tile beside something; `F11` (or `Ctrl+Alt+P`)
-flips between the two. The note is drawn, not shown as markdown: headings set large,
+keeps the overlay as that window, and in the window fills the screen and
+back. The note is drawn, not shown as markdown: headings set large,
 checkboxes as boxes (click or `Ctrl+L`), bullets, numbers, and private
 callouts marked "never sent"; typing `# `, `- [ ] ` or `> ` turns the line
 into that kind, Backspace at its start turns it back. Colours follow the
@@ -371,11 +373,12 @@ rest folds to a line saying how many lines it holds, and a band above the
 note names the project. It is the same daily note underneath, editable and
 saved whole; Esc, the band's "the whole day" or a click on a fold gives the
 rest back, and `Ctrl+Shift+F` does the same on any tagged section. The list
-stays where it is; `←` or Esc goes back to the projects. A tagged heading claims everything under it until the next
+stays where it is; `←` or Backspace goes back to the projects, Esc closes the sidebar. A tagged heading claims everything under it until the next
 heading of the same or a higher level, so an `## H2` never ends a `# Course`.
-Writing a project into the note from the sidebar's list: `s` starts a
-class (`# Course #tag`), `t` puts just the tag at the cursor, `p` opens the
-project's page, and `w` opens its week.
+Writing a project into the note from the sidebar's list: `Shift+Enter`
+starts a class (`# Course #tag`), `Ctrl+Enter` puts just the tag at the
+cursor, `Alt+P` opens the project's page, and `Alt+W` opens its week (a
+letter there finds a project).
 A new project is made from the note — `@` or `#` with a tag nothing goes by
 yet offers "+ make #tag a project" and asks its name — or from "+ new
 project" under the sidebar's list (`Name #tag`; without a tag, the name's
@@ -454,9 +457,11 @@ folder, the exports' name, look and folder, the model, its effort and its fallba
 ### Where the keys are
 
 The page is three panes at most, and the digit keys are the three, left to
-right: `Ctrl+1` the sidebar (Time ↔ Files), `Ctrl+2` the middle (the note ↔
-the dashboard), `Ctrl+3` the agent's pane (the one chat ↔ a paper's or a
-task's own). `Ctrl+\` and `Ctrl+|` open and close the side panes; `Ctrl+[`
+right: `Ctrl+1` the sidebar, `Ctrl+2` the middle (the note ↔ the
+dashboard), `Ctrl+3` the agent's pane. Pressed in its own side pane, the
+digit closes it; with Alt it switches what the pane shows: `Ctrl+Alt+1`
+Time ↔ Files, `Ctrl+Alt+3` the one chat ↔ a paper's or a task's own
+(2026-12-05). `Ctrl+\` and `Ctrl+|` open and close the side panes; `Ctrl+[`
 and `Ctrl+]` walk back and forward through what the middle showed.
 `Alt+←/→` move between the panes that are open and never close one; in the
 note with nothing to its right, `Alt+→` opens the chat with the block attached.
@@ -479,7 +484,7 @@ to it as well: `Ctrl+E` for inline code beside `` Ctrl+` `` (Notion), `Ctrl+Alt+
 dashboard from anywhere; in the dashboard `j`/`k` move, Space
 or `e` ticks (Todoist), and the note's own `Ctrl+L` and `Ctrl+D` tick and ask
 "do on?" there too. `Ctrl+L` ticks a deadline wherever one is listed: the
-sidebar's list for a day, and the bar's deadline popup beside its `d`; `t` in the calendar is today. On a keyboard with dead keys
+sidebar's list for a day, and the bar's deadline popup beside its `d`; `Home` in the calendar is today. On a keyboard with dead keys
 (US-International, most European layouts) `` Ctrl+` `` is the backtick, as it
 should be.
 
@@ -511,7 +516,7 @@ a key you moved, or says there is none. The bar glyph's hint names the
 Hyprland key that opens the page.
 
 Hyprland's six keys for the page, the timer and the deadlines
-(`SUPER+ALT+=`, `\`, `D`, `O`, `P`, `N`) are listed last, read from your
+(`SUPER+ALT+=`, `\`, `U`, `O`, `P`, `N`) are listed last, read from your
 Hyprland config, wherever and on whatever keys you bound them. Above them, one row
 offers to let the page keep them. Enter on it says what it will write, and
 Enter again does it: the six go into `~/.config/hypr/longhand.lua`, a file
@@ -699,7 +704,7 @@ so the decision is on record), `Ctrl+Z` takes a tick or a cancel back. A
 deadline no note holds yet — an agent's proposal that matched none of your
 checkboxes, or one added with `pomo` — waits marked as the agent's: `Ctrl+E`
 lets you write over its words, Enter writes it into today's note. The bar's
-deadline popup (`SUPER+ALT+D`) stays the glance; the dashboard is where the
+deadline popup (`SUPER+ALT+U`) stays the glance; the dashboard is where the
 work gets done.
 
 ## Handing a note in as a PDF
@@ -730,9 +735,9 @@ fetches Typst and pandoc, pinned and checked against their checksums
 and the sheet says so while it does; `longhand-doctor` says whether they
 are here yet.
 
-`W` in the sheet (`--to docx`) writes a Word file instead, for whoever edits
+`w` in the sheet (`--to docx`) writes a Word file instead, for whoever edits
 in Word: the same words, no look; a `pandoc` on PATH serves, else
-Longhand's own. `W` again (`--to overleaf`) writes a `.zip` for Overleaf:
+Longhand's own. `w` again (`--to overleaf`) writes a `.zip` for Overleaf:
 `main.tex`, its citations natbib's `\citep`/`\citet`, `references.bib`
 with the papers it cites (from the same Zotero data, DOIs included), and
 its pictures (PNG, JPG and PDF; LaTeX places no other, so an SVG is left
@@ -852,7 +857,7 @@ longhand-agent install                       # opencode agent definition + folde
 longhand-agent context --trigger open        # show exactly what the model would see
 longhand-agent run --trigger open            # one pass over today's note
 longhand-agent sections --tag intsem         # one project's notes across every day (JSON)
-longhand-agent week --tag thesis [--write]   # the project's week: done, written, read, coming up, questions to bring (W in the sidebar)
+longhand-agent week --tag thesis [--write]   # the project's week: done, written, read, coming up, questions to bring (Alt+W in the sidebar)
 longhand-agent context --trigger mention --hash <h>   # incl. that project's earlier notes
 python3 tests/test_agent.py                 # offline, stub opencode
 python3 tests/test_claude_route.py          # offline, stub claude

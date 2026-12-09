@@ -190,6 +190,10 @@ def serve(world: World) -> str:
                     return self.reply(404, b"", {}, "text/html")
                 if got == 403:
                     return self.reply(403, b"<html>sign in</html>", {}, "text/html")
+                if got == "short":
+                    # A chunk said to be longer than what comes before the
+                    # connection closes: http.client's IncompleteRead.
+                    return self.reply(200, b"3e8\r\n%PDF-1.4 cut", {"Transfer-Encoding": "chunked"}, "application/pdf")
                 return self.reply(200, got, {}, "application/pdf" if got[:4] == b"%PDF" else "text/html")
             if u.path.startswith("/openalex/works/doi:"):
                 doi = urllib.parse.unquote(u.path.split("doi:", 1)[1])
@@ -500,6 +504,17 @@ def main() -> int:
     check(got["state"] == "refused" and "not to let Longhand" in got["say"], f"Zotero's Deny: said, nothing written ({got})")
     check([x.get("step") for x in lines[:-1]] == ["fetch", "check", "ask"] and lines[0]["host"] == "127.0.0.1",
           f"…each step said as it starts, Zotero's question among them, for the card ({lines[:-1]})")
+
+    # A body cut short (the connection dropped): said, never a traceback.
+    web["cut.pdf"] = "short"
+    try:
+        getpdf._get(base + "/web/cut.pdf")
+        said = "no error"
+    except getpdf.Failed as e:
+        said = e.say
+    check("cut short" in said, f"a download cut short is a failure said as such ({said})")
+    check(getpdf.answer_json(b"[1, 2]") == {} and getpdf.answer_json(b"{cut") == {} and getpdf.answer_json(b'{"a": 1}') == {"a": 1},
+          "Zotero's answer that is no JSON object is read as none")
 
     print("\nall ok" if not failures else f"\n{failures} FAILED")
     return 1 if failures else 0

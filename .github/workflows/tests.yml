@@ -41,9 +41,14 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A newer push to a pull request (or a ci/ branch) cancels the run on its
+# way; on main a run once started runs to its end, so every merge is
+# tested (until 2026-12-09 a merge right after another cancelled the
+# first's run). One still waiting to start on main is replaced by a newer
+# one, as GitHub's concurrency does: the newer tree is tested instead.
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -257,11 +262,18 @@ jobs:
           # Each has a release of its own on GitHub, at the version Chocolatey
           # pins: taken from there when its feed is down (2026-11-25: 503 and
           # 504 on every try, three runs running).
-          function FromRelease($name, $url) {
+          # Each archive checked against its SHA-256 (gitleaks' own
+          # checksums file, GitHub's digest of poppler's) before it is used.
+          function FromRelease($name, $url, $sha256) {
             $dir = Join-Path $env:RUNNER_TEMP $name
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
             $zip = Join-Path $dir "$name.zip"
             Invoke-WebRequest -Uri $url -OutFile $zip
+            $got = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLowerInvariant()
+            if ($got -ne $sha256) {
+              Write-Output "::error::$url is not the archive expected (SHA-256 $got, not $sha256)"
+              exit 1
+            }
             Expand-Archive -Path $zip -DestinationPath $dir -Force
             $exe = Get-ChildItem -Path $dir -Recurse -Filter "$(if ($name -eq 'poppler') { 'pdftotext' } else { $name }).exe" | Select-Object -First 1
             $bin = $exe.DirectoryName
@@ -270,10 +282,12 @@ jobs:
             Write-Output "::warning::$name taken from its GitHub release (Chocolatey's feed did not answer)"
           }
           if ($missing -contains 'gitleaks') {
-            FromRelease 'gitleaks' 'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_windows_x64.zip'
+            FromRelease 'gitleaks' 'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_windows_x64.zip' `
+              'd29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e'
           }
           if ($missing -contains 'poppler') {
-            FromRelease 'poppler' 'https://github.com/oschwartz10612/poppler-windows/releases/download/v26.09.0-0/Release-26.09.0-0.zip'
+            FromRelease 'poppler' 'https://github.com/oschwartz10612/poppler-windows/releases/download/v26.09.0-0/Release-26.09.0-0.zip' `
+              '7a6f256a0ddf7536182246a5733331bf4677cbcc34f4663774947ad34556c8d0'
           }
           $missing = Missing
           if ($missing) {
@@ -358,6 +372,54 @@ jobs:
           if ((Get-Content "$app\RELEASE")[0] -ne 'tag=v0.0.2-ci') { throw 'no RELEASE for v0.0.2-ci' }
           if ((Get-Content "$app.old\RELEASE")[0] -ne 'tag=v0.0.1-ci') { throw 'the copy before is not app.old' }
           if (-not (Test-Path "$app\.venv\kept")) { throw 'the .venv was not kept' }
+      # An update whose install fails, run as an update chosen in Longhand
+      # runs it (no window; how it ended for the page, the lock, Longhand
+      # started again): the copy before back with its .venv, ok false, the
+      # lock gone, Longhand started (then stopped here).
+      - name: An update whose install fails
+        if: steps.host.outputs.here == 'true' && matrix.part == 'install'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $t = Join-Path $env:RUNNER_TEMP 'oneline'
+          $env:USERPROFILE = "$t\home"
+          $env:APPDATA = "$t\home\AppData\Roaming"
+          $env:LOCALAPPDATA = "$t\home\AppData\Local"
+          $env:LONGHAND_RUN_KEY = 'Software\LonghandOneLineCI\Run'
+          $env:LONGHAND_ENV_KEY = 'Software\LonghandOneLineCI\Environment'
+          $app = "$env:LOCALAPPDATA\Longhand\app"
+          Set-Content -Path "$t\broken.py" -Value @'
+          import sys, zipfile
+          src, dst = zipfile.ZipFile(sys.argv[1]), zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED)
+          for item in src.infolist():
+              broken = item.filename == "longhand-ci/tools/install"
+              dst.writestr(item, b"import sys\nprint('the install broke')\nsys.exit(1)\n" if broken else src.read(item))
+          dst.close()
+          '@
+          python "$t\broken.py" "$t\release.zip" "$t\bad.zip"
+          if ($LASTEXITCODE) { throw 'the broken release was not made' }
+          $env:LONGHAND_TARBALL = "$t\bad.zip"
+          $env:LONGHAND_VERSION = 'v0.0.3-ci'
+          $env:LONGHAND_RESULT = "$t\update-result.json"
+          $env:LONGHAND_LOCK = "$t\update.lock"
+          $env:LONGHAND_START_AFTER = '1'
+          Set-Content -Path $env:LONGHAND_LOCK -Value $PID
+          $ErrorActionPreference = 'Continue'
+          $said = pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$env:GITHUB_WORKSPACE\install.ps1" --no-open 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
+          Write-Output $said
+          Get-Process | Where-Object { $p = $null; try { $p = $_.Path } catch { }; $p -and $p.StartsWith("$app\", [StringComparison]::OrdinalIgnoreCase) } |
+            Stop-Process -Force -ErrorAction SilentlyContinue
+          if ($code -ne 1) { throw "install.ps1 whose install fails: exit $code, not 1" }
+          if ((Get-Content "$app\RELEASE")[0] -ne 'tag=v0.0.2-ci') { throw 'the copy before is not back in app' }
+          if ((Get-Content "$app.old\RELEASE")[0] -ne 'tag=v0.0.1-ci') { throw 'the one before that is not app.old' }
+          if (-not (Test-Path "$app\.venv\kept")) { throw 'the .venv is not back in app' }
+          $result = Get-Content -Raw $env:LONGHAND_RESULT | ConvertFrom-Json
+          if ($result.ok -ne $false -or $result.to -ne 'v0.0.2-ci') { throw "how it ended: $($result | ConvertTo-Json -Compress)" }
+          if (Test-Path $env:LONGHAND_LOCK) { throw 'update.lock was not let go' }
+          if ($said -notmatch 'Longhand v0\.0\.2-ci started again') { throw 'Longhand was not started again' }
+          exit 0   # the step's exit is otherwise install.ps1's 1, asked for above
       - name: A fresh install, update and uninstall
         if: steps.host.outputs.here == 'true' && matrix.part == 'install'
         shell: pwsh
@@ -474,13 +536,16 @@ jobs:
       # and xelatex are left out, as on Arch: test_export says so and passes
       # over the PDF.
       # Run whether or not an install above failed: the suite says its own.
+      # node only for the suite (the halves written twice); the page's run
+      # calls gitleaks and pdftotext, never node.
       - name: Longhand's Python and the tools the suite calls
         if: ${{ !cancelled() }}
         run: |
-          brew install uv gitleaks poppler node
+          brew install uv gitleaks poppler ${{ matrix.part == 'suite' && 'node' || '' }}
           uv venv --python 3.13 --python-preference only-managed .venv
           uv pip install --quiet --python .venv/bin/python -e macos
-          command -v gitleaks && command -v pdftotext && command -v node
+          command -v gitleaks && command -v pdftotext
+          if [ "${{ matrix.part }}" = suite ]; then command -v node; fi
       - name: The suite
         if: ${{ !cancelled() && matrix.part == 'suite' }}
         env:

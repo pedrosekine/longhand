@@ -24,6 +24,7 @@ import io
 import json
 import os
 import pathlib
+import shlex
 import socket
 import subprocess
 import sys
@@ -113,11 +114,26 @@ def main() -> int:
     other = ld.instance_name()
     os.environ["XDG_CONFIG_HOME"] = str(home / ".config")
     check(other != name, "…another config's is another socket (a sandbox does not answer for the real one)")
+    run_dir = os.environ.pop("XDG_RUNTIME_DIR")
+    os.environ["XDG_CACHE_HOME"] = str(tmp / "cache")
+    cached = ld.instance_name()
+    check(cached.startswith(str(tmp / "cache" / "longhand") + "/") and (tmp / "cache" / "longhand").stat().st_mode & 0o077 == 0,
+          f"…without XDG_RUNTIME_DIR, in the person's cache folder, which only they may enter, not /tmp ({cached})")
+    os.environ["XDG_CACHE_HOME"] = str(tmp / ("x" * 90))
+    long = ld.instance_name()
+    check(f"longhand-{os.getuid()}-" in long and not long.startswith(str(tmp)),
+          f"…/tmp under the uid only when that is too long for a socket ({long})")
+    os.environ["XDG_RUNTIME_DIR"] = run_dir
+    del os.environ["XDG_CACHE_HOME"]
 
     # An Exec word with a space or a quote in it, as the spec reads it back.
     check(ld.exec_word("/opt/venv/bin/longhand") == "/opt/venv/bin/longhand", "a plain path is written as it is")
     check(ld.exec_word("/home/a b/longhand") == '"/home/a b/longhand"', "a path with a space is quoted")
     check(ld.exec_word('/x/"q"$') == '"/x/\\\\"q\\\\"\\\\$"', "…a quote and a $ escaped, and the escapes escaped again")
+    check(ld.exec_word("/home/100%/longhand") == '"/home/100%%/longhand"', "…a % doubled (alone it is a field code, %U)")
+    odd = ld.entry_text(pathlib.Path("/home/a b/100%x/longhand"), "--tray", autostart=True).splitlines()
+    check('Exec="/home/a b/100%%x/longhand" --tray' in odd and "TryExec=/home/a b/100%x/longhand" in odd,
+          f"an entry for a path with a space and a %: Exec quoted, TryExec the path as it is ({odd[:7]})")
 
     scripts = fake_venv(tmp)
     longhand = scripts / "longhand"
@@ -261,14 +277,17 @@ def main() -> int:
     log = tmp / "notified.txt"
     # Written whole, then moved: the shell makes `log` before printf fills
     # it, and the wait below read it empty (Arch CI, 2026-12-09).
-    (fakes / "notify-send").write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {log}.part && mv {log}.part {log}\n")
+    # The paths quoted (a temporary folder may have a space in it), and the
+    # file waited for by its words, for up to 10 s: a busy runner started
+    # notify-send after the 2.5 s this waited (2026-12-09).
+    part, whole = shlex.quote(f"{log}.part"), shlex.quote(str(log))
+    (fakes / "notify-send").write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {part} && mv {part} {whole}\n")
     (fakes / "notify-send").chmod(0o755)
     real_path = os.environ["PATH"]
     os.environ["PATH"] = f"{fakes}{os.pathsep}{real_path}"
     sent = ld.notify("Pomodoro", "Focus done")
-    for _ in range(50):
-        if log.exists():
-            break
+    until = time.monotonic() + 10
+    while time.monotonic() < until and not (log.exists() and "Focus done" in log.read_text()):
         time.sleep(0.05)
     os.environ["PATH"] = real_path
     said = log.read_text().splitlines() if log.exists() else []

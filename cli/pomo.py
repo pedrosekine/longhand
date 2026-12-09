@@ -176,9 +176,20 @@ def load_lengths() -> None:
 def save(phase: str, status: str, ends_at, remaining, auto: str = "", countup: str = "") -> None:
     auto = auto or get("auto", "false")
     countup = countup or get("countup", "false")
-    write_text(STATE_FILE, '{"phase":"%s","status":"%s","ends_at":%d,"remaining":%d,"auto":%s,"countup":%s,'
-               '"focus_len":%d,"break_len":%d,"total":%d,"for":%d}\n'
-               % (phase, status, int(ends_at), int(remaining), auto, countup, T.focus_len, T.break_len, T.total, T.target))
+    text = ('{"phase":"%s","status":"%s","ends_at":%d,"remaining":%d,"auto":%s,"countup":%s,'
+            '"focus_len":%d,"break_len":%d,"total":%d,"for":%d}\n'
+            % (phase, status, int(ends_at), int(remaining), auto, countup, T.focus_len, T.break_len, T.total, T.target))
+    # Written beside it and renamed over it: the bar reads it every second,
+    # and a read between the truncation and the write saw no state at all.
+    tmp = "%s.%d.tmp" % (STATE_FILE, os.getpid())
+    try:
+        write_text(tmp, text)
+        os.replace(tmp, STATE_FILE)
+    except OSError:
+        # Windows: the file held by a reader a moment; written in place.
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        write_text(STATE_FILE, text)
 
 
 def ensure_state() -> None:
@@ -419,7 +430,8 @@ def cmd_resume() -> None:
         report("nothing to resume (status: %s)" % status)
         raise Exit(0)
     remaining = int(get("remaining", "0"))
-    if remaining <= 0:
+    if remaining <= 0 and get("countup", "false") != "true":
+        # (A count-up paused in its first second has 0 elapsed: resumed.)
         # Legacy expired-paused state: mark finished instead of resuming a
         # timer that would instantly re-expire and log a duplicate completion.
         phase = get("phase", "focus")
@@ -442,15 +454,15 @@ def cmd_toggle() -> None:
     if status == "done":
         start_next()        # finished session acknowledged: start the next phase
         return
-    if status == "paused" and int(get("remaining", "0")) <= 0:
+    if status == "paused" and int(get("remaining", "0")) <= 0 and get("countup", "false") != "true":
         cmd_resume()        # legacy expired-paused: converts to done + reports
         return
     if is_expired_running():
-        # Expired but completion not logged yet: log once, then start next
-        # (unless auto-start already advanced us).
+        # Expired but completion not logged yet: log once, then start the
+        # phase cmd_expired armed (unless auto-start already started it).
         cmd_expired()
-        if get("status", "idle") == "done":
-            start_next()
+        if get("status", "idle") != "running":
+            cmd_start([get("phase", "focus")])
         return
     if status == "running":
         cmd_pause()
@@ -473,16 +485,19 @@ def cmd_skip() -> None:
         start_next()
         return
     if is_expired_running():
-        # Skipping a just-finished phase: the completion is logged once.
+        # Skipping a just-finished phase: the completion is logged once, and
+        # the phase armed is started (not the one after it).
         cmd_expired()
-        if get("status", "idle") == "running":
-            return
+        if get("status", "idle") != "running":
+            cmd_start([get("phase", "focus")])
+        return
     if get("countup", "false") == "true" and get("status", "idle") != "idle":
         # Leaving a count-up focus: log the elapsed time as a completed session.
         elapsed = live_remaining()
         T.total = elapsed
-        report("focus completed · %s · count-up%s" % (fmt(elapsed), for_text()))
-        notify("Count-up focus done · " + fmt(elapsed))
+        if elapsed > 0:         # not a second of it: no session to count
+            report("focus completed · %s · count-up%s" % (fmt(elapsed), for_text()))
+            notify("Count-up focus done · " + fmt(elapsed))
     start_next()
 
 
@@ -507,7 +522,7 @@ def count_from(start: str) -> int:
     count = 0
     for line in records(LOG_FILE):
         fields = line.split()
-        if fields and fields[0] >= start and "focus completed" in line:
+        if fields and fields[0] >= start and fields[2:4] == ["focus", "completed"]:
             count += 1
     return count
 
@@ -961,6 +976,11 @@ def parse_when(when: str) -> int:
         norm = re.sub(r"^the\s+", "", norm, count=1, flags=re.I | re.A)
         norm = re.sub(r"\b([0-9]{1,2})(st|nd|rd|th)\b", r"\1", norm, flags=re.I | re.A)
         norm = re.sub(r"\s+of\s+", " ", norm, flags=re.I | re.A)
+        # The day before the month with no year ("8 feb at 17", the "at"
+        # gone): GNU date takes the number after it for a year (2017).
+        if not re.search(r"[0-9]{4}", norm):
+            norm = re.sub(r"^([0-9]{1,2})\s+((jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?)(\s|$)",
+                          r"\2 \1\4", norm, count=1, flags=re.I | re.A)
     this_day = today()
     # A dotted day, day first ("12.11", "12.11.2026"), as written in Germany
     # and Brazil; with no year and already over, next year's.
@@ -986,11 +1006,35 @@ def parse_when(when: str) -> int:
     try:
         if norm.lower() in ("today", "tomorrow", "yesterday"):
             norm = dt.datetime.fromtimestamp(read_date(norm.lower())).strftime("%Y-%m-%d") + " 00:00"
-        ts = read_date(norm)
-        # A date with no year ("15 jan", "1/15") that is already over is next year's.
+        try:
+            ts = read_date(norm)
+        except NoDate:
+            # A day this year does not have ("29 feb" in 2026), no year
+            # given: the next year that has it.
+            if re.search(r"[0-9]{4}", norm) or not MONTH_NAMED.search(norm):
+                raise
+            for k in range(1, 5):
+                try:
+                    ts = read_date("%s %d" % (norm, this_day.year + k))
+                    norm = "%s %d" % (norm, this_day.year + k)
+                    break
+                except NoDate:
+                    continue
+            else:
+                raise
+        # A date with no year ("15 jan", "1/15") that is already over is next
+        # year's: the same day of the next year that has it ("next year"
+        # rolled 29 Feb into 1 March).
         if (not re.search(r"[0-9]{4}", norm) and (MONTH_NAMED.search(norm) or re.search(r"[0-9]/[0-9]", norm))
                 and dt.datetime.fromtimestamp(ts).date() < this_day):
-            ts = read_date(dt.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S") + " next year")
+            moment = dt.datetime.fromtimestamp(ts)
+            for k in range(1, 9):
+                try:
+                    dt.date(moment.year + k, moment.month, moment.day)
+                except ValueError:
+                    continue
+                ts = read_date("%04d-%02d-%02d %s" % (moment.year + k, moment.month, moment.day, moment.strftime("%H:%M:%S")))
+                break
         # A bare day parses to 00:00, the start of the day nobody intends: its end.
         moment = dt.datetime.fromtimestamp(ts)
         if (moment.hour, moment.minute, moment.second) == (0, 0, 0):
@@ -1090,6 +1134,12 @@ def replace_store(lines: list) -> None:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
         raise
+
+
+def end_line() -> None:
+    """The store's last line ended: a line appended to one cut short joined it."""
+    if has_size(DEADLINE_FILE) and not read_text(DEADLINE_FILE).endswith("\n"):
+        write_text(DEADLINE_FILE, "\n", append=True)
 
 
 def clean_field(s: str) -> str:
@@ -1204,6 +1254,7 @@ def cmd_deadline_add(args: list[str]) -> None:
             write_text(DEADLINE_SEQ, "%d\n" % ident)
     else:
         ident = next_id()
+    end_line()
     write_text(DEADLINE_FILE, "%d\t%d\t%s\topen\t0\t\t%s\t%s\n" % (ident, ts, title, project, link), append=True)
     report("deadline #%d · %s · %s%s" % (ident, when_text(ts), title, " · " + project if project else ""))
 
@@ -1236,11 +1287,13 @@ def cmd_deadline_put(args: list[str]) -> None:
         raise Exit(1)
     title, grade = clean_field(given["--title"]), clean_field(given["--grade"])
     project, link = clean_field(given["--project"]), clean_field(given["--link"])
+    ident, due, done_at = str(int(ident)), str(int(given["--due"])), str(int(done_at))
     was = find_deadline(ident)
     if was:
-        write_deadline(ident, given["--due"], title, status, done_at, grade, project, link)
+        write_deadline(ident, due, title, status, done_at, grade, project, link)
     else:
         os.makedirs(STATE_DIR, exist_ok=True)
+        end_line()
         write_text(DEADLINE_FILE, "%d\t%d\t%s\t%s\t%d\t%s\t%s\t%s\n"
                    % (int(ident), int(given["--due"]), title, status, int(done_at), grade, project, link), append=True)
         cmd_deadline_reserve(ident)
@@ -1331,7 +1384,7 @@ def cmd_deadline_grade(args: list[str]) -> None:
         err("usage: pomo deadline grade <id> [<grade>]\n  e.g. pomo deadline grade 3 7.5      (no grade clears it)\n")
         raise Exit(1)
     d = require_deadline(ident, "grade")
-    grade = " ".join(args[1:]).replace(TAB, " ")
+    grade = clean_field(" ".join(args[1:]))
     status, done_at = d[3], d[4]
     # A graded deadline has been handed in: grading an open one marks it done.
     if grade != "" and status == "open":
@@ -1483,11 +1536,11 @@ DEADLINE_USAGE = """usage: pomo deadline add <title> [--project <s>] [--link <ur
 """
 
 
-def lock_store():
+def lock_store(path: str = "", busy: str = "pomo: the deadline store is busy, try again\n"):
     """One writer at a time: the page, the popup and the agent can all call in
     at once. The lock lives beside the file; ten seconds, then "busy"."""
     os.makedirs(STATE_DIR, exist_ok=True)
-    handle = open(DEADLINE_FILE + ".lock", "w")
+    handle = open((path or DEADLINE_FILE) + ".lock", "w")
     deadline = time.monotonic() + 10
     while True:
         try:
@@ -1503,7 +1556,7 @@ def lock_store():
             return handle
         except OSError:
             if time.monotonic() >= deadline:
-                err("pomo: the deadline store is busy, try again\n")
+                err(busy)
                 raise Exit(1) from None
             time.sleep(0.05)
 
@@ -1589,8 +1642,14 @@ def main(argv: list[str]) -> int:
     except Exception:
         pass
     os.makedirs(STATE_DIR, exist_ok=True)
-    load_lengths()
     try:
+        timer = None        # the timer's lock, held until main returns
+        if argv and argv[0] in ("start", "pause", "resume", "toggle", "reset", "skip", "autostart", "expired"):
+            # One writer of the timer at a time: the bar's tick (`expired`),
+            # a key and the page can call at once, and two `expired` logged
+            # one session twice (2026-12-09 review). Read under the lock.
+            timer = lock_store(STATE_FILE, "pomo: the timer is busy, try again\n")
+        load_lengths()
         ensure_state()
         command = argv[0] if argv else ""
         rest = argv[1:]

@@ -22,6 +22,8 @@ import os
 import re
 from pathlib import Path
 
+from search import agent_off
+
 SKIP = {"archive", "build"}
 
 
@@ -328,7 +330,7 @@ def note(text: str, rel: str, bibs: Bibs | None = None) -> str:
     its first heading, else its file's stem. A note marked private
     (`agent: false`) keeps its file's name: nothing of what it says is
     carried into the conversation's log."""
-    if text.startswith("---") and re.search(r"^agent:\s*false\s*$", text[:600], re.M):
+    if text.startswith("---") and agent_off(text[:600]):
         return Path(rel).stem
     m = PDF_PATH.search(text[:600]) if text.startswith("---") else None
     if m and bibs is not None:

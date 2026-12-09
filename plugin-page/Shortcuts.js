@@ -23,6 +23,10 @@
 // what the sheet says of the system is said in that system's words there.
 var onWindows = typeof Qt !== "undefined" && Qt.platform.os === "windows"
 var onMac = typeof Qt !== "undefined" && Qt.platform.os === "osx"
+// Qt's Ctrl in the system's words: Cmd on a Mac, where Qt calls Cmd Ctrl
+// (so a click with Qt.ControlModifier is a Cmd+click there).
+var ctrlName = onMac ? "Cmd" : "Ctrl"
+function ctrlClick() { return ctrlName + "+click" }
 // What keeps the six keys that reach the page from outside it, by name.
 // On Linux without Omarchy the page says the desktop's (useDesktop).
 var systemName = onWindows ? "Windows" : onMac ? "macOS" : "Hyprland"
@@ -46,7 +50,7 @@ var places = {
   beside: "in the sheet beside the note",
   cue: "while a box's date lights up as it is typed",
   search: "in find (the note's, or a PDF's)",
-  switcher: "in the switcher (" + (onMac ? "Cmd" : "Ctrl") + "+O)",
+  switcher: "in the switcher",
   dash: "in the dashboard",
   strip: "on the dashboard's course strip",
   card: "in a task's card",
@@ -66,7 +70,7 @@ var places = {
   checkin: "in the check-in",
   whatsnew: "in what's new",
   theme: "in Settings → Theme",
-  themeEdit: "in your own theme's colours (Settings → Theme, " + (onMac ? "Cmd" : "Ctrl") + "+E)",
+  themeEdit: "in your own theme's colours (Settings → Theme)",
   setup: "in the first run's questions, and the model's from Settings",
   daytasks: "in the day's tasks (For today, above the note)"
 }
@@ -106,8 +110,8 @@ var groups = [
 // a key a text field types or uses. Everything else works in its place.
 // docs/navigation.md has the whole model.
 var actions = [
-  { id: "zoomIn", group: "page", places: ["any"], does: "Zoom in (or " + (onMac ? "Cmd" : "Ctrl") + "+wheel up)", keys: ["Ctrl+=", "Ctrl+Plus"] },
-  { id: "zoomOut", group: "page", places: ["any"], does: "Zoom out (or " + (onMac ? "Cmd" : "Ctrl") + "+wheel down)", keys: ["Ctrl+-", "Ctrl+_"] },
+  { id: "zoomIn", group: "page", places: ["any"], does: "Zoom in (or " + ctrlName + "+wheel up)", keys: ["Ctrl+=", "Ctrl+Plus"] },
+  { id: "zoomOut", group: "page", places: ["any"], does: "Zoom out (or " + ctrlName + "+wheel down)", keys: ["Ctrl+-", "Ctrl+_"] },
   { id: "zoomReset", group: "page", places: ["any"], does: "Zoom back to 100%", keys: ["Ctrl+0"] },
   { id: "keys", group: "page", places: ["any"], does: "Show these keys", keys: ["Ctrl+/"] },
   // `?` where nothing is typed, as Gmail, Todoist and GitHub have it: in
@@ -237,7 +241,7 @@ var actions = [
   // Peek first (2026-12-06, Pedro's pick 1A, docs/explorations/peek-beside):
   // Alt+Enter or a click on a citation or a link opens its card under the
   // line; again, it opens here. Ctrl and a click opens straight away.
-  { id: "followLink", group: "move", places: ["note"], does: "Peek at the link or citation the cursor is in; again: open it in a tab (Ctrl+click too)", keys: ["Alt+Enter"] },
+  { id: "followLink", group: "move", places: ["note"], does: "Peek at the link or citation the cursor is in; again: open it in a tab (" + ctrlClick() + " too)", keys: ["Alt+Enter"] },
   { id: "followBeside", group: "move", places: ["note"], does: "Open the link or citation the cursor is in, in a tab beside the note", keys: ["Alt+Shift+Enter"] },
   // A citation is one piece to the arrows (2026-12-06); written out to be
   // edited on purpose (2026-12-07, the review: there was no way), as a
@@ -257,6 +261,8 @@ var actions = [
   // the paper's). docs/keys-proposal.md, rule 6 (2026-10-27); one chat
   // since 2026-12-01 (docs/agent.md), a block a chip in it.
   { id: "ask", group: "agent", places: ["note"], does: "Chat about this block (with a sign for the agent: it answers first; else the agent's pane, the block attached)", keys: ["Ctrl+Enter"] },
+  // The header's "a reply" (2026-12-09, the review: only a click opened it).
+  { id: "openReply", group: "agent", places: ["note"], does: "A reply waiting in this note (the header says “a reply”): open it", keys: ["Alt+R"] },
   { id: "dayChat", group: "agent", places: ["any"], does: "The agent's chat (beside a PDF: the paper's)", keys: ["Ctrl+Shift+Enter"] },
   { id: "dayAcceptAll", group: "agent", places: ["margin"], does: "In the agent's pane, on one of an answer's cards (↑ from the box): accept all the cards of that answer", keys: ["Shift+Enter"] },
   { id: "dayDeclineAll", group: "agent", places: ["margin"], does: "In the agent's pane, on one of an answer's cards: decline all the cards of that answer", keys: ["Shift+Del"] },
@@ -390,6 +396,23 @@ var actions = [
   { id: "whatsNewLog", group: "settings", places: ["whatsnew"], does: "An update that did not finish: what it said, in its log", keys: ["L"] },
   { id: "notebookCorrect", group: "settings", places: ["notebook"], does: "Correct the picked note in your words (Enter too)", keys: ["Ctrl+E", "F2"] },
   { id: "notebookForget", group: "settings", places: ["notebook"], does: "Forget the picked note, or take a correction back (it asks first)", keys: ["Del", "Backspace"] },
+  // The agent's three sheets (2026-12-09, the review: their keys were
+  // written into the page, so ? listed none and none could be moved).
+  // Where Del removes, Backspace does too: a MacBook has no Del of its own.
+  { id: "checkinLess", group: "settings", places: ["checkin"], does: "In the check-in: the picked line a step to the left (an empty one: the middle)", keys: ["Left"] },
+  { id: "checkinMore", group: "settings", places: ["checkin"], does: "In the check-in: the picked line a step to the right (an empty one: the middle)", keys: ["Right"] },
+  { id: "checkinClear", group: "settings", places: ["checkin"], does: "In the check-in: clear the picked line", keys: ["Backspace"] },
+  { id: "checkinKeep", group: "settings", places: ["checkin"], does: "Keep this week's check-in", keys: ["Enter"] },
+  { id: "checkinSkip", group: "settings", places: ["checkin"], does: "Skip this week's check-in (it asks first once anything is answered)", keys: ["Del", "Shift+Backspace"] },
+  { id: "autonomyLess", group: "settings", places: ["autonomy"], does: "What the agent may do: the picked kind's level to the left (ask me · do it and tell me · never)", keys: ["Left"] },
+  { id: "autonomyMore", group: "settings", places: ["autonomy"], does: "What the agent may do: the picked kind's level to the right", keys: ["Right"] },
+  { id: "autonomyNext", group: "settings", places: ["autonomy"], does: "What the agent may do: the picked kind's next level, round", keys: ["Space", "Enter"] },
+  { id: "foldersSwitch", group: "settings", places: ["folders"], does: "The folders the agent may search: switch the picked one; on how far back it reads, whether a day before it may still be attached to a message", keys: ["Space", "Enter"] },
+  { id: "horizonEarlier", group: "settings", places: ["folders"], does: "How far back the agent reads: a month earlier", keys: ["Left"] },
+  { id: "horizonLater", group: "settings", places: ["folders"], does: "How far back the agent reads: a month later", keys: ["Right"] },
+  { id: "horizonYearEarlier", group: "settings", places: ["folders"], does: "How far back the agent reads: a year earlier", keys: ["Shift+Left"] },
+  { id: "horizonYearLater", group: "settings", places: ["folders"], does: "How far back the agent reads: a year later", keys: ["Shift+Right"] },
+  { id: "horizonDefault", group: "settings", places: ["folders"], does: "How far back the agent reads: back to the default, the first day it kept", keys: ["Del", "Backspace"] },
   // The first run's "Another folder" (2026-11-29): the path typed, as a
   // shell completes one, or picked where the system has a picker of its own.
   { id: "setupComplete", group: "setup", places: ["setup"], does: "In the folder's path: complete the folder's name (several: they are listed)", keys: ["Tab"] },
@@ -457,7 +480,7 @@ var actions = [
   { id: "calPrevMonth", group: "calendar", places: ["calendar"], does: "A month back", keys: ["Ctrl+Left", "PgUp"] },
   { id: "calNextMonth", group: "calendar", places: ["calendar"], does: "A month on", keys: ["Ctrl+Right", "PgDn"] },
   { id: "calToday", group: "calendar", places: ["calendar"], does: "Today", keys: ["Home"] },
-  { id: "calOpen", group: "calendar", places: ["calendar"], does: "Open the day in the sheet", keys: ["Enter"] },
+  { id: "calOpen", group: "calendar", places: ["calendar"], does: "Open the day here", keys: ["Enter"] },
   { id: "calLists", group: "calendar", places: ["calendar"], does: "Down into the lists under it: the day's deadlines, the papers read that day, the projects", keys: ["Tab"] },
   // The walk the other way round lands on the projects, the list used most
   // (plan.md item 19, 2026-11-17).
@@ -479,7 +502,7 @@ var actions = [
   // In a tab, from any list (2026-12-07, Pedro: "there is no way to open
   // in a different tab"): Enter opens here, Alt+Enter in a tab, as
   // Ctrl+click and a middle click do; in the note Alt+Enter peeks first.
-  { id: "openTab", group: "lists", places: ["lists", "calendar", "files", "switcher"], does: "Open it in a tab, the note kept (Ctrl+click, middle click)", keys: ["Alt+Enter"] },
+  { id: "openTab", group: "lists", places: ["lists", "calendar", "files", "switcher"], does: "Open it in a tab, the note kept (" + ctrlClick() + ", middle click)", keys: ["Alt+Enter"] },
   { id: "listOpen", group: "lists", places: ["lists"], does: "Open it (a deadline: go to its line; a fold: open or close it)", keys: ["Enter"] },
   // The note's tick, on a deadline of the day (2026-10-17).
   // Space too since 2026-11-25, the dashboard's own key for it.
@@ -521,7 +544,7 @@ var actions = [
 
   { id: "filesUp", group: "files", places: ["files"], does: "Move up", keys: ["Up", "K"] },
   { id: "filesDown", group: "files", places: ["files"], does: "Move down", keys: ["Down", "J"] },
-  { id: "filesOpen", group: "files", places: ["files"], does: "Open the file in the sheet (a folder: open or fold it)", keys: ["Enter"] },
+  { id: "filesOpen", group: "files", places: ["files"], does: "Open the file here (a folder: open or fold it)", keys: ["Enter"] },
   { id: "filesInto", group: "files", places: ["files"], does: "Open the folder (open: into it)", keys: ["Right", "L"] },
   { id: "filesOut", group: "files", places: ["files"], does: "Fold the folder (folded: up to the one it is in)", keys: ["Left", "H"] },
   { id: "filesFilter", group: "files", places: ["files"], does: "Filter by name", keys: ["/", "Ctrl+F"] },
@@ -543,6 +566,8 @@ var actions = [
   { id: "pdfFit", group: "pdf", places: ["pdf"], does: "Fit again; fitted, switch between its text and the whole page", keys: ["0"] },
   { id: "pdfFind", group: "pdf", places: ["pdf"], does: "Find in it, every place listed (Enter: next, Shift+Enter: before)", keys: ["Ctrl+F", "/"] },
   { id: "pdfOpen", group: "pdf", places: ["pdf"], does: "Open it in its own application", keys: ["O"] },
+  // The foot's "reading note" (2026-12-09, the review: no key opened it).
+  { id: "pdfReadingNote", group: "pdf", places: ["pdf"], does: "Open the paper's reading note, its marks and comments written out (the back key returns)", keys: ["N"] },
   { id: "pdfDark", group: "pdf", places: ["pdf"], does: "Dark pages: the paper in the theme's colours (again: as printed); kept for this paper", keys: ["I"] },
   { id: "pdfOcr", group: "pdf", places: ["pdf"], does: "A scan: read its words (OCR), into a copy that takes its place; the scan is not written", keys: ["R"] },
   { id: "pdfMark", group: "pdf", places: ["pdf"], does: "Highlight the words selected; on a mark clicked, make it a highlight", keys: ["F", "M"] },
@@ -641,7 +666,8 @@ var fixed = [
   { group: "page", places: [], does: "In every list: ↑↓ or j k a row, Home and End the first and last, ? these keys", show: ["Up", "Down", "J", "K", "Home", "End", "?"], keys: [] },
   // Settings' longer lists a few rows at a time (2026-11-28, the settings
   // pass), as the switcher and the export go a screenful.
-  { group: "settings", places: ["settings", "notebook", "autonomy", "folders", "checkin"], does: "In settings and its sheets: a few rows up or down", show: ["PgUp", "PgDn"], keys: ["PgUp", "PgDn"] }
+  { group: "settings", places: ["settings", "notebook", "autonomy", "folders", "checkin"], does: "In settings and its sheets: a few rows up or down", show: ["PgUp", "PgDn"], keys: ["PgUp", "PgDn"] },
+  { group: "settings", places: ["checkin"], does: "In the check-in: the picked line's answer, 1 to 7, then on to the next line", show: ["1", "7"], keys: ["1", "2", "3", "4", "5", "6", "7"] }
 ]
 
 // ------------------------------------------------------------ keys
@@ -785,15 +811,17 @@ function show(seq) {
 // Longhand still in the menu bar (and on the overlay, the overlay). Only
 // there: elsewhere the window is closed as the system closes windows.
 if (onMac)
-  actions.push({ id: "closeWindow", group: "page", places: ["any"], does: "Put the page away (Longhand stays in the menu bar)", keys: ["Ctrl+W"] })
+  actions.push({ id: "closeWindow", group: "page", places: ["any"], does: "Put the page away (Longhand stays in the menu bar)", keys: ["Ctrl+W"], macOnly: true })
 
 // ------------------------------------------------------------ state
 
 var byId = {}
+var omarchyKeys = {}   // id → the keys an action starts with on Omarchy (keyHere)
 for (var a = 0; a < actions.length; a++) {
   var act = actions[a]
   for (var j = 0; j < act.keys.length; j++) act.keys[j] = canonical(act.keys[j])
   byId[act.id] = act
+  if (!act.macOnly) omarchyKeys[act.id] = act.keys.slice()
 }
 for (var f = 0; f < fixed.length; f++)
   for (var q = 0; q < fixed[f].keys.length; q++) fixed[f].keys[q] = canonical(fixed[f].keys[q])
@@ -848,6 +876,9 @@ var macDefaults = {
   listWeek: ["Ctrl+Alt+W"],
   listGetAll: ["Ctrl+Alt+A"],
   listAddPaper: ["Ctrl+Alt+N"],
+  // ⌫ goes back in the sidebar: Cmd+⌫ archives, as it moves a file to the Trash in Finder.
+  listArchive: ["Del", "Ctrl+Backspace"],
+  openReply: ["Ctrl+Alt+R"],
   dayPrev: ["Ctrl+Alt+[", "Ctrl+PgUp"],
   dayNext: ["Ctrl+Alt+]", "Ctrl+PgDn"],
   dayHelpful: ["Ctrl+Alt+="],
@@ -959,8 +990,39 @@ function hit(event, id) {
   var s = fromEvent(event)
   if (s === "") return false
   var ks = keysOf(id)
-  for (var i = 0; i < ks.length; i++) if (ks[i] === s) { byKey[id] = (byKey[id] || 0) + 1; return true }
+  if (ks.indexOf(s) < 0) {
+    // A French keyboard's digit row (digitRow): its digit, when what it
+    // types is no key of any action.
+    var d = digitReading(s)
+    if (d === "" || ks.indexOf(d) < 0 || boundAnywhere(s)) return false
+  }
+  byKey[id] = (byKey[id] || 0) + 1
+  return true
+}
+
+// On a French (AZERTY) keyboard the digit row types & é " ' ( - è _ ç à
+// (a Mac's § for 6 and ! for 8), the digits only with Shift: Ctrl+1 comes
+// as Ctrl+&. In a chord with Ctrl, Alt or Super it is read as its digit
+// too, unless an action has that key itself (Ctrl+- zooms out).
+var digitRow = { "&": "1", "É": "2", "\"": "3", "'": "4", "(": "5", "-": "6", "§": "6", "È": "7", "_": "8", "!": "8", "Ç": "9", "À": "0" }
+function digitReading(s) {
+  var parts = String(s).split("+")
+  var last = parts.pop()
+  if (digitRow[last] === undefined || !parts.some(function (m) { return m === "Ctrl" || m === "Alt" || m === "Super" })) return ""
+  return canonical(parts.concat([digitRow[last]]).join("+"))
+}
+function boundAnywhere(s) {
+  for (var id in byId) if (keysOf(id).indexOf(s) >= 0) return true
   return false
+}
+// The digit a key event stands for (0–9; -1 for none): a digit key, or a
+// French keyboard's digit row in a chord (digitRow).
+function digitOf(event) {
+  var s = fromEvent(event)
+  var last = s.split("+").pop()
+  if (/^[0-9]$/.test(last)) return parseInt(last, 10)
+  var d = digitReading(s)
+  return d === "" ? -1 : parseInt(d.split("+").pop(), 10)
 }
 
 // How often each action came by its key since the page last asked, so a
@@ -973,6 +1035,36 @@ function takeUses() { var u = byKey; byKey = {}; return u }
 function label(id) {
   var ks = keysOf(id)
   return ks.length > 0 ? show(ks[0]) : "—"
+}
+
+// A place as the sheet says it, with the key that opens it as it is now
+// (moved, or a Mac's).
+function placeName(p) {
+  if (p === "switcher") return places.switcher + " (" + label("switcher") + ")"
+  if (p === "themeEdit") return places.themeEdit.replace(/\)$/, ", " + label("themeMake") + ")")
+  return places[p]
+}
+
+// A key as the notes of a release write it (CHANGELOG.md, What's new):
+// Omarchy's, as the page starts. When it is an action's own key there,
+// that action's key here, as this person has it (a Mac's, or one moved);
+// anything else as written. Bare keys are the same everywhere.
+function keyHere(written) {
+  var c = canonical(written)
+  if (c === "" || c.indexOf("+") < 0) return written
+  var found = ""
+  for (var id in omarchyKeys) {
+    var at = omarchyKeys[id].indexOf(c)
+    if (at < 0) continue
+    var ks = keysOf(id)
+    var k = ks.indexOf(c) >= 0 ? c : ks.length === 0 ? "" : ks[Math.min(at, ks.length - 1)]
+    if (k === "") continue
+    // Two actions with that key moved apart: said as written, in this
+    // system's words.
+    if (found !== "" && found !== k) return show(c)
+    found = k
+  }
+  return found === "" ? written : show(found)
 }
 
 function same(a, b) {
@@ -1086,13 +1178,13 @@ function check(id, seq) {
       for (var i = 0; i < act.places.length; i++) {
         var p = act.places[i]
         if (p === "any" || typing[p])
-          return { ok: false, reason: show(cur) + " would be typed " + places[p] + (onMac ? " — add Cmd or Ctrl" : " — add Ctrl or Alt"), taken: [] }
+          return { ok: false, reason: show(cur) + " would be typed " + placeName(p) + (onMac ? " — add Cmd or Ctrl" : " — add Ctrl or Alt"), taken: [] }
       }
     }
     for (var f = 0; f < fixed.length; f++) {
       if (fixed[f].keys.indexOf(cur) < 0 || !overlaps(act.places, fixed[f].places)) continue
       var where = fixed[f].places.filter(function (p) { return act.places.indexOf(p) >= 0 || act.places.indexOf("any") >= 0 })[0]
-      return { ok: false, reason: show(cur) + " is the text field's own " + places[where] + " (" + fixed[f].does.toLowerCase() + ")", taken: [] }
+      return { ok: false, reason: show(cur) + " is the text field's own " + placeName(where) + " (" + fixed[f].does.toLowerCase() + ")", taken: [] }
     }
     for (var a = 0; a < actions.length; a++) {
       var o = actions[a]
@@ -1201,7 +1293,7 @@ function rows(filter, outside) {
       var act = actions[a]
       if (act.group !== gid) continue
       var ks = keysOf(act.id)
-      var where = act.places.map(function (p) { return places[p] }).join(", ")
+      var where = act.places.map(placeName).join(", ")
       var ch = isChanged(act.id)
       var stateWords = (ch ? "moved changed" : "") + (ks.length === 0 ? " no key unbound" : "")
       if (!keep(act.does + " " + groups[g].title + " " + where, ks, stateWords)) continue

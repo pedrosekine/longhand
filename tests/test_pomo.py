@@ -146,6 +146,25 @@ def main() -> int:
         r = subprocess.run(program + ["deadline", "add", "Mine", "friday"], capture_output=True, text=True, env=env2)
         check(r.returncode == 0 and "deadline #71" in r.stdout,
               f"{pathlib.Path(program[-1]).name}: a new store numbers past the other machines' logs ({r.stdout.strip()}{r.stderr.strip()})")
+    # The timer, called at once by the bar's tick, a key and the page: a
+    # session that just ended is logged once (2026-12-09 review: two
+    # `expired`, or `expired` and `skip`, logged it twice). Both programs.
+    for program in ([str(POMO)], [sys.executable, "-X", "utf8", str(ROOT / "cli" / "pomo.py")]):
+        for pair in (["expired"] * 6, ["expired", "skip", "expired", "toggle", "skip", "expired"]):
+            fresh = pathlib.Path(tempfile.mkdtemp(prefix="pomo-test-race-"))
+            (fresh / "longhand").mkdir()
+            ended = int(time.time()) - 5
+            (fresh / "longhand" / "state.json").write_text(
+                '{"phase":"focus","status":"running","ends_at":%d,"remaining":60,"auto":false,"countup":false,'
+                '"focus_len":60,"break_len":300,"total":60,"for":0}\n' % ended)
+            env3 = dict(env, XDG_STATE_HOME=str(fresh), LONGHAND_SILENT="1", LONGHAND_NO_CHECK="1")
+            procs = [subprocess.Popen(program + [w], env=env3, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL) for w in pair]
+            for p in procs:
+                p.wait(timeout=60)
+            log = (fresh / "longhand" / "pomo.log").read_text()
+            n = sum(1 for line in log.splitlines() if " focus completed " in line)
+            check(n == 1, f"{pathlib.Path(program[-1]).name}: {' & '.join(sorted(set(pair)))} at once log a session once ({n})")
     print("PASS" if failures == 0 else f"{failures} FAILED")
     return 1 if failures else 0
 

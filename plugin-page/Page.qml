@@ -354,7 +354,8 @@ Item {
       root.landOnLink()
       return
     }
-    if (root.vaultIndex === null) { root.needIndex(); root.showHint("reading the vault's names…"); return }
+    // Followed once the names are read (indexProc), not dropped.
+    if (root.vaultIndex === null) { root.followAgain = { link: l, from: from || "" }; root.needIndex(); root.showHint("reading the vault's names…"); return }
     var rel = Links.resolve(root.vaultIndex, l.target, from || root.noteRel, l.kind !== "md")
     if (rel === "" && !retried) {
       root.followAgain = { link: l, from: from || "" }
@@ -364,18 +365,18 @@ Item {
     }
     if (rel === "") { root.showHint("no note “" + l.target + "” in the vault"); return }
     if (/\.pdf$/i.test(rel)) {
-      root.remember()
-      root.openPdf(rel)
       // [[paper.pdf#page=12|p. 12]], as every mark in a reading note links
-      // its page: opened there (2026-11-27: the page was left out).
+      // its page: opened there (2026-11-27: the page was left out), in its
+      // tab when it has one.
       var pm = /^page=(\d+)$/.exec(l.heading)
-      if (pm) pdfPane.pageAfter = { page: parseInt(pm[1]) - 1, y: 0 }
+      root.openPdf(rel, pm ? { page: parseInt(pm[1]) } : null)
       return
     }
     if (!/\.md$/i.test(rel)) { Qt.openUrlExternally(Links.fileUrl(svc.config.vault + "/" + rel)); return }
-    root.remember()
     var heading = l.heading.charAt(0) === "^" ? "" : l.heading
     var block = l.heading.charAt(0) === "^" ? l.heading.substring(1) : ""
+    if (root.toTab(rel, { heading: heading, block: block })) return
+    root.remember()
     var daily = String(svc.config.daily.dir).replace(/^\/+|\/+$/g, "")
     var stem = rel.replace(/^.*\//, "").replace(/\.md$/i, "")
     root.pendingLink = { heading: heading, block: block }
@@ -468,6 +469,26 @@ Item {
     sizeProc.batch = batch
     sizeProc.command = ["python3", root.pageFsPy, "sizes"].concat(batch.map(Links.fromFileUrl))
     sizeProc.running = true
+  }
+  Process {
+    id: sizeProc
+    property var batch: []
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var lines = String(text).split("\n")
+        var sizes = {}
+        for (var k in root.imageSizes) sizes[k] = root.imageSizes[k]
+        for (var i = 0; i < sizeProc.batch.length; i++) {
+          // The last "W x H" on the line: a JPEG's "density 1x1" comes first.
+          var all = (lines[i] || "").match(/(\d+)\s*x\s*(\d+)/g)
+          var m = all ? all[all.length - 1].match(/(\d+)\s*x\s*(\d+)/) : null
+          sizes[sizeProc.batch[i]] = m && +m[1] > 0 && +m[2] > 0 ? { w: +m[1], h: +m[2] } : { none: true }
+        }
+        root.imageSizes = sizes
+        root.imageSizesVersion++
+        if (root.sizeQueue.length > 0) Qt.callLater(root.probeSizes)
+      }
+    }
   }
 
   // A picture's file url, "" when the vault has none such, "?" while the
@@ -808,8 +829,8 @@ Item {
   // The header's line and its seal, for the dashboard's head to match
   // exactly: the seal never moves between the two (Dashboard.qml).
   readonly property real headLineH: header.height
-  readonly property real sealSize: seal.width
-  readonly property alias sealItem: seal         // for the tests
+  readonly property real sealSize: header.sealItem.width
+  readonly property Item sealItem: header.sealItem         // for the tests (NoteHeader.qml)
   readonly property string paneOther: root.paneSplit === "reading" ? "discussing" : "reading"
   readonly property int paneOtherWidth: Layout.paneWidth(root.paneOpts, root.paneOther, root.paneSaved[root.paneOther] || 0)
   // A pane over the dashboard keeps its own width (talkWidth).
@@ -927,9 +948,18 @@ Item {
   // radius for both, Hyprland's rounding, and that stands.
   readonly property int overlayRadius: Style.overlayRadius !== undefined ? Style.overlayRadius : Style.cornerRadius
   property var privatePaint: []         // [{ y, h }]: the private blocks, in editor coordinates
-  function openPdf(rel) {
-    if (rel === "") return
-    if (root.toTab(rel)) return
+  // `at`: where in it ({ page (from 1), flash: { page, words }, mark }),
+  // here or in its tab when it has one (toTab). True when it opened here.
+  function openPdf(rel, at) {
+    if (rel === "") return false
+    // A paper Zotero keeps whose PDF is not on this computer (read on the
+    // other laptop: longhand-read names it zotero:KEY): Zotero shows it.
+    if (rel.indexOf("zotero:") === 0) {
+      Qt.openUrlExternally("zotero://select/library/items/" + rel.substring(7))
+      root.showHint("its PDF is not on this computer: shown in Zotero")
+      return false
+    }
+    if (root.toTab(rel, at)) return false
     // The paper already in the middle (back to it from the dashboard, a
     // link to it): no step, and the agent's pane is left as it is.
     if (rel !== root.pdfRel) { root.remember(); root.middleMoves() }
@@ -951,6 +981,13 @@ Item {
     if (root.refFiles.length === 0) root.loadRefFiles()   // the names its chat's quotes are said by
     root.pdfRel = rel
     root.showNote()
+    // Kept until it is open and fitted (PdfPane.showPending).
+    if (at && pdfPane) {
+      if (at.page > 0) pdfPane.pageAfter = { page: at.page - 1, y: 0 }
+      if (at.flash) pdfPane.flashAfter = at.flash
+      if (at.mark) pdfPane.showAfter = at.mark
+    }
+    return true
   }
   // The project a paper belongs to (plan.md item 15, step 1), guessed when
   // it is plain: the project of the line its link was followed from, else
@@ -1206,255 +1243,22 @@ Item {
     root.noteRelMoved()
   }
 
-  function openExport() {
-    if (!svc.ready || root.pdfShown || root.noteRel === "" || root.pageOutside || root.problem !== "") { root.showHint("nothing here to export"); return }
-    // A day not written yet has no file to export (2026-11-28: it said
-    // "no note at /home/…/2026-11-29.md").
-    if (root.dayNote && !svc.exists && editor.text.trim() === "") { root.showHint("nothing is written on this day yet"); return }
-    var body = editor.text
-    var whole = svc.joinHeader(body)
-    var before = whole.substring(0, whole.length - body.length)
-    var t = before + body
-    var where
-    var sel = editor.selected()              // across lines, or inside one
-    if (sel && sel.b > sel.a) {
-      // The file's lines (0-based), as Where.at counts them for a path.
-      var a = Where.lineAt(t, before.length + sel.a) - 1
-      var end = before.length + sel.b
-      var b = Where.lineAt(t, end) - 1
-      if (b > a && t.charAt(end - 1) === "\n") b--
-      where = ["--select", a + ":" + b]
-    } else where = ["--line", String(Where.lineAt(t, before.length + editor.cursorPosition) - 1)]
-    if (root.searchOpen) root.closeSearch("back")
-    // The block's conversation belongs to the note, which the sheet
-    // covers: it closes, as it does for a PDF.
-    root.marginFocus = -1
-    root.marginOpen = false
-    root.exportFromDash = false
-    root.startExport((root.dayNote ? ["--date", svc.noteDate] : ["--file", svc.filePath]).concat(where),
-                     where[0] === "--select" ? "selection" : "section")
-  }
-  // From a deadline's row on the dashboard (slice 3): its section found
-  // among its course's by its name and day, the PDF named after it. A box
-  // with a date is a deadline here too; the deadline is never closed.
-  function exportFocused() {
-    var row = root.taskRows[root.taskFocus]
-    var d = row && row.kind === "deadline" ? row.deadline : null
-    var t = row && row.kind === "task" ? row.task : null
-    var title = d ? d.title : t ? t.title : ""
-    var tag = d ? d.project : t ? t.project : ""
-    var due = d ? Qt.formatDate(new Date(d.due * 1000), "yyyy-MM-dd") : t ? (t.due || "") : ""
-    if (title === "") { root.showHint("a deadline or a task to export for"); return }
-    if (!tag) { root.showHint("no course on it (#tag) to find its section in"); return }
-    root.closePdf()
-    root.toNote()
-    root.exportFromDash = true
-    root.startExport(["--for", title, "--tag", tag].concat(due !== "" ? ["--due", due] : [], ["--pick", "0"]), "deadline")
-  }
-  function startExport(args, how) {
-    root.exportGen++
-    root.exportArgs = args
-    root.exportFor = root.noteRel
-    root.exportData = null
-    root.exportPicks = ({})
-    root.exportError = ""
-    root.exportTitle = ""                  // never the last export's while this one is read
-    root.exportFocus = 0
-    root.exportWriting = false
-    root.exportListing = true
-    root.exportOpen = true
-    root.used("export", how)
-    root.focusCenter()
-    root.flush()
-    if (svc.saving) root.exportAfterSave = true
-    else root.listExport()
-  }
-  function listExport() {
-    // One run at a time: one still stopping (the sheet closed and opened
-    // again) is let go first, and this list starts as it ends.
-    if (exportListProc.running) { exportListProc.again = true; exportListProc.signal(15); return }
-    exportListProc.gen = root.exportGen
-    exportListProc.command = [svc.runner, "export"].concat(root.exportArgs, ["--list"])
-    exportListProc.running = true
-  }
-  // The section's name for what was written from it: its note, its
-  // title row's line and words, and a deadline's name.
-  function exportMemoryKey(got) {
-    var bl = got && got.blocks ? got.blocks : []
-    var head = bl.filter(function (b) { return b.why === "the title" })[0] || bl[0]
-    var f = root.exportArgs.indexOf("--for")       // a deadline's: its name too, which titles it
-    return (got && got.note || "") + "\n" + (head ? head.start + ":" + head.hash : "") + (f >= 0 ? "\n" + root.exportArgs[f + 1] : "")
-  }
-  function exportListed(code, out, err) {
-    root.exportListing = false
-    if (!root.exportOpen) return
-    var got = null
-    try { got = JSON.parse(out) } catch (e) {}
-    if (code !== 0 || !got) { root.exportError = err.trim().replace(/^longhand-agent: /, "") || "the note could not be read"; return }
-    var stepping = root.exportData !== null           // ← → to another of a deadline's sections
-    // A selection is a new choice: what was written before is not put
-    // over it.
-    var mem = root.exportArgs.indexOf("--select") < 0 ? root.exportMemory[root.exportMemoryKey(got)] : undefined
-    var picks = {}
-    got.blocks.forEach(function (b) {
-      var k = root.exportKeyOf(b)
-      var on = mem && mem.picks[k] !== undefined ? mem.picks[k] : b.in
-      if (on && b.why !== "the title") picks[k] = true
-    })
-    root.exportTitle = stepping ? (root.exportTitle !== root.exportData.title ? root.exportTitle : got.title || "")   // a title written over stays
-      : mem ? mem.title : got.title || ""
-    if (!stepping) root.exportLook = mem ? mem.look : got.look === "omarchy" ? "omarchy" : "minimal"
-    if (!stepping) root.exportTo = mem && root.exportKinds.indexOf(mem.to) >= 0 ? mem.to : "pdf"
-    root.exportData = got
-    root.exportPicks = picks
-    root.exportFocus = 0
-    exportSheet.toTop()
-  }
-  // The sheet gone without a word: the runs stopped, their answers dropped.
-  function dropExport() {
-    root.exportGen++
-    root.exportOpen = false
-    root.exportAfterSave = false
-    root.exportListing = false
-    root.exportWriting = false
-    if (exportProc.running) exportProc.signal(15)
-    if (exportListProc.running) exportListProc.signal(15)
-  }
-  function closeExport() {
-    if (!root.exportOpen) return
-    root.dropExport()
-    if (root.exportFromDash) { root.exportFromDash = false; root.showDash() }
-    else root.focusCenter()
-  }
-  // A deadline's other sections (← →): listed again, the picks with it.
-  function exportSection(dir) {
-    var f = root.exportData && root.exportData.from
-    if (!f || root.exportBusy) return
-    var k = Math.max(0, Math.min(f.of - 1, f.pick + dir))
-    if (k === f.pick) return
-    var a = root.exportArgs.slice()
-    a[a.indexOf("--pick") + 1] = String(k)
-    root.exportArgs = a
-    root.exportError = ""
-    root.exportListing = true
-    root.exportFocus = 0
-    root.listExport()
-  }
-  function exportToggle(i) {
-    var r = root.exportRows[i]
-    if (!r || root.exportWriting) return
-    var p = Object.assign({}, root.exportPicks)
-    var k = root.exportKeyOf(r)
-    if (p[k]) delete p[k]
-    else p[k] = true
-    root.exportPicks = p
-    root.exportError = ""
-  }
-  function exportSetLook(look) {
-    if (root.exportWriting) return
-    root.exportLook = look
-  }
-  function exportSetTo(to) {
-    if (root.exportWriting) return
-    root.exportTo = root.exportKinds.indexOf(to) >= 0 ? to : "pdf"
-    root.exportError = ""
-  }
-  function exportEditTitle() {
-    if (root.exportWriting || !root.exportData) return
-    exportSheet.titleRef.forceActiveFocus()
-    exportSheet.titleRef.selectAll()
-  }
-  function exportKey(event) {
-    if (root.anywhereKey(event)) return true
-    var n = root.exportRows.length
-    var key = Sc.fromEvent(event)
-    if (Sc.hit(event, "exportDown")) root.exportFocus = Math.max(0, Math.min(n - 1, root.exportFocus + 1))
-    else if (Sc.hit(event, "exportUp")) root.exportFocus = Math.max(0, root.exportFocus - 1)
-    else if (Sc.hit(event, "exportPageDown")) root.exportFocus = Math.max(0, Math.min(n - 1, root.exportFocus + exportSheet.pageRows()))
-    else if (Sc.hit(event, "exportPageUp")) root.exportFocus = Math.max(0, root.exportFocus - exportSheet.pageRows())
-    else if (key === "Home") root.exportFocus = 0
-    else if (key === "End") root.exportFocus = Math.max(0, n - 1)
-    else if (Sc.hit(event, "keysHere")) root.toggleKeys()
-    else if (Sc.hit(event, "exportPick")) root.exportToggle(root.exportFocus)
-    else if (Sc.hit(event, "exportPrevSection")) root.exportSection(-1)
-    else if (Sc.hit(event, "exportNextSection")) root.exportSection(1)
-    else if (Sc.hit(event, "exportLook")) root.exportSetLook(root.exportLook === "omarchy" ? "minimal" : "omarchy")
-    else if (Sc.hit(event, "exportFormat")) root.exportSetTo(root.exportNextTo())
-    else if (Sc.hit(event, "exportTitle")) root.exportEditTitle()
-    else if (Sc.hit(event, "exportWrite")) root.writeExport()
-    else if (Sc.hit(event, "exportClose")) root.closeExport()
-    else return false
-    return true
-  }
-  function writeExport() {
-    if (root.exportBusy || !root.exportData) return
-    if (root.exportMissing !== "") { root.exportError = root.exportMissing; return }
-    var picked = root.exportRows.filter(root.exportPicked).map(root.exportKeyOf)
-    if (picked.length === 0) { root.exportError = "nothing is in: " + root.keyName("exportPick") + " puts a block in"; return }
-    root.exportError = ""
-    root.exportWriting = true
-    var cmd = [svc.runner, "export"].concat(root.exportArgs, ["--blocks", picked.join(","),
-      "--title=" + (root.exportTitle.trim() || root.exportData.title), "--look", root.exportLook, "--to", root.exportTo]
-      // On Omarchy with a theme kept for Longhand: the PDF in that theme, as the page is.
-      .concat(root.exportLook === "omarchy" && pal.file !== "" ? ["--colors", pal.file] : []))
-    // One still stopping (the last export's, cancelled): this one as it ends.
-    if (exportProc.running) { exportProc.again = cmd; exportProc.signal(15); return }
-    exportProc.gen = root.exportGen
-    exportProc.command = cmd
-    exportProc.running = true
-  }
-  function exportWritten(code, out, err) {
-    root.exportWriting = false
-    if (!root.exportOpen) return
-    var got = null
-    try { got = JSON.parse(out) } catch (e) {}
-    if (code !== 0 || !got || !got.pdf) { root.exportError = err.trim().replace(/^longhand-agent: /, "") || root.exportKind.the + " could not be made"; return }
-    root.used("export", root.exportLook)
-    // What went, for the next export of this section.
-    var mem = Object.assign({}, root.exportMemory), picks = {}
-    root.exportData.blocks.forEach(function (b) { if (b.why !== "the title") picks[root.exportKeyOf(b)] = root.exportPicked(b) })
-    mem[root.exportMemoryKey(root.exportData)] = { picks: picks, title: root.exportTitle, look: root.exportLook, to: root.exportTo }
-    root.exportMemory = mem
-    var back = root.exportFromDash
-    root.exportFromDash = false
-    var lost = got.cites && got.cites.unknown && got.cites.unknown.length ? " · not found: " + got.cites.unknown.join(", ") : ""
-    if (got.to === "overleaf") {
-      // The .zip is for Overleaf's New Project → Upload Project: its
-      // projects page opened (the person's university's Overleaf when
-      // `export.overleaf` names one), the file named to pick there.
-      var left = got.left && got.left.length ? " · left out (LaTeX can't place them): " + got.left.join(", ") : ""
-      root.closeExport()
-      if (got.overleaf) Qt.openUrlExternally(got.overleaf)
-      root.showHint("written to " + root.homeShort(got.pdf) + " · in Overleaf: New Project → Upload Project" + left + lost)
-      return
-    }
-    if (got.to === "docx") {
-      // Word's own file, opened in Word (or what opens it here); the sheet
-      // closes as after a PDF.
-      root.closeExport()
-      Qt.openUrlExternally(Links.fileUrl(got.pdf))
-      root.showHint("written to " + root.homeShort(got.pdf) + lost)
-      return
-    }
-    root.openPdf(got.pdf)
-    root.pdfToDash = back                  // looked at, Esc goes back to the deadline
-    root.showHint("written to " + root.homeShort(got.pdf) + lost)
-  }
-  // The person's name on what is exported, set here rather than in a
-  // file (2026-11-28: the byline said "export.author in config.json").
-  // Kept in settings.json under `export`, which the runner reads over
-  // config.json's export, key by key.
-  function setExportAuthor(name) {
-    var n = String(name || "").trim()
-    var cur = root.readSettings()
-    var e = cur.export && typeof cur.export === "object" ? Object.assign({}, cur.export) : {}
-    if ((e.author || "") === n && root.exportData && root.exportData.author === n) return
-    e.author = n
-    cur.export = e
-    root.saveSettings(cur)
-    if (root.exportData) root.exportData = Object.assign({}, root.exportData, { author: n })
-    root.used("export", "author")
-  }
+  // The export's runs and what drives them (Exporter.qml); these are
+  // what the sheet, the keys and the tests call.
+  Exporter { id: exporter; page: root }
+  function openExport() { return exporter.openExport() }
+  function exportFocused() { return exporter.exportFocused() }
+  function listExport() { return exporter.listExport() }
+  function dropExport() { return exporter.dropExport() }
+  function closeExport() { return exporter.closeExport() }
+  function exportSection(dir) { return exporter.exportSection(dir) }
+  function exportToggle(i) { return exporter.exportToggle(i) }
+  function exportSetLook(look) { return exporter.exportSetLook(look) }
+  function exportSetTo(to) { return exporter.exportSetTo(to) }
+  function exportEditTitle() { return exporter.exportEditTitle() }
+  function exportKey(event) { return exporter.exportKey(event) }
+  function writeExport() { return exporter.writeExport() }
+  function setExportAuthor(name) { return exporter.setExportAuthor(name) }
   // The header's name for what is in the sheet: the day, a paper's name
   // ("Moser et al. 2023", agent/names.py), or a note's file name (where it
   // is, the Files tree shows).
@@ -1494,6 +1298,14 @@ Item {
     if (horizonProc.running) { horizonProc.again = true; return }   // read again once it ends: what changed meanwhile counts
     horizonProc.command = [svc.runner, "horizon"]
     horizonProc.running = true
+  }
+  Process {
+    id: horizonProc
+    // Asked while it ran (2026-11-26: a setting changed during a read was
+    // never read, on a slow machine): once more when it ends.
+    property bool again: false
+    onExited: if (horizonProc.again) { horizonProc.again = false; Qt.callLater(function () { horizonProc.running = true }) }
+    stdout: StdioCollector { onStreamFinished: { try { root.horizonData = JSON.parse(text); root.readFailed("horizon", false) } catch (e) { root.readFailed("horizon", true) } } }
   }
 
   // A date ("YYYY-MM-DD"), or "" for the default: the first day the agent
@@ -1599,11 +1411,13 @@ Item {
     var out = [], at = -1, shift = 0
     if (unwrap) {
       for (var i = start; i < end; i++) {
-        var m = lines[i].match(i === start ? /^>[ \t]?\[!private\][+-]?[ \t]?/i : /^>[ \t]?/)
-        var cut = m ? m[0].length : 0
-        var rest = lines[i].substring(cut)
+        // An indented one (in a list item) keeps its indent (2026-12-09).
+        var m = lines[i].match(i === start ? /^([ \t]*)>[ \t]?\[!private\][+-]?[ \t]?/i : /^([ \t]*)>[ \t]?/)
+        var lead = m ? m[1].length : 0
+        var cut = m ? m[0].length - lead : 0
+        var rest = lines[i].substring(0, lead) + lines[i].substring(lead + cut)
         if (i === start && rest.trim() === "") { if (curLine === i) { at = out.length; shift = -curCol } continue }
-        if (curLine === i) { at = out.length; shift = -Math.min(cut, curCol) }
+        if (curLine === i) { at = out.length; shift = -Math.max(0, Math.min(cut, curCol - lead)) }
         out.push(rest)
       }
     } else {
@@ -2067,7 +1881,7 @@ Item {
     pdfKeysProc.job = root.pdfKeysQueue[0]
     root.pdfKeysQueue = root.pdfKeysQueue.slice(1)
     pdfKeysProc.command = [svc.readBin, "pdf-keys", "--pdfs", pdfKeysProc.job.rels.join("\n")]
-      .concat(pdfKeysProc.job.doi !== "" ? ["--doi", pdfKeysProc.job.doi] : [])
+      .concat(pdfKeysProc.job.doi !== "" ? ["--doi=" + pdfKeysProc.job.doi] : [])
     pdfKeysProc.running = true
   }
   Process {
@@ -2268,12 +2082,24 @@ Item {
     refFilesProc.command = [svc.runner, "conversation", "--files"]
     refFilesProc.running = true
   }
+  Process {
+    id: refFilesProc
+    stdout: StdioCollector {
+      onStreamFinished: { try { root.refFiles = JSON.parse(text).files || []; root.refFilesFor = root.refFilesWant } catch (e) {} }
+    }
+  }
   Timer { id: refFilesAgain; interval: 400; onTriggered: root.loadRefFiles() }
   onWorkingChanged: if (!root.working && root.convoShown) root.loadConvoView()
   function loadConvoView() {
     if (convoViewProc.running) return
     convoViewProc.command = [svc.runner, "conversation", "--view"]
     convoViewProc.running = true
+  }
+  Process {
+    id: convoViewProc
+    stdout: StdioCollector {
+      onStreamFinished: { try { root.convoView = JSON.parse(text) } catch (e) {} }
+    }
   }
   readonly property var convoDays: root.convoShown && root.convoView ? (root.convoView.days || []) : []
   // One chat that scrolls up into the days before (2026-11-21, the
@@ -2467,6 +2293,21 @@ Item {
     elsewhereProc.asked = w
     elsewhereProc.command = cmd
     elsewhereProc.running = true
+  }
+  Process {
+    id: elsewhereProc
+    property string asked: ""
+    property string wanted: ""
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try {
+          var d = JSON.parse(text)
+          root.elsewhere = d
+          root.elsewhereFor = elsewhereProc.asked
+        } catch (e) {}
+      }
+    }
+    onExited: function (code, status) { if (elsewhereProc.wanted !== elsewhereProc.asked) Qt.callLater(root.loadElsewhere) }
   }
   readonly property var elsewhereTurns: root.elsewhere && root.elsewhereFor === root.elsewhereWant ? (root.elsewhere.turns || []) : []
   // "About this", one stream: a task's or a block's own turns, and those
@@ -3228,7 +3069,7 @@ Item {
     var savedReplies = root.dayReplies.slice()
     var savedRefs = root.dayRefs.slice()
     root.clearReplies("day")
-    var cmd = root.noteRoom ? [svc.runner, "note", "--file", root.roomTalk, "--message", msg] : [svc.runner, "day", "--message", msg]
+    var cmd = root.noteRoom ? [svc.runner, "note", "--file", root.roomTalk, "--message=" + msg] : [svc.runner, "day", "--message=" + msg]
     var chips = root.noteRoom ? savedRefs : root.dayChips.slice()
     if (root.noteRoom) {
       if (root.dayBlock !== "") cmd = cmd.concat(["--block", root.dayBlock])
@@ -3286,7 +3127,7 @@ Item {
     if (!o) return
     root.used("open", o.kind)
     if (o.kind === "file") { if (/\.pdf$/i.test(o.rel)) root.openPdf(o.rel); else root.openFile(o.rel, false) }
-    else if (o.kind === "day") root.openNote(o.date)
+    else if (o.kind === "day") { if (!root.toTab(root.dayRel(o.date))) root.openNote(o.date) }
     else if (o.kind === "task") {
       var t = root.taskOfKey(o.key)
       if (t && t.date) root.openNote(t.date)
@@ -4363,6 +4204,7 @@ Item {
       : '[ "$(omarchy-shell notifications isDnd 2>/dev/null)" = on ] && exit 0; ' + play, root.tickFile]
     tickSoundProc.running = true
   }
+  Process { id: tickSoundProc }
   property var hyprKeys: null        // Hyprland's keys for the page: hyprkeys.py's state
   property bool keysAdopt: false     // Enter pressed once on "let the page keep these keys"
   readonly property var keyRows: { root.keysVersion; return Sc.rows(root.keysFilter, root.hyprKeys) }
@@ -4396,11 +4238,11 @@ Item {
   // through an edit of its words (Threads.js).
   function recordHash(hash, text, block) {
     if (hash === "" || Queue.answered(agent.record(hash))) return hash
-    var byWords = root.recordKeys[Blocks.fnv1a(Task.identity(text))]
+    var words = root.blockWords(text)
+    var byWords = root.recordKeys[words.key]
     if (byWords) return byWords
     // A task with an id (docs/tasks.md): its record, whatever its words became.
-    var box = Task.parse(String(text || "").split("\n")[0])
-    if (box && box.tid && root.recordKeys["^t" + box.tid]) return root.recordKeys["^t" + box.tid]
+    if (words.tid && root.recordKeys["^t" + words.tid]) return root.recordKeys["^t" + words.tid]
     var carried = Threads.find(root.threadMap, block)
     return carried !== "" && Queue.answered(agent.record(carried)) ? carried : hash
   }
@@ -4919,12 +4761,16 @@ Item {
       // the look is on); what is new in this one, once (Updates.qml).
       updater.due()
       agent.reload()
+      // A write still on its way (one the system refused, tried again):
+      // the day goes in once it lands, never over its words (openPending).
+      var stem = goto && svc.configured && goto.stem !== svc.todayStamp() ? goto.stem : svc.configured ? svc.todayStamp() : ""
+      if (svc.saving && stem !== "" && stem !== svc.noteDate) { root.pendingStamp = stem; root.pendingFile = null }
       if (goto && svc.configured && goto.stem !== svc.todayStamp()) {
-        svc.openDate(goto.stem)
+        if (!svc.saving) svc.openDate(goto.stem)
       } else {
         root.openPassPending = true
-        svc.openToday()
-        if (svc.ready) root.openPass()
+        if (!svc.saving || svc.noteDate === stem) svc.openToday()
+        if (svc.ready && root.pendingStamp === "") root.openPass()
       }
     }
     if (goto) {
@@ -4939,6 +4785,19 @@ Item {
       // once it is there (svc's onLoaded), or in a moment if it was there.
       if (fresh) { root.pendingOpen = given; pendingOpenTimer.restart() }
       else Qt.callLater(function () { root.openGiven(given) })
+    }
+  }
+  // The weekly review of the agent (docs/agent.md, the improvement loop):
+  // written when the page opens and a week has passed, said once.
+  Process {
+    id: reviewProc
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try {
+          var r = JSON.parse(text)
+          if (r.written) root.showHint("this week's review of the agent is ready — Settings → The agent")
+        } catch (e) {}
+      }
     }
   }
 
@@ -4997,6 +4856,7 @@ Item {
     root.usageBuf = []
     usageProc.running = true
   }
+  Process { id: usageProc; onExited: root.flushUsage() }
 
   onShowingChanged: {
     if (root.showing) {
@@ -5699,6 +5559,7 @@ Item {
     warpProc.command = ["hyprctl", "eval", lua]
     warpProc.running = true
   }
+  Process { id: warpProc }
 
   readonly property var pointerModes: ["panes", "every", "off"]
   function cyclePointer() {
@@ -5889,6 +5750,22 @@ Item {
     var baseId = t.follow ? base.toLowerCase() : t.id
     makeThemeProc.command = ["python3", root.pageThemesPy, "make", baseId, base, JSON.stringify(modes)]
     makeThemeProc.running = true
+  }
+  Process {
+    id: makeThemeProc
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var got = null
+        try { got = JSON.parse(text) } catch (e) {}
+        if (!got || got.error || !got.id) {
+          root.showHint("no theme made" + (got && got.error ? ": " + got.error : ""))
+          return
+        }
+        root.themeMade = got
+        if (root.themesHere) { Commons.Color.reloadThemes(); root.madeTheme() }
+        else root.loadOmarchyThemes()
+      }
+    }
   }
   function madeTheme() {
     var got = root.themeMade
@@ -6225,22 +6102,6 @@ Item {
     if (seq === "Tab" && root.themeEditBoth) { root.themeEditFlip(); return true }
     return false
   }
-  Process {
-    id: makeThemeProc
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var got = null
-        try { got = JSON.parse(text) } catch (e) {}
-        if (!got || got.error || !got.id) {
-          root.showHint("no theme made" + (got && got.error ? ": " + got.error : ""))
-          return
-        }
-        root.themeMade = got
-        if (root.themesHere) { Commons.Color.reloadThemes(); root.madeTheme() }
-        else root.loadOmarchyThemes()
-      }
-    }
-  }
   function themeKey(event) {
     if (root.anywhereKey(event)) return true
     if (root.themeEditing) return root.themeEditKey(event)
@@ -6369,6 +6230,7 @@ Item {
       'hl.dispatch(hl.dsp.focus({ window = "title:^' + root.windowTitle + '$" }))']
     raiseProc.running = true
   }
+  Process { id: raiseProc }
 
   function toggle() {
     if (root.opened) root.dismiss()
@@ -6413,6 +6275,7 @@ Item {
       'hl.dispatch(hl.dsp.window.fullscreen({ mode = "fullscreen", action = "toggle", window = "title:^' + root.windowTitle + '$" }))']
     fullProc.running = true
   }
+  Process { id: fullProc }
   function focusPinned() {
     var p = root.pinFrom
     root.pinFrom = "center"
@@ -6472,7 +6335,43 @@ Item {
   }
 
   // For the margin: the block under the cursor, or the nearest one above.
-  function hashNearLine(lineIndex) { return Queue.hashNear(Blocks.split(editor.text), lineIndex) }
+  function hashNearLine(lineIndex) { return Queue.hashNear(root.blocksNow(), lineIndex) }
+
+  // The note's blocks, split once for each version of its text
+  // (2026-12-09): a keystroke asked for them four or five times (the
+  // cursor's block, the repaint, the block's bounds and its trigger), each
+  // a split of the whole note and a hash of every block. Every caller gets
+  // the same objects, to read and never to change. `words`: what
+  // `recordHash` reads off a block's text (its words' key, its task id),
+  // kept for the texts of the last version that asked (two keys between
+  // repaints ask nothing in between).
+  readonly property var splitMemo: ({ text: null, blocks: [], words: Object.create(null), wordsWas: Object.create(null), n: 0 })
+  function blocksNow() {
+    var t = editor.text, m = root.splitMemo
+    if (m.text !== t) {
+      m.blocks = Blocks.split(t)
+      m.text = t
+      if (m.n > 0) {
+        m.wordsWas = m.words
+        m.words = Object.create(null)
+        m.n = 0
+      }
+    }
+    return m.blocks
+  }
+  function blockWords(text) {
+    var m = root.splitMemo
+    var w = m.words[text]
+    if (w !== undefined) return w
+    w = m.wordsWas[text]
+    if (w === undefined) {
+      var box = Task.parse(String(text || "").split("\n")[0])
+      w = { key: Blocks.fnv1a(Task.identity(text)), tid: box && box.tid ? box.tid : "" }
+    }
+    m.words[text] = w
+    m.n++
+    return w
+  }
 
   function requestRun(trigger, hash) {
     if (!root.agentOn) return
@@ -6569,7 +6468,7 @@ Item {
   }
 
   function blockBounds(hash) {
-    var blocks = Blocks.split(editor.text)
+    var blocks = root.blocksNow()
     for (var i = 0; i < blocks.length; i++) if (blocks[i].hash === hash) return blocks[i]
     return null
   }
@@ -6598,7 +6497,7 @@ Item {
     if (to >= 0) editor.setCursor(to)
   }
 
-  function triggerForBlock(hash) { return Queue.triggerOf(Blocks.split(editor.text), hash) }
+  function triggerForBlock(hash) { return Queue.triggerOf(root.blocksNow(), hash) }
 
   function markSending(hashes) {
     root.sending = Queue.away(root.sending, Blocks.split(editor.text), hashes)
@@ -6647,7 +6546,7 @@ Item {
     if (!root.agentOn) return
     root.markSending([mark || hash])
     root.flush()
-    root.enqueue([svc.runner, "chat", "--hash", hash, "--message", message, "--date", svc.noteDate]
+    root.enqueue([svc.runner, "chat", "--hash", hash, "--message=" + message, "--date", svc.noteDate]
                  .concat(refs && refs.length > 0 ? ["--refs", JSON.stringify(refs)] : []), mark || hash)
     root.holdThinking("margin")
   }
@@ -6704,7 +6603,7 @@ Item {
   // Geometry for every block the agent knows about, in editor coordinates.
   function repaint() {
     var out = []
-    var blocks = Blocks.split(editor.text)
+    var blocks = root.blocksNow()
     for (var i = 0; i < blocks.length; i++) {
       var b = blocks[i]
       var rec = agent.record(root.recordHash(b.hash, b.text, b))
@@ -7099,16 +6998,14 @@ Item {
     if (!p) { root.showHint("no paper has the key “" + k.key + "” · type [@ to pick one"); return }
     var page = r ? Cites.pageOf(r.body, l, k) : 0
     if (p.state === "here" && p.path) {
-      root.remember()
-      root.openPdf(p.path)
-      if (page > 0) pdfPane.pageAfter = { page: page - 1, y: 0 }
       root.used("cite", "open")
+      root.openPdf(p.path, page > 0 ? { page: page } : null)
       return
     }
     // A bibliography's paper with no PDF here (no Zotero item): its
     // reading notes if it has some, else only said.
     if (!p.select) {
-      if (p.note) { root.remember(); root.openFile(p.note, false); return }
+      if (p.note) { root.openFile(p.note, false); return }
       root.showHint((p.label || p.key) + " · " + (p.say || "no PDF here"))
       return
     }
@@ -7223,11 +7120,8 @@ Item {
     root.used("peek", beside ? "beside" : "here")
     if (beside) root.openBeside(t)
     else {
-      if (t.kind === "paper" && t.rel !== "") {
-        root.remember()
-        root.openPdf(t.rel)
-        if (t.page > 0) pdfPane.pageAfter = { page: t.page - 1, y: 0 }
-      } else root.followLink(t.link)
+      if (t.kind === "paper" && t.rel !== "") root.openPdf(t.rel, t.page > 0 ? { page: t.page } : null)
+      else root.followLink(t.link)
     }
   }
   // The card's own keys, ahead of the note's: anything else closes it and
@@ -7725,23 +7619,49 @@ Item {
   function teachTab() {
     if (root.tabTried || root.tabHints >= 3 || root.backHints < 3) return
     root.tabHints++
-    Qt.callLater(function () { root.showHint(root.keyName("openTab") + " or Ctrl+click opens it in a tab, the note kept") })
+    Qt.callLater(function () { root.showHint(root.keyName("openTab") + " or " + Sc.ctrlClick() + " opens it in a tab, the note kept") })
   }
   // A path opened here that is already open in a tab (Pedro, 2026-12-09:
   // "switch to the tab"): that tab shown, the keys in it, not a second copy
-  // in the note's place. Not on the way Back (it puts the note's place back
-  // as it was), nor over a PDF in the middle, where the tabs do not show.
-  function toTab(rel) {
-    if (!rel || root.travelling || root.pdfRel !== "") return false
+  // in the note's place, and at the place asked for (`at`: a paper's
+  // { page (from 1), flash, mark }, a note's { heading, block, line, words };
+  // what the note's place was set to land on for it goes to the tab too).
+  // Not on the way Back (it puts the note's place back as it was). Over a
+  // PDF in the middle a paper opens there, as ever (the tabs do not show);
+  // a note leaves the PDF for the note under it and its tab, a step back.
+  function toTab(rel, at) {
+    if (!rel || root.travelling) return false
+    var paper = /\.pdf$/i.test(rel)
+    if (paper && root.pdfRel !== "") return false
     var b = root.besides.filter(function (x) { return x.rel === rel })[0]
-    if (!b) return false
+    // Also in the note's place (a day stepped to): landed on there.
+    if (!b || root.shownHere(rel)) return false
+    var want = Object.assign({}, at || {})
+    if (!paper) {
+      var pl = root.pendingLink
+      if (pl && pl.at === undefined && !want.heading && !want.block) { want.heading = pl.heading || ""; want.block = pl.block || "" }
+      if (want.line === undefined && root.pendingLine > 0) { want.line = root.pendingLine; want.words = root.pendingWords }
+      root.pendingLink = null
+      root.pendingLine = -1
+      root.pendingWords = ""
+    }
+    if (root.pdfRel !== "") { root.remember(); root.middleMoves(); if (pdfPane) pdfPane.keep(); root.pdfRel = "" }
     root.used("tab", "again")
     root.showNote()
+    var upd = paper ? (want.page > 0 ? { page: want.page } : null) : want.heading ? { heading: want.heading } : null
+    if (upd) {
+      root.keepBesidePage()
+      b = Object.assign({}, root.besides.filter(function (x) { return x.rel === rel })[0], upd)
+      root.besides = root.besides.map(function (x) { return x.rel === rel ? b : x })
+      if (root.beside && root.beside.rel === rel) root.beside = b
+    }
     root.showBeside(rel, true)
+    if (root.besideSheetRef) root.besideSheetRef.landAt(rel, want)
     root.showHint(b.name + " is open in a tab")
     return true
   }
   function openInTab(rel, heading, pageNo) {
+    if (rel && rel.indexOf("zotero:") === 0) return root.openPdf(rel)
     var t = root.tabOf(rel, heading, pageNo)
     if (!t) { root.showHint("this opens here only · " + root.keyName("listOpen")); return false }
     root.used("tab", t.kind)
@@ -7759,7 +7679,7 @@ Item {
   // landing, as a link's, at `heading`).
   function openRelHere(rel, heading) {
     if (/\.pdf$/i.test(rel)) { root.openPdf(rel); return }
-    if (root.toTab(rel)) return
+    if (root.toTab(rel, { heading: heading || "" })) return
     var stem = root.dayOfRel(rel)
     root.pendingLink = { heading: heading || "", block: "" }
     if (stem !== "") { if (stem === svc.noteDate && root.pdfRel === "") root.landOnLink(); else root.openNote(stem) }
@@ -7932,6 +7852,7 @@ Item {
     if (Sc.hit(event, "privateBlock")) { root.togglePrivateBlock(); return true }
     if (Sc.hit(event, "exportPdf")) { root.openExport(); return true }
     if (Sc.hit(event, "ask")) { root.sendCurrent(); return true }
+    if (Sc.hit(event, "openReply")) { if (root.replyWaiting) root.openUnread(); else root.showHint("no reply waiting in this note"); return true }
     // Selecting to the same edges is the editor's (selectToBlockEdge).
     if (Sc.hit(event, "blockStart")) { root.walkBlocks(-1); return true }
     if (Sc.hit(event, "blockEnd")) { root.walkBlocks(1); return true }
@@ -8076,6 +7997,15 @@ Item {
     declineProc.command = root.declinesWaiting[0]
     root.declinesWaiting = root.declinesWaiting.slice(1)
     declineProc.running = true
+  }
+  Process {
+    id: declineProc
+    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page decline: " + text.trim()) }
+    onExited: function (code, status) {
+      agent.reload()
+      if (root.talkThread !== "") root.fetchTalk()
+      root.nextDecline()
+    }
   }
 
   function acceptProposal(i) {
@@ -8456,6 +8386,10 @@ Item {
       agentChecksProc.running = true
     }
   }
+  Process {
+    id: agentChecksProc
+    stdout: StdioCollector { onStreamFinished: { try { root.agentChecks = JSON.parse(text) } catch (e) { root.agentChecks = null } } }
+  }
   property int settingsAsking: -1      // the calendar Del asked about, until Enter or Esc
   property int settingsRenaming: -1    // the calendar the field renames, while it does
   property string settingsDraft: ""    // an address typed before a rename took the field, given back after
@@ -8671,6 +8605,18 @@ Item {
     folderPickProc.running = true
     root.settingsNote = "choose the folder in the window that opened"
   }
+  // A folder from the system's picker, for the papers or the exports.
+  Process {
+    id: folderPickProc
+    property string kind: ""
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var path = ""
+        try { path = String(JSON.parse(text).path || "") } catch (e) { path = "" }
+        root.folderPicked(folderPickProc.kind, path)
+      }
+    }
+  }
   function folderPicked(kind, path) {
     root.settingsNote = ""
     if (path === "") return
@@ -8704,6 +8650,17 @@ Item {
     configSetProc.command = [svc.runner, "setup", "set", "--key", key, "--value", value]
     configSetProc.running = true
     root.used("config", key)
+  }
+  // The effort or the fallback written to config.json (`setup set`): read
+  // again once written, or why not said.
+  Process {
+    id: configSetProc
+    stderr: StdioCollector { id: configSetErr }
+    onExited: function (code) {
+      if (code === 0) { svc.reloadConfig(); return }
+      var said = configSetErr.text.trim().split("\n").filter(function (l) { return l.indexOf("longhand-agent:") === 0 })
+      root.settingsNote = said.length ? said[said.length - 1].replace(/^longhand-agent:\s*/, "") : "config.json could not be changed"
+    }
   }
   readonly property string fallbackNow: String((svc.config && svc.config.fallbackModel) || "")
   function sayFallback() {
@@ -8945,6 +8902,24 @@ Item {
     checkinProc.command = [svc.runner, "checkin"]
     checkinProc.running = true
   }
+  Process {
+    id: checkinProc
+    // Asked while it ran (2026-11-26: a setting changed during a read was
+    // never read, on a slow machine): once more when it ends.
+    property bool again: false
+    onExited: if (checkinProc.again) { checkinProc.again = false; Qt.callLater(function () { checkinProc.running = true }) }
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try { root.checkinData = JSON.parse(text); root.readFailed("checkin", false) } catch (e) { root.readFailed("checkin", true) }
+        // Read after the sheet opened: this week's answers, if kept and
+        // nothing is answered yet.
+        if (root.settingsOpen && root.settingsView === "checkin" && !root.checkinTouched) {
+          root.fillCheckin()
+          root.checkinFocus = Math.max(0, root.checkinAnswers.indexOf(0))
+        }
+      }
+    }
+  }
   // This week's answers, once kept: opened again, the sheet shows them to
   // change, not eight empty lines over a week already answered.
   function checkinKept() {
@@ -8997,18 +8972,19 @@ Item {
     var to = root.listStep(seq, f, 0, n - 1)
     if (to !== -2) { root.checkinFocus = to; return true }
     if (Sc.hit(event, "keysHere")) { root.toggleKeys(); return true }
-    if (seq === "Left" || seq === "Right") {
+    var less = Sc.hit(event, "checkinLess")
+    if (less || Sc.hit(event, "checkinMore")) {
       // An empty line's first ← or → lands on the middle, "neither": it
       // jumped past it to 3 or 5, so the middle took two keys.
       var cur = root.checkinAnswers[f]
-      root.setCheckin(f, cur ? Math.max(1, Math.min(7, cur + (seq === "Left" ? -1 : 1))) : 4, false)
+      root.setCheckin(f, cur ? Math.max(1, Math.min(7, cur + (less ? -1 : 1))) : 4, false)
       return true
     }
     if (/^[1-7]$/.test(seq)) { root.setCheckin(f, parseInt(seq, 10), true); return true }
-    if (seq === "Enter") { root.keepCheckin(); return true }
-    // Backspace clears the line; Del skips the week.
-    if (seq === "Backspace") { root.setCheckin(f, 0, false); return true }
-    if (seq === "Del") { root.askSkipCheckin(); return true }
+    if (Sc.hit(event, "checkinKeep")) { root.keepCheckin(); return true }
+    // Backspace clears the line; Del (or Shift+Backspace) skips the week.
+    if (Sc.hit(event, "checkinClear")) { root.setCheckin(f, 0, false); return true }
+    if (Sc.hit(event, "checkinSkip")) { root.askSkipCheckin(); return true }
     return false
   }
   function askSkipCheckin() {
@@ -9034,6 +9010,17 @@ Item {
     checkinSaveProc.command = [svc.runner, "checkin", "--skip"]
     checkinSaveProc.kept = false
     checkinSaveProc.running = true
+  }
+  Process {
+    id: checkinSaveProc
+    property bool kept: false
+    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") root.showHint("not kept — " + Queue.failure(text)) }
+    onExited: function (code, status) {
+      if (code !== 0) return
+      root.showHint(checkinSaveProc.kept ? "kept — thank you; next week's is due Monday" : "skipped this week")
+      root.loadCheckin()
+      root.closeCheckin()
+    }
   }
   function signed(x) { return (x > 0 ? "+" : x < 0 ? "−" : "±") + Math.abs(x).toFixed(1) }
   function sayCheckinWeek(w) {
@@ -9145,11 +9132,11 @@ Item {
     var to = root.listStep(seq, root.autonomyFocus, 0, Math.max(0, n - 1), null, 5)
     if (to !== -2) { root.autonomyFocus = to; return true }
     if (Sc.hit(event, "keysHere")) { root.toggleKeys(); return true }
-    if (seq === "Left") { root.stepAutonomy(-1, false); return true }
-    if (seq === "Right") { root.stepAutonomy(1, false); return true }
+    if (Sc.hit(event, "autonomyLess")) { root.stepAutonomy(-1, false); return true }
+    if (Sc.hit(event, "autonomyMore")) { root.stepAutonomy(1, false); return true }
     // Space and Enter go round, as on the pointer's row: at never they
     // did nothing (2026-11-28).
-    if (seq === "Space" || seq === "Enter") { root.stepAutonomy(1, true); return true }
+    if (Sc.hit(event, "autonomyNext")) { root.stepAutonomy(1, true); return true }
     return false
   }
 
@@ -9233,6 +9220,17 @@ Item {
     if (searchFoldersProc.running) searchFoldersProc.again = true      // what it reads now is from before
     root.saveSettings(cur, root.loadSearchFolders)
   }
+  Process {
+    id: searchFoldersProc
+    // Asked while it ran (2026-11-26: a setting changed during a read was
+    // never read, on a slow machine): once more when it ends.
+    property bool again: false
+    onExited: if (searchFoldersProc.again) { searchFoldersProc.again = false; Qt.callLater(function () { searchFoldersProc.running = true }) }
+    // A read a change has overtaken (asked again while it ran) is not
+    // drawn: it would put the old state back over the one just shown, and
+    // the next Space would flip it the wrong way (2026-11-30).
+    stdout: StdioCollector { onStreamFinished: { if (searchFoldersProc.again) return; try { root.searchData = JSON.parse(text); root.readFailed("search", false) } catch (e) { root.readFailed("search", true) } } }
+  }
 
   function searchFoldersKey(event) {
     if (root.anywhereKey(event)) return true
@@ -9245,13 +9243,14 @@ Item {
     if (to !== -2) { root.searchFocus = to; return true }
     if (Sc.hit(event, "keysHere")) { root.toggleKeys(); return true }
     if (root.searchFocus < 0) {
-      if (seq === "Left" || seq === "Right") { root.moveHorizon(seq === "Left" ? -1 : 1); return true }
-      if (seq === "Shift+Left" || seq === "Shift+Right") { root.moveHorizon(seq === "Shift+Left" ? -12 : 12); return true }
-      if (seq === "Backspace" || seq === "Del") { root.setHorizon(""); return true }
-      if (seq === "Space" || seq === "Enter") { root.setHorizonAttach(!root.horizonAttach); return true }
+      var months = Sc.hit(event, "horizonEarlier") ? -1 : Sc.hit(event, "horizonLater") ? 1
+        : Sc.hit(event, "horizonYearEarlier") ? -12 : Sc.hit(event, "horizonYearLater") ? 12 : 0
+      if (months !== 0) { root.moveHorizon(months); return true }
+      if (Sc.hit(event, "horizonDefault")) { root.setHorizon(""); return true }
+      if (Sc.hit(event, "foldersSwitch")) { root.setHorizonAttach(!root.horizonAttach); return true }
       return false
     }
-    if (seq === "Space" || seq === "Enter") { root.toggleSearchFolder(root.searchFocus); return true }
+    if (Sc.hit(event, "foldersSwitch")) { root.toggleSearchFolder(root.searchFocus); return true }
     return false
   }
 
@@ -9317,8 +9316,7 @@ Item {
       root.used("paper-talk", "quote-other")
       if (root.pdfShown && prel === root.pdfRel) { pdfPane.flash(ppage, pwords); return }
       if (root.paper.besideOn && prel === root.paper.rel) { root.paper.item.flash(ppage, pwords); return }
-      root.openPdf(prel)
-      pdfPane.flashAfter = { page: ppage, words: pwords }
+      root.openPdf(prel, { flash: { page: ppage, words: pwords } })
       return
     }
     var m = /^cite:([^#]+)(?:#(\d+))?$/.exec(String(link))
@@ -9329,12 +9327,14 @@ Item {
     root.used("citation")
     if (daily !== "" && path.indexOf(daily + "/") === 0 && /\.md$/.test(path) && path.slice(daily.length + 1).indexOf("/") < 0) {
       var stem = path.slice(daily.length + 1).replace(/\.md$/, "")
+      if (root.toTab(path, { line: line })) return
       root.pendingLine = line
       if (stem === svc.noteDate && svc.ready) root.landOnLine()
       else root.openNote(stem)
       return
     }
     if (/\.md$/i.test(path)) {
+      if (root.toTab(path, { line: line })) return
       root.pendingLine = line
       var ro = svc.agentRoot !== "" && (path === svc.agentRoot || path.indexOf(svc.agentRoot + "/") === 0)
       if (path === svc.filePath && svc.ready) { root.showNote(); root.landOnLine() }
@@ -9342,10 +9342,9 @@ Item {
       return
     }
     if (/\.pdf$/i.test(path)) {
-      root.openPdf(path)
       // Kept until it is open and fitted (2026-11-27: a PDF not open yet
       // dropped the jump, its pages not read by the next moment).
-      if (line > 0) pdfPane.pageAfter = { page: line - 1, y: 0 }
+      root.openPdf(path, line > 0 ? { page: line } : null)
       return
     }
     Qt.openUrlExternally(Links.fileUrl(svc.config.vault + "/" + path))
@@ -9476,6 +9475,23 @@ Item {
     notebookProc.command = [svc.runner, "notebook"]
     notebookProc.running = true
   }
+  Process {
+    id: notebookProc
+    // Asked while it ran (2026-11-26: a setting changed during a read was
+    // never read, on a slow machine): once more when it ends.
+    property bool again: false
+    onExited: if (notebookProc.again) { notebookProc.again = false; Qt.callLater(function () { notebookProc.running = true }) }
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try { root.notebookData = JSON.parse(text); root.readFailed("notebook", false) } catch (e) { root.readFailed("notebook", true); root.notebookNote = "the runner did not answer" }
+        var rows = root.notebookList
+        if (root.notebookFocus >= rows.length || (rows[root.notebookFocus] && rows[root.notebookFocus].kind === "head"))
+          root.notebookFocus = root.nextNotebookRow(Math.min(root.notebookFocus, rows.length), -1)
+        if (root.notebookFocus < 0 || !rows[root.notebookFocus] || rows[root.notebookFocus].kind === "head")
+          root.notebookFocus = root.nextNotebookRow(-1, 1)
+      }
+    }
+  }
 
   function nextNotebookRow(from, dir) {
     var rows = root.notebookList
@@ -9541,6 +9557,18 @@ Item {
     notebookActProc.command = [svc.runner, "notebook"].concat(j.args)
     notebookActProc.running = true
   }
+  Process {
+    id: notebookActProc
+    property var queue: []
+    onExited: Qt.callLater(root.nextNotebookAct)
+    stdout: StdioCollector {
+      onStreamFinished: {
+        if (text.trim() !== "") root.notebookNote = root.notebookPendingNote
+        root.loadNotebook()
+      }
+    }
+    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") root.notebookNote = text.trim().replace(/^longhand-agent: /, "") }
+  }
   property string notebookPendingNote: ""
 
   function saveCorrection(text) {
@@ -9549,7 +9577,7 @@ Item {
     root.notebookCorrecting = false
     notebookSheet.notebookKeysRef.forceActiveFocus()
     if (!row || row.kind !== "line" || to === "" || to === row.text) return
-    root.notebookAct(["correct", "--file", row.file, "--text", row.text, "--to", to], "corrected — it keeps your words from now on", "correct")
+    root.notebookAct(["correct", "--file", row.file, "--text=" + row.text, "--to=" + to], "corrected — it keeps your words from now on", "correct")
   }
 
   // Del asks first ("Forget this note? Enter / Esc"), as removing a
@@ -9572,9 +9600,9 @@ Item {
     if (row.kind === "correction")
       root.notebookAct(["take-back", "--n", String(row.n)], "taken back — the agent is no longer held to it", "take-back")
     else if (row.kind === "answer")
-      root.notebookAct(["forget", "--file", row.file, "--text", row.text], "forgotten — it may ask again", "forget-answer")
+      root.notebookAct(["forget", "--file", row.file, "--text=" + row.text], "forgotten — it may ask again", "forget-answer")
     else if (row.kind === "line")
-      root.notebookAct(["forget", "--file", row.file, "--text", row.text], "forgotten — it stays forgotten", "forget")
+      root.notebookAct(["forget", "--file", row.file, "--text=" + row.text], "forgotten — it stays forgotten", "forget")
   }
 
   function notebookKey(event) {
@@ -9768,6 +9796,36 @@ Item {
     root.settingsBusy = flags.indexOf("--fetch") >= 0
     settingsProc.command = [svc.runner, "timetable"].concat(flags)
     settingsProc.running = true
+  }
+  Process {
+    id: settingsProc
+    stdout: StdioCollector {
+      onStreamFinished: {
+        // The calendars come first in Settings' list, so a count that
+        // changes moves every row after them: the row picked stays the
+        // same setting, a calendar just added is picked once it is there,
+        // and one removed gives way to the one before it or the field.
+        var before = root.settingsPicked()
+        try { root.settingsState = JSON.parse(text) } catch (e) { root.settingsNote = "the runner did not answer" }
+        // (A read asked before the calendar was added can land first,
+        // without it: the one wanted waits for a read that has it.)
+        if (root.settingsWant >= 0 && root.settingsWant < root.calendarCount) {
+          root.settingsFocus = root.settingsWant
+          root.settingsWant = -1
+        } else if (before !== "calendar") root.settingsFocus = root.settingsAt(before)
+        else if (root.settingsFocus >= root.calendarCount) root.settingsFocus = root.calendarCount > 0 ? root.calendarCount - 1 : root.settingsAt("field")
+        root.settingsBusy = false
+        root.settingsBusyIndex = -1
+        root.refreshProjects()
+        if (root.timetableAgain !== null) {
+          var again = root.timetableAgain
+          root.timetableAgain = null
+          root.settingsBusyIndex = again.index
+          root.runTimetable(again.flags)
+        }
+      }
+    }
+    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page timetable: " + text.trim()) }
   }
 
   // One calendar's state, in one line that answers "is it in use?" —
@@ -10098,6 +10156,23 @@ Item {
     root.keepKeyRow(wantId, wasIdx)
     if (forSetup) setupSheet.keysAdopted(st)
   }
+  Process {
+    id: hyprProc
+    property string kind: ""          // state, adopt or set
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var st = null
+        try { st = JSON.parse(text) } catch (e) { console.warn("longhand.page hyprkeys: " + text.trim()) }
+        root.hyprDone(st)
+        if (root.hyprQueue.length > 0) {
+          var next = root.hyprQueue[0]
+          root.hyprQueue = root.hyprQueue.slice(1)
+          root.hypr(next.args, next.undoing)
+        }
+      }
+    }
+    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page hyprkeys: " + text.trim()) }
+  }
 
   // Letting the page keep the six is asked once, in words, and done on a
   // second Enter: it writes into the student's Hyprland config.
@@ -10153,6 +10228,7 @@ Item {
       : 'if hl.get_current_submap() == "longhand-keys" then hl.dispatch(hl.dsp.submap("reset")) end']
     submapProc.running = true
   }
+  Process { id: submapProc }
 
   function doesList(ids) { return ids.map(function (id) { return Sc.does(id) }).join("”, “") }
 
@@ -10314,6 +10390,36 @@ Item {
     tasksProc.running = true
     root.traceTasks("read")
   }
+  Process {
+    id: tasksProc
+    stderr: StdioCollector { id: tasksErr }
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try {
+          var nx = JSON.parse(text)
+          root.tasks = nx.tasks || []
+          root.raised = nx.raised || []
+          root.tasksError = ""
+          root.tasksRead = true
+        } catch (e) {
+          var why = String(tasksErr.text || "").trim().split("\n").pop()
+          root.tasksError = why !== "" ? why.slice(0, 160) : "its answer could not be read"
+          console.warn("longhand.page next: " + root.tasksError)
+        }
+        root.pendingPrio = ({})
+        // The list now says what was drawn ahead of it, or will soon.
+        root.settleDoneNow()
+        root.taskFocus = Math.min(root.taskFocus, Math.max(0, root.taskRows.length - 1))
+        // Read after a box ticked, moved or put aside from the dashboard:
+        // the project's list beside it counts them too, and its card the
+        // note's lines under it (its steps, ticked on their own rows).
+        root.notesChanged()
+        if (root.talkThread !== "") root.fetchTalk()
+        root.refreshDated()
+        if (root.tasksAgain) { root.tasksAgain = false; Qt.callLater(root.refreshTasks) }
+      }
+    }
+  }
   property bool tasksAfterSave: false
   property bool tasksAgain: false
 
@@ -10322,6 +10428,15 @@ Item {
     if (datedProc.running) { root.datedAgain = true; return }
     datedProc.command = [svc.runner, "dated"]
     datedProc.running = true
+  }
+  Process {
+    id: datedProc
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try { root.dated = JSON.parse(text).days || ({}) } catch (e) { }
+        if (root.datedAgain) { root.datedAgain = false; Qt.callLater(root.refreshDated) }
+      }
+    }
   }
   property bool datedAgain: false
   // The open note's dated lines (a 📅 or a ⏳ on them), as last read: a save
@@ -10685,7 +10800,7 @@ Item {
     if (Sc.hit(event, "listArchive")) {
       var pr = root.projectAt(root.projFocus)
       if (pr) root.askArchive(pr)
-      else if (root.projFocus === root.projects.length) root.showHint("archive a project: Del on its row")
+      else if (root.projFocus === root.projects.length) root.showHint("archive a project: " + root.keyName("listArchive") + " on its row")
       return true
     }
     // ← alone: Ctrl+← goes on to the calendar, a month back.
@@ -10751,6 +10866,19 @@ Item {
     if (archiveProc.running || root.archiveQueue.length === 0) return
     archiveProc.command = root.archiveQueue.shift()
     archiveProc.running = true
+  }
+  // The runner writes or takes out a project's `Archived:` line, one at a
+  // time; the list is read again after the last.
+  Process {
+    id: archiveProc
+    stderr: StdioCollector {
+      onStreamFinished: if (text.trim() !== "") root.showHint(text.trim().replace(/^longhand-agent: /, ""))
+    }
+    onExited: function (code, status) {
+      root.archiveDone++
+      if (root.archiveQueue.length > 0) root.nextArchive()
+      else root.refreshProjects()
+    }
   }
   // The undo from the mouse: the fold's "undo" while the hint shows.
   readonly property bool archiveUndoShown: root.archiveUndoHint !== "" && root.hint === root.archiveUndoHint
@@ -10902,7 +11030,7 @@ Item {
   }
   // Alt+1…9: the sidebar's first, second… project, as numbered there.
   function projectByKey(event) {
-    var n = event.key - Qt.Key_0
+    var n = Sc.digitOf(event)   // a French keyboard's too (Shortcuts.js digitRow)
     var pr = root.projects[n - 1]
     if (pr) root.reachProject(pr, "key")
     else root.showHint(root.projects.length === 0 ? "no projects yet" : "the sidebar lists " + root.projects.length + (root.projects.length === 1 ? " project" : " projects"))
@@ -10958,17 +11086,22 @@ Item {
   // as Shift- and Ctrl-click; p and w to Alt+P and Alt+W; j k to the
   // arrows; the calendar's t to Home).
   function sideFindStart(event) {
-    if (!root.typing(event)) return false
-    var ch = event.text || ""
-    if (ch.length !== 1 || !/[A-Za-z0-9\u00C0-\u024F_\-\/]/.test(ch)) return false
+    var ch = root.typedChar(event)           // a dead key's accent goes on the next letter
+    if (!root.sideLetter(ch)) return false
     root.sideTyping = true
     root.sideTyped = ch
     root.sideToMatch(0)
     return true
   }
+  // A letter or digit of a project's name, in any alphabet with capitals
+  // (Á, ж, λ; 2026-12-09), or _ - /.
+  function sideLetter(ch) {
+    return ch.length === 1 && (/[A-Za-z0-9\u00C0-\u024F_\-\/]/.test(ch) || ch.toLowerCase() !== ch.toUpperCase())
+  }
   function sideTypeKey(event) {
     var mods = !root.typing(event)
-    var ch = event.text || ""
+    var ch = root.typedChar(event)
+    if (root.deadMark !== "") return true    // a dead key: its letter is next
     var on = root.projectAt(root.projFocus)
     var at = on ? root.sideMatchTags.indexOf(on.tag) : -1
     if (event.key === Qt.Key_Escape) { root.sideTyping = false; root.archiveSeen(); return true }
@@ -10987,7 +11120,7 @@ Item {
     }
     if (event.key === Qt.Key_Backspace) {
       if (root.sideTyped === "") { root.sideTyping = false; root.archiveSeen() }
-      else { root.sideTyped = root.sideTyped.slice(0, -1); root.sideToMatch(0) }
+      else { root.sideTyped = root.lessOne(root.sideTyped); root.sideToMatch(0) }
       return true
     }
     if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
@@ -10995,7 +11128,7 @@ Item {
       if (n > 0) root.sideToMatch(((at < 0 ? 0 : at) + (event.key === Qt.Key_Down ? 1 : n - 1)) % n)
       return true
     }
-    if (!mods && ch.length === 1 && (/[\w\/\-\u00C0-\u024F]/.test(ch) || (ch === " " && root.sideTyped !== ""))) {
+    if (!mods && (root.sideLetter(ch) || (ch === " " && root.sideTyped !== ""))) {
       root.sideTyped += ch
       root.sideToMatch(0)
       return true
@@ -11280,6 +11413,7 @@ Item {
     if (root.exportOpen) { root.exportFromDash = false; root.closeExport() }
     if (/\.pdf$/i.test(item.path || "")) { root.openPdf(item.path); return }
     var same = svc.ready && (item.date ? item.date === svc.noteDate && root.dayNote : item.path === svc.filePath)
+    if (root.toTab(item.date ? root.dayRel(item.date) : item.path, { line: line, words: line > 0 ? (words || "") : "" })) return
     root.pendingLine = line
     root.pendingWords = line > 0 ? (words || "") : ""
     if (same && line > 0) root.remember()
@@ -11458,7 +11592,6 @@ Item {
     root.used("document", "open")
     var vault = svc.configured ? svc.config.vault + "/" : ""
     if (vault !== "" && String(d.path).indexOf(vault) === 0 && /\.pdf$/i.test(d.path)) {
-      root.remember()
       root.openPdf(String(d.path).slice(vault.length))
       return
     }
@@ -11582,7 +11715,6 @@ Item {
       root.showHint(item.indexOf("bib:") === 0 ? (r.say || "saved beside its bibliography") + ", and on the Shelf" : "in Zotero now, and on the Shelf")
       if (r.pdf) {
         root.projectRowKey = "p:" + r.pdf
-        root.remember()
         root.openPdf(r.pdf)
       }
       root.refreshProjectPapers()
@@ -11635,6 +11767,22 @@ Item {
     zoteroWaitProc.item = item
     zoteroWaitProc.command = [svc.readBin, "zotero-wait", "--item", item, "--since", String(root.zoteroGets[item].since)]
     zoteroWaitProc.running = true
+  }
+  Process {
+    id: zoteroWaitProc
+    property string item: ""
+    stdout: StdioCollector {
+      id: zoteroWaitOut
+      onStreamFinished: {
+        var r = null
+        try { r = JSON.parse(zoteroWaitOut.text) } catch (e) { r = null }
+        var item = zoteroWaitProc.item, g = root.zoteroGets[item]
+        if (!r || !r.file || !g || g.state !== "waiting") return
+        if (r.match === "yes") root.zoteroGet(item, r.file, false, true)
+        else root.setZoteroGet(item, { state: "unsure", file: r.file, move: true,
+                                       say: "a PDF came to Downloads (" + r.file.replace(/^.*[\\/]/, "") + "), and Longhand cannot tell from its words whether it is this paper" })
+      }
+    }
   }
   function stopZoteroWait(p) {
     var g = root.zoteroGetOf(p)
@@ -11772,7 +11920,7 @@ Item {
     root.addLooked = t
     root.addSteps = []
     zoteroAddProc.mode = "look"
-    zoteroAddProc.command = [svc.readBin, "zotero-add", "--look", "--tag", root.projectTag, "--text", t]
+    zoteroAddProc.command = [svc.readBin, "zotero-add", "--look", "--tag", root.projectTag, "--text=" + t]
     zoteroAddProc.running = true
   }
   // Enter, and the card's first button.
@@ -11786,7 +11934,7 @@ Item {
       root.zoteroAdding = String(root.addLook.found && root.addLook.found.title || root.addLooked).slice(0, 60)
       // The record the look found is kept by longhand-read itself: not
       // handed back here, where a long one passed Windows' 32 KB command line.
-      var cmd = [svc.readBin, "zotero-add", "--progress", "--tag", root.projectTag, "--text", root.addLooked]
+      var cmd = [svc.readBin, "zotero-add", "--progress", "--tag", root.projectTag, "--text=" + root.addLooked]
       // The look's result line comes before its process has ended
       // (2026-12-09, Windows page test): an Enter then would start nothing,
       // the card stuck on "Adding". It starts once the look has ended.
@@ -11991,22 +12139,6 @@ Item {
     onExited: zoteroGetEnd.restart()
   }
   Timer { id: zoteroGetEnd; interval: 500; onTriggered: if (!zoteroGetProc.ended && !zoteroGetProc.running) root.zoteroGot(root.zoteroGetting, null) }
-  Process {
-    id: zoteroWaitProc
-    property string item: ""
-    stdout: StdioCollector {
-      id: zoteroWaitOut
-      onStreamFinished: {
-        var r = null
-        try { r = JSON.parse(zoteroWaitOut.text) } catch (e) { r = null }
-        var item = zoteroWaitProc.item, g = root.zoteroGets[item]
-        if (!r || !r.file || !g || g.state !== "waiting") return
-        if (r.match === "yes") root.zoteroGet(item, r.file, false, true)
-        else root.setZoteroGet(item, { state: "unsure", file: r.file, move: true,
-                                       say: "a PDF came to Downloads (" + r.file.replace(/^.*[\\/]/, "") + "), and Longhand cannot tell from its words whether it is this paper" })
-      }
-    }
-  }
 
   // Enter in a project, by what the row is: the project's or the week's
   // page opens; a fold opens or closes; a section or an open box goes to
@@ -12030,7 +12162,7 @@ Item {
     if (r.kind === "section" || r.kind === "box") { root.sectionFocus = r.index; root.openSection(r.section, r.box || null); root.teachTab(); return }
     if (r.kind === "doc") {
       if (r.doc) root.openDocument(r.doc)
-      else { root.remember(); root.openPdf(r.pdf) }
+      else root.openPdf(r.pdf)
       return
     }
     // A Zotero paper with no PDF here: its PDF got and put into Zotero
@@ -12038,9 +12170,7 @@ Item {
     if (r.paper && r.away) { root.zoteroAct(r.paper); return }
     if (r.paper) {
       root.used("project-paper")
-      root.remember()
-      root.openPdf(r.paper.pdf)
-      if (r.kind === "question" && pdfPane) pdfPane.showAfter = r.id
+      root.openPdf(r.paper.pdf, r.kind === "question" ? { mark: r.id } : null)
       root.teachTab()
     }
   }
@@ -12198,6 +12328,31 @@ Item {
     planProc.running = true
     if (force) root.used("plan", "asked")
   }
+  Process {
+    id: planProc
+    onRunningChanged: if (running) root.planPhase = ""
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var r = null
+        try { r = JSON.parse(text) } catch (e) {}
+        root.planError = r && r.error ? root.sayPlanError(r.error) : (r && r.ran === false ? root.planError : "")
+        if (root.planError !== "" && r && r.error) root.showHint("the agent could not plan: " + root.planError)
+      }
+    }
+    stderr: SplitParser {
+      onRead: function (line) {
+        var ph = Queue.phase(line)
+        if (ph !== "") { root.planPhase = ph; return }
+        if (line.trim() !== "") console.warn("longhand.page plan: " + line)
+      }
+    }
+    onExited: function (code, status) {
+      root.planning = false
+      root.planPhase = ""
+      root.refreshProposals()
+      if (root.planAgain) { root.planAgain = false; root.runPlan(true) }
+    }
+  }
 
   // Why a run failed — a block's ask, its chat, a plan — in words that say
   // what to do, and where, when it is the person's to fix (2026-11-29: a
@@ -12241,6 +12396,49 @@ Item {
     proposalsProc.command = [svc.runner, "proposals"]
     proposalsProc.running = true
   }
+  Process {
+    id: proposalsProc
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try {
+          var p = JSON.parse(text)
+          root.proposals = (p.open || []).filter(function (x) { return !x.auto }).concat(
+            (p.told || []).map(function (x) { return Object.assign({ told: true }, x) }))
+            .filter(function (x) { return !root.settledHere[x.id] })
+          root.proposalsReadAt = root.proposalsAsked
+          root.applyAuto(p.open || [])
+          // The inbox could not be read (a Mac refusing Downloads): the
+          // other proposals still come, and why no document does is said,
+          // once each time it starts or changes.
+          if ((p.inboxUnread || "") !== root.inboxUnread) {
+            root.inboxUnread = p.inboxUnread || ""
+            if (root.inboxUnread !== "") root.showHint(root.inboxUnread)
+          }
+          // What waited above the cap went quiet: said once, when it goes.
+          if (p.trimmed > 0)
+            root.showHint(p.trimmed + (p.trimmed === 1 ? " older proposal" : " older proposals")
+                          + " set aside · the newest 3 a course wait for you")
+          // Kept, not replaced: a conversation whose proposal was just
+          // settled stays in the margin until it is closed.
+          root.threads = p.threads || {}
+          if (root.acceptAfterRefresh >= 0) {
+            var agreed = root.proposals.filter(function (x) { return x.id === root.acceptAfterRefresh })[0]
+            // A list read before the conversation's answer was written does
+            // not have it yet: wait for the one asked for after it.
+            if (agreed || !root.proposalsAgain) root.acceptAfterRefresh = -1
+            if (agreed) {
+              root.acceptPlanned({ kind: Say.askKind(agreed), item: agreed, task: root.taskOfKey(agreed.key) })
+              root.showHint("accepted, as you agreed")
+            }
+          }
+          if (root.proposalsAgain) { root.proposalsAgain = false; Qt.callLater(root.refreshProposals) }
+          var d = {}
+          for (var i = 0; i < (p.accepted || []).length; i++) d[p.accepted[i].key] = p.accepted[i].date
+          root.agentDates = d
+        } catch (e) {}
+      }
+    }
+  }
 
   // The person's answer: the row goes at once, the runner records it in
   // order.
@@ -12264,6 +12462,18 @@ Item {
     proposalProc.command = root.proposalQueue[0]
     root.proposalQueue = root.proposalQueue.slice(1)
     proposalProc.running = true
+  }
+  Process {
+    id: proposalProc
+    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page proposal: " + text.trim()) }
+    // A filed document shows in its course in the sidebar at once.
+    // What was just done on its own (a box ticked because the student asked
+    // it in a chat) shows as told, to let stand or undo: the list read again.
+    onExited: function (code, status) {
+      var applied = (proposalProc.command || []).indexOf("applied") >= 0
+      root.nextProposal()
+      if (root.proposalQueue.length === 0) { root.refreshProjects(); if (applied) root.refreshProposals() }
+    }
   }
 
   // Enter on one of the planner's proposals, questions, or things it did:
@@ -12388,6 +12598,36 @@ Item {
     threadProc.command = [svc.runner, "thread"].concat(root.talkId >= 0 ? ["--id", String(root.talkId)] : ["--key", root.talkTask])
     threadProc.running = true
   }
+  Process {
+    id: threadProc
+    property int serial: 0
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try {
+          var d = JSON.parse(text)
+          if (root.talkThread !== "" && threadProc.serial === root.talkSerial) {
+            root.talkData = d
+            root.talkThread = d.thread
+            if (root.talkId < 0 && d.thread) root.talkTask = d.thread
+            root.markChatSeen(d)
+            // A card just accepted leaves the keys on the next, or the box.
+            if (root.talkCardFocus >= root.talkCards.length) {
+              if (root.talkCards.length > 0) root.talkCardFocus = root.talkCards.length - 1
+              else { root.talkCardFocus = -1; margin.chatFieldRef.forceActiveFocus() }
+            }
+            var hadPending = !root.talking && !!root.pendingTalk && root.pendingTalk.thread === d.thread
+            if (!root.talking) root.pendingTalk = null
+            if (hadPending && d.turns && d.turns.length > 0) {
+              var lastAgent = d.turns[d.turns.length - 1]
+              if (lastAgent && lastAgent.role === "agent" && lastAgent.open && lastAgent.open.length > 0) root.openFromTurn(lastAgent)
+            }
+            if (root.cardCarry) Qt.callLater(root.sendCardCarry)
+          }
+        } catch (e) {}
+        if (root.talkFetchAgain) { root.talkFetchAgain = false; Qt.callLater(root.fetchTalk) }
+      }
+    }
+  }
 
   // Back to the rows (Esc), or the dashboard closed with it.
   function closeTalk(focusRows) {
@@ -12439,8 +12679,8 @@ Item {
     var cardTid = (root.cardTask && root.cardTask.tid) ? root.cardTask.tid
       : root.cardPendingTid !== "" ? root.cardPendingTid
       : (/^\^t/.test(String(root.talkTask)) ? String(root.talkTask).slice(2) : "")
-    talkProc.command = root.talkToPlanner ? [svc.runner, "talk", "--id", String(root.talkId), "--message", msg]
-      : [svc.runner, "chat", "--hash", c.hash, "--message", msg, "--date", c.date]
+    talkProc.command = root.talkToPlanner ? [svc.runner, "talk", "--id", String(root.talkId), "--message=" + msg]
+      : [svc.runner, "chat", "--hash", c.hash, "--message=" + msg, "--date", c.date]
         .concat(refs.length > 0 ? ["--refs", JSON.stringify(refs)] : [])
         .concat(root.cardOpen ? (cardTid !== "" ? ["--card", cardTid] : ["--card"]) : [])   // in its card the agent may make documents (agent/shelf.py)
     talkProc.running = true
@@ -13436,6 +13676,14 @@ Item {
       root.runInTurn(dismissProc, [svc.runner, "dismiss", "--date", row.item.date, "--kind", row.item.kind, "--index", String(row.item.index)])
     }
   }
+  Process {
+    id: dismissProc
+    property var queue: []
+    // A closure each, not Qt.callLater(root.nextInTurn, …): calls of one
+    // function queued in one pass run once, with the last arguments, and
+    // two queues ending together left one of them stalled.
+    onExited: function (code, status) { root.refreshTasks(); agent.reload(); Qt.callLater(function () { root.nextInTurn(dismissProc) }) }
+  }
 
   // Enter on the dashboard (2026-12-01, docs/explorations/dashboard-week):
   // a task opens its space beside the list — what it is, what its note says
@@ -13576,6 +13824,13 @@ Item {
   function touchBox(t, how) {
     if (!t || !t.key || t.life === 0) return
     root.runInTurn(boxProc, [svc.runner, "box", how, "--key", t.key])
+  }
+  // A box kept or put aside: the clock is written, then the list read again.
+  Process {
+    id: boxProc
+    property var queue: []
+    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page box: " + text.trim()) }
+    onExited: function (code, status) { root.refreshTasks(); Qt.callLater(function () { root.nextInTurn(boxProc) }) }
   }
 
   // A write to the runner, in the order asked. Setting `running` on a
@@ -13921,7 +14176,7 @@ Item {
   // 1–9: the strip's first course, second…; on the strip, its cursor goes
   // there too.
   function lensDigit(e) {
-    var n = e.key - Qt.Key_0
+    var n = Sc.digitOf(e)
     var chip = root.stripChips[n - 1]
     if (!chip) { root.showHint("the strip has " + root.stripChips.length + " courses"); return }
     root.setLens([chip.tag])
@@ -13940,12 +14195,37 @@ Item {
     var on = root.dashLens.indexOf(tag) >= 0
     root.setLens(on ? root.dashLens.filter(function (t) { return t !== tag }) : root.dashLens.concat([tag]), true)
   }
-  // What a key types into ⌕: a printable character with no Ctrl or Alt.
+  // What a key types into ⌕, the sidebar's find or a paper's list: what
+  // it prints (an emoji whole), with no Ctrl or Alt. These read keys, not
+  // an input method, so a dead key (´ ` ^ ~ ¨ ¸ …) is kept here and put on
+  // the next letter, as a text field would: "Álgebra" lost its Á
+  // (2026-12-09, the review).
+  property string deadMark: ""
+  readonly property var deadMarks: {
+    var m = {}
+    m[Qt.Key_Dead_Grave] = "\u0300"; m[Qt.Key_Dead_Acute] = "\u0301"; m[Qt.Key_Dead_Circumflex] = "\u0302"
+    m[Qt.Key_Dead_Tilde] = "\u0303"; m[Qt.Key_Dead_Macron] = "\u0304"; m[Qt.Key_Dead_Breve] = "\u0306"
+    m[Qt.Key_Dead_Abovedot] = "\u0307"; m[Qt.Key_Dead_Diaeresis] = "\u0308"; m[Qt.Key_Dead_Abovering] = "\u030a"
+    m[Qt.Key_Dead_Doubleacute] = "\u030b"; m[Qt.Key_Dead_Caron] = "\u030c"; m[Qt.Key_Dead_Cedilla] = "\u0327"
+    m[Qt.Key_Dead_Ogonek] = "\u0328"
+    return m
+  }
   function typedChar(e) {
+    if (Sc.lone[e.key]) return ""            // Shift on its way to the letter keeps the accent
+    var mark = root.deadMark
+    root.deadMark = ""
+    if (root.deadMarks[e.key] !== undefined && !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+      root.deadMark = root.deadMarks[e.key]
+      return ""
+    }
     if (!root.typing(e)) return ""
     var t = e.text || ""
-    return t.length === 1 && t >= " " ? t : ""
+    if (t === "" || t < " " || t === "\u007f") return ""
+    var c = mark !== "" ? (t + mark).normalize("NFC") : t
+    return c.length === t.length ? c : t
   }
+  // A string less its last character, an emoji whole.
+  function lessOne(s) { return s.replace(/(?:[\uD800-\uDBFF][\uDC00-\uDFFF]|[\s\S])$/, "") }
   // A key that types (2026-11-25): no Ctrl, Alt or Super — or Ctrl and Alt
   // together with a letter to show, which is AltGr on a Windows keyboard
   // (@, \, [, { on a German one; measured on the ThinkPad), and on a Mac
@@ -14020,7 +14300,7 @@ Item {
       root.dashQuery = root.dashQuery.replace(/\S+\s*$|\s+$/, "")
       return true
     }
-    if (e.key === Qt.Key_Backspace) { root.dashQuery = root.dashQuery.slice(0, -1); return true }
+    if (e.key === Qt.Key_Backspace) { root.dashQuery = root.lessOne(root.dashQuery); return true }
     var t = root.typedChar(e)
     if (t === "") return false
     root.dashQuery += t
@@ -14113,7 +14393,7 @@ Item {
       root.stripOpen = false
       root.stripAt = 0
       if (ch !== "") root.dashQuery += ch
-      else root.dashQuery = root.dashQuery.slice(0, -1)
+      else root.dashQuery = root.lessOne(root.dashQuery)
       return true
     }
     return true
@@ -14814,6 +15094,27 @@ Item {
     newProjectProc.command = [svc.runner, "project", "--tag", tag, "--name", name]
     newProjectProc.running = true
   }
+  // The runner makes the project's file; the list is read again for it.
+  Process {
+    id: newProjectProc
+    property string made: ""
+    property string typed: ""
+    property bool fromSidebar: false
+    stdout: StdioCollector {
+      onStreamFinished: if (text.trim() !== "") {
+        root.showHint("#" + newProjectProc.made + " is a project now")
+        if (newProjectProc.fromSidebar) root.projectToFocus = newProjectProc.made
+        root.refreshProjects()
+      }
+    }
+    stderr: StdioCollector {
+      onStreamFinished: if (text.trim() !== "") {
+        root.showHint(text.trim().replace(/^longhand-agent: /, ""))
+        if (newProjectProc.fromSidebar && newProjectProc.typed !== "" && root.sidebarOpen) root.openSidebarProject(newProjectProc.typed)
+        root.refreshProjects()
+      }
+    }
+  }
 
   function submitWhen() {
     var a = root.whenFor
@@ -15412,7 +15713,9 @@ Item {
 
   function openCalendarDay(d) {
     root.calFocus = d
-    root.openNote(Days.stemFor(d, svc.dailyFormat(), root.dayIndex))
+    var stem = Days.stemFor(d, svc.dailyFormat(), root.dayIndex)
+    if (root.toTab(root.dayRel(stem))) return
+    root.openNote(stem)
     root.showNote()
   }
   // Alt+Enter, Ctrl+click or a middle click on a day: its note in a tab; a
@@ -15439,6 +15742,9 @@ Item {
   function openNote(stamp) {
     if (stamp !== "" && (stamp !== svc.noteDate || root.pdfRel !== "")) { root.remember(); root.middleMoves() }
     if (stamp !== "") { if (pdfPane) pdfPane.keep(); root.pdfRel = "" }
+    // Back to the note in the sheet: a day or file still waiting for a
+    // save to land is not opened after all.
+    if (stamp !== "" && stamp === svc.noteDate) { root.pendingStamp = ""; root.pendingFile = null }
     if (stamp === "" || stamp === svc.noteDate) return
     if (root.searchOpen) root.closeSearch("back")
     root.leftLine(root.lastLine)
@@ -15465,6 +15771,7 @@ Item {
     if (rel !== "" && (rel !== svc.filePath || root.pdfRel !== "")) { root.remember(); root.middleMoves() }
     if (pdfPane) pdfPane.keep()
     root.pdfRel = ""
+    if (rel !== "" && rel === svc.filePath && svc.ready) { root.pendingStamp = ""; root.pendingFile = null }
     if (rel === "" || (rel === svc.filePath && svc.ready)) { root.showNote(); return }
     if (root.searchOpen) root.closeSearch("back")
     root.leftLine(root.lastLine)
@@ -15477,6 +15784,26 @@ Item {
     if (svc.saving) { root.pendingFile = { rel: rel, readOnly: !!readOnly }; root.pendingStamp = ""; root.showNote(); return }
     svc.openFile(rel, readOnly)
     root.showNote()
+  }
+
+  // The day or file asked for while a save was on its way, once it has
+  // landed. Words typed while it waited are written first, to the note
+  // they were typed in, and waited for in turn (2026-12-09: they were in
+  // saveTimer's 300 ms when the next note loaded over them). Not from
+  // inside savedNow, which Quickshell's `saved` runs.
+  function openPending() {
+    if (root.pendingStamp === "" && !root.pendingFile) return
+    root.flush()
+    if (svc.saving) return
+    if (root.pendingStamp !== "") {
+      var s = root.pendingStamp
+      root.pendingStamp = ""
+      svc.openDate(s)
+    } else {
+      var f = root.pendingFile
+      root.pendingFile = null
+      svc.openFile(f.rel, f.readOnly)
+    }
   }
 
   // ------------------------------------------------------------ search
@@ -15660,6 +15987,8 @@ Item {
                 if (root.pendingOpen !== "") Qt.callLater(root.takePendingOpen) }
     // A write that never said it landed, written again (Service.unstick).
     onStall: root.showHint("a save did not land: writing it again")
+    // A write the system refused, said once; it is tried again until it lands.
+    onWriteFailed: function (why) { root.showHint("could not save (" + why + "): your words stay here, and it is tried again") }
     onToolWarningChanged: if (toolWarning !== "") root.showHint(toolWarning)
     onExternalChange: function (before) { root.takeOutside(before); root.reconcilePending = true; root.startCheck(); root.reconcile(); root.notesChanged(); root.datedSeen = root.datedLines(editor.text); root.refreshDated() }
     onGoneOutside: root.showHint(svc.readOnly ? "this note was deleted or moved outside the page"
@@ -15675,15 +16004,7 @@ Item {
       if (root.tasksAfterSave || root.dashOpen) { root.tasksAfterSave = false; root.refreshTasks() }
       if (root.exportAfterSave) { root.exportAfterSave = false; root.listExport() }
       root.runCheck()
-      if (root.pendingStamp !== "") {
-        var s = root.pendingStamp
-        root.pendingStamp = ""
-        svc.openDate(s)
-      } else if (root.pendingFile) {
-        var f = root.pendingFile
-        root.pendingFile = null
-        svc.openFile(f.rel, f.readOnly)
-      }
+      if (root.pendingStamp !== "" || root.pendingFile) Qt.callLater(root.openPending)
       root.launchQueued()
     }
   }
@@ -15808,116 +16129,12 @@ Item {
     }
   }
 
-  Process {
-    id: declineProc
-    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page decline: " + text.trim()) }
-    onExited: function (code, status) {
-      agent.reload()
-      if (root.talkThread !== "") root.fetchTalk()
-      root.nextDecline()
-    }
-  }
-
-  Process {
-    id: datedProc
-    stdout: StdioCollector {
-      onStreamFinished: {
-        try { root.dated = JSON.parse(text).days || ({}) } catch (e) { }
-        if (root.datedAgain) { root.datedAgain = false; Qt.callLater(root.refreshDated) }
-      }
-    }
-  }
-
   // The list as the runner reads it. A read that fails keeps the list it
   // had, and says why (`tasksError`), rather than showing "nothing open"
   // over boxes it could not read (2026-11-27); until the first read,
   // the dashboard says it is reading (`tasksRead`).
   property bool tasksRead: false
   property string tasksError: ""
-  Process {
-    id: tasksProc
-    stderr: StdioCollector { id: tasksErr }
-    stdout: StdioCollector {
-      onStreamFinished: {
-        try {
-          var nx = JSON.parse(text)
-          root.tasks = nx.tasks || []
-          root.raised = nx.raised || []
-          root.tasksError = ""
-          root.tasksRead = true
-        } catch (e) {
-          var why = String(tasksErr.text || "").trim().split("\n").pop()
-          root.tasksError = why !== "" ? why.slice(0, 160) : "its answer could not be read"
-          console.warn("longhand.page next: " + root.tasksError)
-        }
-        root.pendingPrio = ({})
-        // The list now says what was drawn ahead of it, or will soon.
-        root.settleDoneNow()
-        root.taskFocus = Math.min(root.taskFocus, Math.max(0, root.taskRows.length - 1))
-        // Read after a box ticked, moved or put aside from the dashboard:
-        // the project's list beside it counts them too, and its card the
-        // note's lines under it (its steps, ticked on their own rows).
-        root.notesChanged()
-        if (root.talkThread !== "") root.fetchTalk()
-        root.refreshDated()
-        if (root.tasksAgain) { root.tasksAgain = false; Qt.callLater(root.refreshTasks) }
-      }
-    }
-  }
-
-  // Export as a PDF: the blocks listed, then the PDF written (openExport).
-  Process {
-    id: exportListProc
-    property int code: 0
-    property int gen: 0          // the export it lists for (exportGen)
-    property bool again: false   // stopped for a newer list: that one starts as this ends
-    stdout: StdioCollector { id: exportListOut }
-    stderr: StdioCollector { id: exportListErr }
-    onExited: function (code, status) {
-      exportListProc.code = code
-      var g = exportListProc.gen
-      if (exportListProc.again) { exportListProc.again = false; Qt.callLater(root.listExport); return }
-      Qt.callLater(function () {
-        if (g === root.exportGen) root.exportListed(exportListProc.code, exportListOut.text, exportListErr.text)
-      })
-    }
-  }
-  Process {
-    id: exportProc
-    property int code: 0
-    property int gen: 0
-    property var again: null     // a write asked for while the last one stopped
-    property string said: ""     // its stderr, without the `status:` lines
-    stdout: StdioCollector { id: exportOut }
-    // `status:` lines as they come (engines.py's download, a step a
-    // megabyte): the sheet's foot says them; the rest is what went wrong.
-    stderr: SplitParser {
-      onRead: function (line) {
-        var ph = Queue.phase(line)
-        if (ph !== "") { root.exportPhase = ph; return }
-        exportProc.said = (exportProc.said ? exportProc.said + "\n" : "") + line
-      }
-    }
-    onRunningChanged: if (running) { exportProc.said = ""; root.exportPhase = "" }
-    onExited: function (code, status) {
-      exportProc.code = code
-      var g = exportProc.gen
-      if (exportProc.again) {
-        var cmd = exportProc.again
-        exportProc.again = null
-        Qt.callLater(function () {
-          if (!root.exportWriting) return
-          exportProc.gen = root.exportGen
-          exportProc.command = cmd
-          exportProc.running = true
-        })
-        return
-      }
-      Qt.callLater(function () {
-        if (g === root.exportGen) root.exportWritten(exportProc.code, exportOut.text, exportProc.said)
-      })
-    }
-  }
 
   Process {
     id: sectionsProc
@@ -15941,20 +16158,6 @@ Item {
     stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page sections: " + text.trim()) }
   }
 
-  Process {
-    id: dismissProc
-    property var queue: []
-    onExited: function (code, status) { root.refreshTasks(); agent.reload(); Qt.callLater(root.nextInTurn, dismissProc) }
-  }
-
-  // A box kept or put aside: the clock is written, then the list read again.
-  Process {
-    id: boxProc
-    property var queue: []
-    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page box: " + text.trim()) }
-    onExited: function (code, status) { root.refreshTasks(); Qt.callLater(root.nextInTurn, boxProc) }
-  }
-
   // One-line rewrite of another day's note when a task is ticked from
   // the panel. Atomic, and only ever the line the student pointed at.
   // Another day's note, rewritten for the facts the dashboard changes: a
@@ -15966,6 +16169,7 @@ Item {
     // file is opened once it is written.
     property var queue: []
     property bool busy: false   // a file open or being written
+    property string writing: "" // the edited text, written a tick after it is read
     atomicWrites: true
     printErrors: false
     onLoaded: {
@@ -16005,11 +16209,25 @@ Item {
         var next = root.applyEdit(lines[at], mine[k].how, mine[k].arg)
         if (next !== lines[at]) { lines[at] = next; changed = true }
       }
-      if (changed) setText(lines.join("\n"))
       if (missed.length > 0) root.showHint("“" + Say.taskTitle(missed[0]) + "” is not in its note as it was — nothing changed; the list is read again")
-      // (setText writes at once; waiting for a saved signal left the queue
-      // stuck after the first file.)
-      Qt.callLater(editFile.nextFile)
+      // Written a tick later, and the next file opened once that write has
+      // landed. Until 2026-12-09 the write went from in here: Quickshell
+      // then lets go of it (its `saved` never comes), and an edit queued
+      // meanwhile for the same file read it again while that write was
+      // still on its way, and wrote the older text back over it.
+      if (!changed) { Qt.callLater(editFile.nextFile); return }
+      editFile.writing = lines.join("\n")
+      Qt.callLater(editFile.writeOut)
+    }
+    onSaved: if (editFile.busy) Qt.callLater(editFile.nextFile)
+    onSaveFailed: {
+      root.showHint("could not write " + String(editFile.path).split("/").pop() + " — nothing changed in it")
+      if (editFile.busy) Qt.callLater(editFile.nextFile)
+    }
+    function writeOut() {
+      // Quickshell writes nothing, and says nothing, for the text it holds.
+      if (editFile.text() === editFile.writing) { editFile.nextFile(); return }
+      setText(editFile.writing)
     }
     onLoadFailed: {
       var lost = editFile.queue.filter(function (q) { return q.task.file === editFile.path })
@@ -16099,7 +16317,7 @@ Item {
   Process {
     id: rateProc
     property var queue: []
-    onExited: function (code, status) { agent.reload(); Qt.callLater(root.nextInTurn, rateProc) }
+    onExited: function (code, status) { agent.reload(); Qt.callLater(function () { root.nextInTurn(rateProc) }) }
   }
 
   // Looking at a reply for a moment marks it read — nothing else needs to.
@@ -16141,46 +16359,8 @@ Item {
     onCountChanged: root.collectDays()
   }
 
-  Process { id: usageProc; onExited: root.flushUsage() }
-
   // The sessions move on while the sidebar stays open.
   Timer { interval: 300000; repeat: true; running: root.sidebarOpen && root.showing; onTriggered: root.refreshProjects() }
-
-  // The runner writes or takes out a project's `Archived:` line, one at a
-  // time; the list is read again after the last.
-  Process {
-    id: archiveProc
-    stderr: StdioCollector {
-      onStreamFinished: if (text.trim() !== "") root.showHint(text.trim().replace(/^longhand-agent: /, ""))
-    }
-    onExited: function (code, status) {
-      root.archiveDone++
-      if (root.archiveQueue.length > 0) root.nextArchive()
-      else root.refreshProjects()
-    }
-  }
-
-  // The runner makes the project's file; the list is read again for it.
-  Process {
-    id: newProjectProc
-    property string made: ""
-    property string typed: ""
-    property bool fromSidebar: false
-    stdout: StdioCollector {
-      onStreamFinished: if (text.trim() !== "") {
-        root.showHint("#" + newProjectProc.made + " is a project now")
-        if (newProjectProc.fromSidebar) root.projectToFocus = newProjectProc.made
-        root.refreshProjects()
-      }
-    }
-    stderr: StdioCollector {
-      onStreamFinished: if (text.trim() !== "") {
-        root.showHint(text.trim().replace(/^longhand-agent: /, ""))
-        if (newProjectProc.fromSidebar && newProjectProc.typed !== "" && root.sidebarOpen) root.openSidebarProject(newProjectProc.typed)
-        root.refreshProjects()
-      }
-    }
-  }
 
   Process {
     id: projectsProc
@@ -16314,28 +16494,12 @@ Item {
   // A write that never says it is done must not hold back what waits on it.
   Timer { id: settingsSaveGuard; interval: 3000; onTriggered: root.settingsSaved(true) }
 
-  Process { id: tickSoundProc }
-  Process { id: warpProc }
   // A moment for the keys to settle (a pane opening, the row it lands on)
   // before the pointer follows, so it moves once.
   Timer { id: warpTimer; interval: 40; onTriggered: root.warpNow() }
 
   // Which Longhand this is, and whether a newer one is out (Updates.qml).
   Updates { id: updater; svc: svc; onStatusRead: root.updatesRead() }
-
-  // The weekly review of the agent (docs/agent.md, the improvement loop):
-  // written when the page opens and a week has passed, said once.
-  Process {
-    id: reviewProc
-    stdout: StdioCollector {
-      onStreamFinished: {
-        try {
-          var r = JSON.parse(text)
-          if (r.written) root.showHint("this week's review of the agent is ready — Settings → The agent")
-        } catch (e) {}
-      }
-    }
-  }
 
   FileView {
     id: noteTalkFile
@@ -16347,26 +16511,6 @@ Item {
     onFileChanged: reload()
   }
   Timer { id: sizeTimer; interval: 40; onTriggered: root.probeSizes() }
-  Process {
-    id: sizeProc
-    property var batch: []
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var lines = String(text).split("\n")
-        var sizes = {}
-        for (var k in root.imageSizes) sizes[k] = root.imageSizes[k]
-        for (var i = 0; i < sizeProc.batch.length; i++) {
-          // The last "W x H" on the line: a JPEG's "density 1x1" comes first.
-          var all = (lines[i] || "").match(/(\d+)\s*x\s*(\d+)/g)
-          var m = all ? all[all.length - 1].match(/(\d+)\s*x\s*(\d+)/) : null
-          sizes[sizeProc.batch[i]] = m && +m[1] > 0 && +m[2] > 0 ? { w: +m[1], h: +m[2] } : { none: true }
-        }
-        root.imageSizes = sizes
-        root.imageSizesVersion++
-        if (root.sizeQueue.length > 0) Qt.callLater(root.probeSizes)
-      }
-    }
-  }
   Process {
     id: indexProc
     stdout: StdioCollector {
@@ -16393,25 +16537,6 @@ Item {
     }
   }
   Process {
-    id: horizonProc
-    // Asked while it ran (2026-11-26: a setting changed during a read was
-    // never read, on a slow machine): once more when it ends.
-    property bool again: false
-    onExited: if (horizonProc.again) { horizonProc.again = false; Qt.callLater(function () { horizonProc.running = true }) }
-    stdout: StdioCollector { onStreamFinished: { try { root.horizonData = JSON.parse(text); root.readFailed("horizon", false) } catch (e) { root.readFailed("horizon", true) } } }
-  }
-  Process {
-    id: searchFoldersProc
-    // Asked while it ran (2026-11-26: a setting changed during a read was
-    // never read, on a slow machine): once more when it ends.
-    property bool again: false
-    onExited: if (searchFoldersProc.again) { searchFoldersProc.again = false; Qt.callLater(function () { searchFoldersProc.running = true }) }
-    // A read a change has overtaken (asked again while it ran) is not
-    // drawn: it would put the old state back over the one just shown, and
-    // the next Space would flip it the wrong way (2026-11-30).
-    stdout: StdioCollector { onStreamFinished: { if (searchFoldersProc.again) return; try { root.searchData = JSON.parse(text); root.readFailed("search", false) } catch (e) { root.readFailed("search", true) } } }
-  }
-  Process {
     id: autonomyProc
     // Asked while it ran (2026-11-26: a setting changed during a read was
     // never read, on a slow machine): once more when it ends.
@@ -16421,35 +16546,6 @@ Item {
     // drawn: it would put the old state back over the one just shown, and
     // the next Space would flip it the wrong way (2026-11-30).
     stdout: StdioCollector { onStreamFinished: { if (autonomyProc.again) return; try { root.autonomyData = JSON.parse(text); root.readFailed("autonomy", false) } catch (e) { root.readFailed("autonomy", true) } } }
-  }
-  Process {
-    id: notebookProc
-    // Asked while it ran (2026-11-26: a setting changed during a read was
-    // never read, on a slow machine): once more when it ends.
-    property bool again: false
-    onExited: if (notebookProc.again) { notebookProc.again = false; Qt.callLater(function () { notebookProc.running = true }) }
-    stdout: StdioCollector {
-      onStreamFinished: {
-        try { root.notebookData = JSON.parse(text); root.readFailed("notebook", false) } catch (e) { root.readFailed("notebook", true); root.notebookNote = "the runner did not answer" }
-        var rows = root.notebookList
-        if (root.notebookFocus >= rows.length || (rows[root.notebookFocus] && rows[root.notebookFocus].kind === "head"))
-          root.notebookFocus = root.nextNotebookRow(Math.min(root.notebookFocus, rows.length), -1)
-        if (root.notebookFocus < 0 || !rows[root.notebookFocus] || rows[root.notebookFocus].kind === "head")
-          root.notebookFocus = root.nextNotebookRow(-1, 1)
-      }
-    }
-  }
-  Process {
-    id: notebookActProc
-    property var queue: []
-    onExited: Qt.callLater(root.nextNotebookAct)
-    stdout: StdioCollector {
-      onStreamFinished: {
-        if (text.trim() !== "") root.notebookNote = root.notebookPendingNote
-        root.loadNotebook()
-      }
-    }
-    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") root.notebookNote = text.trim().replace(/^longhand-agent: /, "") }
   }
 
   // What Settings says about the agent: which prompts and models have
@@ -16470,10 +16566,6 @@ Item {
     if (!svc.configured) return ""
     return root.settingsFailed[what] ? "Could not be read: longhand-agent " + what + " did not answer." : "Reading…"
   }
-  Process {
-    id: agentChecksProc
-    stdout: StdioCollector { onStreamFinished: { try { root.agentChecks = JSON.parse(text) } catch (e) { root.agentChecks = null } } }
-  }
   // Whether Settings speaks of evals at all: once there are eval cases, or
   // a prompt has been checked against them. Before, "never checked" led
   // The agent's section on day one (2026-11-29).
@@ -16491,137 +16583,6 @@ Item {
     if (!row) return ""
     return (job === "margin" ? "Replies" : "Planning") + " · " + row.model + " · "
       + (row.checked === "passed" ? "passed its evals" : row.checked === "failed" ? "failed its last evals" : "not checked yet")
-  }
-
-  Process {
-    id: planProc
-    onRunningChanged: if (running) root.planPhase = ""
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var r = null
-        try { r = JSON.parse(text) } catch (e) {}
-        root.planError = r && r.error ? root.sayPlanError(r.error) : (r && r.ran === false ? root.planError : "")
-        if (root.planError !== "" && r && r.error) root.showHint("the agent could not plan: " + root.planError)
-      }
-    }
-    stderr: SplitParser {
-      onRead: function (line) {
-        var ph = Queue.phase(line)
-        if (ph !== "") { root.planPhase = ph; return }
-        if (line.trim() !== "") console.warn("longhand.page plan: " + line)
-      }
-    }
-    onExited: function (code, status) {
-      root.planning = false
-      root.planPhase = ""
-      root.refreshProposals()
-      if (root.planAgain) { root.planAgain = false; root.runPlan(true) }
-    }
-  }
-
-  Process {
-    id: proposalsProc
-    stdout: StdioCollector {
-      onStreamFinished: {
-        try {
-          var p = JSON.parse(text)
-          root.proposals = (p.open || []).filter(function (x) { return !x.auto }).concat(
-            (p.told || []).map(function (x) { return Object.assign({ told: true }, x) }))
-            .filter(function (x) { return !root.settledHere[x.id] })
-          root.proposalsReadAt = root.proposalsAsked
-          root.applyAuto(p.open || [])
-          // The inbox could not be read (a Mac refusing Downloads): the
-          // other proposals still come, and why no document does is said,
-          // once each time it starts or changes.
-          if ((p.inboxUnread || "") !== root.inboxUnread) {
-            root.inboxUnread = p.inboxUnread || ""
-            if (root.inboxUnread !== "") root.showHint(root.inboxUnread)
-          }
-          // What waited above the cap went quiet: said once, when it goes.
-          if (p.trimmed > 0)
-            root.showHint(p.trimmed + (p.trimmed === 1 ? " older proposal" : " older proposals")
-                          + " set aside · the newest 3 a course wait for you")
-          // Kept, not replaced: a conversation whose proposal was just
-          // settled stays in the margin until it is closed.
-          root.threads = p.threads || {}
-          if (root.acceptAfterRefresh >= 0) {
-            var agreed = root.proposals.filter(function (x) { return x.id === root.acceptAfterRefresh })[0]
-            // A list read before the conversation's answer was written does
-            // not have it yet: wait for the one asked for after it.
-            if (agreed || !root.proposalsAgain) root.acceptAfterRefresh = -1
-            if (agreed) {
-              root.acceptPlanned({ kind: Say.askKind(agreed), item: agreed, task: root.taskOfKey(agreed.key) })
-              root.showHint("accepted, as you agreed")
-            }
-          }
-          if (root.proposalsAgain) { root.proposalsAgain = false; Qt.callLater(root.refreshProposals) }
-          var d = {}
-          for (var i = 0; i < (p.accepted || []).length; i++) d[p.accepted[i].key] = p.accepted[i].date
-          root.agentDates = d
-        } catch (e) {}
-      }
-    }
-  }
-
-  Process {
-    id: convoViewProc
-    stdout: StdioCollector {
-      onStreamFinished: { try { root.convoView = JSON.parse(text) } catch (e) {} }
-    }
-  }
-
-  Process {
-    id: refFilesProc
-    stdout: StdioCollector {
-      onStreamFinished: { try { root.refFiles = JSON.parse(text).files || []; root.refFilesFor = root.refFilesWant } catch (e) {} }
-    }
-  }
-
-  Process {
-    id: elsewhereProc
-    property string asked: ""
-    property string wanted: ""
-    stdout: StdioCollector {
-      onStreamFinished: {
-        try {
-          var d = JSON.parse(text)
-          root.elsewhere = d
-          root.elsewhereFor = elsewhereProc.asked
-        } catch (e) {}
-      }
-    }
-    onExited: function (code, status) { if (elsewhereProc.wanted !== elsewhereProc.asked) Qt.callLater(root.loadElsewhere) }
-  }
-
-  Process {
-    id: checkinProc
-    // Asked while it ran (2026-11-26: a setting changed during a read was
-    // never read, on a slow machine): once more when it ends.
-    property bool again: false
-    onExited: if (checkinProc.again) { checkinProc.again = false; Qt.callLater(function () { checkinProc.running = true }) }
-    stdout: StdioCollector {
-      onStreamFinished: {
-        try { root.checkinData = JSON.parse(text); root.readFailed("checkin", false) } catch (e) { root.readFailed("checkin", true) }
-        // Read after the sheet opened: this week's answers, if kept and
-        // nothing is answered yet.
-        if (root.settingsOpen && root.settingsView === "checkin" && !root.checkinTouched) {
-          root.fillCheckin()
-          root.checkinFocus = Math.max(0, root.checkinAnswers.indexOf(0))
-        }
-      }
-    }
-  }
-
-  Process {
-    id: checkinSaveProc
-    property bool kept: false
-    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") root.showHint("not kept — " + Queue.failure(text)) }
-    onExited: function (code, status) {
-      if (code !== 0) return
-      root.showHint(checkinSaveProc.kept ? "kept — thank you; next week's is due Monday" : "skipped this week")
-      root.loadCheckin()
-      root.closeCheckin()
-    }
   }
 
   Process {
@@ -16678,50 +16639,6 @@ Item {
     }
   }
 
-  Process {
-    id: threadProc
-    property int serial: 0
-    stdout: StdioCollector {
-      onStreamFinished: {
-        try {
-          var d = JSON.parse(text)
-          if (root.talkThread !== "" && threadProc.serial === root.talkSerial) {
-            root.talkData = d
-            root.talkThread = d.thread
-            if (root.talkId < 0 && d.thread) root.talkTask = d.thread
-            root.markChatSeen(d)
-            // A card just accepted leaves the keys on the next, or the box.
-            if (root.talkCardFocus >= root.talkCards.length) {
-              if (root.talkCards.length > 0) root.talkCardFocus = root.talkCards.length - 1
-              else { root.talkCardFocus = -1; margin.chatFieldRef.forceActiveFocus() }
-            }
-            var hadPending = !root.talking && !!root.pendingTalk && root.pendingTalk.thread === d.thread
-            if (!root.talking) root.pendingTalk = null
-            if (hadPending && d.turns && d.turns.length > 0) {
-              var lastAgent = d.turns[d.turns.length - 1]
-              if (lastAgent && lastAgent.role === "agent" && lastAgent.open && lastAgent.open.length > 0) root.openFromTurn(lastAgent)
-            }
-            if (root.cardCarry) Qt.callLater(root.sendCardCarry)
-          }
-        } catch (e) {}
-        if (root.talkFetchAgain) { root.talkFetchAgain = false; Qt.callLater(root.fetchTalk) }
-      }
-    }
-  }
-
-  Process {
-    id: proposalProc
-    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page proposal: " + text.trim()) }
-    // A filed document shows in its course in the sidebar at once.
-    // What was just done on its own (a box ticked because the student asked
-    // it in a chat) shows as told, to let stand or undo: the list read again.
-    onExited: function (code, status) {
-      var applied = (proposalProc.command || []).indexOf("applied") >= 0
-      root.nextProposal()
-      if (root.proposalQueue.length === 0) { root.refreshProjects(); if (applied) root.refreshProposals() }
-    }
-  }
-
   // authors.json: who made each box and bullet, by day (docs/agent.md). The
   // layer's, beside the deadline store — never in the notes.
   FileView {
@@ -16758,81 +16675,7 @@ Item {
     onTriggered: threadsFile.setText(JSON.stringify(root.threadsStore, null, 1) + "\n")
   }
 
-  // A folder from the system's picker, for the papers or the exports.
-  Process {
-    id: folderPickProc
-    property string kind: ""
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var path = ""
-        try { path = String(JSON.parse(text).path || "") } catch (e) { path = "" }
-        root.folderPicked(folderPickProc.kind, path)
-      }
-    }
-  }
-  // The effort or the fallback written to config.json (`setup set`): read
-  // again once written, or why not said.
-  Process {
-    id: configSetProc
-    stderr: StdioCollector { id: configSetErr }
-    onExited: function (code) {
-      if (code === 0) { svc.reloadConfig(); return }
-      var said = configSetErr.text.trim().split("\n").filter(function (l) { return l.indexOf("longhand-agent:") === 0 })
-      root.settingsNote = said.length ? said[said.length - 1].replace(/^longhand-agent:\s*/, "") : "config.json could not be changed"
-    }
-  }
 
-  Process {
-    id: settingsProc
-    stdout: StdioCollector {
-      onStreamFinished: {
-        // The calendars come first in Settings' list, so a count that
-        // changes moves every row after them: the row picked stays the
-        // same setting, a calendar just added is picked once it is there,
-        // and one removed gives way to the one before it or the field.
-        var before = root.settingsPicked()
-        try { root.settingsState = JSON.parse(text) } catch (e) { root.settingsNote = "the runner did not answer" }
-        // (A read asked before the calendar was added can land first,
-        // without it: the one wanted waits for a read that has it.)
-        if (root.settingsWant >= 0 && root.settingsWant < root.calendarCount) {
-          root.settingsFocus = root.settingsWant
-          root.settingsWant = -1
-        } else if (before !== "calendar") root.settingsFocus = root.settingsAt(before)
-        else if (root.settingsFocus >= root.calendarCount) root.settingsFocus = root.calendarCount > 0 ? root.calendarCount - 1 : root.settingsAt("field")
-        root.settingsBusy = false
-        root.settingsBusyIndex = -1
-        root.refreshProjects()
-        if (root.timetableAgain !== null) {
-          var again = root.timetableAgain
-          root.timetableAgain = null
-          root.settingsBusyIndex = again.index
-          root.runTimetable(again.flags)
-        }
-      }
-    }
-    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page timetable: " + text.trim()) }
-  }
-
-  Process {
-    id: hyprProc
-    property string kind: ""          // state, adopt or set
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var st = null
-        try { st = JSON.parse(text) } catch (e) { console.warn("longhand.page hyprkeys: " + text.trim()) }
-        root.hyprDone(st)
-        if (root.hyprQueue.length > 0) {
-          var next = root.hyprQueue[0]
-          root.hyprQueue = root.hyprQueue.slice(1)
-          root.hypr(next.args, next.undoing)
-        }
-      }
-    }
-    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page hyprkeys: " + text.trim()) }
-  }
-  Process { id: submapProc }
-  Process { id: raiseProc }
-  Process { id: fullProc }
   // The sheet stops waiting a little before Hyprland would leave the submap.
   Timer {
     id: hyprListenTimer
@@ -16874,6 +16717,7 @@ Item {
 
   // The zoom level shows in the header for a moment after it changes.
   Timer { id: zoomHint; interval: 1500 }
+  readonly property alias zoomHintRef: zoomHint    // NoteHeader.qml's zoom word
 
   Timer {
     id: hintTimer
@@ -17162,669 +17006,9 @@ Item {
         anchors.bottomMargin: sheet.contentBottomInset
         anchors.leftMargin: sheet.contentLeftInset
 
-        Item {
-          id: header
-          anchors.top: parent.top
-          anchors.left: parent.left
-          anchors.right: parent.right
-          height: dateText.implicitHeight
-
-          // The seal: Longhand's own mark, at the header's centre, and the
-          // way between home and the dashboard (2026-12-02; the door to the
-          // day conversation from 2026-10-21, the sidebar's before that).
-          // Quiet until pointed at; on the dashboard it stands in the same
-          // place, lit, the way back (Dashboard.qml). It identifies
-          // Longhand and moves between the two, nothing else: never a sign
-          // that the agent answered or that something waits
-          // (docs/brand/README.md).
-          LogoMark {
-            id: seal
-            objectName: "seal"
-            visible: !svc.needsSetup && !(setupSheet && setupSheet.visible)     // the sheet has its own, over its name
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.verticalCenter: dateText.verticalCenter
-            width: Math.round(dateText.implicitHeight * 1.05)
-            height: width
-            color: sealArea.containsMouse && root.handOn ? root.accent : root.faint
-            Behavior on color { ColorAnimation { duration: 240 } }
-            // Back from the dashboard: a fifth of a turn the other way, one
-            // lobe, so it ends in its own shape (Dashboard.qml, dashSeal).
-            NumberAnimation on rotation { id: sealTurn; running: false; from: 72; to: 0; duration: Style.duration(320); easing.type: Easing.OutCubic }
-            Connections {
-              target: root
-              function onDashOpenChanged() { if (!root.dashOpen) sealTurn.restart() }
-            }
-            MouseArea {
-              id: sealArea
-              anchors.fill: parent
-              anchors.margins: -root.sp(6)
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.sealClicked()
-              Tip {
-                host: root
-                act: "pane2"
-                shown: parent.containsMouse
-                text: root.tip("The dashboard: your tasks, the week and the board", "pane2")
-              }
-            }
-          }
-          KeyBadge {
-            host: root
-            act: "pane2"
-            words: "dashboard"
-            place: !svc.needsSetup
-            anchors.top: seal.bottom
-            anchors.topMargin: root.sp(6)
-            anchors.horizontalCenter: seal.horizontalCenter
-          }
-
-          // The panes' doors at the two ends of the line (2026-12-02, the
-          // folds study, C′): each on the side its pane opens, so it says
-          // what it does without a word. The date still opens the
-          // sidebar too; the seal is the dashboard's (sealClicked).
-          PaneIcon {
-            id: sideDoor
-            page: root
-            side: "left"
-            visible: !svc.needsSetup
-            open: root.sidebarOpen
-            act: "sidebar"
-            anchors.left: parent.left
-            anchors.verticalCenter: dateText.verticalCenter
-            tip: root.tips([[root.sidebarOpen ? "Close the sidebar" : "The sidebar: calendar, projects, keys and settings", "sidebar"],
-                            ["Go there; in it, close it", "pane1"], ["Time ↔ Files", "sideSpace"]])
-            onClicked: root.sideDoorClicked()
-          }
-          PaneIcon {
-            id: agentDoor
-            page: root
-            side: "right"
-            visible: !svc.needsSetup
-            open: root.rightView !== ""
-            act: "day"
-            anchors.right: parent.right
-            anchors.verticalCenter: dateText.verticalCenter
-            // Both of the pane's keys, so the pair is remembered (2026-10-27).
-            tip: root.tips([[root.rightView !== "" ? "Close the agent's pane" : "The agent's pane: the day's chat", "day"],
-                            ["Go there; in it, close it", "pane3"], ["The day's chat ↔ this one", "roomSwap"]])
-            onClicked: { if (!svc.needsSetup) { root.used("agent-door"); root.toggleRight() } }
-          }
-          KeyBadge {
-            host: root
-            act: "day"
-            words: "agent"
-            place: agentDoor.visible
-            anchors.top: agentDoor.bottom
-            anchors.topMargin: root.sp(6)
-            anchors.right: agentDoor.right
-          }
-
-          // The way back, said (2026-12-06, Pedro's pick 3A): after a jump,
-          // where Back goes and its key, at the line's start; a click goes
-          // back, hovering names the places before it. The keys were there
-          // since 2026-10-28 but nothing on screen said so.
-          Rectangle {
-            id: backChip
-            objectName: "backChip"
-            visible: root.backStack.length > 0 && root.status === "" && !svc.needsSetup
-            anchors.left: sideDoor.visible ? sideDoor.right : parent.left
-            anchors.leftMargin: sideDoor.visible ? root.sp(10) : 0
-            anchors.verticalCenter: dateText.verticalCenter
-            width: visible ? backRow.implicitWidth + root.sp(14) : 0
-            height: backRow.implicitHeight + root.sp(6)
-            radius: Style.cornerRadius
-            color: backArea.containsMouse && root.handOn ? root.hoverFill : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.06)
-            Row {
-              id: backRow
-              anchors.centerIn: parent
-              spacing: root.sp(7)
-              // Short of room before the seal (2026-12-07, Pedro: "elements
-              // on top of each other"), it gives way first, the date keeping
-              // its own.
-              Text {
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, root.sp(220), Math.max(root.sp(40),
-                  seal.x - root.sp(18) - backChip.x - root.sp(14) - backRow.spacing - backKeys.width - root.sp(10)
-                  - Math.min(dateText.implicitWidth, root.sp(110)) - (backToday.visible ? root.sp(60) : 0)))
-                elide: Text.ElideRight
-                textFormat: Text.PlainText
-                text: "‹ " + (root.backIsToday ? "today" : root.backLabel)
-                color: backArea.containsMouse && root.handOn ? root.accent : root.dim
-                font.family: root.fontFamily
-                font.styleName: root.fontStyle
-                font.pixelSize: root.fs(Style.font.bodySmall)
-              }
-              KeyCaps {
-                id: backKeys
-                anchors.verticalCenter: parent.verticalCenter
-                page: root
-                key: root.keyName("linkBack")
-                size: Math.round(root.fs(Style.font.caption) * 0.92)
-              }
-            }
-            MouseArea {
-              id: backArea
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: { root.used("link", "back-chip"); root.goBack(-1) }
-              Tip {
-                host: root
-                shown: parent.containsMouse
-                text: {
-                  var st = root.backStack, lines = [["Back to " + root.backLabel, "linkBack"]]
-                  for (var i = st.length - 2; i >= Math.max(0, st.length - 5); i--) lines.push(["then " + root.placeLabel(st[i]), ""])
-                  if (root.foreStack.length > 0) lines.push(["On again: " + root.placeLabel(root.foreStack[root.foreStack.length - 1]), "linkForward"])
-                  return root.tips(lines)
-                }
-              }
-            }
-          }
-
-          // Two at a time (laptop): the sheet folded away, said, a click
-          // or its key away.
-          Rectangle {
-            id: foldChip
-            objectName: "foldChip"
-            // Not under the tabs, which name it already.
-            visible: !!root.besidePlace && root.besidePlace.alone && !root.besidePlace.tabs && !besideSheet.front && root.status === ""
-            anchors.right: headerRight.left
-            anchors.rightMargin: root.sp(12)
-            anchors.verticalCenter: dateText.verticalCenter
-            width: visible ? foldRow.implicitWidth + root.sp(14) : 0
-            height: foldRow.implicitHeight + root.sp(6)
-            radius: Style.cornerRadius
-            color: foldArea.containsMouse && root.handOn ? root.hoverFill : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.06)
-            Row {
-              id: foldRow
-              anchors.centerIn: parent
-              spacing: root.sp(7)
-              Text {
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, root.sp(130))
-                elide: Text.ElideRight
-                textFormat: Text.PlainText
-                text: (root.beside ? root.beside.name : "") + " ›"
-                color: foldArea.containsMouse && root.handOn ? root.accent : root.dim
-                font.family: root.fontFamily
-                font.styleName: root.fontStyle
-                font.pixelSize: root.fs(Style.font.bodySmall)
-              }
-              KeyCaps {
-                anchors.verticalCenter: parent.verticalCenter
-                page: root
-                key: root.keyName("paneRight")
-                size: Math.round(root.fs(Style.font.caption) * 0.92)
-              }
-            }
-            MouseArea {
-              id: foldArea
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: besideSheet.takeKeys()
-            }
-          }
-          Text {
-            id: dateText
-            objectName: "dateText"
-            // The status line takes the date's place while it speaks; under
-            // the tabs, which name the note, it is not said twice.
-            opacity: root.status === "" && !root.tabsBar ? 1 : 0
-            anchors.left: backChip.visible ? backChip.right : sideDoor.visible ? sideDoor.right : parent.left
-            anchors.leftMargin: backChip.visible || sideDoor.visible ? root.sp(10) : 0
-            // A file's name can be long: it stops short of the seal, leaving
-            // room for the way back (2026-10-27).
-            width: Math.min(implicitWidth, Math.max(Math.min(root.sp(80), seal.x - x - root.sp(18)),
-              seal.x - x - root.sp(36) - (backToday.visible ? backToday.implicitWidth : 0)))
-            elide: Text.ElideRight
-            textFormat: Text.PlainText
-            text: root.noteLabel + (svc.readOnly ? " · the agent's, to read" : "")
-            color: dateArea.containsMouse && root.handOn ? root.accent : root.sidebarOpen ? root.foreground : svc.isToday ? root.dim : root.foreground
-            font.family: root.fontFamily
-            font.styleName: root.fontStyle
-            font.pixelSize: root.fs(Style.font.bodySmall)
-            // The door to the sidebar: the calendar, the projects, keys and settings.
-            KeyBadge {
-              host: root
-              act: "sidebar"
-              words: "sidebar"
-              place: !svc.needsSetup
-              anchors.top: parent.bottom
-              anchors.topMargin: root.sp(6)
-              anchors.horizontalCenter: parent.horizontalCenter
-            }
-            MouseArea {
-              id: dateArea
-              anchors.fill: parent
-              // Wider than the word, so it is easy to hit (2026-11-25, the mouse pass).
-              anchors.topMargin: -root.sp(5); anchors.bottomMargin: -root.sp(5)
-              anchors.leftMargin: -root.sp(3); anchors.rightMargin: -root.sp(3)
-              enabled: root.status === ""
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.dateClicked()
-              Tip {
-                host: root
-                act: "sidebar"
-                shown: parent.containsMouse
-                text: root.tips([[root.sidebarOpen ? "Close the sidebar" : "The sidebar: calendar, projects, keys and settings", "sidebar"],
-                                 ["Go there; in it, close it", "pane1"], ["Time ↔ Files", "sideSpace"]])
-              }
-            }
-          }
-
-          // On another day: the way back to today.
-          Text {
-            id: backToday
-            objectName: "backToday"
-            visible: (root.pdfShown || !svc.isToday && (svc.noteDate !== "" || svc.filePath !== "")) && root.status === ""
-              && !(backChip.visible && root.backIsToday)
-            anchors.left: dateText.right
-            anchors.leftMargin: root.sp(12)
-            anchors.verticalCenter: dateText.verticalCenter
-            width: Math.max(0, Math.min(implicitWidth, seal.x - root.sp(18) - x))
-            elide: Text.ElideRight
-            textFormat: Text.PlainText
-            // Short of room (a long file name, a narrow window), the name
-            // keeps its room and the way back says only "today".
-            readonly property string full: root.pdfShown || !root.dayNote ? "back to today"
-              : root.beforeHorizon ? "back to today · before the agent's horizon"
-              : root.agentDay ? "back to today" : "back to today · agent off for this note"
-            TextMetrics { id: backFull; font: backToday.font; text: backToday.full }
-            text: seal.x - dateText.x - root.sp(36) - dateText.implicitWidth >= backFull.width ? full : "today"
-            color: todayArea.containsMouse && root.handOn ? root.accent : root.faint
-            font.family: root.fontFamily
-            font.styleName: root.fontStyle
-            font.pixelSize: root.fs(Style.font.bodySmall)
-            KeyBadge {
-              host: root
-              act: "today"
-              anchors.top: parent.bottom
-              anchors.topMargin: root.sp(6)
-              anchors.horizontalCenter: parent.horizontalCenter
-            }
-            MouseArea {
-              id: todayArea
-              anchors.fill: parent
-              // Wider than the word, so it is easy to hit (2026-11-25, the mouse pass).
-              anchors.topMargin: -root.sp(5); anchors.bottomMargin: -root.sp(5)
-              anchors.leftMargin: -root.sp(3); anchors.rightMargin: -root.sp(3)
-              cursorShape: Qt.PointingHandCursor
-              hoverEnabled: true
-              onClicked: root.goToday()
-              Tip {
-                host: root
-                act: "today"
-                shown: parent.containsMouse
-                text: root.tips([["Today's note", "today"], ["The day before, with a note", "dayPrev"], ["The day after", "dayNext"]])
-              }
-            }
-          }
-
-          // The status line: what the page says in passing, in the date's
-          // place for the moment it speaks, in the accent so it is seen,
-          // and cut short rather than wrapped (the whole of it on hover).
-          Text {
-            id: statusText
-            // With tabs it speaks at the tab bar's end (2026-12-07, the
-            // review: it took the date's place and the seal cut it).
-            visible: root.status !== "" && !root.tabsBar
-            anchors.left: dateText.left
-            anchors.right: seal.left
-            anchors.rightMargin: root.sp(16)
-            anchors.verticalCenter: dateText.verticalCenter
-            textFormat: Text.PlainText
-            elide: Text.ElideRight
-            text: root.status
-            color: root.accent
-            font.family: root.fontFamily
-            font.styleName: root.fontStyle
-            font.pixelSize: root.fs(Style.font.bodySmall)
-            MouseArea {
-              anchors.fill: parent
-              hoverEnabled: true
-              acceptedButtons: Qt.NoButton
-              Tip { host: root; shown: parent.containsMouse && statusText.truncated; text: root.status }
-            }
-          }
-
-          // The header's right side (2026-11-26, the header pass): one rule
-          // for all of it, on Omarchy and on Windows alike.
-          // - A word is a thing to click: faint at rest, the accent under the
-          //   hand, the foreground while what it turns on is on. A click does
-          //   what its key does, and the keys land where the key leaves them.
-          // - A status shows only while it says something (the agent
-          //   thinking, a reply waiting), after a hairline; the saved dot is
-          //   the one quiet thing always there while a note can be written.
-          // - What has no room goes, in one order: the shape, then the note's
-          //   chat. (The block's "chat" went on 2026-12-02: one word that
-          //   said little, beside Ctrl+Enter and the badge Ctrl held shows.)
-          //   The privacy word, a status and the saved dot never go. Nothing
-          //   is cut off, so the key badges under the words show.
-          Row {
-            id: headerRight
-            objectName: "headerRight"   // read by tests/page (headerWords)
-            readonly property real room: Math.max(0, parent.width - (seal.x + seal.width) - root.sp(16)
-                                                  - (agentDoor.visible ? agentDoor.width + gap : 0))
-            // The note's own words: not while a PDF or the export stands
-            // in the middle, where a click would reach the hidden note.
-            readonly property bool noteHere: !root.pdfShown && !root.exportOpen
-            readonly property real gap: root.sp(10)
-            // Measured, not guessed: whatever the face, the zoom or the scale.
-            readonly property real kept: (zoomWord.visible ? zoomWord.implicitWidth + gap : 0)
-              + (horizonMark.visible ? horizonMark.implicitWidth + gap : 0)
-              + (privateWord.visible ? privateWord.implicitWidth + gap : 0)
-              + (pdfPrivate.visible ? pdfPrivate.implicitWidth + gap : 0)
-              + (agentStatus.visible ? agentStatus.implicitWidth + 1 + 2 * gap : 0)
-              + (savedDot.visible ? savedDot.width : 0)
-            readonly property bool askWanted: root.noteAskable && noteHere
-            // The note's chat says its words whole, or goes: "chat" alone
-            // said little (2026-12-02).
-            readonly property bool askFits: askWanted && kept + noteAskFull.width + gap <= room
-            readonly property real asked: askFits ? noteAskFull.width + gap : 0
-            readonly property bool pinFits: !root.alongside && kept + asked + pinWord.implicitWidth + gap <= room
-            anchors.right: agentDoor.visible ? agentDoor.left : parent.right
-            anchors.rightMargin: agentDoor.visible ? gap : 0
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: gap
-
-            Text {
-              id: zoomWord
-              visible: zoomHint.running
-              anchors.verticalCenter: parent.verticalCenter
-              textFormat: Text.PlainText
-              text: Math.round(root.zoom * 100) + "%"
-              color: root.dim
-              font.family: root.fontFamily
-              font.styleName: root.fontStyle
-              font.pixelSize: root.fs(Style.font.bodySmall)
-            }
-
-            // On the overlay, "window": keep this sheet as a window beside
-            // your work (F11 or a click). Until 2026-11-27 it was "pin", lit
-            // in the window and dim on the overlay — the reverse of what pin
-            // means everywhere else, and gone from the header exactly when
-            // the window was tiled narrow (the shape pass).
-            Text {
-              id: pinWord
-              visible: headerRight.pinFits
-              anchors.verticalCenter: parent.verticalCenter
-              textFormat: Text.PlainText
-              text: "window"
-              color: pinArea.containsMouse && root.handOn ? root.accent : root.faint
-              font.family: root.fontFamily
-              font.styleName: root.fontStyle
-              font.pixelSize: root.fs(Style.font.bodySmall)
-              Behavior on color { ColorAnimation { duration: 240 } }
-              KeyBadge {
-                host: root
-                act: "pin"
-                anchors.top: parent.bottom
-                anchors.topMargin: root.sp(6)
-                anchors.horizontalCenter: parent.horizontalCenter
-              }
-              MouseArea {
-                id: pinArea
-                anchors.fill: parent
-                // Wider than the word, so it is easy to hit (2026-11-25, the mouse pass).
-                anchors.topMargin: -root.sp(5); anchors.bottomMargin: -root.sp(5)
-                anchors.leftMargin: -root.sp(3); anchors.rightMargin: -root.sp(3)
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.togglePin()
-                Tip { host: root; act: "pin"; shown: parent.containsMouse; text: root.tip("Keep it open as a window beside your work", "pin") }
-              }
-            }
-
-            // A day before the horizon says so where "private" would be: a
-            // grey lock, since it is the rule and not a choice. Its tip
-            // says which day the horizon is, and where it is moved.
-            // An Item round a Row, its hover beside the Row and not in it: a
-            // child sized from the Row it is laid out in polishes forever.
-            Item {
-              id: horizonMark
-              visible: root.dayNote && root.beforeHorizon && headerRight.noteHere
-              anchors.verticalCenter: parent.verticalCenter
-              implicitWidth: horizonRow.implicitWidth
-              implicitHeight: horizonRow.implicitHeight
-              Row {
-                id: horizonRow
-                spacing: root.sp(6)
-                LockMark { anchors.verticalCenter: parent.verticalCenter; width: root.sp(10); color: root.dim }
-                Text {
-                  textFormat: Text.PlainText
-                  text: "before the horizon"
-                  color: root.dim
-                  font.family: root.fontFamily
-                  font.styleName: root.fontStyle
-                  font.pixelSize: root.fs(Style.font.bodySmall)
-                }
-              }
-              MouseArea {
-                anchors.fill: parent
-                hoverEnabled: true
-                acceptedButtons: Qt.NoButton
-                Tip {
-                  host: root
-                  shown: parent.containsMouse
-                  text: root.tips([["The agent sees daily notes from " + root.sayHorizon(root.horizonData ? root.horizonData.horizon : "") + " on", ""],
-                                   ["Settings, what the agent may search, moves it", "settings"]])
-                }
-              }
-            }
-
-            // Private: the one place that says whether the agent can see
-            // this note, and the one control that changes it. Always in
-            // sight, because a guarantee you cannot see is not one
-            // (2026-10-15). When it is on, the block's chat and the agent's
-            // status are not dimmed but gone — there is nothing to offer.
-            // The lock and the word are one thing to hover and click.
-            Item {
-              id: privateWord
-              visible: root.agentDay && !root.beforeHorizon && headerRight.noteHere
-              anchors.verticalCenter: parent.verticalCenter
-              implicitWidth: privateRow.implicitWidth
-              implicitHeight: privateRow.implicitHeight
-              Row {
-                id: privateRow
-                spacing: root.sp(6)
-                LockMark {
-                  visible: svc.notePrivate
-                  anchors.verticalCenter: parent.verticalCenter
-                  width: root.sp(10)
-                  color: root.magenta
-                }
-                Text {
-                  id: privateText
-                  anchors.verticalCenter: parent.verticalCenter
-                  textFormat: Text.PlainText
-                  text: "private"
-                  color: privateArea.containsMouse && root.handOn ? root.accent : svc.notePrivate ? root.foreground : root.faint
-                  font.family: root.fontFamily
-                  font.styleName: root.fontStyle
-                  font.pixelSize: root.fs(Style.font.bodySmall)
-                  Behavior on color { ColorAnimation { duration: 240 } }
-                  // A row below the pin's, so the two never touch.
-                  KeyBadge {
-                    host: root
-                    act: "private"
-                    anchors.top: parent.bottom
-                    anchors.topMargin: root.sp(6) + height + root.sp(4)
-                    anchors.horizontalCenter: parent.horizontalCenter
-                  }
-                }
-              }
-              MouseArea {
-                id: privateArea
-                anchors.fill: parent
-                // Wider than the words, so it is easy to hit (2026-11-25, the mouse pass).
-                anchors.topMargin: -root.sp(5); anchors.bottomMargin: -root.sp(5)
-                anchors.leftMargin: -root.sp(3); anchors.rightMargin: -root.sp(3)
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: { root.togglePrivate(); editor.focusNote() }
-                Tip {
-                  host: root
-                  act: "private"
-                  shown: parent.containsMouse
-                  text: root.tip(svc.notePrivate ? "Let the agent see this note again" : "Make this note private: the agent sees nothing", "private")
-                }
-              }
-            }
-
-            // A private PDF says so, as a private note does; it is the
-            // PDF's own mark, not a switch here.
-            Item {
-              id: pdfPrivate
-              visible: root.pdfShown && !root.exportOpen && !!(pdfPane && pdfPane.read && pdfPane.read.private)
-              anchors.verticalCenter: parent.verticalCenter
-              implicitWidth: pdfPrivateRow.implicitWidth
-              implicitHeight: pdfPrivateRow.implicitHeight
-              Row {
-                id: pdfPrivateRow
-                spacing: root.sp(6)
-                LockMark { anchors.verticalCenter: parent.verticalCenter; width: root.sp(10); color: root.magenta }
-                Text {
-                  textFormat: Text.PlainText
-                  text: "private"
-                  color: root.dim
-                  font.family: root.fontFamily
-                  font.styleName: root.fontStyle
-                  font.pixelSize: root.fs(Style.font.bodySmall)
-                }
-              }
-              MouseArea {
-                anchors.fill: parent
-                hoverEnabled: true
-                acceptedButtons: Qt.NoButton
-                Tip { host: root; shown: parent.containsMouse; text: root.tip("Private: this PDF is never given to the agent", "") }
-              }
-            }
-
-            // Chat about this note: a note from Files, or a day before the
-            // horizon when Settings allows it, as a chip in the one chat
-            // (2026-12-01; until then the note's own conversation, and a
-            // private note had one too).
-            Text {
-              id: noteAsk
-              visible: headerRight.askFits
-              anchors.verticalCenter: parent.verticalCenter
-              textFormat: Text.PlainText
-              readonly property bool attached: root.dayShown && !root.noteRoom && root.dayChips.some(function (r) { return r && r.file && r.file === root.noteRel })
-              readonly property string full: "chat about this note"
-              TextMetrics { id: noteAskFull; font: noteAsk.font; text: noteAsk.full }
-              text: full
-              color: noteAskArea.containsMouse && root.handOn ? root.accent : attached ? root.foreground : root.faint
-              font.family: root.fontFamily
-              font.styleName: root.fontStyle
-              font.pixelSize: root.fs(Style.font.bodySmall)
-              Behavior on color { ColorAnimation { duration: 240 } }
-              // Ctrl+Shift+Enter opens this chat in a note from Files only:
-              // on a day it opens the day's. A key it does not have is not
-              // named on it.
-              KeyBadge {
-                host: root
-                act: "dayChat"
-                place: !root.dayNote
-                anchors.top: parent.bottom
-                anchors.topMargin: root.sp(6)
-                anchors.horizontalCenter: parent.horizontalCenter
-              }
-              MouseArea {
-                id: noteAskArea
-                anchors.fill: parent
-                // Wider than the word, so it is easy to hit (2026-11-25, the mouse pass).
-                anchors.topMargin: -root.sp(5); anchors.bottomMargin: -root.sp(5)
-                anchors.leftMargin: -root.sp(3); anchors.rightMargin: -root.sp(3)
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: noteAsk.attached ? root.closeDay() : root.chatAboutNote()
-                Tip {
-                  host: root
-                  act: root.dayNote ? "" : "dayChat"
-                  shown: parent.containsMouse
-                  text: root.tip("Chat about this note: it goes with your next message, as a chip", root.dayNote ? "" : "dayChat")
-                }
-              }
-            }
-
-            // A hairline between the words to click and the agent's status.
-            Rectangle {
-              visible: agentStatus.visible && (pinWord.visible || privateWord.visible || horizonMark.visible || noteAsk.visible)
-              anchors.verticalCenter: parent.verticalCenter
-              width: 1
-              height: root.sp(10)
-              color: Util.alpha(root.foreground, 0.18)
-            }
-
-            // The agent's status, while it has one: thinking (the
-            // foreground), or a reply waiting in this note (the accent — a
-            // click opens it, as the block's gutter bar does). At rest it is
-            // not shown: the agent's door already says it can be asked.
-            Text {
-              id: agentStatus
-              visible: headerRight.noteHere && (root.replyWaiting || root.working)
-              anchors.verticalCenter: parent.verticalCenter
-              textFormat: Text.PlainText
-              text: root.replyWaiting ? "a reply" : "thinking"
-              color: root.replyWaiting ? root.accent : root.foreground
-              font.family: root.fontFamily
-              font.styleName: root.fontStyle
-              font.pixelSize: root.fs(Style.font.bodySmall)
-              Behavior on color { ColorAnimation { duration: 240 } }
-              MouseArea {
-                anchors.fill: parent
-                anchors.topMargin: -root.sp(5); anchors.bottomMargin: -root.sp(5)
-                anchors.leftMargin: -root.sp(3); anchors.rightMargin: -root.sp(3)
-                hoverEnabled: true
-                cursorShape: root.replyWaiting ? Qt.PointingHandCursor : Qt.ArrowCursor
-                onClicked: if (root.replyWaiting) root.openUnread()
-                Tip {
-                  host: root
-                  shown: parent.containsMouse
-                  text: root.replyWaiting ? root.tips([["A reply is waiting in this note: open it", ""], ["The agent's pane", "pane3"]])
-                    : root.tips([["The agent is thinking; Esc in its chat stops it", ""], ["The agent's pane", "pane3"]])
-                }
-              }
-            }
-
-            // Saved / unsaved: a dot that brightens while a write is
-            // pending and settles once it landed; urgent while a write
-            // that never said it landed is being written again, or when
-            // the note cannot be written. Only where a note can be
-            // written — or something is wrong, which always shows. A click
-            // saves now, as Ctrl+S does.
-            Rectangle {
-              id: savedDot
-              readonly property bool urgent: root.problem !== "" || svc.stalled
-              visible: urgent || (svc.ready && headerRight.noteHere && !svc.readOnly)
-              anchors.verticalCenter: parent.verticalCenter
-              width: root.sp(6)
-              height: width
-              radius: width / 2
-              color: urgent ? root.urgent : (savedArea.containsMouse && root.handOn ? root.accent : svc.pending || svc.saving ? root.foreground : root.faint)
-              Behavior on color { ColorAnimation { duration: 180 } }
-              MouseArea {
-                id: savedArea
-                anchors.fill: parent
-                anchors.margins: -root.sp(6)
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.saveNow()
-                Tip {
-                  host: root
-                  act: "save"
-                  shown: parent.containsMouse
-                  text: root.tip(root.problem !== "" ? root.problem
-                    : svc.stalled ? "Not saved yet: writing it again"
-                    : svc.pending || svc.saving ? "Saving" : "Saved", "save")
-                }
-              }
-            }
-          }
-        }
+        // The note's header line: the seal, the date, Back, the agent's
+        // word and the saved dot. (NoteHeader.qml)
+        NoteHeader { id: header; page: root }
 
         // A newer Longhand, in a quiet line under the date (UpdateLine.qml).
         UpdateLine {
@@ -18283,121 +17467,9 @@ Item {
             flick.ensureVisible(r, editor.mouseLed ? 0 : c.height * 1.5)
           }
 
-          // Gutter marks: a block in flight, a light travelling down it
-          // for as long as the agent has it; a block with a reply, accent
-          // until it has been read and dim after; one whose ask failed, in
-          // the urgent colour, its chat saying why (2026-11-29). Nothing else is marked —
-          // a block that could be sent is every block, and saying so was
-          // noise (2026-10-15).
-          Repeater {
-            model: root.paint
-            Item {
-              required property var modelData
-              // Under the hand, an answered block's bar widens in the
-              // accent: it opens the chat (barArea below; the second pass).
-              readonly property bool lit: root.barHover === modelData.hash && root.handOn
-              visible: modelData.reply || modelData.sending || modelData.failed
-              x: root.sp(2)
-              y: modelData.y
-              width: root.sp(lit ? 5 : 3)
-              height: modelData.h
-              clip: true
-
-              Rectangle {
-                anchors.fill: parent
-                radius: Style.cornerRadius
-                color: parent.modelData.sending ? root.dim
-                  : parent.lit ? root.accent : parent.modelData.failed ? root.urgent
-                  : parent.modelData.unread ? root.accent : root.dim
-                opacity: parent.modelData.sending ? 0.3 : 1
-                Behavior on color { ColorAnimation { duration: 240 } }
-                Behavior on opacity { NumberAnimation { duration: 240 } }
-              }
-
-              // The light. It only runs while the block is away, so a mark
-              // that moves means "still thinking" and a mark that rests
-              // means "answered" — the two are never the same thing.
-              Rectangle {
-                id: spark
-                width: parent.width
-                height: Math.max(root.sp(20), parent.height * 0.5)
-                radius: Style.cornerRadius
-                visible: parent.modelData.sending
-                gradient: Gradient {
-                  GradientStop { position: 0.0; color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0) }
-                  GradientStop { position: 0.5; color: root.accent }
-                  GradientStop { position: 1.0; color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0) }
-                }
-                // Standing at the bar's middle with Reduce Motion.
-                y: (parent.height - height) / 2
-                SequentialAnimation on y {
-                  running: spark.visible && !Style.reduceMotion
-                  loops: Animation.Infinite
-                  onStopped: spark.y = (spark.parent.height - spark.height) / 2
-                  NumberAnimation { from: -spark.height; to: spark.parent.height
-                                    duration: 1500; easing.type: Easing.InOutSine }
-                }
-              }
-            }
-          }
-          // An answered block's bar opens its chat, as Ctrl+Enter in the
-          // block does and as the dashboard's bar does (2026-11-25, the
-          // mouse pass: it looked like the dashboard's and did nothing).
-          // Over the bars, wider than them, so the narrow mark is easy to hit.
-          Repeater {
-            model: root.paint
-            MouseArea {
-              id: barArea
-              required property var modelData
-              visible: modelData.reply || modelData.failed
-              x: 0
-              y: modelData.y
-              width: root.sp(10)
-              height: modelData.h
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onContainsMouseChanged: root.barHover = containsMouse ? barArea.modelData.hash : (root.barHover === barArea.modelData.hash ? "" : root.barHover)
-              onClicked: {
-                var r = editor.rows[barArea.modelData.line]
-                if (!r) return
-                editor.setCursor(r.start + r.prefixLen, true)
-                root.openBlockReply()
-                root.mouseDid("ask")
-              }
-              Tip { host: root; shown: parent.containsMouse; text: root.tip("The agent's reply to it", "") }
-            }
-          }
-
-          // Private blocks, sunk into the darker paper, and their locks in
-          // the gutter (B · Paper). Under the words.
-          Repeater {
-            model: root.privatePaint
-            Item {
-              required property var modelData
-              x: 0
-              // Over exactly the block's lines: its margin above and below
-              // is inside them (NoteEditor's paperPad), so the paper never
-              // reaches over the line before or after it.
-              y: modelData.y
-              width: flick.width
-              height: modelData.h
-              // The gutter is narrow (the agent's marks live there): the
-              // paper reaches a little into it, the lock stands left of it.
-              Rectangle {
-                x: root.gutter - root.sp(5)
-                width: editor.width + root.sp(10)
-                height: parent.height
-                radius: Style.cornerRadius
-                color: root.sunk
-              }
-              LockMark {
-                x: Math.max(0, root.gutter - root.sp(5) - width - root.sp(3))
-                y: Math.round(modelData.lockY - modelData.y - height / 2)
-                width: root.sp(10)
-                color: root.magenta
-              }
-            }
-          }
+          // The gutter's marks and the private blocks' paper, under the
+          // words. (LineLayer.qml)
+          LineLayer { page: root; flick: flick }
 
           NoteEditor {
             id: editor
@@ -18533,6 +17605,7 @@ Item {
             }
             onWidthChanged: root.scheduleRepaint()
             onHeightChanged: root.scheduleRepaint()
+            showing: root.showing
             onReturnFinished: function (lineIndex, lineText) { root.lineFinished(lineIndex, lineText) }
             onListLeft: function (lineIndex) { root.listLeft(lineIndex) }
             onPrivateUnwrap: root.togglePrivateBlock()
@@ -18633,225 +17706,8 @@ Item {
             }
           }
 
-          // `@`: the projects, under the line, narrowing as you type. In
-          // the room the line opens for it, so it covers nothing. `[@`:
-          // the library's papers, the same way (citing, above).
-          Rectangle {
-            id: mentionBox
-            readonly property bool cite: !!root.mention && !!root.mention.cite
-            visible: !!root.mention && (root.mention.items.length > 0 || cite)
-            x: root.gutter
-            y: editor.roomRow >= 0 ? editor.roomTop + root.sp(4) : editor.cursorRect.y + editor.cursorRect.height + root.sp(4)
-            // Papers in it (from `[@`, or `@` finding them): wide enough
-            // for their titles.
-            readonly property bool wide: cite || (!!root.mention && root.mention.items.some(function (x) { return !!x.paper || !!x.note }))
-            // `@`'s one ranked list (sketch 2B, 2026-12-06): a small word
-            // says what Enter writes, the grey words why the row is high.
-            readonly property bool kinds: !cite && !!root.mention && root.mention.sign === "@"
-            width: Math.min(editor.width, root.sp(wide ? 460 : 260))
-            height: mentionCol.implicitHeight + root.sp(10)
-            radius: Style.cornerRadius
-            color: root.background
-            border.width: 1
-            border.color: root.faint
-            z: 4
-            Column {
-              id: mentionCol
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              anchors.leftMargin: root.sp(6)
-              anchors.rightMargin: root.sp(6)
-              Repeater {
-                model: root.mention ? root.mention.items : []
-                Column {
-                  id: mentionItem
-                  required property var modelData
-                  required property int index
-                  width: mentionCol.width
-                  readonly property bool isPaper: !!modelData.paper
-                  readonly property bool isNote: !!modelData.note
-                  readonly property string why: modelData.why || ""
-                  Rectangle {
-                    width: parent.width
-                    height: Math.max(mentionRow.implicitHeight, citeRow.implicitHeight) + root.sp(4)
-                    radius: Style.cornerRadius
-                    color: root.mentionFocus === mentionItem.index ? root.selectedFill : mentionArea.containsMouse && root.handOn ? root.hoverFill : "transparent"
-                    Text {
-                      id: mentionKind
-                      visible: mentionBox.kinds
-                      x: root.sp(4)
-                      width: visible ? root.sp(40) : 0
-                      anchors.verticalCenter: parent.verticalCenter
-                      textFormat: Text.PlainText
-                      text: mentionItem.isPaper ? "paper" : mentionItem.isNote ? "note" : modelData.make ? "new" : "project"
-                      elide: Text.ElideRight
-                      color: root.faint
-                      font.family: root.fontFamily
-                      font.styleName: root.fontStyle
-                      font.pixelSize: root.fs(Style.font.caption)
-                    }
-                    Text {
-                      id: mentionWhy
-                      visible: !mentionItem.isPaper && mentionItem.why !== ""
-                      anchors.right: parent.right
-                      anchors.rightMargin: root.sp(4)
-                      anchors.verticalCenter: parent.verticalCenter
-                      textFormat: Text.PlainText
-                      text: mentionItem.why
-                      color: root.dim
-                      font.family: root.fontFamily
-                      font.styleName: root.fontStyle
-                      font.pixelSize: root.fs(Style.font.caption)
-                    }
-                    Text {
-                      id: mentionRow
-                      visible: !mentionItem.isPaper
-                      anchors.left: parent.left
-                      anchors.right: mentionWhy.visible ? mentionWhy.left : parent.right
-                      anchors.leftMargin: root.sp(4) + mentionKind.width
-                      anchors.verticalCenter: parent.verticalCenter
-                      textFormat: Text.PlainText
-                      elide: Text.ElideRight
-                      text: mentionItem.isPaper ? "" : mentionItem.isNote ? modelData.name + (modelData.rel.indexOf("/") >= 0 ? "  · " + Links.folderOf(modelData.rel) : "")
-                        : modelData.make ? "+ make #" + modelData.tag + " a project"
-                        : "#" + modelData.tag + (modelData.name ? "  " + modelData.name : "")
-                      color: modelData.make ? root.dim : root.foreground
-                      font.family: root.fontFamily
-                      font.styleName: root.fontStyle
-                      font.pixelSize: root.fs(Style.font.bodySmall)
-                    }
-                    // A paper: how it is cited, its title, what it has.
-                    Row {
-                      id: citeRow
-                      visible: mentionItem.isPaper
-                      anchors.left: parent.left
-                      anchors.right: parent.right
-                      anchors.leftMargin: root.sp(4) + mentionKind.width
-                      anchors.rightMargin: root.sp(4)
-                      anchors.verticalCenter: parent.verticalCenter
-                      spacing: root.sp(8)
-                      readonly property var paper: mentionItem.isPaper ? mentionItem.modelData.paper : null
-                      Text {
-                        id: citeLabel
-                        textFormat: Text.PlainText
-                        text: citeRow.paper ? citeRow.paper.label : ""
-                        color: root.foreground
-                        width: Math.min(implicitWidth, citeRow.width * 0.45)
-                        elide: Text.ElideRight
-                        font.family: root.fontFamily
-                        font.styleName: "SemiBold"
-                        font.weight: Font.DemiBold
-                        font.pixelSize: root.fs(Style.font.bodySmall)
-                      }
-                      Text {
-                        textFormat: Text.PlainText
-                        text: citeRow.paper ? citeRow.paper.title : ""
-                        color: root.dim
-                        width: Math.max(0, citeRow.width - citeLabel.width - citeHas.width - 2 * citeRow.spacing)
-                        elide: Text.ElideRight
-                        font.family: root.fontFamily
-                        font.styleName: root.fontStyle
-                        font.pixelSize: root.fs(Style.font.bodySmall)
-                      }
-                      Text {
-                        id: citeHas
-                        // Under the chip "in the text" when it shows: its room kept.
-                        opacity: inTextChip.visible ? 0 : 1
-                        width: inTextChip.visible ? inTextChip.width : implicitWidth
-                        textFormat: Text.PlainText
-                        // Why it is high, else what it has.
-                        text: !citeRow.paper ? "" : mentionItem.why !== "" ? mentionItem.why : citeRow.paper.state === "here" ? "PDF here"
-                          : citeRow.paper.state === "elsewhere" || citeRow.paper.state === "lost" ? "PDF to get" : "reference"
-                        color: mentionItem.why !== "" || (citeRow.paper && citeRow.paper.state === "here") ? root.dim : root.faint
-                        font.family: root.fontFamily
-                        font.styleName: root.fontStyle
-                        font.pixelSize: root.fs(Style.font.caption)
-                      }
-                    }
-                    MouseArea {
-                      id: mentionArea
-                      anchors.fill: parent
-                      cursorShape: Qt.PointingHandCursor
-                      hoverEnabled: true
-                      onClicked: { root.mentionFocus = mentionItem.index; root.acceptMention(false) }
-                      Tip { host: root; shown: parent.containsMouse; text: mentionItem.isNote ? root.tip("Link it, " + root.noteLink(modelData.rel), "mentionPick")
-                        : mentionItem.isPaper ? root.tips([["Cite it, [@" + modelData.paper.key + "]", "citePick"], ["Cite it at a page", "citePage"], ["Cite it in the text", "citeInText"]])
-                        : modelData.make ? "Name it, and it is in the sidebar, @ and #"
-                        : root.mention && root.mention.atLineStart
-                        ? root.tips([["Write its #tag", "mentionPick"], ["New section", "mentionClass"]]) : root.tip("Write its #tag", "mentionPick") }
-                    }
-                    // In the text, for the mouse (2026-12-09): how it reads
-                    // that way, on the row under the hand or picked; a click
-                    // writes it so (Shift+Enter).
-                    Rectangle {
-                      id: inTextChip
-                      readonly property var paper: mentionItem.isPaper ? mentionItem.modelData.paper : null
-                      visible: !!paper && (root.mentionFocus === mentionItem.index || mentionArea.containsMouse || chipArea.containsMouse)
-                      anchors.right: parent.right
-                      anchors.rightMargin: root.sp(4)
-                      anchors.verticalCenter: parent.verticalCenter
-                      width: chipText.implicitWidth + root.sp(12)
-                      height: chipText.implicitHeight + root.sp(2)
-                      radius: Style.cornerRadius
-                      color: chipArea.containsMouse ? root.hoverFill : root.background
-                      border.width: 1
-                      border.color: chipArea.containsMouse ? root.accent : root.faint
-                      Text {
-                        id: chipText
-                        anchors.centerIn: parent
-                        textFormat: Text.PlainText
-                        text: inTextChip.paper ? "in the text: " + Cites.shownText(Cites.shown("@" + inTextChip.paper.key,
-                          { narrative: true, keys: [{ key: inTextChip.paper.key }], locator: "" }, function () { return inTextChip.paper })) : ""
-                        color: chipArea.containsMouse ? root.foreground : root.dim
-                        font.family: root.fontFamily
-                        font.styleName: root.fontStyle
-                        font.pixelSize: root.fs(Style.font.caption)
-                      }
-                      MouseArea {
-                        id: chipArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: { root.mentionFocus = mentionItem.index; root.acceptMention(true) }
-                        Tip { host: root; shown: parent.containsMouse; text: root.tip("Cite it in the text, @" + (inTextChip.paper ? inTextChip.paper.key : ""), "citeInText") }
-                      }
-                    }
-                  }
-                }
-              }
-              Text {
-                width: parent.width
-                topPadding: root.sp(4)
-                // On the names' column, as everything in a list (2026-12-06).
-                leftPadding: mentionBox.kinds ? root.sp(44) : mentionBox.cite ? root.sp(4) : 0
-                textFormat: Text.PlainText
-                wrapMode: Text.WordWrap
-                text: mentionBox.cite
-                  ? (root.mention.items.length > 0
-                     ? root.keyName("citePick") + " cites [@" + root.mention.items[Math.max(0, root.mentionFocus)].paper.key + "] · " + root.keyName("citePage") + " cites, then a page · " + root.keyName("citeInText") + " in the text · " + root.keyName("citeClose") + " leaves it"
-                     : root.mention.loading ? "reading the library…"
-                     : root.citesState === "off" ? "Zotero is turned off: no papers to cite · " + root.keyName("citeClose") + " leaves it"
-                     : (root.cites || []).length === 0 ? "no papers in the library yet (Zotero, Settings → Notes) · " + root.keyName("citeClose") + " leaves it"
-                     : "no paper matches “" + root.mention.query + "” · " + root.keyName("citeClose") + " leaves it")
-                  : root.mention && root.mention.items[root.mentionFocus] && root.mention.items[root.mentionFocus].paper
-                  ? root.keyName("mentionPick") + " cites [@" + root.mention.items[root.mentionFocus].paper.key + "] · " + root.keyName("citePage") + " cites, then a page · " + root.keyName("mentionClass") + " in the text · " + root.keyName("mentionClose") + " leaves it"
-                  : root.mention && root.mention.items[root.mentionFocus] && root.mention.items[root.mentionFocus].note
-                  ? root.keyName("mentionPick") + " links it, " + root.noteLink(root.mention.items[root.mentionFocus].rel) + " · " + root.keyName("mentionClose") + " leaves it"
-                  : root.mentionFocus < 0
-                  ? root.keyName("mentionDown") + " then " + root.keyName("mentionPick") + " makes it a project · " + root.keyName("mentionClose") + " leaves it"
-                  : root.mention && root.mention.items[root.mentionFocus] && root.mention.items[root.mentionFocus].make
-                  ? root.keyName("mentionPick") + " names the new project · " + root.keyName("mentionClose") + " leaves it"
-                  : root.mention && root.mention.atLineStart
-                  ? root.keyName("mentionPick") + " its tag · " + root.keyName("mentionClass") + " new section · " + root.keyName("mentionClose") + " leaves it"
-                  : root.keyName("mentionPick") + " its tag · " + root.keyName("mentionClose") + " leaves it"
-                color: root.faint
-                font.family: root.fontFamily
-                font.styleName: root.fontStyle
-                font.pixelSize: root.fs(Style.font.caption)
-              }
-            }
-          }
+          // `@` and `[@`'s list, under the line. (NoteMentionBox.qml)
+          NoteMentionBox { id: mentionBox; page: root }
 
           // The cursor in a citation said nothing under its line until
           // 2026-12-06 (Pedro: "I don't think the keyboard navigation needs
@@ -19037,134 +17893,8 @@ Item {
     // The day conversation: the right pane's home. (DayPane.qml)
     Loader { id: dayPaneLoader; active: root.dayOpen || root.dayPaneLoaded; onLoaded: root.dayPaneLoaded = true; sourceComponent: Component { DayPane { parent: content; page: root } } }
 
-    // Tabs (above, tabsOn): one for the note, one for the sheet beside it,
-    // over the pane they share; the one shown is lit, a click shows the
-    // other (the keys with it).
-    Rectangle {
-      id: tabsBar
-      visible: root.tabsBar && !!root.tabsSpan
-      x: root.tabsSpan ? root.tabsSpan.x : 0
-      y: root.alongside ? 0 : root.sheetMargin
-      width: root.tabsSpan ? root.tabsSpan.width : 0
-      height: root.tabsH
-      z: 44
-      color: root.sunk
-      // Many tabs share the bar's width, each name shorter, never past it.
-      clip: true
-      // The tabs by id, changed only when one opens or closes: a tab shown
-      // or its page kept makes a new tabsList, and its own model would
-      // build every tab again.
-      property var tabIds: []
-      function syncTabs() {
-        var ids = root.tabsList.map(function (t) { return t.id })
-        if (ids.join("\n") !== tabsBar.tabIds.join("\n")) tabsBar.tabIds = ids
-      }
-      Connections { target: root; function onTabsListChanged() { tabsBar.syncTabs() } }
-      Component.onCompleted: tabsBar.syncTabs()
-      readonly property int wordMax: {
-        var n = Math.max(1, tabsBar.tabIds.length)
-        var room = tabsBar.width - root.sp(12) - root.sp(30) - n * (root.sp(24) + root.sp(4)) - (n - 1) * root.sp(22)
-        return Math.max(root.sp(40), Math.min(root.sp(n > 3 ? 150 : 260), Math.floor(room / n)))
-      }
-      Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: root.border }
-      Row {
-        id: tabsRow
-        x: root.sp(12)
-        height: parent.height
-        spacing: root.sp(4)
-        Repeater {
-          model: tabsBar.tabIds
-          Rectangle {
-            id: tabBox
-            required property string modelData
-            readonly property var tab: root.tabsList.filter(function (t) { return t.id === tabBox.modelData })[0] || { id: tabBox.modelData, name: "" }
-            readonly property bool on: root.tabShown(tab)
-            readonly property bool sheetTab: !!tab.sheet
-            height: tabsRow.height
-            width: tabWord.width + root.sp(24) + (sheetTab ? tabClose.width + root.sp(6) : 0)
-            color: on ? (sheetTab && root.beside && root.beside.kind === "pdf" ? root.sunk : root.sheetColor) : "transparent"
-            Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 2; color: root.accent; visible: parent.on }
-            Text {
-              id: tabWord
-              x: root.sp(12)
-              anchors.verticalCenter: parent.verticalCenter
-              textFormat: Text.PlainText
-              elide: Text.ElideRight
-              width: Math.min(implicitWidth, tabsBar.wordMax)
-              text: tabBox.tab.name
-              color: tabArea.containsMouse && !tabCloseArea.containsMouse && root.handOn ? root.accent : parent.on ? root.foreground : root.dim
-              font.family: root.fontFamily
-              font.styleName: root.fontStyle
-              font.pixelSize: root.fs(Style.font.bodySmall)
-            }
-            MouseArea {
-              id: tabArea
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-              onClicked: function (mouse) {
-                var m = tabBox.tab
-                // A middle click closes a paper's tab, as a browser's does.
-                if (mouse.button === Qt.MiddleButton) { if (m.sheet) root.closeBeside(m.id); return }
-                if (m.sheet) root.showBeside(m.id, true); else root.focusCenter()
-              }
-            }
-            // Its ×: shown on the tab lit or under the hand (2026-12-07, the
-            // review: a mouse could not close a tab).
-            Text {
-              id: tabClose
-              objectName: "tabClose"
-              visible: parent.sheetTab
-              // Under the hand on its own × too: that one takes the hover
-              // from the tab's, and the × went as it was reached.
-              opacity: parent.on || tabArea.containsMouse || tabCloseArea.containsMouse ? 1 : 0
-              anchors.right: parent.right
-              anchors.rightMargin: root.sp(10)
-              anchors.verticalCenter: parent.verticalCenter
-              textFormat: Text.PlainText
-              text: "×"
-              color: tabCloseArea.containsMouse && root.handOn ? root.accent : root.dim
-              font.family: root.fontFamily
-              font.pixelSize: root.fs(Style.font.body)
-              MouseArea {
-                id: tabCloseArea
-                anchors.fill: parent
-                anchors.margins: -root.sp(4)
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.closeBeside(tabBox.modelData)
-              }
-              Tip { host: root; shown: tabCloseArea.containsMouse; text: root.tip("Close this tab (Back opens it again)", "besideClose") }
-            }
-            Tip {
-              host: root
-              shown: tabArea.containsMouse && !tabCloseArea.containsMouse
-              text: tabBox.sheetTab ? root.tips([["Show it, the keys in it", "paneRight"], ["The next tab, the one before", "tabNext"], ["Back to the note", "besideOut"], ["Close it (middle click too)", "besideClose"]])
-                : root.tips([["Show the note, the keys in it", "paneLeft"]])
-            }
-          }
-        }
-      }
-      // The way between the tabs at rest; what the page says in passing
-      // while it speaks, quietly, where nothing else stands.
-      Text {
-        id: tabsSays
-        objectName: "tabsSays"
-        anchors.right: parent.right
-        anchors.rightMargin: root.sp(14)
-        anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(implicitWidth, Math.max(0, parent.width - tabsRow.x - tabsRow.width - root.sp(30)))
-        elide: Text.ElideRight
-        horizontalAlignment: Text.AlignRight
-        textFormat: Text.PlainText
-        text: root.status !== "" ? root.status : root.keyName("paneLeft") + " / " + root.keyName("paneRight")
-        color: root.status !== "" ? root.dim : root.faint
-        font.family: root.fontFamily
-        font.styleName: root.fontStyle
-        font.pixelSize: root.fs(Style.font.caption)
-      }
-    }
+    // Tabs above the sheet, over the pane they share. (TabsBar.qml)
+    TabsBar { id: tabsBar; page: root }
 
     // The edge between the note and the sheet beside it, side by side:
     // dragged, the note takes what the hand leaves (kept for this screen);

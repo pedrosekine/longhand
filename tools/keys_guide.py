@@ -36,12 +36,12 @@ const m = {};
 // Mac's words (Shortcuts.js macDefaults); none, the keys as on Omarchy.
 new Function('m', 'Qt', src + `
   m.groups = groups; m.places = places; m.actions = actions; m.fixed = fixed;
-  m.load = load; m.keysOf = keysOf; m.show = show; m.canonical = canonical; m.isChanged = isChanged;`)(
+  m.load = load; m.keysOf = keysOf; m.show = show; m.canonical = canonical; m.isChanged = isChanged; m.placeName = placeName;`)(
   m, input.os ? { platform: { os: input.os } } : undefined);
 if (input.mine) m.load(input.mine);
 process.stdout.write(JSON.stringify({
   groups: m.groups,
-  places: m.places,
+  places: Object.fromEntries(Object.keys(m.places).map(p => [p, m.placeName(p)])),
   actions: m.actions.map(a => ({ id: a.id, group: a.group, does: a.does, places: a.places,
                                   keys: m.keysOf(a.id).map(m.show), changed: m.isChanged(a.id) })),
   fixed: m.fixed.filter(f => f.show.length > 0).map(f => ({ group: f.group, does: f.does, keys: f.show.map(m.show) })),
