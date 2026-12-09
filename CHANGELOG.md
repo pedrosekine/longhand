@@ -26,6 +26,22 @@ a group with nothing in it.
 
 ## Unreleased
 
+## v0.9.0 — 2026-12-09
+
+Find, replace and paste; your reading in Zotero; smoother by hand and by mouse
+
+### Highlights
+- **Find, replace, paste a picture.** `Ctrl+F` finds "Über" when you
+  type "uber" and a citation by what it shows, and `Ctrl+Alt+F` replaces.
+  A screenshot pasted or a picture dropped on the note is kept in your
+  vault and put in the note.
+- **Your reading in Zotero, your section in Overleaf.** What you mark on
+  a PDF Zotero keeps is written into Zotero as one note on the paper, kept
+  up to date. The export's `W` hands a section to Overleaf as a `.zip`.
+- **Find your way faster.** `Ctrl+O` opened empty lists the notes you
+  opened last, and `@` in it jumps to a heading of the note. A note in a
+  tab reads and copies as a note, and the sidebar is as wide as you drag it.
+
 ### New
 - **A note in a tab reads as a note.** Its links and citations are drawn
   as links and followed when clicked, its front matter and block ids are
