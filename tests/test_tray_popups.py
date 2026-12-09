@@ -57,7 +57,7 @@ def main() -> int:
           f"Tab goes over to the deadlines' popup, which lists the store's two ({listed})")
     ticked = steps.get("deadline ticked", {})
     check(ticked.get("doneInStore") == 1 and ticked.get("title") == "Essay draft",
-          f"d ticks the one under the cursor, in the store ({ticked})")
+          f"e ticks the one under the cursor, in the store ({ticked})")
     check(steps.get("put away", {}).get("popups") == [], "Esc puts the popup away")
     check(steps.get("another window clicked", {}).get("popups") == ["somewhere else"],
           f"opened again, it goes when another window takes the keys ({steps.get('another window clicked')})")
