@@ -11639,9 +11639,14 @@ Item {
       root.addPhase = "adding"
       root.addSteps = []
       root.zoteroAdding = String(root.addLook.found && root.addLook.found.title || root.addLooked).slice(0, 60)
+      var cmd = [svc.readBin, "zotero-add", "--progress", "--tag", root.projectTag, "--text", root.addLooked,
+                 "--csl", JSON.stringify(root.addLook.csl || {})]
+      // The look's result line comes before its process has ended
+      // (2026-12-09, Windows page test): an Enter then would start nothing,
+      // the card stuck on "Adding". It starts once the look has ended.
+      if (zoteroAddProc.running) { zoteroAddProc.next = cmd; return }
       zoteroAddProc.mode = "add"
-      zoteroAddProc.command = [svc.readBin, "zotero-add", "--progress", "--tag", root.projectTag, "--text", root.addLooked,
-                               "--csl", JSON.stringify(root.addLook.csl || {})]
+      zoteroAddProc.command = cmd
       zoteroAddProc.running = true
       return
     }
@@ -11746,6 +11751,7 @@ Item {
     id: zoteroAddProc
     property bool ended: false
     property string mode: "add"
+    property var next: null             // an add asked for while the look was still ending
     onStarted: ended = false
     stdout: SplitParser {
       onRead: function (line) {
@@ -11754,7 +11760,15 @@ Item {
         root.zoteroAddLine(r)
       }
     }
-    onExited: if (!zoteroAddProc.ended) { root.addPhase = "failed"; root.addSay = "Longhand could not " + (zoteroAddProc.mode === "look" ? "look it up" : "add it") + " (longhand-read stopped)"; if (!root.addOpen) root.showHint(root.addSay) }
+    onExited: {
+      if (zoteroAddProc.next) {
+        var cmd = zoteroAddProc.next
+        zoteroAddProc.next = null
+        Qt.callLater(function () { zoteroAddProc.mode = "add"; zoteroAddProc.command = cmd; zoteroAddProc.running = true })
+        return
+      }
+      if (!zoteroAddProc.ended) { root.addPhase = "failed"; root.addSay = "Longhand could not " + (zoteroAddProc.mode === "look" ? "look it up" : "add it") + " (longhand-read stopped)"; if (!root.addOpen) root.showHint(root.addSay) }
+    }
   }
   function zoteroAllLine(r) {
     if (!r) return

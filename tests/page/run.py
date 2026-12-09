@@ -2249,11 +2249,14 @@ def add_paper_pass() -> None:
     world = World(data, web)
     base = serve_world(world)
     world.base = base + "/api"
-    os.environ.update(LONGHAND_DOI_URL=base + "/doi", LONGHAND_OPENALEX_URL=base + "/openalex", LONGHAND_EUROPEPMC_URL=base + "/epmc")
+    # A look that says what it found a second before it ends, as on a slow
+    # Windows runner (2026-12-09): Enter then must still add it.
+    os.environ.update(LONGHAND_DOI_URL=base + "/doi", LONGHAND_OPENALEX_URL=base + "/openalex", LONGHAND_EUROPEPMC_URL=base + "/epmc",
+                      LONGHAND_TEST_LINGER="1.5")
     try:
         p = Page()
     finally:
-        for k in ("LONGHAND_DOI_URL", "LONGHAND_OPENALEX_URL", "LONGHAND_EUROPEPMC_URL"):
+        for k in ("LONGHAND_DOI_URL", "LONGHAND_OPENALEX_URL", "LONGHAND_EUROPEPMC_URL", "LONGHAND_TEST_LINGER"):
             os.environ.pop(k, None)
     try:
         world.tops = [t for t in world.tops if t["key"] == "ITEMLOST"]

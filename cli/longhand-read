@@ -2058,7 +2058,9 @@ def main() -> int:
         try:
             tag = a.tag.lstrip("#")
             if a.look:
-                print(json.dumps(addpaper.look(cfg, a.text, tag), ensure_ascii=False))
+                print(json.dumps(addpaper.look(cfg, a.text, tag), ensure_ascii=False), flush=True)
+                # A test's slow machine: the result said, the process not yet ended.
+                time.sleep(float(os.environ.get("LONGHAND_TEST_LINGER") or 0))
             else:
                 csl = json.loads(a.csl) if a.csl.strip() else None
                 print(json.dumps(addpaper.add(cfg, a.text, tag, csl if isinstance(csl, dict) else None), ensure_ascii=False))
