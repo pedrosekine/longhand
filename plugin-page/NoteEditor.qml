@@ -1485,9 +1485,9 @@ Item {
     var col = Rows.columnIn(r, pos)
     var n = ed.rows.length
     // With Ctrl, a word at a time; at a line's edge, into the next line.
-    if (k === Qt.Key_Left) return col > 0 ? ed.absOf(i, ed.restCol(i, ctrl ? Rows.wordStep(r.body, col, -1) : col - 1, -1))
+    if (k === Qt.Key_Left) return col > 0 ? ed.absOf(i, ed.restCol(i, ctrl ? Rows.wordStep(r.body, col, -1) : ed.charStep(r.body, col, -1, true), -1))
       : (i > 0 && ed.isShown(i - 1) ? ed.absOf(i - 1, ed.rows[i - 1].body.length) : pos)
-    if (k === Qt.Key_Right) return col < r.body.length ? ed.absOf(i, ed.restCol(i, ctrl ? Rows.wordStep(r.body, col, 1, Sc.onMac) : col + 1, 1))
+    if (k === Qt.Key_Right) return col < r.body.length ? ed.absOf(i, ed.restCol(i, ctrl ? Rows.wordStep(r.body, col, 1, Sc.onMac) : ed.charStep(r.body, col, 1, true), 1))
       : (i + 1 < n && ed.isShown(i + 1) ? ed.absOf(i + 1, 0) : pos)
     if (k === Qt.Key_Home) return ed.absOf(i, 0)
     if (k === Qt.Key_End) return ed.absOf(i, r.body.length)
@@ -2228,6 +2228,51 @@ Item {
     ed.aimed(x)
   }
 
+  // One character's step from `col` in `text` (dir 1 or -1), as the field
+  // takes it on a plain line: an emoji's two UTF-16 halves are never parted
+  // (2026-12-09, the review: Backspace on a line with bold in it took half
+  // an emoji, and the other half was saved). The arrows and Delete cross a
+  // whole cluster (an accent typed after its letter, a variation selector,
+  // a skin tone, emoji joined by ZWJ, a flag's two letters); Backspace
+  // (`whole` false) takes one code point back, as Qt's own field does.
+  function charStep(text, col, dir, whole) {
+    if (dir > 0) return col >= text.length ? col : whole ? ed.clusterEnd(text, col) : col + (text.codePointAt(col) > 0xffff ? 2 : 1)
+    if (col <= 0) return 0
+    if (!whole) {
+      var lo = text.charCodeAt(col - 1), hi = col > 1 ? text.charCodeAt(col - 2) : 0
+      return col - (lo >= 0xdc00 && lo <= 0xdfff && hi >= 0xd800 && hi <= 0xdbff ? 2 : 1)
+    }
+    // Back: the clusters from the line's start, so a flag's pair is read in step.
+    var p = 0
+    for (;;) {
+      var q = ed.clusterEnd(text, p)
+      if (q >= col) return p
+      p = q
+    }
+  }
+  // Where the cluster that starts at `i` ends.
+  function clusterEnd(text, i) {
+    var n = text.length
+    var step = function (j) { return text.codePointAt(j) > 0xffff ? 2 : 1 }
+    var ri = function (c) { return c >= 0x1f1e6 && c <= 0x1f1ff }
+    var joins = function (c) {
+      return (c >= 0x300 && c <= 0x36f) || (c >= 0x1ab0 && c <= 0x1aff) || (c >= 0x1dc0 && c <= 0x1dff)
+        || (c >= 0x20d0 && c <= 0x20ff) || (c >= 0xfe00 && c <= 0xfe0f) || (c >= 0xfe20 && c <= 0xfe2f)
+        || (c >= 0x1f3fb && c <= 0x1f3ff) || (c >= 0xe0020 && c <= 0xe007f)
+    }
+    if (i >= n) return n
+    var first = text.codePointAt(i)
+    var j = i + step(i)
+    if (ri(first)) return j < n && ri(text.codePointAt(j)) ? j + 2 : j
+    while (j < n) {
+      var c = text.codePointAt(j)
+      if (joins(c)) j += step(j)
+      else if (c === 0x200d && j + 1 < n) j += 1 + step(j + 1)
+      else break
+    }
+    return j
+  }
+
   // A pair of markers drawn to nothing is one thing to the cursor: it never
   // stands inside one, Left and Right cross a whole run in one press, and
   // Backspace and Delete take the letter beyond it rather than the marker
@@ -2274,6 +2319,7 @@ Item {
     if ((k === Qt.Key_Left || k === Qt.Key_Right) && !(sel && !shift)) {
       var dir = k === Qt.Key_Right ? 1 : -1
       var to = ctrl ? Rows.wordStep(r.body, col, dir, Sc.onMac) : col + dir
+      if (!ctrl && to >= 0 && to <= len) to = ed.charStep(r.body, col, dir, true)
       if (to < 0 || to > len || (to === col && !shift)) return false          // the next line's business
       to = ed.restCol(i, to, dir)
       if (!shift) { f.cursorPosition = to; return true }
@@ -2293,12 +2339,12 @@ Item {
         b = col
         for (x = 0; x < runs.length; x++) if (b > runs[x].a && b <= runs[x].b) b = runs[x].a
         if (b <= 0) return false                    // the line's own start, as before
-        a = ctrl ? Rows.wordStep(r.body, b, -1) : b - 1
+        a = ctrl ? Rows.wordStep(r.body, b, -1) : ed.charStep(r.body, b, -1, false)
       } else {
         a = col
         for (x = 0; x < runs.length; x++) if (a >= runs[x].a && a < runs[x].b) a = runs[x].b
         if (a >= len) return false                  // the line's own end, as before
-        b = ctrl ? Rows.wordStep(r.body, a, 1, Sc.onMac) : a + 1
+        b = ctrl ? Rows.wordStep(r.body, a, 1, Sc.onMac) : ed.charStep(r.body, a, 1, true)
       }
       // An arrow goes whole, as the one character it looks like.
       for (x = 0; x < arrows.length; x++) {
@@ -2341,14 +2387,15 @@ Item {
     if (!ev.accepted && ev.control) {
       var f = item.field
       var at = f.cursorPosition, a = f.selectionStart, b = f.selectionEnd
+      var t = f.getText(0, f.length)       // a character at a time, an emoji whole (charStep)
       if (ev.key === Qt.Key_Left || ev.key === Qt.Key_Right) {
-        var to = Math.max(0, Math.min(f.length, at + (ev.key === Qt.Key_Right ? 1 : -1)))
+        var to = Math.max(0, Math.min(f.length, ed.charStep(t, at, ev.key === Qt.Key_Right ? 1 : -1, true)))
         if (ev.modifiers & Qt.ShiftModifier) f.moveCursorSelection(to)
         else { f.deselect(); f.cursorPosition = to }
       } else if ((ev.key === Qt.Key_Backspace || ev.key === Qt.Key_Delete) && !ed.readOnly) {
         if (a !== b) f.remove(a, b)
-        else if (ev.key === Qt.Key_Backspace && at > 0) f.remove(at - 1, at)
-        else if (ev.key === Qt.Key_Delete && at < f.length) f.remove(at, at + 1)
+        else if (ev.key === Qt.Key_Backspace && at > 0) f.remove(ed.charStep(t, at, -1, false), at)
+        else if (ev.key === Qt.Key_Delete && at < f.length) f.remove(at, ed.charStep(t, at, 1, true))
       }
       ev.accepted = true
     }
