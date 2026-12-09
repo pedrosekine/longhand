@@ -110,6 +110,11 @@ ShellRoot {
                               explain: s.explain, filter: s.filterText, looking: s.step === "models" && s.ocModels === null })
     }
     function modelKey(k: int): string { return page.modelItem ? String(page.modelItem.setupRef.key({ key: k })) : "false" }
+    // A sign-in started (the stub's waits), whether its program runs, and
+    // the crumb's way out (ModelSheet.qml).
+    function modelSignIn(route: string): void { page.modelItem.setupRef.signIn(route) }
+    function modelSigning(): string { return String(!!page.modelItem && page.modelItem.setupRef.loginRunning) }
+    function modelLeave(): void { page.closeModel() }
     // The notes' folder again, from Settings (ModelSheet.qml, view "notes").
     function notesState(): string {
       var s = page.notesItem ? page.notesItem.setupRef : null

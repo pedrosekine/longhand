@@ -591,6 +591,7 @@ FocusScope {
     loginProc.command = [svc.runner, "setup", "login", "--route", route]
     loginProc.running = true
   }
+  readonly property bool loginRunning: loginProc.running
   function stopSignIn() {
     loginProc.route = ""                  // not taken when it comes back
     loginProc.stopped = true

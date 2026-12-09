@@ -357,6 +357,10 @@ if cmd in LOCAL:
 # setup (detect: the machine's own vaults and programs) stays out.
 if cmd == "setup" and len(argv) > 1 and argv[1] in ("check", "vault", "complete"):
     sys.exit(run([sys.executable, agent, *argv]))
+# A sign-in that waits on the browser, never a real one.
+if cmd == "setup" and len(argv) > 1 and argv[1] == "login":
+    time.sleep(30)
+    sys.exit(1)
 if cmd == "run":
     time.sleep(2)
     sys.exit(run([sys.executable, os.path.join(os.path.dirname(chatstub), "runstub.py"), daily, *argv]))
@@ -493,7 +497,8 @@ case "$1" in
   accept|projects|project|project-page|sections|next|dated|tasks|box|timetable|plan|proposals|proposal|talk|thread|rate|notebook|autonomy|day|search|horizon|note|export|checkin|conversation|find|shelf) exec "{ROOT}/agent/longhand-agent" "$@" ;;
   # The notes' folder looked at and changed (moved_vault_pass); the rest
   # of setup (detect: the machine's own vaults and programs) stays out.
-  setup) case "$2" in check|vault|complete) exec "{ROOT}/agent/longhand-agent" "$@" ;; esac ;;
+  setup) case "$2" in check|vault|complete) exec "{ROOT}/agent/longhand-agent" "$@" ;;
+    login) sleep 30; exit 1 ;; esac ;;          # a sign-in waiting on the browser, never a real one
   run) sleep 2; exec python3 "{runstub}" "{self.vault}/agents/longhand/daily" "$@" ;;
   chat) sleep 2; exec python3 "{chatstub}" "{self.vault}/agents/longhand/daily" "$@" ;;
 esac
@@ -1104,6 +1109,16 @@ def first_run() -> None:
         check(set(b) == {"back"} and p.call("modelKey", 0x53) == "false" and ms()["step"] == "agent",
               f"…from Settings: Back only, S nothing ({b})")
         check(click("back", "model") and p.wait(lambda: ms()["view"] == "main", 5), f"…Back clicked: Settings again ({ms()['view']})")
+        p.call("settingsPick", "model")
+        p.call("settingsKey", enter, 0)
+        check(p.wait(lambda: ms()["visible"] and ms()["found"] and ms()["step"] == "agent", 15), f"…and the model question again ({ms()})")
+        # Left by the crumb mid sign-in: the sign-in stops, as Esc stops it
+        # (it went on with no sheet to say so, 2026-12-09).
+        p.call("modelSignIn", "claude")
+        check(p.wait(lambda: ms()["signing"] == "claude" and p.call("modelSigning") == "true", 5), f"(a sign-in waiting on the browser: {ms()['signing']!r})")
+        p.call("modelLeave")
+        check(p.wait(lambda: ms()["view"] == "main", 5) and p.wait(lambda: ms()["signing"] == "" and p.call("modelSigning") == "false", 5),
+              f"…left by the crumb mid sign-in: the sign-in stopped ({ms()['view']}, {ms()['signing']!r})")
         p.call("settingsPick", "model")
         p.call("settingsKey", enter, 0)
         check(p.wait(lambda: ms()["visible"] and ms()["found"] and ms()["step"] == "agent", 15), f"…and the model question again ({ms()})")

@@ -91,7 +91,9 @@ agent off until one is chosen.
   `xdg-terminal-exec`; Terminal.app on a Mac; PowerShell on Windows), and
   the runner waits for the exit code the terminal's script leaves. Then the
   sheet detects again and takes the model if it is signed in. Esc stops
-  waiting.
+  waiting, and so does leaving the question in Settings (the crumb,
+  another page of Settings, Settings closed; 2026-12-09, it went on with
+  no sheet to say so); the page put away does not.
 - **The folder.** Tab in the typed path completes it as a shell does
   (`setup complete`: as far as the folders agree, their names listed when
   several are left; `~` kept; case ignored on a Mac and Windows). There,
