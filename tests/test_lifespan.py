@@ -136,6 +136,18 @@ def main() -> int:
     check(r["a thought from yesterday"]["life"] == 30 and r["a thought from yesterday"]["key"] == key,
           "a priority makes it a task, same box, 30 days")
 
+    # A box a listing leaves out (made private, or older than it reaches)
+    # keeps its clock (2026-12-09: the dashboard's listing wiped it).
+    d4 = d3 + dt.timedelta(days=1)
+    lifespan.touch(path, key, "shelve", d4)
+    run(d4, [old_note])
+    check(key in lifespan.load(path)["boxes"], "a box not listed keeps its clock")
+    r = run(d4, [promoted])
+    check(r["a thought from yesterday"]["away"] == "shelved", "…so it is still put aside when it is listed again")
+    gone = d4 + dt.timedelta(days=lifespan.KEEP_DAYS + 1)
+    run(gone, [old_note])
+    check(key not in lifespan.load(path)["boxes"], "…until no listing has given it for a year")
+
     # A box done today is still listed, and has no silence to count.
     done = box("- [x] an old thought ✅ 2026-10-20", DAY0 - dt.timedelta(days=20), d3, "dtm")
     done["done"] = True

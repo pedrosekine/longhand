@@ -33,6 +33,7 @@ from pathlib import Path
 import task as tasklib
 
 LIFE = {"note": 7, "task": 30}
+KEEP_DAYS = 365       # a clock no listing has given for this long, untouched, is let go
 
 
 def quarter(life: int) -> int:
@@ -133,6 +134,20 @@ def apply(rows: list[dict], path: Path, today: dt.date | None = None) -> list[di
         touched = max(touched, written)
         rec["touched"] = touched.isoformat()
         kept[k] = rec
+
+    # A box not in this listing keeps its clock: a private one (the
+    # dashboard's and the plan's listings leave those out), or one older
+    # than the listing reaches. Until 2026-12-09 every listing rebuilt the
+    # file from its own rows, so a private box's clock was wiped at each
+    # refresh. Let go: the words a box was known by before its id (moved
+    # above), and a clock untouched for KEEP_DAYS.
+    listed = {r["key"] for r in rows} | {w for k, w in was.items() if k != w}
+    for k, rec in boxes.items():
+        if k in kept or k in listed or not isinstance(rec, dict):
+            continue
+        days = [d for d in (_day(rec.get("touched", "")), _day(rec.get("shelved", ""))) if d]
+        if days and (today - max(days)).days <= KEEP_DAYS:
+            kept[k] = rec
 
     for r in rows:
         r["left"], r["warn"], r["away"] = 0, False, ""
