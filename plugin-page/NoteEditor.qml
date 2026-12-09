@@ -1126,7 +1126,9 @@ Item {
     if (!a) return false
     var base = r.start + r.prefixLen
     ed.openCite = base + a.at
-    ed.setCursor(base + a.end - 1, true)
+    // A bare `@key` has no bracket to stand before: the cursor goes after
+    // its key, which it reveals while open (revealLink), not into it.
+    ed.setCursor(base + a.end - (r.body.charAt(a.end - 1) === "]" ? 1 : 0), true)
     return true
   }
   function editCiteAtCursor() {
@@ -2694,8 +2696,13 @@ Item {
         readonly property var links: { var v = ed.resolveVersion; return kind !== "code" && kind !== "front" && kind !== "image" && /[\[@]/.test(body) ? Emph.linksIn(body) : [] }
         readonly property int revealLink: {
           if (links.length === 0 || ed.focusedRow !== index || !ed.rows[index]) return -1
-          var l = Links.at(links, ed.cursorPosition - ed.rows[index].start - ed.rows[index].prefixLen)
-          return l ? l.at : -1
+          var col = ed.cursorPosition - ed.rows[index].start - ed.rows[index].prefixLen
+          var l = Links.at(links, col)
+          if (l) return l.at
+          // The citation opened to be edited (editCite) shows as written with
+          // the cursor at its end too: a bare `@key`'s place to type.
+          var oc = ed.openCite >= 0 ? ed.openCiteIn(index) : null
+          return oc && col === oc.end ? oc.at : -1
         }
         onRevealLinkChanged: row.show()
         Connections {

@@ -2477,5 +2477,25 @@ after")
         ed.citeKnown = null
       }
     }
+    // A citation opened to be edited (F2, Alt+click): a bracketed one with
+    // the cursor before its `]`, a bare `@key` after its key, not inside it
+    // (2026-12-09), written out while the cursor stays there.
+    function test_a_citation_opened_to_edit() {
+      Cites.knowKeys(function (k) { return k === "gero1996" })
+      try {
+        start("As @gero1996 argues and [@gero1996] too", 0)
+        verify(ed.editCite(0, 4))
+        compare(ed.cursorPosition, "As @gero1996".length, "after the bare key")
+        compare(ed.rowItem(0).revealLink, 3, "written out")
+        var b = ed.text.indexOf("[@gero1996]")
+        verify(ed.editCite(0, b))
+        compare(ed.cursorPosition, b + "[@gero1996".length, "before the bracket's ]")
+        compare(ed.rowItem(0).revealLink, b)
+        compare(ed.text, "As @gero1996 argues and [@gero1996] too")
+      } finally {
+        Cites.knowKeys(null)
+        ed.openCite = -1
+      }
+    }
   }
 }

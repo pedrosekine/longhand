@@ -2516,6 +2516,13 @@ def cite_pass() -> None:
             p.call("shot", str(SHOTS / f"cite-{name}.png"))
             time.sleep(0.6)
     try:
+        # A note citing only in the text, opened before anything read the
+        # library (2026-12-09): its bare @key reads as the paper all the same.
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Method #adaptable\n\nAs @gero1996design shows\n")
+        p.open_fresh()
+        i = next(k for k, l in enumerate(p.lines()) if l.startswith("As "))
+        check(p.wait(lambda: json.loads(p.call("citeViews", i)) == ["Gero (1996)"], 3),
+              f"a note's bare @key reads as its paper when it opens ({p.call('citeViews', i)})")
         (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Method #adaptable\n\nThe procedure is adapted\n")
         p.open_fresh()
         p.call("cursor", p.call("text").index("is adapted") + len("is adapted"))
@@ -2712,6 +2719,27 @@ def cite_pass() -> None:
         p.call("cursor", p.call("text").index("[@gero1996design] shows") + 3)
         p.call("pageKey", F2, SHIFT)
         check(p.wait(lambda: last().endswith(" As @gero1996design shows")), f"…and Shift+F2 again back in the text ({last()!r})")
+        # F2 on one in the text (2026-12-09): the cursor after its key, not
+        # inside it, and the key written out while it stays there.
+        at = p.call("text").index("@gero1996design shows")
+        p.call("cursor", at + 3)
+        p.call("pageKey", F2, 0)
+        check(p.wait(lambda: p.call("cursorAt") == str(at + len("@gero1996design")) and json.loads(p.call("citeViews", i)) == [], 2),
+              f"F2 on a citation in the text: written out, the cursor after its key ({p.call('cursorAt')}, {p.call('citeViews', i)})")
+        # Shift+F2 from brackets keeps it a citation: against a word it
+        # takes a space (else an address), and a key no paper has stays in
+        # brackets (in the text it would be a word).
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Method #adaptable\n\nSee foo[@gero1996design] and [@nobody2020x].\n")
+        p.open_fresh()
+        time.sleep(0.8)
+        seen = lambda: next(l for l in p.lines() if l.startswith("See"))  # noqa: E731
+        p.call("cursor", p.call("text").index("[@gero1996design]") + 3)
+        p.call("pageKey", F2, SHIFT)
+        check(p.wait(lambda: seen().startswith("See foo @gero1996design and [@nobody2020x].")), f"…after a word, a space before it ({seen()!r})")
+        p.call("cursor", p.call("text").index("[@nobody2020x]") + 3)
+        p.call("pageKey", F2, SHIFT)
+        time.sleep(0.3)
+        check(seen().startswith("See foo @gero1996design and [@nobody2020x]."), f"…an unknown key stays in brackets ({seen()!r})")
     finally:
         p.close()
 

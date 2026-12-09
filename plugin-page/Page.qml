@@ -7181,7 +7181,13 @@ Item {
       var before = body.substring(l.at + 1, l.keys[0].mark).trim()
       var after = body.substring(l.keys[0].end, l.end - 1).replace(/^\s*,\s*/, "").trim()
       if (before !== "" && before !== "-") { root.showHint("“" + before + "” before it: it stays in brackets"); return false }
+      // In the text a key is a citation only if the library has it: an
+      // unknown one would become a word, and stay one.
+      if (root.cites === null) { root.loadCites(); root.showHint("reading the library…"); return false }
+      if (!root.citeIndex[key]) { root.showHint("no paper has " + key + ": it stays in brackets"); return false }
       put = "@" + key + (after !== "" ? " [" + after + "]" : "")
+      // Against a word ("foo[@key]") it would be an address: a space first.
+      if (new RegExp("[" + Cites.WORD + "@\\\\\\[\\-]").test(body.charAt(l.at - 1))) put = " " + put
     }
     editor.snapshot(true)
     editor.replace(base + l.at, base + l.end, put)
