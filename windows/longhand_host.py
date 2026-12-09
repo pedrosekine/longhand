@@ -254,6 +254,7 @@ def the_one(asked: dict | None, tell) -> tuple[object | None, int | None]:
                 return None, 0                  # none was running
             return lock, None
         if lock.error() != QLockFile.LockError.LockFailedError:
+            to_log(rotate=False)                # Windows, no console: somewhere to say it
             print(f"longhand: no lock at {lock_path()} ({lock.error().name}); going on without one", file=sys.stderr)
             return None, None
         if tell(asked):
@@ -261,6 +262,7 @@ def the_one(asked: dict | None, tell) -> tuple[object | None, int | None]:
         if time.monotonic() > until:
             info = lock.getLockInfo()               # (pid, host, app), as PySide gives it
             pid = info[0] if isinstance(info, tuple) and info else "?"
+            to_log(rotate=False)
             print(f"longhand: the Longhand holding {lock_path()} (pid {pid}) did not answer in "
                   f"{STARTING:.0f} s", file=sys.stderr)
             return None, 1
@@ -319,22 +321,36 @@ def log_path() -> Path:
     return state / "longhand" / "host.log"
 
 
-def to_log() -> Path | None:
+_LOG: list[Path] = []                           # host.log, once this process writes to it
+QT_LOG: list = []                               # qt_log's handler, once installed
+
+
+def to_log(rotate: bool = True) -> Path | None:
     """Started from the Start menu (longhand.exe, no console), what the
     host says went nowhere, and a page that did not load was a click with
     nothing after it (2026-11-29). Said into host.log in Longhand's state
     folder instead, each run under a line of its own; the file is started
     again once it grows past 256 KB (the one before kept as host.log.old).
-    None with a console, or no file to write."""
+    None with a console, or no file to write; the same path again once
+    open.
+
+    Opened once this is the Longhand (main, after the_one): a second
+    Longhand started while the first runs hands over what was asked and
+    ends without touching the file, which the first holds open (moving it
+    away failed with WinError 32 and both wrote into it). A second one
+    that has something to say (the first did not answer) writes it without
+    `rotate`, at the end of the file."""
+    if _LOG:
+        return _LOG[0]
     if os.name != "nt" or sys.stderr is not None:
         return None
     path = log_path()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        if path.is_file() and path.stat().st_size > 256_000:
+        if rotate and path.is_file() and path.stat().st_size > 256_000:
             os.replace(path, path.with_name("host.log.old"))
     except OSError:
-        pass                                    # another Longhand holds it: written on
+        pass                                    # not moved: written on
     try:
         f = open(path, "a", encoding="utf-8", errors="replace", buffering=1)
     except OSError:
@@ -343,6 +359,7 @@ def to_log() -> Path | None:
     sys.stderr = f
     if sys.stdout is None:
         sys.stdout = f
+    _LOG.append(path)
     return path
 
 
@@ -612,10 +629,18 @@ def main() -> int:
         return shortcuts.uninstall(ask=not args.yes)
 
     box = sandbox(args.sandbox.resolve()) if args.sandbox else None
-    log = to_log()                              # no console (the Start menu's): what is said goes to host.log
-    if log:
-        import qt_log
-        qt_log.install(sys.stderr)              # and what Qt says, which pythonw sends nowhere
+
+    def start_log() -> Path | None:
+        """No console (the Start menu's): what is said goes to host.log,
+        and what Qt says, which pythonw sends nowhere."""
+        path = to_log()
+        if path and not QT_LOG:
+            import qt_log
+            QT_LOG.append(qt_log.install(sys.stderr))
+        return path
+
+    # A resident Longhand on Windows opens it once it is the one (below).
+    log = start_log() if not (os.name == "nt" and not args.check) else None
     if args.check and not box:
         ap.error("--check needs --sandbox: it types into the note")
     if os.name == "nt" and not box:
@@ -736,6 +761,7 @@ def main() -> int:
         lock, code = the_one(asked, tell_running)
         if code is not None:
             return code
+        log = start_log()
     if asked == QUIT:
         return 0                                # none was running
 
