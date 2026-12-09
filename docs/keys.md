@@ -155,6 +155,9 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Go to the match and close find | `Ctrl+Enter` | in find (the note's, or a PDF's) |
 | Close find, on the match | `Esc` | in find (the note's, or a PDF's) |
 | Close find, back where you were | `Shift+Esc` | in find (the note's, or a PDF's) |
+| Find and replace in the note (in it: back to find) | `Ctrl+Alt+F` | in the note, in find (the note's, or a PDF's), in find's replace box (the note's) |
+| Replace this match, and on to the next | `Enter` | in find's replace box (the note's) |
+| Replace every match (one step to undo) | `Ctrl+Alt+Enter` | in find's replace box (the note's) |
 
 ## The switcher
 

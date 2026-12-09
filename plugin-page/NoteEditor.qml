@@ -132,6 +132,12 @@ Item {
   // A right click on the lines (x, y in the editor's own coordinates): the
   // page's edit menu, its acts done by `editAct` as their keys do them.
   signal menuAsked(real x, real y)
+  // A right click on a line's box or its date pill (`what`: "box", "pill"):
+  // the page's menu for them, tick and date.
+  signal rowMenuAsked(int lineIndex, string what, real x, real y)
+  // Ctrl+V with no words on the clipboard: perhaps a picture (a screenshot),
+  // which the page keeps in the vault and writes in (Page.attachPicture).
+  signal pictureAsked()
 
   property string fontFamily: "sans-serif"
   property string fontStyle: ""        // the cut of the prose face (Page.qml)
@@ -560,17 +566,24 @@ Item {
   // it, leaving every shortcut deaf until a click (2026-11-17). Keys asked
   // for before there were lines (`focusNote`) come now, unless something
   // shown was given them meanwhile.
-  function load(t) {
+  //
+  // `key` names the file (its path): its undo is kept when another note
+  // takes its place, and given back when it comes back as it was left
+  // (2026-12-09: a link followed and Ctrl+[ back had lost every step).
+  function load(t, key) {
     var held = ed.holdsFocus() || (ed.focusOwed && ed.keysUnclaimed())
     ed.focusOwed = false
+    ed.keepUndo()
+    var back = ed.keptUndo(key || "", t)
+    ed.undoKey = key || ""
     ed.loading = true
     ed.shown = null
     ed.clearSelection()
     pointer.clicks = 0
     ed.typedRaw = ""
     ed.freshCue = -1
-    ed.undoStack = []
-    ed.redoStack = []
+    ed.undoStack = back ? back.undo : []
+    ed.redoStack = back ? back.redo : []
     ed.undoRun = null
     ed.goal = null
     ed.escapeAt = -1
@@ -862,21 +875,45 @@ Item {
   // Ctrl+K: a link, the way Obsidian writes one. Words selected become its
   // text and the cursor waits between the parentheses for the address;
   // with none, `[]()` and the cursor between the brackets for the words.
+  // A link is one line's words: over lines it writes nothing and says
+  // false (2026-12-09: it put `[` before the first line and `]()` after the
+  // last, which read as no link at all). A selection that ends at the next
+  // line's start is the line before it.
   function makeLink() {
-    if (ed.readOnly) return
-    ed.snapshot(true)
+    if (ed.readOnly) return true
     var sel = ed.selected()
     if (sel) {
       var a = sel.a, b = sel.b
+      while (b > a && ed.text.charAt(b - 1) === "\n") b--
+      if (ed.text.slice(a, b).indexOf("\n") >= 0) return false
+    }
+    ed.snapshot(true)
+    if (sel && b > a) {
       ed.insert(b, "]()")              // the far end first: the near offset holds
       ed.insert(a, "[")
       ed.clearSelection()
       ed.setCursor(b + 3, true)
     } else {
-      var c = ed.cursorPosition
+      ed.clearSelection()
+      var c = sel ? a : ed.cursorPosition
       ed.insert(c, "[]()")
       ed.setCursor(c + 1, true)
     }
+    return true
+  }
+
+  // A web address pasted over words of one line: they become its link,
+  // `[words](address)` (2026-12-09), as Obsidian, Notion and GitHub do.
+  // Over an address, over lines, or in code it replaces them as any paste
+  // does. What to put from `a` to `b`, or null for the paste as it is.
+  function linkPaste(a, b, t) {
+    var url = String(t).trim()
+    if (a >= b || ed.readOnly || !/^https?:\/\/\S+$/i.test(url)) return null
+    var words = ed.text.slice(a, b)
+    if (/[\n\[\]]/.test(words) || /^\s*[a-z][a-z0-9+.-]*:\/\//i.test(words)) return null
+    var r = ed.rows[Rows.rowAt(ed.rows, a)]
+    if (!r || r.kind === "code" || r.kind === "front") return null
+    return "[" + words + "](" + url + ")"
   }
 
   // Alt+Up / Alt+Down: the line the cursor is on — or every line a
@@ -1023,6 +1060,29 @@ Item {
     if (join && ed.undoStack.length > 0) return
     ed.undoStack = ed.pushState(ed.undoStack.slice(Math.max(0, ed.undoStack.length - 299)), { text: ed.text, cursor: ed.cursorPosition })
     ed.redoStack = []
+  }
+
+  // The undo of the last few notes left, newest last (`load`): [{ key,
+  // text, undo, redo }]. Each is the text it was left as and its stacks
+  // as they were, so a note changed on disk since (Obsidian, the other
+  // machine) comes back with none: its steps would undo into words it no
+  // longer has. Only in memory, and only eight.
+  property string undoKey: ""
+  property var undoKept: []
+  readonly property int undoKeep: 8
+  function keepUndo() {
+    var key = ed.undoKey
+    if (key === "") return
+    var list = ed.undoKept.filter(function (k) { return k.key !== key })
+    if (ed.undoStack.length > 0 || ed.redoStack.length > 0)
+      list.push({ key: key, text: ed.text, undo: ed.undoStack, redo: ed.redoStack })
+    ed.undoKept = list.slice(Math.max(0, list.length - ed.undoKeep))
+  }
+  function keptUndo(key, t) {
+    if (key === "") return null
+    var hit = null
+    ed.undoKept = ed.undoKept.filter(function (k) { if (k.key === key) { hit = k; return false } return true })
+    return hit && hit.text === t ? hit : null
   }
 
   // The states kept for undo and redo (2026-12-09): the newest of each
@@ -1206,10 +1266,14 @@ Item {
   // link's hidden source left out — and the column of the body each drawn
   // character is (2026-11-27, for find: "read chapter" found nothing in
   // `read **chapter 3**`, and part of a link's hidden address was marked
-  // as a sliver nobody could read).
+  // as a sliver nobody could read). A citation drawn as its paper, or a
+  // note link drawn as one, reads as what it shows, "Gero 1996", and then
+  // its key, apart (2026-12-09: find missed what the page showed): each of
+  // those characters stands for the whole of it, from `at` to `to`.
   function drawnWords(i) {
     var r = ed.rows[i]
     var hide = ed.hiddenIn(i).slice()
+    var labels = []
     var prose = r.kind !== "code" && r.kind !== "front" && r.kind !== "image"
     if (prose && /[\[@]/.test(r.body)) {
       var item = ed.rowItem(i)
@@ -1217,18 +1281,31 @@ Item {
       var ls = Emph.linksIn(r.body)
       for (var k = 0; k < ls.length; k++) {
         if (ls[k].at === reveal) continue
+        var shown = item ? item.shownOf(ls[k]) : ""
+        if (shown !== "") {
+          labels.push({ a: ls[k].at, b: ls[k].end, text: shown + "\u0000" + r.body.substring(ls[k].at, ls[k].end) + "\u0000" })
+          continue
+        }
         if (ls[k].kind === "cite") for (var ck = 0; ck < ls[k].keys.length; ck++) hide.push({ a: ls[k].keys[ck].mark, b: ls[k].keys[ck].at })
         else hide.push({ a: ls[k].at, b: ls[k].inner[0] }, { a: ls[k].inner[1], b: ls[k].end })
       }
     }
-    if (hide.length === 0) return null       // drawn as written
-    var text = "", at = []
+    if (hide.length === 0 && labels.length === 0) return null       // drawn as written
+    var text = "", at = [], to = []
     for (var c = 0; c < r.body.length; c++) {
+      var lab = null
+      for (var l = 0; l < labels.length && !lab; l++) if (labels[l].a === c) lab = labels[l]
+      if (lab) {
+        for (var lc = 0; lc < lab.text.length; lc++) { at.push(lab.a); to.push(lab.b) }
+        text += lab.text
+        c = lab.b - 1
+        continue
+      }
       var gone = false
       for (var h = 0; h < hide.length && !gone; h++) gone = c >= hide[h].a && c < hide[h].b
-      if (!gone) { text += r.body.charAt(c); at.push(c) }
+      if (!gone) { text += r.body.charAt(c); at.push(c); to.push(c + 1) }
     }
-    return { text: text, at: at }
+    return { text: text, at: at, to: to }
   }
 
   // Its arrows (Emph.arrowsIn), each one character to the cursor.
@@ -1871,9 +1948,10 @@ Item {
       var pasted = ed.pasteText().replace(/\r/g, "")
       if (pasted !== "" && !ed.readOnly) {
         var pa = ed.selStart, pb = ed.selEnd
+        var linked = ed.linkPaste(pa, pb, pasted)
         ed.snapshot(true)
         ed.clearSelection()
-        ed.replace(pa, pb, ed.pasteShape(pa, pasted))
+        ed.replace(pa, pb, linked !== null ? linked : ed.pasteShape(pa, pasted))
         ed.placeCursor(true)
       }
       return true
@@ -2758,10 +2836,11 @@ Item {
       if (pasted !== "" && !ed.readOnly) {
         var from = noSel ? ed.cursorPosition : ed.absOf(i, Math.min(f.selectionStart, f.selectionEnd))
         var to = noSel ? from : ed.absOf(i, Math.max(f.selectionStart, f.selectionEnd))
+        var asLink = ed.linkPaste(from, to, pasted)
         ed.snapshot(true)
-        ed.replace(from, to, ed.pasteShape(from, pasted))
+        ed.replace(from, to, asLink !== null ? asLink : ed.pasteShape(from, pasted))
         ed.placeCursor(true)
-      }
+      } else if (!ed.readOnly) ed.pictureAsked()
       event.accepted = true
       return
     }
@@ -3843,12 +3922,20 @@ Item {
       }
       // The right button: the edit menu, on the selection if the click is
       // in it, else on the cursor put where it was clicked.
+      // On a box or its date pill: their own menu, the cursor at the
+      // line's end, as a click on the pill puts it (2026-12-09: nothing).
       if (mouse.button === Qt.RightButton) {
-        if (h.fold || h.box || h.pill) return
+        if (h.fold) return
+        var e = pointer.mapToItem(ed, mouse.x, mouse.y)
+        if (h.box || h.pill) {
+          ed.clearSelection()
+          ed.placeAt(h.i, ed.rows[h.i].body.length)
+          ed.rowMenuAsked(h.i, h.pill ? "pill" : "box", e.x, e.y)
+          return
+        }
         var at = ed.absOf(h.i, h.col)
         var sel = ed.selectedSpan()
         if (!sel || at < sel.a || at > sel.b) { ed.clearSelection(); ed.setCursor(at, true) }
-        var e = pointer.mapToItem(ed, mouse.x, mouse.y)
         ed.menuAsked(e.x, e.y)
         return
       }
@@ -3950,7 +4037,11 @@ Item {
     }
     onReleased: {
       pointer.downAt = -1
-      if (pointer.linkDown) { var d = pointer.linkDown; pointer.linkDown = null; ed.linkActivated(d.i, d.link, { pos: d.pos, ctrl: d.ctrl }) }
+      // `after`: the place just past the link, where a click to peek puts
+      // the cursor (2026-12-09): put where it landed, inside the link, it
+      // opened the link to be edited, its long address drawn out behind
+      // the card.
+      if (pointer.linkDown) { var d = pointer.linkDown; pointer.linkDown = null; ed.linkActivated(d.i, d.link, { pos: d.pos, after: ed.absOf(d.i, d.link.end), ctrl: d.ctrl }) }
     }
     onExited: { ed.linkHover = false; ed.hoverLink = null; ed.pillHover = -1; ed.boxHover = -1; ed.foldHot = "" }
   }

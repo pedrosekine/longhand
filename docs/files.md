@@ -416,6 +416,18 @@ at the column's width, never wider than it is.
   within a screen of the view, and let go of further away.
 - With the cursor on the line, its source shows above it, dim.
 - A picture the vault does not have says so in a faint line.
+- A picture pasted (`Ctrl+V` with a screenshot on the clipboard) or dropped
+  on the note (2026-12-09) is kept where Obsidian would keep it: the
+  vault's "Default location for new attachments" (`attachmentFolderPath`
+  in `.obsidian/app.json`: `/` the vault, `./` beside the note, `./x` a
+  folder beside it, `x` the vault's folder), else a folder `attachments`
+  beside the note. A pasted one is named "Pasted image <time>.png", as
+  Obsidian names it; a dropped one keeps its name (" 1" added when another
+  file has it), and one already in the vault is linked where it is. The
+  note gets `![](attachments/Pasted%20image%20….png)` on a line of its
+  own, relative to the note. `page_fs.py attach` does the keeping, with
+  the system's own clipboard tools (`wl-paste`, `xclip`, macOS's,
+  PowerShell on Windows); `tests/test_page_fs.py` covers it.
 
 **Links.**
 - Drawn in the theme's blue and underlined. The brackets and the target

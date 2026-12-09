@@ -31,6 +31,7 @@ import "Links.js" as Links
 import "Cites.js" as Cites
 import "Mention.js" as Mention
 import "Outside.js" as Outside
+import "Find.js" as Find
 import "ProjectView.js" as PV
 import "Theme.js" as Theme
 
@@ -2907,6 +2908,15 @@ Item {
     root.used("chat", "chip")
     root.openRoom(root.currentHash, false)
   }
+  // Whether the block at the cursor can be talked about: what Ctrl+Enter
+  // (sendCurrent) and the two above refuse, asked before offering it (the
+  // Hold-Ctrl badge, the right click's menu).
+  function blockChatOpen() {
+    if (root.pdfShown || svc.notePrivate || !svc.agentModel) return false
+    if (!root.dayNote) return root.noteAskable
+    if (root.currentHash === "" || root.blockPrivate(root.currentHash)) return false
+    return !root.beforeHorizon || root.horizonAttach
+  }
 
   // "ask about this note" in the header, and the agent's pane on a file.
   function openRoom(block, note) {
@@ -3742,19 +3752,66 @@ Item {
   }
 
   // The note's, at (x, y) in the editor: its edits as their keys do them.
+  // Only what applies where it was clicked (2026-12-09): on words
+  // selected, the clipboard and their formatting; on a line, its box, its
+  // date, private and undo. Each says its key, so the menu teaches them.
   function noteMenu(x, y) {
     root.used("edit-menu", "note")
     var sel = editor.hasSelection(), ro = editor.readOnly
-    editMenu.openAt(editor, x, y, [
-      { text: "Cut", key: Sc.show("Ctrl+X"), enabled: sel && !ro, run: function () { editor.editAct(Qt.Key_X) } },
-      { text: "Copy", key: Sc.show("Ctrl+C"), enabled: sel, run: function () { editor.editAct(Qt.Key_C) } },
-      { text: "Paste", key: Sc.show("Ctrl+V"), enabled: !ro && editor.pasteText() !== "", run: function () { editor.editAct(Qt.Key_V) } },
-      { text: "Select more", key: Sc.show("Ctrl+A"), run: function () { editor.editAct(Qt.Key_A) } },
-      // The mouse's way to Ctrl+Enter since the header's "chat" went
-      // (2026-12-02): the block the click put the cursor in.
-      { text: "Chat about this block", key: root.keyName("ask"), enabled: root.agentOn && !ro && root.currentHash !== "" && !root.pdfShown,
-        run: function () { root.sendCurrent() } }
-    ])
+    var i = root.lineIndexAt(editor.cursorPosition), r = editor.rows[i]
+    var act = function (text, id, run) { return { text: text, key: root.keyName(id), run: run } }
+    var list = []
+    if (sel) list.push({ text: "Cut", key: Sc.show("Ctrl+X"), enabled: !ro, run: function () { editor.editAct(Qt.Key_X) } },
+                       { text: "Copy", key: Sc.show("Ctrl+C"), run: function () { editor.editAct(Qt.Key_C) } })
+    if (!ro) list.push({ text: "Paste", key: Sc.show("Ctrl+V"), enabled: editor.pasteText() !== "", run: function () { editor.editAct(Qt.Key_V) } })
+    if (sel && !ro) list.push(act("Bold", "bold", function () { editor.emphasise("**") }),
+                              act("Italic", "italic", function () { editor.emphasise("*") }),
+                              act("Code", "code", function () { editor.emphasise("`") }),
+                              act("Link", "link", function () { if (!editor.makeLink()) root.showHint("a link is one line's words: select them in one line") }))
+    if (!sel && !ro && r && !r.blank) root.lineMenu(list, i, r)
+    if (!ro && r && !r.blank && !root.pdfShown)
+      list.push(act(r.priv ? "Not private" : sel ? "Make them private" : "Make it private", "privateBlock", root.togglePrivateBlock))
+    if (!ro && editor.undoStack.length > 0) list.push(act("Undo", "undo", editor.undo))
+    list.push({ text: "Select more", key: Sc.show("Ctrl+A"), run: function () { editor.editAct(Qt.Key_A) } })
+    // The mouse's way to Ctrl+Enter since the header's "chat" went
+    // (2026-12-02): the block the click put the cursor in.
+    if (root.blockChatOpen()) list.push(act("Chat about this block", "ask", root.sendCurrent))
+    editMenu.openAt(editor, x, y, list)
+  }
+  // A line's box and its date, for its menu: tick or untick, make it a
+  // box, a date for it or another.
+  function lineMenu(list, i, r) {
+    var act = function (text, id, run) { return { text: text, key: id ? root.keyName(id) : "", run: run } }
+    if (r.kind === "task") list.push(act(r.cancelled ? "Bring it back" : r.checked ? "Untick it" : "Tick it", "checkbox", function () { editor.toggleCheckbox(i) }))
+    else if (r.kind === "bullet" || r.kind === "plain") list.push(act("Make it a box", "checkbox", function () { editor.toggleCheckbox(i) }))
+    if (!root.dayNote || r.priv || (r.kind !== "task" && r.kind !== "bullet" && r.kind !== "plain")) return
+    list.push(act(r.deadline > 0 ? "Change its date" : "A date for it", "deadline", function () { editor.setCursor(r.start + r.prefixLen + r.body.length, true); root.deadlineKey() }))
+    if (r.deadline > 0) list.push(act("Clear its date", "", function () { root.clearDate(i, "deadline") }))
+  }
+  // A right click on a line's box or its date (NoteEditor.rowMenuAsked).
+  function rowMenu(i, what, x, y) {
+    var r = editor.rows[i]
+    if (!r) return
+    root.used("edit-menu", what)
+    var list = []
+    if (what === "pill" && r.deadline <= 0 && r.doDay !== "") {
+      list.push({ text: "Another day to work on it", key: "", run: function () { root.openDoOn(r) } },
+                { text: "Take its day off", key: "", run: function () { root.clearDate(i, "do") } })
+      list.push({ text: r.checked ? "Untick it" : "Tick it", key: root.keyName("checkbox"), run: function () { editor.toggleCheckbox(i) } })
+    } else root.lineMenu(list, i, r)
+    if (root.blockChatOpen()) list.push({ text: "Chat about this block", key: root.keyName("ask"), run: root.sendCurrent })
+    editMenu.openAt(editor, x, y, list)
+  }
+  // A line's date gone, as an emptied "when?" takes it (submitWhen): the
+  // deadline's, asked about as a deleted line's is, or the day to work on it.
+  function clearDate(i, which) {
+    var r = editor.rows[i]
+    if (!r) return
+    if (which === "deadline" && r.deadline > 0) root.whenFor = { raw: r.raw, id: r.deadline, head: "" }
+    else if (which === "do" && r.doDay !== "") root.whenFor = { raw: r.raw, id: 0, doOn: true }
+    else return
+    whenField.text = ""
+    root.submitWhen()
   }
   function copyChatSelection(event, box) {
     if (event.key !== Qt.Key_C || (event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier)) !== Qt.ControlModifier) return false
@@ -3967,6 +4024,7 @@ Item {
   property var mention: null           // { start, query, items } while an `@` is being written
   property int mentionFocus: 0
   property bool searchOpen: false
+  property bool replaceOpen: false     // find's second box, what a match becomes (Ctrl+Alt+F)
   // The keys sheet (Ctrl+/). `keysVersion` moves whenever a key does, so
   // every hint that names one is redrawn.
   property bool keysOpen: false
@@ -4836,6 +4894,60 @@ Item {
     return true
   }
 
+  // A picture pasted (Ctrl+V with no words on the clipboard: a screenshot)
+  // or dropped on the note (2026-12-09): kept in the vault where Obsidian
+  // would keep it (page_fs.py attach: the vault's attachment folder, else
+  // `attachments` beside the note) and written into the note on a line of
+  // its own, `![](attachments/Pasted image ….png)`, where the page draws it.
+  // `path` is the dropped file; "" is the clipboard's.
+  function pictureFits() {
+    return svc.ready && svc.configured && !svc.readOnly && !editor.readOnly && root.centerView === "note" && !root.pdfShown
+  }
+  function attachPicture(path) {
+    if (!root.pictureFits()) return false
+    if (attachProc.running) { root.showHint("still keeping the last picture"); return true }
+    attachProc.how = path === "" ? "paste" : "drop"
+    attachProc.note = svc.notePath
+    attachProc.command = ["python3", root.pageFsPy, "attach", svc.config.vault, svc.notePath,
+                          path === "" ? "--clipboard" : path, Qt.formatDateTime(new Date(), "yyyyMMddHHmmss")]
+    attachProc.running = true
+    return true
+  }
+  Process {
+    id: attachProc
+    property string how: ""
+    property string note: ""
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var parts = String(text).trim().split("\t")
+        if (parts[0] !== "ok") {
+          // A paste with nothing on the clipboard says nothing: it was no picture.
+          if (attachProc.how === "drop" || parts[1] !== "no picture on the clipboard")
+            root.showHint("the picture was not kept: " + (parts[1] || "no answer"))
+          return
+        }
+        if (svc.notePath !== attachProc.note || !root.pictureFits()) return
+        root.putPicture(parts[1])
+        root.used("picture", attachProc.how)
+      }
+    }
+  }
+  // `![](link)` on the cursor's line when it is empty, else on a line of
+  // its own after it; one step to undo.
+  function putPicture(link) {
+    var md = "![](" + link + ")"
+    var r = editor.rows[root.lineIndexAt(editor.cursorPosition)]
+    editor.snapshot(true)
+    if (r && r.raw.trim() === "") {
+      editor.replace(r.start, r.start + r.raw.length, md)
+      editor.setCursor(r.start + md.length, true)
+    } else {
+      var end = r ? r.start + r.raw.length : editor.text.length
+      editor.insert(end, "\n" + md)
+      editor.setCursor(end + 1 + md.length, true)
+    }
+  }
+
   // ------------------------------------------------------------ usage
 
   // What the page is used for, for judging it after a stretch of real use
@@ -5302,7 +5414,9 @@ Item {
   function ctrlLetGo() { ctrlWait.stop(); root.ctrlShown = false }
   function ctrlShow() {
     root.caretAt = null
-    if (root.centerView === "note" && editor.focusedRow >= 0) {
+    // Only where Ctrl+Enter would chat (2026-12-09): not in a private note
+    // or block, nor with no model chosen.
+    if (root.centerView === "note" && editor.focusedRow >= 0 && root.blockChatOpen()) {
       var r = editor.cursorRect
       root.caretAt = editor.mapToItem(content, editor.width, r.y + r.height / 2)
     }
@@ -5491,7 +5605,7 @@ Item {
   }
 
   function boxes() {
-    var list = [searchField, whenField, nameField]
+    var list = [searchField, replaceField, whenField, nameField]
     if (sidebar) list.push(sidebar.projectFieldRef)
     if (margin) list.push(margin.chatFieldRef)
     if (dayPane) list.push(dayPane.dayFieldRef)
@@ -6292,7 +6406,7 @@ Item {
   function applyText(t, keepCursor) {
     var at = editor.cursorPosition
     root.applying = true
-    editor.load(t)
+    editor.load(t, svc.notePath)     // its undo kept, for coming back to it (NoteEditor.load)
     root.applying = false
     // A bare @key is a citation only once the library is read (Cites.knowKeys).
     if (t.indexOf("@") >= 0) root.loadCites()
@@ -7865,7 +7979,10 @@ Item {
     if (Sc.hit(event, "cueAccept") && root.acceptCue()) return true
     if (Sc.hit(event, "menu")) { root.menuKey(); return true }
     if (Sc.hit(event, "close")) {
-      if (editor.focusTag !== "") root.unfocus()
+      // Find still open after a click into the note (to write at a match):
+      // Esc closes find first, the cursor left where the click put it.
+      if (root.searchOpen) root.closeSearch("here")
+      else if (editor.focusTag !== "") root.unfocus()
       else if (!root.alongside) root.dismiss()
       // The window stays (it is tiled beside your work), so Esc there
       // closes the sidebar left open by what was opened from it
@@ -7886,6 +8003,7 @@ Item {
     if (Sc.hit(event, "dayPrev")) { root.stepDay(-1); return true }
     if (Sc.hit(event, "dayNext")) { root.stepDay(1); return true }
     if (Sc.hit(event, "find")) { root.openSearch(); return true }
+    if (Sc.hit(event, "replace")) { if (editor.readOnly) root.showHint("read only: nothing here is replaced"); else root.openReplace(); return true }
     if (Sc.hit(event, "followLink")) {
       var l = editor.linkAtCursor()
       if (!l) { root.showHint("no link here"); return true }
@@ -7902,7 +8020,7 @@ Item {
     if (Sc.hit(event, "italic")) { editor.emphasise("*"); return true }
     if (Sc.hit(event, "code")) { editor.emphasise("`"); return true }
     if (Sc.hit(event, "strike")) { editor.emphasise("~~"); return true }
-    if (Sc.hit(event, "link")) { editor.makeLink(); return true }
+    if (Sc.hit(event, "link")) { if (!editor.makeLink()) root.showHint("a link is one line's words: select them in one line"); return true }
     if (Sc.hit(event, "deadline")) {
       var dr = editor.rows[root.lineIndexAt(editor.cursorPosition)]
       if (dr && dr.priv) root.showHint("private: a box here never becomes a deadline")
@@ -15914,39 +16032,100 @@ Item {
   }
 
   property int matchesFolded: 0     // matches in lines folded away (Focus.js), not stepped to
+  property int firstFolded: -1      // where the first of them is, for "in folded lines" to go to
+  property int matchFrom: -1        // after a replace: the next match is the one from here on
 
-  // Every case-insensitive occurrence in the words as drawn: emphasis
-  // markers and a link's hidden address are not in them, so "read chapter"
-  // finds `read **chapter 3**` (editor.drawnWords). The current match starts
-  // as the first one at or after where the search began. With one project's
-  // lines shown, those folded away are counted, not stepped to: a match
-  // there was scrolled to as a fold's seam, with nothing to see (2026-11-27).
+  // Every occurrence in the words as drawn: emphasis markers and a link's
+  // hidden address are not in them, so "read chapter" finds `read
+  // **chapter 3**` (editor.drawnWords), and a citation is found by what it
+  // shows, "Gero 1996", as well as by its key. Case and accents aside
+  // (Find.js): "uber" finds "Über". The current match starts as the first
+  // one at or after where the search began. With one project's lines
+  // shown, those folded away are counted, not stepped to: a match there
+  // was scrolled to as a fold's seam, with nothing to see (2026-11-27).
   function runSearch() {
-    var q = searchField.text.toLowerCase()
+    var q = searchField.text
     var out = []
-    var folded = 0
-    if (q !== "") {
+    var folded = 0, firstFolded = -1
+    if (Find.folded(q) !== "") {
       var rows = editor.rows
       for (var i = 0; i < rows.length; i++) {
         var r = rows[i]
         if (r.blank) continue
-        var d = editor.drawnWords(i)
-        var body = (d ? d.text : r.body).toLowerCase()
+        var hits = Find.inWords(editor.drawnWords(i) || { text: r.body }, q)
         var base = r.start + r.prefixLen
-        for (var at = body.indexOf(q); at >= 0; at = body.indexOf(q, at + q.length)) {
-          if (!editor.isShown(i)) { folded++; continue }
-          out.push(d ? { start: base + d.at[at], end: base + d.at[at + q.length - 1] + 1 }
-                     : { start: base + at, end: base + at + q.length })
+        for (var h = 0; h < hits.length; h++) {
+          if (!editor.isShown(i)) { folded++; if (firstFolded < 0) firstFolded = base + hits[h].a; continue }
+          out.push({ start: base + hits[h].a, end: base + hits[h].b })
         }
       }
     }
+    var from = root.matchFrom >= 0 ? root.matchFrom : root.searchFrom
     var idx = -1
-    for (var k = 0; k < out.length; k++) if (out[k].start >= root.searchFrom) { idx = k; break }
+    for (var k = 0; k < out.length; k++) if (out[k].start >= from) { idx = k; break }
     if (idx < 0 && out.length > 0) idx = 0
     root.matches = out
     root.matchesFolded = folded
+    root.firstFolded = firstFolded
     root.matchIndex = idx
     root.revealMatch()
+  }
+
+  // "3 in folded lines", clicked: the whole day again, on the first of them.
+  function showFolded() {
+    var at = root.firstFolded
+    if (at < 0) return
+    root.unfocus()
+    root.matchFrom = at
+    root.runSearch()
+  }
+
+  // Find and replace (2026-12-09): a second box under find's, what each
+  // match becomes. Only a match whose text is the words looked for is
+  // replaced (Find.plain): one across a bold word's markers or behind a
+  // citation's label is stepped over and said, so a replace never breaks
+  // the formatting or a link. Each replace is one step to undo, all of
+  // them at once too.
+  function openReplace() {
+    if (!root.searchOpen) root.openSearch()
+    root.replaceOpen = true
+    replaceField.forceActiveFocus()
+    replaceField.selectAll()
+  }
+  function replaceOne() {
+    if (editor.readOnly) { root.showHint("read only: nothing here is replaced"); return }
+    var m = root.matches[root.matchIndex]
+    if (!m) return
+    var q = searchField.text, w = replaceField.text
+    if (!Find.plain(editor.text, m.start, m.end, q)) {
+      root.showHint("this one crosses formatting or a link: change it in the note")
+      root.stepMatch(1)
+      return
+    }
+    root.used("find", "replace")
+    editor.snapshot(true)
+    editor.replace(m.start, m.end, w)
+    root.matchFrom = m.start + w.length
+    root.runSearch()
+  }
+  function replaceAll() {
+    if (editor.readOnly) { root.showHint("read only: nothing here is replaced"); return }
+    var q = searchField.text, w = replaceField.text
+    var edits = [], left = 0
+    for (var k = 0; k < root.matches.length; k++) {
+      var m = root.matches[k]
+      if (Find.plain(editor.text, m.start, m.end, q)) edits.push({ a: m.start, b: m.end, s: w })
+      else left++
+    }
+    var folded = root.matchesFolded
+    if (edits.length === 0) { root.showHint(root.matches.length === 0 ? "no match" : "each one crosses formatting or a link: change them in the note"); return }
+    root.used("find", "replace-all")
+    editor.snapshot(true)
+    editor.applyEdits(edits)
+    root.matchFrom = -1
+    root.runSearch()
+    root.showHint(edits.length + " replaced" + (left > 0 ? " · " + left + " left, across formatting or a link" : "")
+      + (folded > 0 ? " · " + folded + " in folded lines left" : "") + " · " + root.keyName("undo") + " takes it back")
   }
 
   function stepMatch(d) {
@@ -15969,12 +16148,18 @@ Item {
   // `how`: "select" lands on the match selected (Ctrl+Enter), "stay" with
   // the cursor at it (Esc, as browsers and editors leave you), "back" where
   // the search began (Shift+Esc). Without a match every way goes back.
+  // "here" leaves the cursor alone: Esc from the note, after a click into
+  // it while find was open.
   function closeSearch(how) {
     var m = root.matches[root.matchIndex]
     root.searchOpen = false
+    root.replaceOpen = false
     root.matches = []
     root.matchesFolded = 0
+    root.firstFolded = -1
+    root.matchFrom = -1
     root.matchIndex = -1
+    if (how === "here") return
     if (how === "select" && m) editor.select(m.start, m.end)
     else if (how === "stay" && m) editor.setCursor(m.start, true)
     else editor.setCursor(root.searchFrom, true)
@@ -16923,12 +17108,18 @@ Item {
 
     // A PDF or a Markdown note dragged from Finder, Explorer or a file
     // manager onto the page: opened as the page opens a file given to it
-    // (openGiven). Anything else is not taken, and the pointer says so.
+    // (openGiven). A picture dropped on a note goes into it
+    // (attachPicture, 2026-12-09), at the line it was dropped on. Anything
+    // else is not taken, and the pointer says so.
     DropArea {
       id: fileDrop
       anchors.fill: parent
       z: 1000
       property string kind: ""
+      function kindOf(path) {
+        if (/\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(path)) return root.pictureFits() ? "picture" : ""
+        return root.givenKind(path)
+      }
       function given(drag) {
         var urls = drag.urls || []
         for (var i = 0; i < urls.length; i++) {
@@ -16936,23 +17127,30 @@ Item {
           if (u.indexOf("file:") !== 0) continue
           var path = decodeURIComponent(u.replace(/^file:\/\/(localhost)?/, ""))
           if (/^\/[A-Za-z]:\//.test(path)) path = path.slice(1)          // file:///C:/…
-          if (root.givenKind(path) !== "") return path
+          if (fileDrop.kindOf(path) !== "") return path
         }
         return ""
       }
       onEntered: function (drag) {
         var path = fileDrop.given(drag)
-        fileDrop.kind = root.givenKind(path)
+        fileDrop.kind = fileDrop.kindOf(path)
         drag.accepted = path !== ""
         if (path !== "") drag.acceptProposedAction()
       }
       onExited: fileDrop.kind = ""
       onDropped: function (drop) {
         var path = fileDrop.given(drop)
+        var kind = fileDrop.kindOf(path)
         fileDrop.kind = ""
         if (path === "") return
         drop.acceptProposedAction()
-        root.openGiven(path)
+        if (kind !== "picture") { root.openGiven(path); return }
+        var p = fileDrop.mapToItem(editor, drop.x, drop.y)
+        if (p.y >= 0 && p.y < editor.height) {
+          var h = editor.hitTest(p.x, p.y)
+          if (editor.rows[h.i]) editor.placeAt(h.i, editor.rows[h.i].body.length)
+        }
+        root.attachPicture(path)
       }
       Rectangle {
         anchors.fill: parent
@@ -16965,7 +17163,7 @@ Item {
         Text {
           anchors.centerIn: parent
           textFormat: Text.PlainText
-          text: fileDrop.kind === "pdf" ? "open this PDF" : "open this note"
+          text: fileDrop.kind === "pdf" ? "open this PDF" : fileDrop.kind === "picture" ? "put this picture in the note" : "open this note"
           color: root.accent
           font.family: root.fontFamily
           font.styleName: root.fontStyle
@@ -17118,20 +17316,20 @@ Item {
           anchors.topMargin: root.searchOpen ? root.sp(16) : 0
           anchors.left: parent.left
           anchors.right: parent.right
-          height: root.searchOpen ? searchField.implicitHeight : 0
+          height: root.searchOpen ? searchField.implicitHeight + (root.replaceOpen ? root.sp(6) + replaceField.implicitHeight : 0) : 0
 
           TextField {
             FieldMenu { page: root; field: parent }
             id: searchField
             anchors.left: parent.left
-            anchors.right: searchCount.left
+            anchors.right: findTools.left
             anchors.rightMargin: root.sp(12)
             placeholderText: svc.filePath !== "" ? "find in this file" : svc.isToday ? "find in today's note" : "find in this day's note"
             font.family: root.fontFamily
             font.styleName: root.fontStyle
             font.pixelSize: root.fs(Style.font.body)
             foreground: root.foreground
-            onTextChanged: if (root.searchOpen) root.runSearch()
+            onTextChanged: if (root.searchOpen) { root.matchFrom = -1; root.runSearch() }
             Keys.onPressed: function (event) {
               if (root.anywhereKey(event)) { event.accepted = true; return }
               if (Sc.hit(event, "findGo")) root.closeSearch("select")
@@ -17140,23 +17338,129 @@ Item {
               else if (Sc.hit(event, "findClose")) root.closeSearch("stay")
               else if (Sc.hit(event, "findBack")) root.closeSearch("back")
               else if (Sc.hit(event, "find")) searchField.selectAll()
+              else if (Sc.hit(event, "replace")) root.openReplace()
+              else if (event.key === Qt.Key_Tab && root.replaceOpen) replaceField.forceActiveFocus()
               else return
               event.accepted = true
             }
           }
 
-          Text {
-            id: searchCount
+          // The count, and the mouse's ways to do what the keys do: the
+          // match before, the next, close (2026-12-09). Each names its key
+          // when the hand is on it.
+          Row {
+            id: findTools
             anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            textFormat: Text.PlainText
-            text: searchField.text === "" ? root.keyName("findNext") + " next · " + root.keyName("findPrev") + " back · " + root.keyName("findGo") + " go"
-              : (root.matches.length === 0 ? "no match" : (root.matchIndex + 1) + " / " + root.matches.length)
-                + (root.matchesFolded > 0 ? " · " + root.matchesFolded + " in folded lines" : "")
-            color: root.dim
+            anchors.verticalCenter: searchField.verticalCenter
+            spacing: root.sp(4)
+            Text {
+              id: searchCount
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: searchField.text === "" ? root.keyName("findNext") + " next · " + root.keyName("findPrev") + " back · " + root.keyName("findGo") + " go"
+                : (root.matches.length === 0 ? "no match" : (root.matchIndex + 1) + " / " + root.matches.length)
+              color: root.dim
+              font.family: root.fontFamily
+              font.styleName: root.fontStyle
+              font.pixelSize: root.fs(Style.font.bodySmall)
+            }
+            // Matches in the lines folded away: a click shows the whole day,
+            // on the first of them.
+            Text {
+              anchors.verticalCenter: parent.verticalCenter
+              visible: searchField.text !== "" && root.matchesFolded > 0
+              textFormat: Text.PlainText
+              text: "· " + root.matchesFolded + " in folded lines"
+              color: foldedArea.containsMouse && root.handOn ? root.accent : root.dim
+              font.family: root.fontFamily
+              font.styleName: root.fontStyle
+              font.pixelSize: root.fs(Style.font.bodySmall)
+              MouseArea {
+                id: foldedArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.showFolded()
+                Tip { host: root; shown: parent.containsMouse; text: root.tip("Show the whole day, on the first of them", "focusSection") }
+              }
+            }
+            Item { width: root.sp(4); height: 1 }
+            PageButton {
+              page: root; quiet: true; small: true
+              anchors.verticalCenter: parent.verticalCenter
+              visible: root.matches.length > 1
+              text: "↑"
+              tip: root.tip("Previous match", "findPrev")
+              onClicked: root.stepMatch(-1)
+            }
+            PageButton {
+              page: root; quiet: true; small: true
+              anchors.verticalCenter: parent.verticalCenter
+              visible: root.matches.length > 1
+              text: "↓"
+              tip: root.tip("Next match", "findNext")
+              onClicked: root.stepMatch(1)
+            }
+            PageButton {
+              page: root; quiet: true; small: true
+              anchors.verticalCenter: parent.verticalCenter
+              text: "×"
+              tip: root.tip("Close find, on the match", "findClose")
+              onClicked: { root.closeSearch("stay"); root.focusCenter() }
+            }
+          }
+
+          // What a match becomes (Ctrl+Alt+F): Enter replaces this one and
+          // goes on, Ctrl+Alt+Enter every one, each one step to undo.
+          TextField {
+            FieldMenu { page: root; field: parent }
+            id: replaceField
+            visible: root.replaceOpen
+            anchors.top: searchField.bottom
+            anchors.topMargin: root.sp(6)
+            anchors.left: parent.left
+            anchors.right: replaceTools.left
+            anchors.rightMargin: root.sp(12)
+            placeholderText: "replace with"
             font.family: root.fontFamily
             font.styleName: root.fontStyle
-            font.pixelSize: root.fs(Style.font.bodySmall)
+            font.pixelSize: root.fs(Style.font.body)
+            foreground: root.foreground
+            Keys.onPressed: function (event) {
+              if (root.anywhereKey(event)) { event.accepted = true; return }
+              if (Sc.hit(event, "replaceAll")) root.replaceAll()
+              else if (Sc.hit(event, "replaceOne")) root.replaceOne()
+              else if (Sc.hit(event, "replace")) { root.replaceOpen = false; searchField.forceActiveFocus() }
+              else if (Sc.hit(event, "findClose")) root.closeSearch("stay")
+              else if (Sc.hit(event, "findBack")) root.closeSearch("back")
+              else if (Sc.hit(event, "findPrev")) root.stepMatch(-1)
+              else if (Sc.hit(event, "findNext")) root.stepMatch(1)
+              else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) searchField.forceActiveFocus()
+              else if (Sc.hit(event, "find")) { searchField.forceActiveFocus(); searchField.selectAll() }
+              else return
+              event.accepted = true
+            }
+          }
+          Row {
+            id: replaceTools
+            visible: root.replaceOpen
+            anchors.right: parent.right
+            anchors.verticalCenter: replaceField.verticalCenter
+            spacing: root.sp(4)
+            PageButton {
+              page: root; quiet: true; small: true
+              anchors.verticalCenter: parent.verticalCenter
+              text: "replace"
+              tip: root.tip("Replace this match, and on to the next", "replaceOne")
+              onClicked: root.replaceOne()
+            }
+            PageButton {
+              page: root; quiet: true; small: true
+              anchors.verticalCenter: parent.verticalCenter
+              text: "all"
+              tip: root.tip("Replace every match", "replaceAll")
+              onClicked: root.replaceAll()
+            }
           }
         }
 
@@ -17577,9 +17881,10 @@ Item {
             citePaper: root.citePaper
             linkLabel: root.linkLabel
             onLinkActivated: function (i, l, how) {
-              // A click puts the cursor where it landed, so the card opens
-              // under its line (Ctrl and a click opens straight away).
-              if (how && !how.ctrl && how.pos !== undefined) editor.setCursor(how.pos, true)
+              // A click puts the cursor on its line, just past the link, so
+              // the card opens under the line and the link stays drawn
+              // (Ctrl and a click opens straight away).
+              if (how && !how.ctrl && how.pos !== undefined) editor.setCursor(how.after !== undefined ? how.after : how.pos, true)
               root.peekOrFollow(l, how)
             }
             onFoldClicked: root.scheduleRepaint()
@@ -17696,6 +18001,8 @@ Item {
             }
             viewport: flick
             onMenuAsked: function (x, y) { root.noteMenu(x, y) }
+            onRowMenuAsked: function (i, what, x, y) { root.rowMenu(i, what, x, y) }
+            onPictureAsked: root.attachPicture("")
             onCursorRectChanged: flick.keepCursor()
             onRoomHeightChanged: Qt.callLater(flick.keepCursor)
             onRoomTopChanged: Qt.callLater(flick.keepCursor)

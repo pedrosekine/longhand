@@ -80,6 +80,16 @@ a group with nothing in it.
   `Shift+Tab` go from cell to cell and `Enter` a row down. Past the last
   cell or row a new row is added, and `Enter` on an empty last row leaves
   the table.
+- **Paste a screenshot.** `Ctrl+V` with a picture on the clipboard, or a
+  picture dropped on the note, keeps it in your vault where Obsidian
+  would (its attachments folder, else `attachments` beside the note) and
+  puts it in the note on a line of its own.
+- **Paste a link over words.** A web address pasted over words you
+  selected makes them its link, `[words](address)`.
+- **Right click for more.** The note's menu offers bold, italic, code and
+  a link on words, and on a line its box, its date, private and undo, each
+  with its key, and only what applies there. A right click on a box or a
+  date gives tick, another date and clear the date.
 
 ### Keys
 - **Both days of a task within reach.** On a pill that reads "do Tue · due
@@ -87,8 +97,25 @@ a group with nothing in it.
   turns it into "do on?". A date lighting up as you type has a hint, and a
   click on it opens "due?" with it. `Ctrl+L` makes a numbered item a
   checkbox, and Hold Ctrl names it on a line that is not one yet.
+- **Find and replace.** `Ctrl+Alt+F` opens a replace box under find:
+  `Enter` replaces the match and goes on, `Ctrl+Alt+Enter` replaces every
+  one. Either is one step to undo.
 
 ### Fixed
+- **Find, better.** It finds "Über" when you type "uber", and a citation
+  by what it shows ("Gero 1996"). `Esc` closes find even after you
+  clicked into the note. ↑ ↓ × beside the count for the mouse, and "in
+  folded lines" takes you there.
+- **Undo survives a link.** Following a link and coming back with
+  `Ctrl+[` keeps what `Ctrl+Z` can undo, for the last eight notes, unless
+  the note changed outside the page meanwhile.
+- **Links stay links.** A click to peek no longer opens the link up into
+  its long address behind the card, and `Ctrl+K` over several lines says
+  a link is one line's words instead of writing broken brackets.
+- **Smaller fixes in the note.** The first line of a note no longer draws
+  2 px tall after a note whose first line began in bold. `↑` in the right
+  click's menu reaches its last entry. Holding Ctrl no longer offers to
+  chat about a private block, or with no model chosen.
 - **Writing on a new item no longer moves the page.** The first letter
   on a new bullet, checkbox, numbered line, quote or heading used to push
   every line below it down a little; an empty item is now as tall as a

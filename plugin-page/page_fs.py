@@ -11,6 +11,8 @@ Subcommands:
     index <vault>                           vault notes & images, skipping dot-entries
     sizes <file1> [file2 ...]               one line per file: "<w>x<h>" or empty
     append <path> <text>                    append text + "\\n" to path (creating dirs)
+    attach <vault> <note> <picture|--clipboard> [stamp]
+                                            a picture kept for the note: "ok\\t<link path>"
     which <cmd1> [cmd2 ...]                 missing commands joined with " and "
     preflight <vault> <runner> <read> [customRunner] [customRead]
 """
@@ -307,7 +309,160 @@ def cmd_preflight(args: list[str]) -> int:
     return 0
 
 
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".avif")
+
+
+def attachment_dir(vault: str, note: str) -> Path:
+    """Where a picture pasted or dropped into `note` goes: Obsidian's
+    "Default location for new attachments" when the vault has one
+    (`attachmentFolderPath` in .obsidian/app.json: "/" the vault itself,
+    "./" beside the note, "./x" a folder x beside it, "x" the vault's
+    folder x), else a folder `attachments` beside the note."""
+    v, n = Path(vault), Path(note)
+    try:
+        import json
+        app = json.loads((v / ".obsidian" / "app.json").read_text(encoding="utf-8"))
+        where = app.get("attachmentFolderPath") if isinstance(app, dict) else None
+    except (OSError, ValueError):
+        where = None
+    if not isinstance(where, str):
+        return n.parent / "attachments"
+    where = where.replace("\\", "/").strip()
+    if where in ("", "/"):
+        return v
+    if where == "." or where.startswith("./"):
+        return n.parent / where[2:] if where != "." else n.parent
+    return v / where.strip("/")
+
+
+def _clipboard_image() -> tuple[bytes, str] | None:
+    """The clipboard's picture as (bytes, extension), or None: Wayland's
+    wl-paste, X11's xclip, macOS's own clipboard, Windows' through
+    PowerShell. Nothing is installed for it; a missing tool is no picture."""
+    import subprocess
+
+    def out(cmd: list[str], timeout: float = 5) -> bytes:
+        try:
+            return subprocess.run(cmd, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL).stdout
+        except (OSError, subprocess.SubprocessError):
+            return b""
+
+    kinds = (("image/png", ".png"), ("image/jpeg", ".jpg"), ("image/webp", ".webp"), ("image/gif", ".gif"))
+    if sys.platform == "darwin":
+        raw = out(["osascript", "-e", "the clipboard as «class PNGf»"]).decode("ascii", "replace")
+        m = re.search(r"«data PNGf([0-9A-Fa-f]+)»", raw)
+        return (bytes.fromhex(m.group(1)), ".png") if m else None
+    if sys.platform.startswith("win"):
+        import tempfile
+        fd, tmp = tempfile.mkstemp(suffix=".png")
+        os.close(fd)
+        script = ("Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; "
+                  "$i = [Windows.Forms.Clipboard]::GetImage(); "
+                  f"if ($i) {{ $i.Save('{tmp}', [System.Drawing.Imaging.ImageFormat]::Png) }}")
+        out(["powershell", "-NoProfile", "-STA", "-Command", script], timeout=10)
+        try:
+            data = Path(tmp).read_bytes()
+        except OSError:
+            data = b""
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return (data, ".png") if data else None
+    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-paste"):
+        types = out(["wl-paste", "--list-types"]).decode("utf-8", "replace").split()
+        for mime, ext in kinds:
+            if mime in types:
+                data = out(["wl-paste", "--no-newline", "--type", mime])
+                if data:
+                    return data, ext
+        return None
+    if shutil.which("xclip"):
+        types = out(["xclip", "-selection", "clipboard", "-t", "TARGETS", "-o"]).decode("utf-8", "replace").split()
+        for mime, ext in kinds:
+            if mime in types:
+                data = out(["xclip", "-selection", "clipboard", "-t", mime, "-o"])
+                if data:
+                    return data, ext
+    return None
+
+
+def _free_name(folder: Path, name: str, data: bytes | None = None) -> Path:
+    """`name` in `folder`, or "name 1", "name 2"… when it is taken by
+    another file (the same bytes already there are that file)."""
+    stem, ext = os.path.splitext(name)
+    k = 0
+    while True:
+        p = folder / (name if k == 0 else f"{stem} {k}{ext}")
+        if not p.exists():
+            return p
+        if data is not None:
+            try:
+                if p.read_bytes() == data:
+                    return p
+            except OSError:
+                pass
+        k += 1
+
+
+def cmd_attach(args: list[str]) -> int:
+    """attach <vault> <note> <picture | --clipboard> [stamp]: the picture
+    kept in the vault for the note (attachment_dir) and its place said as
+    the note links it, relative to the note's folder, spaces as %20:
+    "ok\\t<path>", else "no\\t<why>". A picture already in the vault is
+    linked where it is; one from outside is copied in, under its own name;
+    the clipboard's is "Pasted image <stamp>", as Obsidian names it."""
+    from urllib.parse import quote
+    if len(args) < 3:
+        print("no\tnothing given")
+        return 0
+    vault, note, src = os.path.abspath(args[0]), os.path.abspath(args[1]), args[2]
+    stamp = args[3] if len(args) > 3 else ""
+    if src == "--clipboard":
+        got = _clipboard_image()
+        if not got:
+            print("no\tno picture on the clipboard")
+            return 0
+        data, ext = got
+        name = "Pasted image " + (stamp or "image") + ext
+        dest = None
+    else:
+        src = os.path.abspath(src)
+        if os.path.splitext(src)[1].lower() not in IMAGE_EXTS or not os.path.isfile(src):
+            print("no\tnot a picture")
+            return 0
+        try:
+            inside = os.path.commonpath([vault, src]) == vault
+        except ValueError:          # another drive, on Windows
+            inside = False
+        if inside:
+            dest = Path(src)
+            data = None
+        else:
+            try:
+                data = Path(src).read_bytes()
+            except OSError as e:
+                print(f"no\t{e.strerror or e}")
+                return 0
+            name = os.path.basename(src)
+            dest = None
+    if dest is None:
+        folder = attachment_dir(vault, note)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            dest = _free_name(folder, name, data)
+            if not dest.exists():
+                dest.write_bytes(data)
+        except OSError as e:
+            print(f"no\t{e.strerror or e}")
+            return 0
+    rel = os.path.relpath(str(dest), os.path.dirname(note)).replace("\\", "/")
+    print("ok\t" + quote(rel, safe="/"))
+    return 0
+
+
 COMMANDS = {
+    "attach": cmd_attach,
     "list": cmd_list,
     "walk": cmd_walk,
     "index": cmd_index,

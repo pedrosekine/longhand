@@ -50,6 +50,7 @@ var places = {
   beside: "in the sheet beside the note",
   cue: "while a box's date lights up as it is typed",
   search: "in find (the note's, or a PDF's)",
+  replace: "in find's replace box (the note's)",
   switcher: "in the switcher",
   dash: "in the dashboard",
   strip: "on the dashboard's course strip",
@@ -77,7 +78,7 @@ var places = {
 // Settings is not one of them since it became a list (2026-10-28): its
 // field types only while its own row is picked, and the list's keys wait
 // until then (Page.qml, settingsKey).
-var typing = { note: true, mention: true, cite: true, peek: true, cue: true, search: true, chat: true, switcher: true, setup: true }
+var typing = { note: true, mention: true, cite: true, peek: true, cue: true, search: true, replace: true, chat: true, switcher: true, setup: true }
 
 var groups = [
   { id: "page", title: "The page" },
@@ -333,6 +334,13 @@ var actions = [
   // back to where the search began is its own key.
   { id: "findClose", group: "find", places: ["search"], does: "Close find, on the match", keys: ["Esc"] },
   { id: "findBack", group: "find", places: ["search"], does: "Close find, back where you were", keys: ["Shift+Esc"] },
+  // Find and replace (2026-12-09). Ctrl+H, most editors' key for it, is
+  // today's note here; Ctrl+Alt+F is VS Code's on a Mac (Cmd+Opt+F). In
+  // the replace box Enter and Ctrl+Alt+Enter are VS Code's too, and find's
+  // other keys (Esc, the arrows) still work.
+  { id: "replace", group: "find", places: ["note", "search", "replace"], does: "Find and replace in the note (in it: back to find)", keys: ["Ctrl+Alt+F"] },
+  { id: "replaceOne", group: "find", places: ["replace"], does: "Replace this match, and on to the next", keys: ["Enter"] },
+  { id: "replaceAll", group: "find", places: ["replace"], does: "Replace every match (one step to undo)", keys: ["Ctrl+Alt+Enter"] },
 
   // The list keys of Todoist, Gmail and vim beside the arrows; and the
   // note's own keys for the same acts (Ctrl+L ticks, Ctrl+D asks when).

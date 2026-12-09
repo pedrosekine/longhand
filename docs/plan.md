@@ -1235,6 +1235,16 @@ this list, with *Open, in order* above. Each says why it waits.
 No work unless they bite; each says what would tell. The first four came
 from 2026-09/10 and still stand.
 
+- **Find and replace, pictures pasted, the fuller right click** (built
+  2026-12-09, the UX audit's editor items; docs/navigation.md "One find",
+  docs/files.md "Images"). Replace is `Ctrl+Alt+F` (Ctrl+H is today's
+  note) and replaces only a match that is the words themselves, never one
+  across markers or behind a citation's label. A picture with no folder of
+  Obsidian's set goes to `attachments` beside the note, where Obsidian's
+  own default is the vault's top. What would tell: `usage.tsv`'s `find
+  replace` / `replace-all` and `picture paste` / `drop`, and whether
+  pictures end up where the vault keeps the rest of them.
+
 - **A wider page, its scroll bar at the edge** (built 2026-11-30, from "is
   the size of the main page appropriate? … the scroll bar feels too close
   to the text"): the measure 80 characters (it was 72, the top of what

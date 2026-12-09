@@ -53,6 +53,8 @@ Popup {
     if (k === Qt.Key_Escape) { menu.close(); return true }
     if (k === Qt.Key_Up || k === Qt.Key_Down) {
       var n = menu.entries.length, i = menu.current
+      // None picked yet: ↑ starts from the last (it skipped it, 2026-12-09).
+      if (i < 0 && k === Qt.Key_Up) i = n
       for (var step = 0; step < n; step++) {
         i = k === Qt.Key_Down ? (i + 1 + n) % n : (i - 1 + n) % n
         if (menu.entries[i].enabled !== false) { menu.current = i; break }
