@@ -262,6 +262,30 @@ def horizon(tmp: pathlib.Path) -> None:
           f"set in Settings, it wins ({h})")
     check(any(x["path"] == "human/Daily/2026-10-12.md" for x in agent("search", "--words", "shortlist supervisors")["hits"]),
           "and a day after it is found again")
+    # A day's attachments (`<date>.assets/`) are that day's (2026-12-09):
+    # behind the horizon, they are neither searched nor read.
+    (v / "human" / "Daily" / "2026-09-20.assets").mkdir(parents=True)
+    (v / "human" / "Daily" / "2026-09-20.assets" / "scan.md").write_text("The ATTACHED-SHORTLIST of supervisors.\n")
+    (v / "human" / "Daily" / "2026-10-12.assets").mkdir(parents=True)
+    (v / "human" / "Daily" / "2026-10-12.assets" / "scan.md").write_text("The ATTACHED-SHORTLIST of supervisors.\n")
+    found = [x["path"] for x in agent("search", "--words", "ATTACHED-SHORTLIST")["hits"]]
+    check(found == ["human/Daily/2026-10-12.assets/scan.md"],
+          f"a day's attachments before the horizon are not searched, those after it are ({found})")
+    hide = agent_module().horizon_hide({"vault": str(v), "daily": {"dir": "human/Daily", "format": "YYYY-MM-DD"},
+                                        "agentDir": "agents/longhand", "horizon": "2026-10-01"})
+    check(hide("human/Daily/2026-09-20.assets/scan.md") and hide("human/Daily/2026-09-20.md")
+          and not hide("human/Daily/2026-10-12.assets/scan.md") and not hide("human/Studies/2026-09-20.md"),
+          "…nor read: the horizon hides every file of the day in the daily folder, and nothing outside it")
+
+
+def agent_module():
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader("longhand_agent", str(AGENT))
+    spec = importlib.util.spec_from_loader("longhand_agent", loader)
+    la = importlib.util.module_from_spec(spec)
+    loader.exec_module(la)
+    return la
 
 
 def guard(tmp: pathlib.Path) -> None:
@@ -269,12 +293,7 @@ def guard(tmp: pathlib.Path) -> None:
     folder (docs/files.md, 2026-10-26); the notes root is `notes`, else the
     daily notes' nesting folder."""
     print("-- the write guard")
-    import importlib.machinery
-    import importlib.util
-    loader = importlib.machinery.SourceFileLoader("longhand_agent", str(AGENT))
-    spec = importlib.util.spec_from_loader("longhand_agent", loader)
-    la = importlib.util.module_from_spec(spec)
-    loader.exec_module(la)
+    la = agent_module()
     v = tmp / "guard"
     cfg = {"vault": str(v), "daily": {"dir": "human/Daily"}, "agentDir": "agents/longhand"}
     paths = la.Paths(cfg, dt.date.today())

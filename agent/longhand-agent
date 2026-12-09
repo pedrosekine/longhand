@@ -433,13 +433,23 @@ def horizon_attach(cfg: dict) -> bool:
 
 
 def horizon_hide(cfg: dict):
-    """For search.py: true for a daily note (by its path in the vault) from
-    before the horizon."""
-    daily = str(cfg["daily"]["dir"]).strip("/")
+    """For search.py: true for a file (by its path in the vault) of a day
+    before the horizon: its daily note, and whatever sits in the daily
+    folder under a name of that day (`<date>.assets/`, a pasted picture or
+    PDF; 2026-12-09: those were still searched and read)."""
+    daily = Path(str(cfg["daily"]["dir"]).strip("/"))
+
+    def dated(part: str) -> bool:
+        return any(before_horizon(cfg, x) for x in dict.fromkeys((part, Path(part).stem, part.split(".", 1)[0])) if x)
 
     def hide(rel: str) -> bool:
-        p = Path(rel)
-        return p.parent.as_posix() == daily and p.suffix.lower() == ".md" and before_horizon(cfg, p.stem)
+        try:
+            parts = Path(rel).relative_to(daily).parts
+        except ValueError:
+            return False
+        # A vault whose daily notes are its root: only what stands there,
+        # or in a folder of a day's attachments there.
+        return any(dated(p) for p in (parts[:1] if not daily.parts else parts))
     return hide
 
 
