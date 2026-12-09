@@ -90,6 +90,16 @@ def main() -> int:
         r = subprocess.run([str(LAUNCHER), "summon", "{}"], env=env, stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=30)
         check(r.returncode == 0, "a second call is answered by the running process")
+        # A folder that is not the person's own (here a link to another,
+        # as another user could leave in /tmp): refused, nothing put in it.
+        other = tmp / "other"
+        other.mkdir()
+        (tmp / "linked").symlink_to(other)
+        r = subprocess.run([str(LAUNCHER), "warm"], env=dict(env, LONGHAND_WINDOW_ROOT=str(tmp / "linked")),
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        check(r.returncode == 1 and "is not yours" in r.stderr and not any(other.iterdir()),
+              f"a root folder that is a link is refused, nothing written there ({r.returncode}: {r.stderr.strip()})")
+        check(root.stat().st_mode & 0o077 == 0, "…and the one it makes is its owner's alone")
     finally:
         if pid:
             try:

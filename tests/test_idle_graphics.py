@@ -95,11 +95,19 @@ def main() -> int:
     check(shown.isPersistentGraphics() and shown.isPersistentSceneGraph(), "it keeps its graphics again")
 
     print("3. called back before the delay: nothing is given back")
-    hidden_early.hide()
-    spin(0.05)
-    hidden_early.show()
-    spin(0.5)
-    check(early_s.there and hidden_early.isPersistentGraphics(),
+    # Hidden for well under the delay, timed: a busy runner that stalls
+    # past it (the delay given back on its own, as it should be) tries
+    # again, up to a few times, rather than failing (a flake, 2026-12-09).
+    for _ in range(5):
+        spin(1.0, lambda: early_s.there and hidden_early.isPersistentGraphics())
+        began = time.monotonic()
+        hidden_early.hide()
+        spin(0.02)
+        hidden_early.show()
+        if time.monotonic() - began < 0.1:
+            break
+    kept = not spin(0.5, lambda: not (early_s.there and hidden_early.isPersistentGraphics()))
+    check(kept and early_s.there and hidden_early.isPersistentGraphics(),
           "a page put away and called back at once keeps everything")
 
     print("3b. shown and hidden again before a frame: given back again all the same")

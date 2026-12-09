@@ -37,8 +37,11 @@ import fnmatch
 import os
 import pathlib
 import shutil
+import signal
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -99,6 +102,14 @@ def windows_env() -> dict:
 # the goal: fix the test before adding to it.
 SERIAL: dict[str, str] = {}
 
+# The longest files, longest first (GitHub's runners, 2026-12-09: on
+# Windows test_pomo_port alone took 164 s of a 255 s run, started late in
+# the alphabet). Started first, the rest fill the cores beside them, and
+# the run ends sooner; the rest go in name order.
+LONGEST = ("test_pomo_port.py", "test_read.py", "test_convo.py", "test_plan.py", "test_projects.py", "test_note.py",
+           "test_agent.py", "test_qt_page_smoke.py", "test_dsync.py", "test_one_longhand.py", "test_one_line.py",
+           "test_check.py", "test_shelf.py", "test_cites.py")
+
 
 def short(path: pathlib.Path) -> str:
     stem = path.stem
@@ -114,7 +125,9 @@ def jobs() -> list[tuple[str, list[str], dict | None, int]]:
     # The port test runs the bash pomo 190 times; under Git's bash on Windows,
     # beside the other files, that is slow going.
     slow = {"test_pomo_port.py": 1800} if WINDOWS else {}
-    out = [(f.name, [sys.executable, str(f)], env, slow.get(f.name, 600)) for f in sorted(TESTS.glob("test_*.py"))]
+    first = {name: i for i, name in enumerate(LONGEST)}
+    files = sorted(TESTS.glob("test_*.py"), key=lambda f: (first.get(f.name, len(first)), f.name))
+    out = [(f.name, [sys.executable, str(f)], env, slow.get(f.name, 600)) for f in files]
     qml_env = dict(env or os.environ, QT_QPA_PLATFORM="offscreen")
     # Qt from PySide6 brings no qmltestrunner: Qt Quick Test, from Python.
     runner = [sys.executable, str(TESTS / "windows" / "qmltest.py")] if (WINDOWS or MACOS or not os.path.isfile(QMLTEST)) else [QMLTEST]
@@ -130,18 +143,75 @@ def page_job(overlay: bool) -> tuple[str, list[str], dict | None, int]:
     return ("page/run.py", [sys.executable, str(TESTS / "page" / "run.py"), *args], env, 2400 if (WINDOWS or MACOS) else 900)
 
 
+# The test files running now, so that a run stopped (Ctrl+C) stops them
+# too: each is in a process group of its own, which the terminal's Ctrl+C
+# does not reach.
+running: set = set()
+running_lock = threading.Lock()
+stopping = threading.Event()
+
+
+def kill_tree(p: subprocess.Popen) -> None:
+    """A test file and everything it started: its process group (its own
+    session) on Linux and macOS, its process tree on Windows."""
+    try:
+        if WINDOWS:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        else:
+            os.killpg(p.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        p.kill()
+    except OSError:
+        pass
+
+
 def run(job) -> tuple[str, bool, float, str]:
+    """One file, in a process group of its own, what it says going to a
+    file rather than a pipe. Until 2026-12-09 a pipe: a file timed out on
+    Windows whose processes it started still held the pipe hung the whole
+    run, and only the file itself was killed."""
     name, cmd, env, timeout = job
     start = time.time()
-    try:
+    if stopping.is_set():
+        return name, False, 0.0, "not run: the run was stopped"
+    group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True})
+    with tempfile.TemporaryFile() as said:
         # No test reads the terminal: side by side they would share it, and a
         # stub that waits for input would wait on the keyboard.
-        r = subprocess.run(cmd, cwd=ROOT, stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env,
-                           timeout=timeout, encoding="utf-8", errors="replace")
-        out, ok = r.stdout + r.stderr, r.returncode == 0
-    except subprocess.TimeoutExpired:
-        out, ok = f"timed out after {timeout}s", False
+        p = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=said, stderr=subprocess.STDOUT, env=env,
+                             **group)
+        with running_lock:
+            running.add(p)
+        try:
+            p.wait(timeout=timeout)
+            ok, late = p.returncode == 0, ""
+        except subprocess.TimeoutExpired:
+            kill_tree(p)
+            try:
+                p.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                pass
+            ok, late = False, f"\ntimed out after {timeout}s"
+        finally:
+            with running_lock:
+                running.discard(p)
+        said.seek(0)
+        out = said.read().decode("utf-8", errors="replace") + late
+    if stopping.is_set():
+        ok = False
     return name, ok, time.time() - start, out
+
+
+def stop_all() -> None:
+    """Ctrl+C: what runs stopped with the runner, nothing more started."""
+    stopping.set()
+    with running_lock:
+        now = list(running)
+    for p in now:
+        kill_tree(p)
 
 
 def report(name: str, ok: bool, took: float, out: str) -> None:
@@ -236,15 +306,20 @@ def main() -> int:
 
     start = time.time()
     results = []
-    with ThreadPoolExecutor(max(1, a.jobs)) as pool:
-        for fut in as_completed([pool.submit(run, j) for j in together]):
-            results.append(fut.result())
+    try:
+        with ThreadPoolExecutor(max(1, a.jobs)) as pool:
+            for fut in as_completed([pool.submit(run, j) for j in together]):
+                results.append(fut.result())
+                report(*results[-1])
+        for j in alone:
+            if j[0] in SERIAL:
+                print(f"     {j[0]} runs alone: {SERIAL[j[0]]}", flush=True)
+            results.append(run(j))
             report(*results[-1])
-    for j in alone:
-        if j[0] in SERIAL:
-            print(f"     {j[0]} runs alone: {SERIAL[j[0]]}", flush=True)
-        results.append(run(j))
-        report(*results[-1])
+    except KeyboardInterrupt:
+        stop_all()
+        print("\nstopped: the test files running were stopped too", flush=True)
+        return 130
     if not a.page and not a.names and not a.failed:
         print("skip page/run.py (the page, live: minutes): --page")
 

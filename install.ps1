@@ -68,9 +68,13 @@
     # that back as app.old; the new copy goes with the work folder
     # (install.sh's put_back). Whether it could be.
     function PutBack([string]$app, [string]$old, [string]$work) {
+        $venv = Join-Path $app '.venv'
+        $moved = $false
         try {
-            $venv = Join-Path $app '.venv'
-            if ((Here $venv) -and -not (Here (Join-Path $old '.venv'))) { MoveDir $venv (Join-Path $old '.venv') }
+            if ((Here $venv) -and -not (Here (Join-Path $old '.venv'))) {
+                MoveDir $venv (Join-Path $old '.venv')
+                $moved = $true
+            }
             MoveDir $app (Join-Path $work 'failed')
             try {
                 MoveDir $old $app
@@ -82,6 +86,11 @@
             return $true
         } catch {
             Write-Host "longhand install: the copy before could not be put back ($($_.Exception.Message))" -ForegroundColor Red
+            # Its Python back in the copy left in $app (until 2026-12-09 it
+            # stayed in app.old, and the copy in $app had none to start on).
+            if ($moved -and (Here $app) -and -not (Here $venv)) {
+                try { MoveDir (Join-Path $old '.venv') $venv } catch { }
+            }
             return $false
         }
     }
@@ -161,6 +170,7 @@
             if ($left.Count -eq 0) { break }
             if ((Get-Date) -gt $until) {
                 $names = ($left | ForEach-Object { $_.ProcessName } | Sort-Object -Unique) -join ', '
+                $stillRunning.yes = $true
                 Fail "Longhand is still running from $app ($names): quit it (its icon by the clock, then Quit), then run this again. Nothing changed."
             }
             Start-Sleep -Milliseconds 500
@@ -179,6 +189,8 @@
     $tag = ''
     $saved = @{}
     $outEncoding = $null
+    $wasRunning = $false
+    $stillRunning = @{ yes = $false }     # StopLonghand gave up: it runs still, and is not started again
     try {
         # What Python and uv print is UTF-8 (tools\install says so whatever
         # the console's code page): read as such, so a path with an accent
@@ -286,7 +298,6 @@
 
         # Nothing of the copy's may run while it is moved, or while pip
         # replaces its launchers.
-        $wasRunning = $false
         if (Here $app) { $wasRunning = StopLonghand $app }
 
         if (-not $again) {
@@ -386,18 +397,6 @@
                 if ($done -and (Here $done)) { Remove-Item -LiteralPath $done -Recurse -Force -ErrorAction SilentlyContinue }
             }
         }
-        # Longhand again where it was running, when the install was told
-        # not to open it (`longhand update` asks so, and says it was running):
-        # in the tray, or for an update chosen in its page with its window
-        # open, where what is new is shown.
-        if (($wasRunning -or $env:LONGHAND_START_AFTER -eq '1') -and ($passed -contains '--no-open')) {
-            $exe = Join-Path $app '.venv\Scripts\longhand.exe'
-            if (Here $exe) {
-                if ($env:LONGHAND_START_PAGE -eq '1') { Start-Process -FilePath $exe }
-                else { Start-Process -FilePath $exe -ArgumentList '--tray' }
-                Say 'Longhand started again (by the clock)'
-            }
-        }
         if ($env:LONGHAND_PAUSE_AT_END -eq '1' -and -not $failed) {
             if ($swapped -and $oldTag) { Say "`nLonghand updated: $oldTag -> $tag" }
             elseif ($again) { Say "`nLonghand was up to date ($tag); the install ran again all the same" }
@@ -423,6 +422,31 @@
         if ($work -and (Here $work)) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
         foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
         if ($outEncoding) { try { [Console]::OutputEncoding = $outEncoding } catch { } }
+        # Longhand again where it was running, when the install was told
+        # not to open it (`longhand update` asks so, and says it was running):
+        # in the tray, or for an update chosen in its page with its window
+        # open, where what is new is shown (or why the update did not end
+        # well). Whatever copy is in $app now: the new one, or the one
+        # before put back. Until 2026-12-09 only an install that ran to
+        # its end did this, and an update that failed on the way (a
+        # download, a folder that would not move, uv) left Longhand closed.
+        if ($app -and -not $stillRunning.yes -and ($wasRunning -or $env:LONGHAND_START_AFTER -eq '1') -and
+            ($passed -contains '--no-open')) {
+            $exe = Join-Path $app '.venv\Scripts\longhand.exe'
+            $which = if ($failed -and ($back -or -not $swapped)) { $oldTag } else { $tag }
+            $which = if ($which) { "Longhand $which" } else { 'Longhand' }
+            if (Here $exe) {
+                try {
+                    if ($env:LONGHAND_START_PAGE -eq '1') { Start-Process -FilePath $exe }
+                    else { Start-Process -FilePath $exe -ArgumentList '--tray' }
+                    Say "$which started again (by the clock)"
+                } catch {
+                    Say "$which did not start again ($($_.Exception.Message)): start it from the Start menu"
+                }
+            } else {
+                Say "Longhand was not started again: $exe is not there (install it again: the line in https://github.com/$repo#install)"
+            }
+        }
         # An update handed over by tools/upkeep.py: its lock let go, and the
         # temporary folder this copy of the script was run from taken away.
         if ($env:LONGHAND_LOCK) { Remove-Item -LiteralPath $env:LONGHAND_LOCK -Force -ErrorAction SilentlyContinue }

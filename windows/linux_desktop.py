@@ -119,14 +119,25 @@ def scripts_dir() -> Path:
 def instance_name() -> str:
     """The Unix socket the running Longhand listens on, one for each config
     (a sandbox's is not the real one's): in XDG_RUNTIME_DIR, the person's
-    own folder for such things, else /tmp under the uid, as on macOS. A
-    full path, so `longhand toggle` reaches it without Qt (Qt's own name
-    would put it in Qt's temporary folder, which a test moves)."""
+    own folder for such things, else the person's cache folder
+    (~/.cache/longhand, made 0700; until 2026-12-09 /tmp, where another
+    user could make the socket or its lock first), else /tmp under the uid
+    when that path is too long for a socket. A full path, so `longhand
+    toggle` reaches it without Qt (Qt's own name would put it in Qt's
+    temporary folder, which a test moves)."""
     config = str(config_home())
     digest = hashlib.md5(os.path.abspath(config).encode("utf-8")).hexdigest()[:12]
     run = os.environ.get("XDG_RUNTIME_DIR")
     if run and os.path.isdir(run):
         return os.path.join(run, f"longhand-{digest}.sock")
+    folder = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "longhand"
+    path = str(folder / f"longhand-{digest}.sock")
+    if len(path.encode("utf-8")) < 100:
+        try:
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            return path
+        except OSError:
+            pass
     return f"/tmp/longhand-{os.getuid()}-{digest}.sock"
 
 
@@ -139,11 +150,21 @@ def exec_word(word: str) -> str:
     """One word of an entry's Exec, as the Desktop Entry spec reads it back:
     plain when it can be, else in double quotes with `"`, `` ` ``, `$` and
     `\\` escaped; and every backslash doubled again, since the value is a
-    string first."""
+    string first. A `%` is a field code there (`%U`, `%f`): a path's own is
+    `%%` (until 2026-12-09 it was left single, and the menu dropped or
+    mangled the entry)."""
     if word and set(word) <= SAFE:
         return word
     quoted = '"' + "".join("\\" + c if c in '"`$\\' else c for c in word) + '"'
-    return quoted.replace("\\", "\\\\")
+    return quoted.replace("\\", "\\\\").replace("%", "%%")
+
+
+def string_value(text: str) -> str:
+    """A path as an entry's plain string (TryExec): as it is, never quoted
+    (TryExec is not Exec; GNOME looked for a file named with the quotes in
+    it and hid the entry when the path had a space, until 2026-12-09), a
+    backslash doubled, as in every string value."""
+    return text.replace("\\", "\\\\")
 
 
 def entry_text(longhand: Path, *args: str, autostart: bool = False) -> str:
@@ -155,7 +176,7 @@ def entry_text(longhand: Path, *args: str, autostart: bool = False) -> str:
         if line.startswith("Exec="):
             line = "Exec=" + " ".join([exec_word(str(longhand)), *args])
         elif line.startswith("TryExec="):
-            line = "TryExec=" + exec_word(str(longhand))
+            line = "TryExec=" + string_value(str(longhand))
         elif autostart and line.startswith(("Keywords=", "Categories=", "GenericName=")):
             continue
         lines.append(line)
@@ -194,20 +215,31 @@ def tilde(path) -> str:
     return "~" + text[len(home):] if len(home) > 1 and text.startswith(home + "/") else text
 
 
+def place_link(src: Path, dst: Path) -> str:
+    """`dst` a link to `src`: "same" when it is one already, "made" when
+    made now (a link that was there to elsewhere, an older checkout's or
+    Omarchy's, replaced), "kept" when something not a link is there: a
+    program or a file of the person's, never replaced (tools/install's
+    links on Omarchy deleted it until 2026-12-09)."""
+    if dst.is_symlink() and dst.resolve() == src.resolve():
+        return "same"
+    if dst.exists() and not dst.is_symlink():
+        return "kept"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.is_symlink():
+        dst.unlink()
+    dst.symlink_to(src)
+    return "made"
+
+
 def place_icon(say) -> bool:
     """The icon linked where the icon theme looks; whether it changed (said
     with the app menu's entry, not on a line of its own)."""
     dst = icon_path()
-    if dst.is_symlink() and dst.resolve() == ICON.resolve():
-        return False
-    if dst.exists() and not dst.is_symlink():
+    got = place_link(ICON, dst)
+    if got == "kept":
         say(f"icon → {tilde(dst)} is there already (left as it is)")
-        return False
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    if dst.is_symlink():
-        dst.unlink()
-    dst.symlink_to(ICON)
-    return True
+    return got == "made"
 
 
 def set_autostart(on: bool, longhand: Path) -> bool:
@@ -251,18 +283,13 @@ def place_commands(scripts: Path, say, path_note: bool = True) -> bool:
     for name in COMMANDS:
         if name in unmade:
             continue
-        src, dst = scripts / name, folder / name
-        if dst.is_symlink() and dst.resolve() == src.resolve():
-            placed.append(name)
+        got = place_link(scripts / name, folder / name)
+        if got == "kept":
+            kept.append(str(folder / name))
             continue
-        if dst.exists() and not dst.is_symlink():
-            kept.append(str(dst))
-            continue
-        if dst.is_symlink():
-            dst.unlink()                         # a link elsewhere: an older checkout's, Omarchy's
-        dst.symlink_to(src)
         placed.append(name)
-        made.append(name)
+        if got == "made":
+            made.append(name)
     if made:
         say(f"commands → {tilde(folder)} ({', '.join(made)})")
     for path in kept:

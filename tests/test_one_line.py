@@ -258,6 +258,19 @@ def one_shell(shell: str, tmp: pathlib.Path, a: pathlib.Path, b: pathlib.Path) -
     as_it_was("its install failed")
     check(all(os.path.realpath(p).startswith(str(app) + os.sep) for p in links),
           f"[{shell}] …the commands still point into it")
+    # …and when putting it back stops halfway (app.old will not move back):
+    # the failed copy stays in app with its Python, not left without one.
+    real_mv = shutil.which("mv", path=env["PATH"])
+    (tmp / "fakebin" / "mv").write_text(
+        '#!/bin/sh\ncase "$1|$2" in *app.old\\|*/app) echo "mv: refused" >&2; exit 1 ;; esac\n'
+        f'exec {real_mv} "$@"\n')
+    (tmp / "fakebin" / "mv").chmod(0o755)
+    r = install(LONGHAND_TARBALL=bad, LONGHAND_VERSION="v9.9.13")
+    (tmp / "fakebin" / "mv").unlink()
+    check(r.returncode == 5 and "The copy before (v9.9.11) is in" in r.stdout and (app / "MARKER-C").is_file()
+          and (app / ".venv" / "kept").is_file() and not (old / ".venv").exists() and (old / "MARKER-B").is_file(),
+          f"[{shell}] …a put back that stops halfway: the copy in app keeps its Python, the one before in app.old "
+          f"({said(r)!r})")
 
     # 6. Refused: a git checkout (`longhand update` is its way), a folder of something else.
     checkout = tmp / "checkout"

@@ -24,6 +24,15 @@ shell_dir=${OMARCHY_PATH:-/usr/share/omarchy}/shell
 if [[ -n ${XDG_RUNTIME_DIR:-} ]]; then default_root=$XDG_RUNTIME_DIR/longhand-window
 else default_root=/tmp/longhand-window-$(id -u); fi
 root=${LONGHAND_WINDOW_ROOT:-$default_root}
+# The folder is Quickshell's config (shell.qml and the links beside it):
+# it must be this person's own. /tmp is everyone's, and a folder another
+# user made there first was taken as it was until 2026-12-09, their
+# shell.qml run as this person's.
+mkdir -p -m 700 "$root"
+if [[ -L $root || ! -O $root ]]; then
+  echo "longhand-window: $root is not yours (another user made it?): remove it, or set XDG_RUNTIME_DIR" >&2
+  exit 1
+fi
 
 action=${1:-summon}
 payload=${2:-'{}'}
@@ -63,7 +72,6 @@ done
 
 # Set up the runtime folder only where it differs: cheap on every call, and no
 # spurious reload should Quickshell's file watcher ever be on.
-mkdir -p "$root"
 link() { [[ $(readlink "$root/$2" 2>/dev/null) == "$1" ]] || ln -sfn "$1" "$root/$2"; }
 link "$shell_dir/Commons" Commons
 link "$shell_dir/Ui" Ui

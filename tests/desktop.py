@@ -143,23 +143,30 @@ class Private:
         self.proc = subprocess.Popen(["Hyprland", "--config", str(conf)], env=env, cwd=self.dir,
                                      stdout=open(self.dir / "log", "w"), stderr=subprocess.STDOUT,
                                      start_new_session=True)
-        mine = None
-        deadline = time.time() + 15
-        while time.time() < deadline and not mine:
-            time.sleep(0.3)
-            inst = json.loads(hypr("instances", "-j") or "[]")
-            mine = next((i for i in inst if i.get("pid") == self.proc.pid), None)
-        if not mine:
-            log = (self.dir / "log").read_text()[-2000:]
+        # Whatever stops it on the way up (hyprctl's answer not JSON, a rule
+        # refused, Ctrl+C) takes it down again and points this process
+        # back: until 2026-12-09 only a start that timed out did, and a
+        # setup that failed after left the nested Hyprland running.
+        try:
+            mine = None
+            deadline = time.time() + 15
+            while time.time() < deadline and not mine:
+                time.sleep(0.3)
+                inst = json.loads(hypr("instances", "-j") or "[]")
+                mine = next((i for i in inst if i.get("pid") == self.proc.pid), None)
+            if not mine:
+                log = (self.dir / "log").read_text()[-2000:]
+                raise RuntimeError(f"the private Hyprland did not start:\n{log}")
+            os.environ["WAYLAND_DISPLAY"] = mine["wl_socket"]
+            os.environ["HYPRLAND_INSTANCE_SIGNATURE"] = mine["instance"]
+            hypr("output", "create", "headless", self.OUTPUT)
+            lua(f'hl.monitor({{ output = "{self.OUTPUT}", mode = "{self.mode}", scale = {self.scale} }})')
+            lua('hl.monitor({ output = "WAYLAND-1", disabled = true })')    # its window in the session: gone
+            for rule in self.rules:
+                lua(rule)
+        except BaseException:
             self.__exit__()
-            raise RuntimeError(f"the private Hyprland did not start:\n{log}")
-        os.environ["WAYLAND_DISPLAY"] = mine["wl_socket"]
-        os.environ["HYPRLAND_INSTANCE_SIGNATURE"] = mine["instance"]
-        hypr("output", "create", "headless", self.OUTPUT)
-        lua(f'hl.monitor({{ output = "{self.OUTPUT}", mode = "{self.mode}", scale = {self.scale} }})')
-        lua('hl.monitor({ output = "WAYLAND-1", disabled = true })')    # its window in the session: gone
-        for rule in self.rules:
-            lua(rule)
+            raise
         return self
 
     def __exit__(self, *exc):

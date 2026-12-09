@@ -7,6 +7,8 @@ Run: python3 tests/test_theme_icon.py
 """
 import pathlib
 import re
+import shlex
+import subprocess
 import sys
 import tempfile
 
@@ -58,6 +60,14 @@ def main() -> int:
           "another theme: a new file (a new path for the launcher's cache), the old one gone")
     check(ti.write({"background": "#eff1f5", "accent": "#1e66f5", "foreground": "#4c4f69"}, out, desktop) == b,
           "the same theme again: the same file")
+
+    # The theme-set hook runs this script by its path, one shell word
+    # however odd the folder (a `$` or a quote in it was the shell's).
+    odd = '/home/a $b "q/tools/theme_icon.py'
+    hook = ti.HOOK.format(script=shlex.quote(odd))
+    said = subprocess.run(["bash", "-c", hook.replace("exec python3", "printf %s"), "hook"],
+                          capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
+    check(said == odd and ti.hook_text().startswith("#!/bin/bash"), f"the hook names the script as it is ({said!r})")
 
     print("PASS" if failures == 0 else f"{failures} FAILED")
     return 1 if failures else 0

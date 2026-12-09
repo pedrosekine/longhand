@@ -6323,8 +6323,14 @@ def checks() -> int:
         p.call("cursor", p.offset_of_line(next(i for i, l in enumerate(p.lines()) if re.match(r"- \[.\] " + re.escape(talked) + r"( |$)", l))) + 8)
         # The box's own chat is read when the cursor lands on it: a cold
         # `longhand-agent` on the macOS runner took past the 6 s (2026-12-03).
-        check(p.wait(lambda: "planner agent: Another day, then." in p.call("noteTurns")
-                     and "agent: stub answer to: help me think it through" in p.call("noteTurns"), 15),
+        shown = p.wait(lambda: "planner agent: Another day, then." in p.call("noteTurns")
+                       and "agent: stub answer to: help me think it through" in p.call("noteTurns"), 15)
+        if not shown:   # where the box's chat comes from, for a failure seen only on the macOS runner
+            at, lines = p.call("cursorLine"), p.lines()
+            print(f"     the box's chat source: thread {th_key!r} → "
+                  f"{subprocess.run([str(p.runner), 'thread', '--key', th_key], capture_output=True, text=True, env=p.env).stdout[-600:]!r}; "
+                  f"line {lines[int(at)] if at.isdigit() and int(at) < len(lines) else at!r}", flush=True)
+        check(shown,
               f"the note's margin on the box shows the same one conversation ({p.call('noteTurns')}; chat {p.call('chat')}; line {p.call('cursorLine')})")
         p.call("dash")
         # A box never proposed about. The first candidate by date is the
