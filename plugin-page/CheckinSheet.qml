@@ -211,12 +211,33 @@ BorderSurface {
                     border.width: parent.chosen ? 0 : 1
                     border.color: stepArea.containsMouse && page.handOn ? page.accent : pairRow.picked ? page.dim : page.faint
                   }
+                  // Its number, under it, on the line the keys are on: the
+                  // key that picks it (2026-12-09: 1–7 were said nowhere).
+                  Text {
+                    visible: pairRow.picked
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.top: parent.bottom
+                    anchors.topMargin: -page.sp(4)
+                    textFormat: Text.PlainText
+                    text: String(parent.step)
+                    color: parent.chosen ? page.accent : page.faint
+                    font.family: page.fontFamily
+                    font.pixelSize: Math.round(page.textSize * 0.55)
+                  }
                   MouseArea {
                     id: stepArea
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: { page.checkinFocus = pairRow.index; page.setCheckin(pairRow.index, parent.step, true); checkinKeys.forceActiveFocus() }
+                    Tip {
+                      host: page
+                      shown: parent.containsMouse
+                      readonly property int s: parent.parent.step
+                      text: (s === 4 ? "Neither" : (s < 4 ? (s === 1 ? "Wholly " : s === 2 ? "Mostly " : "A little ") + pairRow.modelData[0]
+                                                         : (s === 7 ? "Wholly " : s === 6 ? "Mostly " : "A little ") + pairRow.modelData[1]))
+                        + "   " + s
+                    }
                   }
                 }
               }
@@ -317,6 +338,19 @@ BorderSurface {
             font.family: page.fontFamily
             font.styleName: page.fontStyle
             font.pixelSize: page.fs(Style.font.bodySmall)
+            // What the two numbers are, on the hand's asking (2026-12-09):
+            // no standing words for it.
+            MouseArea {
+              anchors.fill: parent
+              hoverEnabled: true
+              acceptedButtons: Qt.NoButton
+              Tip {
+                host: page
+                shown: parent.containsMouse && !modelData.skipped
+                text: "Practical: the first four lines (supportive, easy, efficient, clear); pleasant: the last four. "
+                  + "Each from −3, the words on the left, to +3, those on the right; 0 is the middle."
+              }
+            }
           }
         }
       }

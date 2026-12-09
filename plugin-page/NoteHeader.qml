@@ -480,15 +480,18 @@ Item {
           font.pixelSize: page.fs(Style.font.bodySmall)
         }
       }
+      // A click opens Settings on it (2026-12-09: the hint named a place
+      // Settings did not open on).
       MouseArea {
         anchors.fill: parent
         hoverEnabled: true
-        acceptedButtons: Qt.NoButton
+        cursorShape: Qt.PointingHandCursor
+        onClicked: page.openSettingsAt("search")
         Tip {
           host: page
           shown: parent.containsMouse
           text: page.tips([["The agent sees daily notes from " + page.sayHorizon(page.horizonData ? page.horizonData.horizon : "") + " on", ""],
-                           ["Settings, what the agent may search, moves it", "settings"]])
+                           ["Settings → The agent → What it may search moves it", "settings"]])
         }
       }
     }

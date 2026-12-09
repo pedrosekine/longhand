@@ -86,8 +86,8 @@ var places = {
   folders: "in the folders the agent may search",
   checkin: "in the check-in",
   whatsnew: "in what's new",
-  theme: "in Settings → Theme",
-  themeEdit: "in your own theme's colours (Settings → Theme)",
+  theme: "in Settings → Appearance → Theme",
+  themeEdit: "in your own theme's colours (Settings → Appearance → Theme)",
   setup: "in the first run's questions, and the model's from Settings",
   problem: "while the page says your notes folder is not there",
   daytasks: "in the day's tasks (For today, above the note)"
@@ -293,6 +293,10 @@ var actions = [
   // A long answer read from the box (2026-11-28): PgUp went to the box.
   { id: "chatPageUp", group: "agent", places: ["chat"], does: "In the agent's pane: a screen of the conversation up", keys: ["PgUp"] },
   { id: "chatPageDown", group: "agent", places: ["chat"], does: "In the agent's pane: a screen of the conversation down", keys: ["PgDn"] },
+  // Scrolled up to read when an answer came (2026-12-09): its "↓ latest".
+  { id: "chatLatest", group: "agent", places: ["chat"], does: "In the agent's pane: down to the latest turn", keys: ["Alt+End"] },
+  // An answer whole, as written (markdown), without selecting it (2026-12-09).
+  { id: "chatCopyLast", group: "agent", places: ["chat"], does: "In the agent's pane: copy its last answer, as written (markdown)", keys: ["Ctrl+Alt+C"] },
 
   { id: "switchUp", group: "switcher", places: ["switcher"], does: "The match above", keys: ["Up", "Shift+Tab"] },
   { id: "switchDown", group: "switcher", places: ["switcher"], does: "The match below", keys: ["Down", "Tab"] },
@@ -377,6 +381,11 @@ var actions = [
   { id: "dashDone", group: "dash", places: ["dash", "card"], does: "Done (again: not done); on the agent's proposal, accept", keys: ["Space", "E", "Ctrl+L"] },
   { id: "dashWhen", group: "dash", places: ["dash", "card"], does: "Do on: set the day you mean to work on it (⏳)", keys: ["T", "Ctrl+D"] },
   { id: "dashNoDate", group: "dash", places: ["dash", "card"], does: "Take its date off (the day to work on it)", keys: ["Shift+T"] },
+  // A week that got away (2026-12-09): every do-on day gone by, to today,
+  // one Ctrl+Z taking them all back.
+  { id: "dashLateToday", group: "dash", places: ["dash"], does: "Every task shown whose day to work on it has gone by: to today (one Ctrl+Z takes them all back)", keys: ["Alt+T"] },
+  // Todoist's quick add (2026-12-09): a box written into today's note.
+  { id: "dashAdd", group: "dash", places: ["dash"], does: "Add a task: a box written into today's note (narrowed to one course, under it)", keys: ["Q"] },
   { id: "dashPriority", group: "dash", places: ["dash", "card"], does: "Cycle its priority", keys: ["P"] },
   { id: "dashRename", group: "dash", places: ["dash", "card"], does: "Rename it (its line's words)", keys: ["Ctrl+E", "F2"] },
   { id: "dashDrop", group: "dash", places: ["dash"], does: "Cancel it (the line stays, as cancelled); on the agent's proposal, decline", keys: ["Del", "Backspace"] },
@@ -435,6 +444,8 @@ var actions = [
   { id: "autonomyLess", group: "settings", places: ["autonomy"], does: "What the agent may do: the picked kind's level to the left (ask me · do it and tell me · never)", keys: ["Left"] },
   { id: "autonomyMore", group: "settings", places: ["autonomy"], does: "What the agent may do: the picked kind's level to the right", keys: ["Right"] },
   { id: "autonomyNext", group: "settings", places: ["autonomy"], does: "What the agent may do: the picked kind's next level, round", keys: ["Space", "Enter"] },
+  // Back to where everything starts (2026-12-09), pressed twice.
+  { id: "autonomyReset", group: "settings", places: ["autonomy"], does: "What the agent may do: every kind back to ask me (press it twice)", keys: ["R"] },
   { id: "foldersSwitch", group: "settings", places: ["folders"], does: "The folders the agent may search: switch the picked one; on how far back it reads, whether a day before it may still be attached to a message", keys: ["Space", "Enter"] },
   { id: "horizonEarlier", group: "settings", places: ["folders"], does: "How far back the agent reads: a month earlier", keys: ["Left"] },
   { id: "horizonLater", group: "settings", places: ["folders"], does: "How far back the agent reads: a month later", keys: ["Right"] },
@@ -910,6 +921,7 @@ var macDefaults = {
   listBrowser: ["Ctrl+Alt+B"],
   listScholar: ["Ctrl+Alt+G"],
   listCopyTitle: ["Ctrl+Alt+T"],
+  dashLateToday: ["Ctrl+Alt+T"],
   listCopyDoi: ["Ctrl+Alt+I"],
   // Cmd+Opt+P is the window's pin there: the project's page takes Shift too.
   listPage: ["Ctrl+Alt+Shift+P"],

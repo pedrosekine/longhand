@@ -1073,7 +1073,7 @@ def first_run() -> None:
         wl = lambda: json.loads(p.call("welcome"))  # noqa: E731
         page_json = p.state / "longhand" / "page.json"
         check(p.wait(lambda: wl()["shown"], 10) and wl()["lines"][0].startswith("Write anything")
-              and "The agent is off; Settings → the model turns it on." in wl()["lines"]
+              and "The agent is off; Settings → The agent → Model turns it on." in wl()["lines"]
               and not any("asks the agent" in line or "Asking sends" in line for line in wl()["lines"]),
               f"…the empty note's welcome: the agent off, and where it is turned on ({wl()})")
         # Hold Ctrl's keys said there, not in the status line, where the

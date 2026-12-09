@@ -184,9 +184,9 @@ it looks it back up itself, and says so under its answer ("looked back at
 Fri 20 Nov"); replying to an earlier answer ({key:chatAnswer} on words
 selected in it) brings those words into the message. A private note has no
 chat and cannot be mentioned. A daily note before the agent's horizon is
-attached only on purpose, and not at all once Settings → what the agent may
+attached only on purpose, and not at all once Settings → The agent → What it may
 search says never. It can
-search your files — the folders switched on in Settings → what the agent
+search your files — the folders switched on in Settings → The agent → What it
 may search — and cites where it found
 things as links that open the note at that line. Never private notes or
 blocks, `_Secrets`, or documents of identity, money, health, contracts or
@@ -226,8 +226,8 @@ the card puts back the day it had ({key:marginAccept}; {key:marginDecline} decli
 two weeks when the page or the dashboard opens: do-dates, and with the
 student's leave, deadlines found in the writing, priorities, steps under a
 box, dropping a stale box, "this looks done — tick it?". Every kind starts
-at "ask me"; Settings → what the agent may do sets each to ask me, do it
-and tell me, or never. What it learns is in Settings → what the agent
+at "ask me"; Settings → The agent → What it may do sets each to ask me, do it
+and tell me, or never. What it learns is in Settings → The agent → What it
 knows, each line correctable or forgettable. It never writes the student's prose.
 
 ## Private

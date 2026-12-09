@@ -15,6 +15,19 @@ BorderSurface {
   readonly property var pal: page.palette
   property alias autonomyKeysRef: autonomyKeys
 
+  // The levels in columns, each kind's label in one of its own (2026-12-09:
+  // each row's levels began where its label ended, so none lined up). A
+  // window too narrow for the columns gets the rows as they were.
+  FontMetrics { id: labelFont; font.family: page.fontFamily; font.styleName: page.fontStyle; font.pixelSize: page.fs(Style.font.body) }
+  FontMetrics { id: levelFont; font.family: page.fontFamily; font.styleName: page.fontStyle; font.pixelSize: page.fs(Style.font.bodySmall) }
+  readonly property real labelW: {
+    var ks = page.autonomyData ? page.autonomyData.kinds : [], w = 0
+    for (var i = 0; i < ks.length; i++) w = Math.max(w, labelFont.advanceWidth(ks[i].label))
+    return Math.ceil(w)
+  }
+  readonly property real levelW: Math.ceil(Math.max.apply(null, page.autonomyLevels.map(function (l) { return levelFont.advanceWidth(page.sayLevel(l)) })))
+  readonly property bool columns: labelW > 0 && labelW + 3 * levelW + 3 * page.sp(16) <= autonomyColumn.width
+
   visible: page.centerView === "settings" && page.settingsView === "autonomy"
   // In Settings' detail, beside its rail (2026-11-30, the settings page).
   x: page.settingsSheetItem.panelX
@@ -153,6 +166,7 @@ BorderSurface {
                 spacing: page.sp(16)
                 Text {
                   id: kindLabel
+                  width: autonomySheet.columns ? autonomySheet.labelW : implicitWidth
                   textFormat: Text.PlainText
                   text: kindRow.modelData.label
                   color: page.foreground
@@ -165,6 +179,7 @@ BorderSurface {
                   Text {
                     required property var modelData
                     readonly property bool chosen: kindRow.modelData.level === modelData
+                    width: autonomySheet.columns ? autonomySheet.levelW : implicitWidth
                     topPadding: Math.max(0, kindLabel.baselineOffset - levelMetrics.ascent)   // on the label's baseline
                     FontMetrics { id: levelMetrics; font: parent.font }
                     textFormat: Text.PlainText
@@ -202,6 +217,35 @@ BorderSurface {
                 font.pixelSize: page.fs(Style.font.caption)
               }
             }
+          }
+        }
+
+        // Every kind back to ask me, while one is not: a click, then a
+        // second to be sure (as its key, Page.resetAutonomy).
+        Text {
+          id: resetAll
+          property bool armed: false
+          Connections {
+            target: page
+            function onAutonomyResetAskedChanged() { resetAll.armed = page.autonomyResetAsked > 0; if (resetAll.armed) disarm.restart() }
+          }
+          visible: page.autonomyRaised
+          topPadding: page.sp(10)
+          textFormat: Text.PlainText
+          text: (armed ? "again: every kind to ask me" : "reset all to ask me") + "  " + page.keyName("autonomyReset")
+          color: resetArea.containsMouse && page.handOn ? page.accent : armed ? page.foreground : page.dim
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.bodySmall)
+          Timer { id: disarm; interval: 4000; onTriggered: resetAll.armed = false }
+          MouseArea {
+            id: resetArea
+            anchors.fill: parent
+            anchors.topMargin: page.sp(8)
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: { page.resetAutonomy(); autonomyKeys.forceActiveFocus() }
+            Tip { host: page; act: "autonomyReset"; shown: parent.containsMouse; text: page.tip("Every kind back to ask me (twice, to be sure)", "autonomyReset") }
           }
         }
       }

@@ -105,6 +105,8 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | In the agent's pane: the next question you asked; past the last, back to the foot | `Alt+↓` | in the chat's box |
 | In the agent's pane: a screen of the conversation up | `PgUp` | in the chat's box |
 | In the agent's pane: a screen of the conversation down | `PgDn` | in the chat's box |
+| In the agent's pane: down to the latest turn | `Alt+End` | in the chat's box |
+| In the agent's pane: copy its last answer, as written (markdown) | `Ctrl+Alt+C` | in the chat's box |
 
 ## @ a project
 
@@ -190,6 +192,8 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Done (again: not done); on the agent's proposal, accept | `Space` · `e` · `Ctrl+L` | in the dashboard, in a task's card |
 | Do on: set the day you mean to work on it (⏳) | `t` · `Ctrl+D` | in the dashboard, in a task's card |
 | Take its date off (the day to work on it) | `Shift+T` | in the dashboard, in a task's card |
+| Every task shown whose day to work on it has gone by: to today (one Ctrl+Z takes them all back) | `Alt+T` | in the dashboard |
+| Add a task: a box written into today's note (narrowed to one course, under it) | `q` | in the dashboard |
 | Cycle its priority | `p` | in the dashboard, in a task's card |
 | Rename it (its line's words) | `Ctrl+E` · `F2` | in the dashboard, in a task's card |
 | Cancel it (the line stays, as cancelled); on the agent's proposal, decline | `Del` · `Backspace` | in the dashboard |
@@ -389,14 +393,14 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Open the picked folder in the file manager (the notes', the papers', the exports') | `Ctrl+Shift+F` | in settings |
 | The next section of Settings | `Tab` | in settings |
 | The section before | `Shift+Tab` | in settings |
-| The sample note in the theme's other mode, light or dark (in its colours: that mode's colours) | `Tab` | in Settings → Theme, in your own theme's colours (Settings → Theme, Ctrl+E) |
-| Change your own theme's colours, here; on another theme, make your own from it first | `Ctrl+E` | in Settings → Theme |
-| On a theme of your own: name it anew | `F2` | in Settings → Theme |
-| On a theme of your own: delete it, asked first (its folder goes to themes-deleted, beside your themes) | `Del` · `Backspace` | in Settings → Theme |
-| Type the colour's hex (#a1b2c3), or paste one | `#` | in your own theme's colours (Settings → Theme, Ctrl+E) |
-| Give the colour back to the page: its key taken out of the file, the page's own choice in its place | `Del` · `Backspace` | in your own theme's colours (Settings → Theme, Ctrl+E) |
-| Take back the last colour changed | `Ctrl+Z` | in your own theme's colours (Settings → Theme, Ctrl+E) |
-| Open the theme's file in your editor | `Ctrl+Shift+E` | in your own theme's colours (Settings → Theme, Ctrl+E) |
+| The sample note in the theme's other mode, light or dark (in its colours: that mode's colours) | `Tab` | in Settings → Appearance → Theme, in your own theme's colours (Settings → Appearance → Theme, Ctrl+E) |
+| Change your own theme's colours, here; on another theme, make your own from it first | `Ctrl+E` | in Settings → Appearance → Theme |
+| On a theme of your own: name it anew | `F2` | in Settings → Appearance → Theme |
+| On a theme of your own: delete it, asked first (its folder goes to themes-deleted, beside your themes) | `Del` · `Backspace` | in Settings → Appearance → Theme |
+| Type the colour's hex (#a1b2c3), or paste one | `#` | in your own theme's colours (Settings → Appearance → Theme, Ctrl+E) |
+| Give the colour back to the page: its key taken out of the file, the page's own choice in its place | `Del` · `Backspace` | in your own theme's colours (Settings → Appearance → Theme, Ctrl+E) |
+| Take back the last colour changed | `Ctrl+Z` | in your own theme's colours (Settings → Appearance → Theme, Ctrl+E) |
+| Open the theme's file in your editor | `Ctrl+Shift+E` | in your own theme's colours (Settings → Appearance → Theme, Ctrl+E) |
 | Find a setting, in every section | `Ctrl+F` · `/` | in settings |
 | Rename the picked calendar | `Ctrl+E` · `F2` | in settings |
 | Remove the picked calendar (it asks first); on a font, back to the page's own | `Del` · `Backspace` | in settings |
@@ -419,6 +423,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | What the agent may do: the picked kind's level to the left (ask me · do it and tell me · never) | `←` | in what the agent may do |
 | What the agent may do: the picked kind's level to the right | `→` | in what the agent may do |
 | What the agent may do: the picked kind's next level, round | `Space` · `Enter` | in what the agent may do |
+| What the agent may do: every kind back to ask me (press it twice) | `r` | in what the agent may do |
 | The folders the agent may search: switch the picked one; on how far back it reads, whether a day before it may still be attached to a message | `Space` · `Enter` | in the folders the agent may search |
 | How far back the agent reads: a month earlier | `←` | in the folders the agent may search |
 | How far back the agent reads: a month later | `→` | in the folders the agent may search |

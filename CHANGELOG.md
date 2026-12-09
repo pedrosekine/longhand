@@ -194,6 +194,40 @@ a group with nothing in it.
 - **Trying a theme needs a rest.** The mouse crossing the themes no longer
   changes the page under it; resting on one a moment tries it, and "make
   your own" names the theme it copies.
+- **Add a task from the dashboard.** `Q` writes a box into today's note,
+  under the course you narrowed to. With nothing open, the dashboard says
+  where tasks come from.
+- **A week that got away, in one step.** `Alt+T` (`Ctrl+Alt+T` on a Mac)
+  brings every task shown whose day has gone by to today, and one
+  `Ctrl+Z` takes them all back. Today, tomorrow and next week are a click
+  each under a date field.
+- **The chat by mouse too.** An arrow sends; a failed answer can be tried
+  again, put back in the box, or its whole error read and copied; "↓
+  latest" brings you back down while an answer comes in; an answer or its
+  code copies from under it.
+- **The first note's welcome shows the marks.** `# ` a heading, `[]` a
+  to-do, `@` a project, `[@` a paper, and the key to the dashboard where
+  every to-do gathers.
+
+### Keys
+- **To the latest answer, and copy it.** `Alt+End` in a chat goes to its
+  foot; `Ctrl+Alt+C` copies the last answer.
+- **Every kind back to ask me.** `R` twice in What the agent may do,
+  where the levels now line up in columns.
+
+### Fixed
+- **No model chosen says where to choose one.** The chat's box, its
+  empty pane and Enter open Settings on The agent → Model, and every
+  pointer to Settings names its real place.
+- **The board keeps what the agent asks about no day.** It waits in the
+  rail, under From the agent, and `N` goes there.
+- **The dashboard says it one way.** Keep and undo for what the agent
+  did; the agent's mark and the lock say what they mean on hover; a task
+  card's Project, Takes and a deadline's Due no longer look like buttons.
+- **The weekly check-in can be clicked,** in a narrow window too, and
+  its steps are numbered, with what −3 to +3 mean.
+- **A paper with no marks yet** shows how to mark one, no longer pushed
+  off the day's pane.
 - **Writing on a new item no longer moves the page.** The first letter
   on a new bullet, checkbox, numbered line, quote or heading used to push
   every line below it down a little; an empty item is now as tall as a

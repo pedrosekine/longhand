@@ -61,7 +61,7 @@ ShellRoot {
     // The first note's welcome: shown or not, and its words.
     function welcome(): string {
       return JSON.stringify({ shown: page.welcomeShown, armed: page.welcome,
-                              lines: [page.welcomeWrite, page.welcomeAsk, page.welcomePrivate, page.welcomeHold, page.welcomeKeys].filter(function (t) { return t !== "" }) })
+                              lines: [page.welcomeWrite, page.welcomeMarks, page.welcomeAsk, page.welcomePrivate, page.welcomeHold, page.welcomeKeys].filter(function (t) { return t !== "" }) })
     }
     function setupKey(k: int): string { return String(page.setupItem.key({ key: k })) }
     // The sheet's buttons (2026-11-29, the buttons pass): those shown, and

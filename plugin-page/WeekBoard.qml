@@ -37,7 +37,14 @@ Item {
       // A heading (From the agent) ends the band above it: what is under
       // it is not that day's, nor past the week (2026-12-02: the agent's
       // own question was drawn in After, the cursor sent off the edge).
-      if (r.kind === "head") { cur = null; continue }
+      // What the agent asks about no box on the board, or a document to
+      // file, waits in the rail under its own heading (2026-12-09: it was
+      // left off the board, there only in the week).
+      if (r.kind === "head") {
+        cur = r.text === "FROM THE AGENT" ? { band: { id: "agent", text: "From the agent" }, items: [] } : null
+        if (cur) out.push(cur)
+        continue
+      }
       if (cur && (r.kind === "task" || r.kind === "deadline" || r.kind === "proposal" || r.kind === "question" || r.kind === "told")) {
         var ghost = r.kind === "task" && !!r.task.ghost
         var k = own ? i : ghost ? -1 : at[page.rowKey(r)]
@@ -58,7 +65,7 @@ Item {
   // The days, and "After" the last of them: a column like a day's, so the
   // arrows and the edges reach it as they reach a day past the edge.
   readonly property var days: groups.filter(function (g) { return String(g.band.id).charAt(0) === "d" || g.band.id === "later" })
-  readonly property var railAll: groups.filter(function (g) { return g.band.id === "none" })
+  readonly property var railAll: groups.filter(function (g) { return g.band.id === "none" || g.band.id === "agent" && g.items.length > 0 })
   readonly property var rail: dash.boardRail ? railAll : []
   readonly property bool emptyBoard: page.taskRows.length === 0 || page.tasksError !== ""
 
@@ -70,13 +77,14 @@ Item {
   // out of sight, with no way to see them but to close the chat).
   function boxes(items) { return items.filter(function (x) { return x.row.kind === "task" || x.row.kind === "deadline" }) }
   readonly property int railCount: railAll.reduce(function (n, g) { return n + boxes(g.items).length }, 0)
+  readonly property int railAsks: railAll.reduce(function (n, g) { return n + (g.band.id === "agent" ? g.items.length : 0) }, 0)
   readonly property int railNamed: railAll.reduce(function (n, g) {
     return n + g.items.filter(function (x) { var l = board.line(x.row); return !!l && !!page.dayCardDays[l.key] }).length
   }, 0)
   // Folded, the rail is its heading alone: the pane icon, UNPLANNED and
   // how many (2026-12-02, the folds study, C′; a sideways tab beside a
   // pane until then).
-  readonly property bool hasTab: !hasRail && railCount > 0
+  readonly property bool hasTab: !hasRail && (railCount > 0 || railAsks > 0)
   readonly property int tabW: Math.ceil(tabHead.implicitWidth)
   // Rail column + 1px divider + the two Row spacings around the divider;
   // or the tab and its spacing.
@@ -293,7 +301,7 @@ Item {
                       .concat([["Done", "dashDone"]])
                       .concat(card.lineOf ? [["The day to work on it", "dashWhen"]] : [])
                       .concat([["—"], ["Every key here", "keysHere"]]))
-          : card.kind === "told" ? page.tips([["Let it stand", "dashDone"], ["Undo it", "dashDrop"], ["Chat about it", "dashOpen"]])
+          : card.kind === "told" ? page.tips([["Keep it", "dashDone"], ["Undo it", "dashDrop"], ["Chat about it", "dashOpen"]])
           : card.kind === "question" ? page.tips([["Accept the recommended answer", "dashDone"], ["Chat about it", "dashOpen"], ["Decline", "dashDrop"]])
           : page.tips([["Accept", "dashDone"], ["Decline", "dashDrop"], ["Chat about it", "dashOpen"]])
       }
@@ -441,7 +449,7 @@ Item {
         }
         Text {
           visible: !card.asks && card.chatCards > 0
-          text: "◇ " + (card.chatCards === 1 ? "a card" : card.chatCards + " cards")
+          text: "◇ " + card.chatCards + (card.chatCards === 1 ? " proposal" : " proposals")
           textFormat: Text.PlainText
           color: page.accent
           font.family: page.fontFamily
@@ -533,8 +541,8 @@ Item {
               width: parent.width
               spacing: page.sp(10)
               Repeater {
-                model: [{ say: ask.askKind === "told" ? "let it stand" : "accept", act: "dashDone", yes: true },
-                        { say: ask.askKind === "told" ? "undo it" : "decline", act: "dashDrop", yes: false }]
+                model: [{ say: ask.askKind === "told" ? "keep" : "accept", act: "dashDone", yes: true },
+                        { say: ask.askKind === "told" ? "undo" : "decline", act: "dashDrop", yes: false }]
                 Text {
                   id: askWord
                   required property var modelData
@@ -608,14 +616,16 @@ Item {
           size: page.fs(Style.font.caption)
           anchors.verticalCenter: tabWords.verticalCenter
           act: "dashRail"
-          tip: page.tip("Unplanned" + (board.railNamed > 0 ? ", " + board.railNamed + " of it in today's chat" : "") + ": show it", "dashRail")
+          tip: page.tip((board.railCount > 0 || board.railAsks === 0 ? "Unplanned" + (board.railNamed > 0 ? ", " + board.railNamed + " of it in today's chat" : "") : "")
+                        + (board.railAsks > 0 ? (board.railCount > 0 ? " and what" : "What") + " the agent asks about no day" : "") + ": show it", "dashRail")
           onClicked: { dash.dashKeysRef.forceActiveFocus(); page.toggleRail() }
         }
         Text {
           id: tabWords
           textFormat: Text.StyledText
-          text: "UNPLANNED  <font color=\"" + page.faint + "\">" + board.railCount + "</font>"
+          text: (board.railCount > 0 || board.railAsks === 0 ? "UNPLANNED  <font color=\"" + page.faint + "\">" + board.railCount + "</font>" : "")
             + (board.railNamed > 0 ? "  <font color=\"" + page.accent + "\">◇ " + board.railNamed + "</font>" : "")
+            + (board.railAsks > 0 ? (board.railCount > 0 ? "   " : "") + "FROM THE AGENT  <font color=\"" + page.faint + "\">" + board.railAsks + "</font>" : "")
           color: tabArea.containsMouse && page.handOn ? page.accent : page.dim
           font.family: page.fontFamily
           font.styleName: page.fontStyle
@@ -667,20 +677,21 @@ Item {
               // Its door: the pane icon, filled while open; a click folds it.
               PaneIcon {
                 id: railDoor
+                visible: index === 0   // one door for the rail, on its first heading
                 page: board.page
                 side: "left"
                 open: true
                 size: page.fs(Style.font.caption)
                 anchors.verticalCenter: railWords.verticalCenter
                 act: "dashRail"
-                tip: page.tip("Fold Unplanned: its room to the days", "dashRail")
+                tip: page.tip("Fold the rail: its room to the days", "dashRail")
                 onClicked: { dash.dashKeysRef.forceActiveFocus(); page.toggleRail() }
               }
               Text {
                 id: railWords
                 // Shortened in a narrow rail, its count kept (2026-12-03: on
                 // the Mac's wider font both ran under the rail's scroll bar).
-                width: Math.min(implicitWidth, Math.max(0, railHead.parent.width - railDoor.width - railCount.implicitWidth - 2 * railHead.spacing))
+                width: Math.min(implicitWidth, Math.max(0, railHead.parent.width - (railDoor.visible ? railDoor.width : 0) - railCount.implicitWidth - 2 * railHead.spacing))
                 elide: Text.ElideRight
                 text: modelData.band.text.toUpperCase()
                 textFormat: Text.PlainText
@@ -692,7 +703,7 @@ Item {
               }
               Text {
                 id: railCount
-                text: String(board.boxes(modelData.items).length)
+                text: String(modelData.band.id === "agent" ? modelData.items.length : board.boxes(modelData.items).length)
                 textFormat: Text.PlainText
                 color: page.faint
                 font.family: page.fontFamily

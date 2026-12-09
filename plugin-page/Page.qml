@@ -3092,6 +3092,47 @@ Item {
     }
     return back
   }
+  // A turn that could not be answered (2026-12-09): its message sent again
+  // as it was ("try again"), or put back in the box to change first. The
+  // words only: what it pointed at went with the first sending.
+  function askedBack(pane, text) {
+    var field = pane === "day" ? dayPane.dayFieldRef : margin.chatFieldRef
+    if (!field || String(text || "").trim() === "") return
+    if (String(field.text).trim() === String(text).trim()) { field.forceActiveFocus(); return }
+    root.giveBackSent(pane === "day" ? "day" : "margin", { raw: String(text) })
+    field.forceActiveFocus()
+    root.showHint("back in the box · " + root.keyName("chatSend") + " sends it")
+    root.used("failed-turn", "back")
+  }
+  function retryAsked(pane, text) {
+    var field = pane === "day" ? dayPane.dayFieldRef : margin.chatFieldRef
+    var t = String(text || "")
+    if (!field || t.trim() === "") return
+    var had = String(field.text)
+    // Words of the person's own in the box: never sent in passing, never
+    // lost; the message goes in above them, to be sent with them or not.
+    if (had.trim() !== "" && had.trim() !== t.trim()) { root.askedBack(pane, t); return }
+    field.text = t
+    root.used("failed-turn", "retry")
+    if (pane === "day") { if (root.sendDay(field.text)) { field.text = ""; dayPane.toFoot() } }
+    else if (root.talkOpen) root.sendTalk()
+    else root.sendChat()
+    field.forceActiveFocus()
+  }
+  // The last answer of a chat onto the clipboard, as it was written
+  // (markdown), from the box's key (chatCopyLast) or a turn's "copy".
+  function copyLastAnswer(turns) {
+    var ts = turns || []
+    for (var i = ts.length - 1; i >= 0; i--) {
+      var t = ts[i] && ts[i].turn ? ts[i].turn : ts[i]
+      if (t && t.role === "agent" && !t.error && String(t.text || "").trim() !== "") {
+        root.copyPlain(String(t.text), "the last answer")
+        root.used("copy-answer", "key")
+        return
+      }
+    }
+    root.showHint("no answer here to copy yet")
+  }
   // "thinking" is seen for a moment at least, however soon a run ends: a
   // message that failed in a second once looked as if it never went.
   property string thinkHeld: ""
@@ -3738,14 +3779,14 @@ Item {
                             act("dashExport", "Export its section", root.exportFocused, !!d.project),
                             act("dashDrop", "Cancel it", root.dropFocused)])
     } else if ((k === "proposal" || k === "told") && row.item.kind === "file") {
-      list = [act("dashDone", k === "told" ? "Let it stand" : "File it", root.tickFocused),
+      list = [act("dashDone", k === "told" ? "Keep it" : "File it", root.tickFocused),
               act("dashOpen", "Open it", root.activateTask),
               act("dashDrop", k === "told" ? "Put it back" : "Decline", root.dropFocused)]
     } else if (k === "proposal" || k === "question") {
       list = [act("dashDone", k === "question" ? "Accept the recommended answer" : "Accept", root.tickFocused),
               act("dashOpen", "Chat about it", root.activateTask), act("dashDrop", "Decline", root.dropFocused)]
     } else if (k === "told") {
-      list = [act("dashDone", "Let it stand", root.tickFocused), act("dashOpen", "Chat about it", root.activateTask),
+      list = [act("dashDone", "Keep it", root.tickFocused), act("dashOpen", "Chat about it", root.activateTask),
               act("dashDrop", "Undo it", root.dropFocused)]
     } else if (k === "raised") {
       list = [act("dashOpen", "Dismiss it", root.activateTask)]
@@ -3937,7 +3978,11 @@ Item {
     // A paper's chat: its marks, then Esc there closes, two at most.
     if (root.paper.room && Sc.hit(event, "marginBack")) { root.paper.showList(); return true }
     if (Sc.hit(event, "marginBack")) { root.closeDay(); return true }
+    // No model: Enter is the way to one, as the box says (2026-12-09).
+    if (root.agentOffNow && Sc.hit(event, "chatSend")) { root.openSettingsAt("model"); return true }
     if (Sc.hit(event, "chatSend")) { if (root.sendDay(dayPane.dayFieldRef.text)) { dayPane.dayFieldRef.text = ""; dayPane.toFoot() } return true }
+    if (Sc.hit(event, "chatLatest")) { dayPane.toFoot(); return true }
+    if (Sc.hit(event, "chatCopyLast")) { root.copyLastAnswer(root.dayTurns); return true }
     // Backspace at the box's start lets go of the last chip shown (chipKey),
     // then in a paper's room the last mark attached above it.
     if (root.chipKey("day", event, dayPane.dayFieldRef, root.dayChipsShown.length,
@@ -4626,7 +4671,11 @@ Item {
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i]
       if (r.kind === "band") { cur = { id: String(r.id), items: [] }; groups.push(cur); continue }
-      if (r.kind === "head") { cur = null; continue }       // as the board draws it (WeekBoard.groups)
+      if (r.kind === "head") {                               // as the board draws it (WeekBoard.groups)
+        cur = r.text === "FROM THE AGENT" ? { id: "agent", items: [] } : null
+        if (cur) groups.push(cur)
+        continue
+      }
       if (!cur || !root.rowActs(r)) continue
       if (root.dashOrder === "board" && r.kind !== "task" && r.kind !== "deadline" && r.kind !== "proposal" && r.kind !== "question" && r.kind !== "told") continue
       cur.items.push(i)
@@ -4635,7 +4684,10 @@ Item {
     var none = groups.filter(function (g) { return g.id === "none" })
     var after = groups.filter(function (g) { return g.id === "later" })
     if (root.dashOrder !== "board") return days.concat(none, after).map(function (g) { return g.items })
-    return (dash && dash.boardRail ? none : []).concat(days, after).map(function (g) { return g.items })
+    // The rail one column: Unplanned, then what the agent asks about no day.
+    var rail = groups.filter(function (g) { return g.id === "none" || g.id === "agent" })
+      .reduce(function (a, g) { return a.concat(g.items) }, [])
+    return (dash && dash.boardRail && rail.length > 0 ? [rail] : []).concat(days.concat(after).map(function (g) { return g.items }))
   }
   // ← → to the day before or after (its first row in the week; on the
   // board, the row as far down); ↑ ↓ on the board stay in the day.
@@ -4773,14 +4825,19 @@ Item {
   readonly property bool welcomeShown: root.welcome && !svc.needsSetup && svc.ready && svc.isToday && root.dayNote
     && !svc.readOnly && !root.pdfShown && editor.text.trim() === ""
   readonly property string welcomeWrite: "Write anything. It is saved as you type."
+  // The four marks a line can start with, in as few words as they take
+  // (2026-12-09). Still gone with the first key, as decided on 2026-11-29
+  // (docs/install.md, "a first-day guide that stays": looked at and left).
+  readonly property string welcomeMarks: "# a heading · [] a to-do, every one gathered in the dashboard ("
+    + root.keyName("pane2") + ") · @ a project · [@ a paper from your library"
   // With a model: how to ask, that the agent knows Longhand itself
   // (agent/manual.md goes with a block that asks how), and what asking
   // sends. Without one: that it is off, and where it is turned on.
-  readonly property string welcomeAsk: !svc.agentModel ? "The agent is off; Settings → the model turns it on."
+  readonly property string welcomeAsk: !svc.agentModel ? "The agent is off; Settings → The agent → Model turns it on."
     : root.keyName("ask") + " asks the agent about a line; a question or a to-do gets its answer beside the note. "
       + "Ask it how anything in Longhand works."
   readonly property string welcomePrivate: !svc.agentModel ? ""
-    : "Asking, and opening the page, sends today's note (not its private parts); what it learns about you is in Settings → what it knows."
+    : "Asking, and opening the page, sends today's note (not its private parts); what it learns about you is in Settings → The agent → What it knows."
   // The keyboard's own help (KeyBadge.qml), once, where it waits to be read.
   readonly property string welcomeHold: "Hold " + (root.onMac ? "Cmd" : "Ctrl") + " to see the keys on everything; "
     + root.keyName("keys") + " lists them all."
@@ -8483,6 +8540,19 @@ Item {
     if (root.settingsOpen && root.keysOpen) root.toggleKeys()
     if (root.settingsOpen) root.toggleSettings()
   }
+  // Settings opened on one setting (`kind`, settingsMeta's), its section
+  // shown: a pointer that names a place in Settings takes you there
+  // (2026-12-09: "Settings → the model" opened on General).
+  function openSettingsAt(kind) {
+    if (!root.settingsOpen) root.toggleSettings()
+    else if (root.keysOpen) root.toggleKeys()
+    root.settingsToMain()
+    if (root.settingsFilter !== "") settingsSheet.findFieldRef.text = ""
+    root.settingsFinding = false
+    root.settingsFocus = root.settingsAt(kind)
+    root.used("settings-at", kind)
+    Qt.callLater(root.focusSettingsSheet)
+  }
 
   // Settings as a list (2026-10-28, docs/keys-proposal.md): ↑↓ walk every
   // setting in the order the sheet draws them, and Space or Enter changes
@@ -9489,6 +9559,30 @@ Item {
     if (next !== k.level) root.setAutonomy(k.kind, next)
   }
 
+  // Every kind back to ask me (2026-12-09): asked twice, the second within
+  // a few seconds, since nothing undoes it but setting each again.
+  property double autonomyResetAsked: 0
+  readonly property bool autonomyRaised: !!root.autonomyData && root.autonomyData.kinds.some(function (x) { return x.level !== "ask" })
+  function resetAutonomy() {
+    if (!root.autonomyRaised) { root.showHint("every kind is at ask me already"); return }
+    if (Date.now() - root.autonomyResetAsked > 4000) {
+      root.autonomyResetAsked = Date.now()
+      root.showHint("every kind back to ask me? · " + root.keyName("autonomyReset") + " again")
+      return
+    }
+    root.autonomyResetAsked = 0
+    var cur = root.readSettings()
+    var a = {}
+    var d = JSON.parse(JSON.stringify(root.autonomyData))
+    d.kinds.forEach(function (x) { a[x.kind] = "ask"; x.level = "ask" })
+    cur.autonomy = a
+    root.used("autonomy", "reset")
+    root.autonomyData = d
+    if (autonomyProc.running) autonomyProc.again = true
+    root.saveSettings(cur, root.loadAutonomy)
+    root.showHint("every kind is at ask me")
+  }
+
   function autonomyKey(event) {
     if (root.anywhereKey(event)) return true
     var seq = Sc.fromEvent(event)
@@ -9502,6 +9596,7 @@ Item {
     // Space and Enter go round, as on the pointer's row: at never they
     // did nothing (2026-11-28).
     if (Sc.hit(event, "autonomyNext")) { root.stepAutonomy(1, true); return true }
+    if (Sc.hit(event, "autonomyReset")) { root.resetAutonomy(); return true }
     return false
   }
 
@@ -14416,7 +14511,55 @@ Item {
     root.used("rename")
   }
 
+  // Q on the dashboard (2026-12-09, Todoist's quick add): a box written into
+  // today's note, where a step's line goes (addToToday). The note is where a
+  // task lives (docs/tasks.md), so it is the person's line, and nothing
+  // else holds it. Narrowed to one course, the box is that course's.
+  function startDashAdd() {
+    if (root.dashWhenFor) { root.dashWhenFor = null; root.dashWhenText = "" }
+    root.dashFieldKind = "add"
+    root.dashFieldStart = ""
+    root.dashWhenText = ""
+    root.dashWhenFor = { add: true }
+  }
+  function commitDashAdd() {
+    var words = root.dashWhenText.replace(/\s+/g, " ").trim()
+    root.dashWhenFor = null
+    root.dashWhenText = ""
+    if (words === "") return
+    var tag = root.dashLens.length === 1 ? String(root.dashLens[0]).replace(/^#/, "") : ""
+    if (!/^[\w\/-]+$/.test(tag)) tag = ""
+    var line = "- [ ] " + words + (tag !== "" && !/(^|\s)#[\w\/-]/.test(words) ? " #" + tag : "")
+    root.addToToday(line, tag)
+    Qt.callLater(root.refreshTasks)
+    root.showHint("written into today's note" + (tag !== "" ? ", under #" + tag : ""))
+    root.used("dash-add")
+  }
+  // Every do-on day gone by, on the rows shown, to today, in one step that
+  // one Ctrl+Z takes back (2026-12-09, for a week that got away). A
+  // deadline's own date is not moved: it is the store's, changed on its line.
+  function lateToToday() {
+    var now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+    var iso = Qt.formatDate(now, "yyyy-MM-dd")
+    var seen = {}, moved = []
+    root.taskRows.forEach(function (r) {
+      var t = r.kind === "task" ? r.task : r.kind === "deadline" ? root.lineTaskOf(r.deadline) : null
+      if (!t || !t.when || t.done || t.cancelled || t.ghost || Say.taskMs({ when: t.when }) >= today) return
+      var k = root.rowKey({ kind: "task", task: t })
+      if (seen[k]) return
+      seen[k] = true
+      moved.push({ task: t, arg: t.when })
+    })
+    if (moved.length === 0) { root.showHint("nothing late to bring to today"); return }
+    root.rememberUndo({ batch: moved, say: "bringing " + moved.length + (moved.length === 1 ? " task" : " tasks") + " to today" })
+    moved.forEach(function (m) { root.editTask(m.task, "when", iso) })
+    root.showHint(moved.length + (moved.length === 1 ? " late task is" : " late tasks are") + " on today now · "
+      + root.keyName("dashUndo") + " takes them back")
+    root.used("late-to-today", String(moved.length))
+  }
+
   function commitDashWhen() {
+    if (root.dashFieldKind === "add") { root.commitDashAdd(); return }
     if (root.dashFieldKind === "rename") { root.commitDashRename(); return }
     if (root.dashFieldKind === "due") { root.commitCardDue(); return }
     if (root.dashFieldKind === "under") { root.commitCardLine(); return }
@@ -14594,6 +14737,8 @@ Item {
     if (Sc.hit(e, "dashPriority")) { root.cyclePriorityFocused(); return true }
     if (Sc.hit(e, "dashWhen")) { root.startDashWhen(); return true }
     if (Sc.hit(e, "dashNoDate")) { root.noDateFocused(); return true }
+    if (Sc.hit(e, "dashAdd")) { root.startDashAdd(); return true }
+    if (Sc.hit(e, "dashLateToday")) { root.lateToToday(); return true }
     if (Sc.hit(e, "dashRename")) { root.startDashRename(); return true }
     if (Sc.hit(e, "dashShelve")) { root.shelveFocused(); return true }
     if (Sc.hit(e, "dashKeep")) { root.keepFocused(); return true }
@@ -14911,8 +15056,9 @@ Item {
             if (rows[b].kind === "band") { band = String(rows[b].id); break }
             if (rows[b].kind === "head") { band = "head"; break }
           }
-          if (band === "none" && dash && !dash.boardRail) root.toggleRail(true)
-          else if (band === "head" || band === "") {
+          // Under From the agent: in the rail on the board (2026-12-09).
+          if ((band === "none" || band === "head") && dash && !dash.boardRail) root.toggleRail(true)
+          else if (band === "") {
             root.dashOrder = "week"
             root.savePageState()
             root.showHint("week view: this item is under From the agent")
@@ -15110,6 +15256,7 @@ Item {
     if (t.unfile) { root.unfile(t.unfile); return }
     if (t.box) { root.touchBox(t.box, t.how); return }
     if (t.field) { root.editTask(t.task, t.field, t.arg); return }
+    if (t.batch) { t.batch.forEach(function (b) { root.editTask(b.task, "when", b.arg) }); return }
     if (t.retitle) { dl.set(t.retitle, ["--title", t.arg]); return }
     if (t.regrade) { dl.grade(t.regrade, t.arg); return }
     if (t.shelfRestore) { root.restoreRemovedDoc(t.shelfRestore); return }
@@ -18423,7 +18570,7 @@ Item {
               font.pixelSize: root.textSize
             }
             Repeater {
-              model: [root.welcomeAsk, root.welcomePrivate, root.welcomeHold, root.welcomeKeys].filter(function (t) { return t !== "" })
+              model: [root.welcomeMarks, root.welcomeAsk, root.welcomePrivate, root.welcomeHold, root.welcomeKeys].filter(function (t) { return t !== "" })
               Text {
                 required property string modelData
                 width: welcomeNote.width
