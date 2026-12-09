@@ -351,7 +351,13 @@ notes before the agent's horizon (2026-10-26, `docs/files.md`); any type
 but `.md`, `.txt` and `.pdf` with text; names of identity, money, health,
 contract or secret documents (English and German); what gitleaks flags;
 IBAN- and card-shaped strings masked. The payload log counts what was
-withheld, never what. (Measured 2026-10-21: gitleaks finds nothing but a
+withheld, never what; it keeps the last 30 days (2026-12-09: long enough
+for the weekly review's `eval add`, a proposal's talk, a note's later
+message; it had kept everything, whole notes made private since too). The
+curriculum folder is given by the same rules, up to 40 000 characters, the
+files past it named (it went whole into every payload until 2026-12-09).
+A day's attachments (`Daily/<date>.assets/`) are that day's: before the
+horizon, never searched or read. (Measured 2026-10-21: gitleaks finds nothing but a
 known false positive in the default folders; `Personal` holds 72 money and
 10 identity names, hence off; `.gitignore` is not the rule — course
 documents are ignored by git on purpose.)

@@ -173,6 +173,24 @@ def main() -> int:
         check("Read the DORO brief again." in r.stdout and "draft the one-pager" in r.stdout, "visible blocks present")
         check(f"block: {at_block['hash']}" in r.stdout, "fired block named")
 
+        # 1b. the curriculum folder is given as other vault files are
+        # (2026-12-09): no private note or callout, no never-shared file,
+        # and not past a size.
+        cur = t.vault / "agents" / "longhand" / "curriculum"
+        cur.mkdir(parents=True)
+        (cur / "syllabus.md").write_text("# Syllabus\n\nWeek 1: CURRICULUM-SHOWN.\n\n> [!private]\n> CURRICULUM-CALLOUT\n")
+        (cur / "mine.md").write_text("---\nagent: false\n---\nCURRICULUM-PRIVATE-NOTE\n")
+        (cur / "Kontoauszug.md").write_text("CURRICULUM-NEVER\n")
+        (cur / "zz-long.md").write_text("long " * 12_000 + "CURRICULUM-TAIL\n")
+        c = json.loads(t.cfg.read_text())
+        t.cfg.write_text(json.dumps(dict(c, curriculum="agents/longhand/curriculum")))
+        r = t.agent("context", "--trigger", "mention", "--hash", at_block["hash"], "--date", DAY)
+        t.cfg.write_text(json.dumps(c))
+        check(r.returncode == 0 and "CURRICULUM-SHOWN" in r.stdout, f"the curriculum is in the payload ({r.stderr.strip()[-200:]})")
+        check(not any(w in r.stdout for w in ("CURRICULUM-CALLOUT", "CURRICULUM-PRIVATE-NOTE", "CURRICULUM-NEVER")),
+              "…never its private callouts, a note marked private, or a file never shared")
+        check("CURRICULUM-TAIL" not in r.stdout and "[…cut here" in r.stdout, "…and not past its size")
+
         # 2. a private block cannot be the trigger
         r = t.agent("context", "--trigger", "question", "--hash", priv["hash"], "--date", DAY)
         check(r.returncode != 0, "private block refused as trigger")
@@ -746,6 +764,19 @@ def main() -> int:
         last = json.loads((t.vault / "agents" / "longhand" / "daily" / f"{DAY}.json").read_text())["runs"][-1]
         check(r.returncode == 0 and not last["error"], "a session that cannot be asked fails nothing")
         check(last["tokens"]["total"] == 4693 and last["cost"] == 0, "…and zeroes nothing")
+
+        # The payload log keeps a month (2026-12-09: it was never pruned),
+        # looked at once a day.
+        print("-- the payload log keeps a month")
+        logged = t.state_home / "longhand" / "payloads"
+        check((logged / ".pruned").exists(), "the runs above looked at the payload log once")
+        (logged / ".pruned").unlink()
+        (logged / "20200101-000000-day.md").write_text("OLD")
+        os.utime(logged / "20200101-000000-day.md", (0, 0))
+        (logged / "recent-day.md").write_text("NEW")
+        t.agent("run", "--trigger", "open", "--date", DAY)
+        check(not (logged / "20200101-000000-day.md").exists() and (logged / "recent-day.md").exists(),
+              "the payload log lets go of what is older than a month, and keeps the rest")
     finally:
         t.cleanup()
 

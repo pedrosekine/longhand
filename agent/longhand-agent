@@ -354,10 +354,7 @@ def append_text(paths: Paths, target: Path, text: str) -> None:
 # ----------------------------------------------------------------- context
 
 def note_is_private(blks: list[dict]) -> bool:
-    for b in blks:
-        if b["kind"] == "frontmatter":
-            return re.search(r"^agent:\s*false\s*$", b["text"], re.M) is not None
-    return False
+    return searchlib.marked_private(blks)
 
 
 # The agent's horizon (docs/files.md, 2026-10-26): a daily note from before
@@ -467,6 +464,46 @@ def read_tree(root: Path | None, suffix: str = ".md") -> list[tuple[str, str]]:
         if p.is_file() and ".sync-conflict-" not in p.name:
             out.append((p.relative_to(root).as_posix(), p.read_text(errors="replace")))
     return out
+
+
+CURRICULUM_MAX = 40_000   # characters of the curriculum folder a payload carries
+
+
+def curriculum_parts(paths: Paths) -> list[str]:
+    """The curriculum folder, given as the vault's other files are
+    (2026-12-09: it went whole, every file, into every margin and day
+    payload): never a file search never shares, a note marked private or a
+    private callout; what looks like a secret withheld, IBAN and card
+    numbers masked; up to CURRICULUM_MAX characters in all, the files past
+    it named."""
+    shown = []
+    for name, text in read_tree(paths.curriculum):
+        try:
+            rel = (paths.curriculum / name).relative_to(paths.vault).as_posix()
+        except ValueError:
+            rel = name
+        blks = blocklib.split(text)
+        if searchlib._never(rel) or searchlib.marked_private(blks):
+            continue
+        body = "\n\n".join(b["text"] for b in visible_blocks(blks) if b["kind"] != "frontmatter").strip()
+        if body:
+            shown.append((name, body))
+    if not shown:
+        return []
+    bad = searchlib.leaks([body for _, body in shown])
+    parts, left, cut = ["", "# Curriculum (student-provided, read-only)", ""], CURRICULUM_MAX, []
+    for i, (name, body) in enumerate(shown):
+        if left <= 0:
+            cut.append(name)
+            continue
+        body = "[withheld: looked like a secret]" if i in bad else searchlib.mask(body)
+        if len(body) > left:
+            body = body[:left].rstrip() + "\n\n[…cut here: the curriculum is longer than a message carries]"
+        left -= len(body)
+        parts += [f"## {name}", "", body, ""]
+    if cut:
+        parts += ["(Not carried, for length: " + ", ".join(f"`{n}`" for n in cut) + ")", ""]
+    return parts
 
 
 def pomo_report() -> str:
@@ -856,11 +893,7 @@ def build_payload(paths: Paths, trigger: str, fired: list[dict], visible: list[d
                       " you chose to share whole (titles, times, places); nothing else of your calendars is shown to you", ""]
         parts += sessions
 
-    curriculum = read_tree(paths.curriculum)
-    if curriculum:
-        parts += ["", "# Curriculum (student-provided, read-only)", ""]
-        for name, text in curriculum:
-            parts += [f"## {name}", "", text.rstrip(), ""]
+    parts += curriculum_parts(paths)
 
     earlier = earlier_today(paths, fired, visible)
     if earlier:
@@ -5237,7 +5270,7 @@ def file_refs_list(cfg: dict, paths: Paths) -> list[dict]:
             if f.suffix.lower() == ".md":
                 with open(f, errors="replace") as fh:
                     head = fh.read(600)
-                if head.startswith("---") and re.search(r"^agent:\s*false\s*$", head, re.M):
+                if head.startswith("---") and searchlib.agent_off(head):
                     continue
         except OSError:
             continue
@@ -7990,6 +8023,29 @@ def cmd_install(cfg: dict, args) -> int:
 # What runs a model: refused while the config says "none" (the first run's
 # "not now"); the page does not offer them then either.
 MODEL_COMMANDS = ("run", "chat", "day", "note", "talk", "plan", "review")
+PAYLOADS_KEPT = 30    # days the payload log keeps what was sent
+
+
+def prune_payloads() -> None:
+    """The payload log keeps the last PAYLOADS_KEPT days (2026-12-09: it was
+    never pruned, and kept whole notes the student made private since).
+    Long enough for what reads it back: the week's review, whose misses
+    `eval add` turns into cases (a case is a copy, in the vault), a
+    proposal's talk (its plan's payload; today's inputs when gone), a
+    note's later message joined to its first. Once a day; never fails a
+    run."""
+    folder = STATE_HOME / "payloads"
+    mark = folder / ".pruned"
+    try:
+        if not folder.is_dir() or (mark.exists() and time.time() - mark.stat().st_mtime < 86400):
+            return
+        old = time.time() - PAYLOADS_KEPT * 86400
+        for f in folder.iterdir():
+            if f.is_file() and f.name != mark.name and f.stat().st_mtime < old:
+                f.unlink(missing_ok=True)
+        mark.touch()
+    except OSError as e:
+        print(f"warning: the payload log was not pruned: {e}", file=sys.stderr)
 
 
 def cmd_setup(args) -> int:
@@ -8286,6 +8342,8 @@ def main(argv: list[str]) -> int:
         doc_folders(cfg)
         if args.cmd != "eval":
             cfg = routed(cfg)                         # a model passed over runs as the fallback
+        if args.cmd in MODEL_COMMANDS:
+            prune_payloads()
         return {"run": cmd_run, "chat": cmd_chat, "ack": cmd_ack, "accept": cmd_accept, "tasks": cmd_tasks, "sections": cmd_sections, "project-page": cmd_project_page, "week": cmd_week,
                 "next": cmd_next, "dated": cmd_dated, "box": cmd_box, "rate": cmd_rate, "eval": cmd_eval, "review": cmd_review, "plan": cmd_plan, "proposals": cmd_proposals, "proposal": cmd_proposal, "talk": cmd_talk, "thread": cmd_thread, "timetable": cmd_timetable, "notebook": cmd_notebook, "documents": cmd_documents, "day": cmd_day, "search": cmd_search, "find": cmd_find, "horizon": cmd_horizon, "note": cmd_note, "autonomy": cmd_autonomy, "dismiss": cmd_dismiss, "curriculum": cmd_curriculum,
                 "context": cmd_context, "state": cmd_state, "install": cmd_install, "stats": cmd_stats,
