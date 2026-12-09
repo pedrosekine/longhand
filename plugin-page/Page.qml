@@ -1238,7 +1238,9 @@ Item {
   }
   readonly property string exportTarget: root.exportPlace.path
   readonly property bool exportReplaces: root.exportPlace.replaces
+  onPdfRelChanged: root.noteRecent(root.pdfRel)
   onNoteRelChanged: {
+    root.noteRecent(root.noteRel)
     if (root.exportOpen && root.noteRel !== root.exportFor) root.closeExport()
     root.noteRelMoved()
   }
@@ -4907,6 +4909,7 @@ Item {
                                       dashLens: root.dashLens, dashOrder: root.dashOrder, dashFolds: root.dashFolds, dashViews: 1,
                                       railBeside: root.railBeside ? true : undefined,
                                       railFolded: root.railFolded ? true : undefined,
+                                      recent: root.recentRels.length > 0 ? root.recentRels : undefined,
                                       welcome: root.welcome ? true : undefined }) + "\n")
   }
 
@@ -11212,6 +11215,16 @@ Item {
   property bool switcherFinding: false    // a search for the words typed is waiting or running
   property string switcherFindError: ""
   property bool switcherGoWhenFound: false
+  property string switcherLastWords: ""   // the last `?` words that found something, offered again
+  // The notes and papers opened last, newest first, kept in page.json:
+  // the empty switcher lists them under the projects (2026-12-09).
+  property var recentRels: []
+  function noteRecent(rel) {
+    if (!rel || rel.indexOf("zotero:") === 0) return
+    if (root.recentRels[0] === rel) return
+    root.recentRels = [rel].concat(root.recentRels.filter(function (r) { return r !== rel })).slice(0, 12)
+    root.savePageState()
+  }
   readonly property bool switcherAsking: root.switcherText.trim().charAt(0) === "?"
   readonly property string switcherWords: root.switcherAsking ? root.switcherText.trim().slice(1).trim() : ""
   // The hits on screen were found for other words (typing goes on): Enter
@@ -11273,6 +11286,7 @@ Item {
       }
     })
     root.switcherFindTotal = parsed.total !== undefined ? parsed.total : root.switcherFindHits.length
+    if (root.switcherFindHits.length > 0) root.switcherLastWords = q
     root.switcherPick = 0
     root.switcherPickKey = ""
     if (root.switcherGoWhenFound) {
@@ -11313,7 +11327,10 @@ Item {
       { kind: "view", id: "export", tag: "", title: "export", sub: "this section, or what is selected, as PDF, Word or Overleaf; on the dashboard, the deadline's", keywords: "export pdf print hand in word docx overleaf latex zip", hint: root.keyName("exportPdf") },
       { kind: "view", id: "files", tag: "", title: "files", sub: "your notes and papers, as folders in the sidebar", keywords: "files folders vault sidebar", hint: root.keyName("sideSpace") },
       { kind: "view", id: "time", tag: "", title: "calendar and projects", sub: "the sidebar's time space", keywords: "calendar time sidebar projects", hint: root.keyName("pane1") },
-      { kind: "view", id: "agent", tag: "", title: "the agent", sub: "the day's conversation (beside a note from Files, the note's)", keywords: "agent chat day conversation", hint: root.keyName("dayChat") || root.keyName("pane3") }
+      { kind: "view", id: "agent", tag: "", title: "the agent", sub: "the day's conversation (beside a note from Files, the note's)", keywords: "agent chat day conversation", hint: root.keyName("dayChat") || root.keyName("pane3") },
+      { kind: "view", id: "theme", tag: "", title: "theme", sub: "the page's colours, light and dark, and your own", keywords: "theme colours colors dark light look appearance", hint: "" },
+      { kind: "view", id: "newProject", tag: "", title: "new project", sub: "name it in the sidebar", keywords: "new project add course create", hint: "" },
+      { kind: "view", id: "whatsNew", tag: "", title: "what's new", sub: "in this version, and the update when one is out", keywords: "whats new what's changelog update version release", hint: root.keyName("whatsNew") }
     ]
   }
 
@@ -11327,7 +11344,7 @@ Item {
     }
     return out
   }
-  function switcherFileMatches(q) {
+  function switcherFileMatches(q, out) {
     var _v = root.vaultIndexVersion
     if (!root.vaultIndex || !root.vaultIndex.paths) return []
     var fmt = svc.configured ? svc.dailyFormat() : ""
@@ -11337,26 +11354,39 @@ Item {
       names: root.switcherNames,
       // A note in the daily folder is a day when its name is one (a README there is a note).
       isDay: function (stem) { return fmt !== "" && !!Days.parse(stem, fmt) },
-      max: 6
+      max: 6, out: out
     })
   }
 
-  readonly property var switcherMatches: {
-    if (!root.switcherOpen) return []
+  // The rows, and how many more matched than are shown ("+N more").
+  readonly property var switcherResult: {
+    if (!root.switcherOpen) return { list: [], more: 0 }
     var raw = root.switcherText.trim()
-    // Empty query: projects only (clean open, exact Alt+1..9 order).
+    // Empty query: the projects in their exact Alt+1..9 order, then the
+    // notes and papers opened last (2026-12-09).
     if (raw === "") {
-      return Tags.reach(root.projects, "").map(function (p) {
+      var _v = root.vaultIndexVersion
+      var fmt0 = svc.configured ? svc.dailyFormat() : ""
+      return { more: 0, list: Tags.reach(root.projects, "").map(function (p) {
         return Object.assign({ kind: "project" }, p)
-      })
+      }).concat(Switch.recent(root.recentRels, root.vaultIndex ? root.vaultIndex.paths : null, {
+        daily: svc.config && svc.config.daily ? String(svc.config.daily.dir || "").replace(/^\/+|\/+$/g, "") : "",
+        names: root.switcherNames, skip: root.pdfRel !== "" ? root.pdfRel : root.noteRel,
+        isDay: function (stem) { return fmt0 !== "" && !!Days.parse(stem, fmt0) }, max: 5
+      })) }
     }
     // Full-text search across all user notes (`? <words>`).
-    if (raw.charAt(0) === "?") return root.switcherFindHits
+    if (raw.charAt(0) === "?") return { list: root.switcherFindHits, more: 0 }
+    // `@`: the note's headings, to jump to one (2026-12-09).
+    if (raw.charAt(0) === "@") {
+      var shown = svc.ready && root.pdfRel === "" && !root.dashOpen
+      return { more: 0, list: shown ? Switch.headings(editor.rows.map(function (r) { return r.raw }), raw.slice(1)) : [] }
+    }
     // `#` prefix: projects only; the archived after the current (2026-12-06).
     if (raw.charAt(0) === "#") {
-      return Tags.reach(root.projects, raw).concat(raw.length > 1 ? Tags.reach(root.archivedProjects, raw) : []).map(function (p) {
+      return { more: 0, list: Tags.reach(root.projects, raw).concat(raw.length > 1 ? Tags.reach(root.archivedProjects, raw) : []).map(function (p) {
         return Object.assign({ kind: "project" }, p)
-      })
+      }) }
     }
     var out = []
     var projs = Tags.reach(root.projects, raw).concat(Tags.reach(root.archivedProjects, raw))
@@ -11366,7 +11396,8 @@ Item {
     for (var j = 0; j < views.length && vcount < 4; j++) {
       if (Switch.viewMatches(views[j], raw)) { out.push(views[j]); vcount++ }
     }
-    var files = root.switcherFileMatches(raw)
+    var counted = {}
+    var files = root.switcherFileMatches(raw, counted)
     for (var k = 0; k < files.length; k++) out.push(files[k])
     out.push({
       kind: "search", tag: "", query: raw,
@@ -11374,8 +11405,10 @@ Item {
       sub: "full-text across every note, including private",
       hint: "? " + raw
     })
-    return out
+    return { list: out, more: Math.max(0, projs.length - 6) + (counted.more || 0) }
   }
+  readonly property var switcherMatches: root.switcherResult.list
+  readonly property int switcherMore: root.switcherResult.more
   function switcherKeyOf(it) {
     return it ? [it.kind || "project", it.tag || it.id || it.path || "", it.line || "", it.query || ""].join("\u0001") : ""
   }
@@ -11439,7 +11472,13 @@ Item {
   // Ctrl+Shift+O: the switcher on `?`. Over it on `?` already, it closes,
   // as Ctrl+O does over its own; over other letters, they become the words.
   function findAll() {
-    if (!root.switcherOpen) { root.openSwitcher("? "); return }
+    // The last words searched come back selected: Enter finds them again,
+    // a letter types over them (2026-12-09).
+    if (!root.switcherOpen) {
+      root.openSwitcher("? " + root.switcherLastWords)
+      if (root.switcherLastWords !== "") switcherBox.fieldRef.select(2, switcherBox.fieldRef.text.length)
+      return
+    }
     if (root.switcherAsking) { root.closeSwitcher(); return }
     var w = root.switcherText.trim().replace(/^#/, "")
     switcherBox.fieldRef.text = "? " + w
@@ -11519,6 +11558,18 @@ Item {
       }
       else if (item.id === "files" || item.id === "time") root.setSpace(item.id)
       else if (item.id === "agent") root.openDay("")
+      else if (item.id === "theme") { if (!root.settingsOpen) root.toggleSettings(); root.openTheme() }
+      else if (item.id === "newProject") { root.setSpace("time"); root.sidePut("proj", root.projects.length); root.openSidebarProject("") }
+      else if (item.id === "whatsNew") { if (!root.whatsNewOpen) root.toggleWhatsNew() }
+      return
+    }
+    if (item.kind === "heading") {
+      root.closeSwitcher()
+      root.remember()
+      root.pendingLine = item.line
+      root.pendingWords = ""
+      root.showNote()
+      root.landOnLine()
       return
     }
     if (item.kind === "file") {
@@ -16766,6 +16817,7 @@ Item {
         if (st.welcome === true) root.welcome = true     // never put out by a read: only by typing
         root.railBeside = st.railBeside === true
         root.railFolded = st.railFolded === true
+        if (Array.isArray(st.recent)) root.recentRels = st.recent.filter(function (r) { return typeof r === "string" }).slice(0, 12)
         // A month gone by takes its band's fold with it.
         if (st.dashFolds && typeof st.dashFolds === "object") {
           var folds = {}, month = "m" + Qt.formatDate(new Date(), "yyyy-MM")

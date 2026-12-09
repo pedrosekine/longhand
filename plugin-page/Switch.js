@@ -45,19 +45,10 @@ function files(paths, q, opts) {
     var stemF = fold(stem)
     var inName = 0
     for (var k = 0; k < ws.length; k++) if (stemF.indexOf(ws[k]) >= 0 || shown.indexOf(ws[k]) >= 0) inName++
-    var isPdf = /\.pdf$/i.test(rel)
-    var inDaily = !isPdf && daily !== "" && rel.indexOf(daily + "/") === 0 && rel.slice(daily.length + 1).indexOf("/") < 0
-    var isDay = inDaily && (!opts.isDay || opts.isDay(stem))
-    var folder = slash > 0 ? rel.slice(0, slash) : ""
+    var item = fileItem(rel, opts)
     scored.push({
       score: (stemF.indexOf(ws[0]) === 0 || shown.indexOf(ws[0]) === 0 ? 3000 : 0) + inName * 1000 - rel.length,
-      day: isDay, rel: rel,
-      item: {
-        kind: "file", tag: "", path: rel, date: isDay ? stem : "",
-        title: named && named.name ? named.name : stem,
-        sub: isDay ? "daily note" : named && named.title ? named.title : (folder || rel),
-        hint: isPdf ? "pdf" : isDay ? "day" : "note"
-      }
+      day: item.date !== "", rel: rel, item: item
     })
   }
   scored.sort(function (a, b) {
@@ -65,7 +56,65 @@ function files(paths, q, opts) {
     if (a.day && b.day) return a.rel < b.rel ? 1 : a.rel > b.rel ? -1 : 0
     return a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0
   })
+  // How many more there were than shown, for "+N more" (opts.out).
+  if (opts.out) opts.out.more = Math.max(0, scored.length - (opts.max || 6))
   return scored.slice(0, opts.max || 6).map(function (x) { return x.item })
+}
+
+// A file's row, as files() and recent() give it.
+function fileItem(rel, opts) {
+  var daily = opts.daily || "", names = opts.names || {}
+  var named = names[rel]
+  var slash = rel.lastIndexOf("/")
+  var stem = rel.slice(slash + 1).replace(/\.(md|pdf)$/i, "")
+  var isPdf = /\.pdf$/i.test(rel)
+  var inDaily = !isPdf && daily !== "" && rel.indexOf(daily + "/") === 0 && rel.slice(daily.length + 1).indexOf("/") < 0
+  var isDay = inDaily && (!opts.isDay || opts.isDay(stem))
+  var folder = slash > 0 ? rel.slice(0, slash) : ""
+  return {
+    kind: "file", tag: "", path: rel, date: isDay ? stem : "",
+    title: named && named.name ? named.name : stem,
+    sub: isDay ? "daily note" : named && named.title ? named.title : (folder || rel),
+    hint: isPdf ? "pdf" : isDay ? "day" : "note"
+  }
+}
+
+// The notes and papers opened last (2026-12-09, the review: the empty
+// switcher showed the projects only), newest first: those still in the
+// vault (`paths`, when known), not `skip` (the one shown), at most `max`.
+function recent(rels, paths, opts) {
+  var have = null
+  if (paths && paths.length) { have = {}; for (var i = 0; i < paths.length; i++) have[paths[i]] = true }
+  var out = []
+  for (var j = 0; j < (rels || []).length && out.length < (opts.max || 5); j++) {
+    var rel = rels[j]
+    if (!rel || rel === opts.skip || !/\.(md|pdf)$/i.test(rel) || (have && !have[rel])) continue
+    var it = fileItem(rel, opts)
+    it.sub = "opened lately · " + it.sub
+    out.push(it)
+  }
+  return out
+}
+
+// The headings of a note (its lines as written), for `@` in the switcher
+// (2026-12-09, the review: a long note had no outline to jump by): each
+// with every word of `q`, in the note's order; none inside fenced code.
+// `line` is the line's number, from 1.
+function headings(lines, q) {
+  var ws = words(q), out = [], fence = ""
+  for (var i = 0; i < (lines || []).length; i++) {
+    var l = String(lines[i])
+    var f = /^\s*(```|~~~)/.exec(l)
+    if (f) { if (fence === "") fence = f[1]; else if (f[1] === fence) fence = ""; continue }
+    if (fence !== "") continue
+    var h = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(l)
+    if (!h || h[2] === "") continue
+    var text = h[2].replace(/\s+\^[\w-]+$/, "")
+    if (ws.length > 0 && !hasAll(fold(text), ws)) continue
+    out.push({ kind: "heading", tag: "", line: i + 1, level: h[1].length,
+               title: text, sub: "", hint: h[1] })
+  }
+  return out
 }
 
 // Where in `s` each word of `q` is, accents aside: [{ a, b }] in s's own

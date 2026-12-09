@@ -58,7 +58,33 @@ TestCase {
   function test_at_most_six() {
     var many = []
     for (var i = 0; i < 20; i++) many.push("n/note" + i + ".md")
-    compare(Switch.files(many, "note", opts({})).length, 6)
+    var counted = {}
+    compare(Switch.files(many, "note", opts({ out: counted })).length, 6)
+    compare(counted.more, 14)   // said as "+14 more"
+  }
+
+  // The empty switcher's notes opened last (2026-12-09): newest first, the
+  // one shown and those gone from the vault left out, days as days.
+  function test_recent() {
+    var got = Switch.recent(["human/Daily/2026-11-20.md", "gone.md", "projects/thesis/Methods.md", "human/shot.png",
+                             "human/Reading/moser2026identifying.pdf", "zeta/thesis.md"], paths,
+                            opts({ skip: "zeta/thesis.md", max: 5 }))
+    compare(rels(got), ["human/Daily/2026-11-20.md", "projects/thesis/Methods.md", "human/Reading/moser2026identifying.pdf"])
+    compare(got[0].date, "2026-11-20")
+    compare(got[2].hint, "pdf")
+    verify(got[1].sub.indexOf("opened lately") === 0)
+    compare(Switch.recent(["a.md", "b.md", "c.md"], null, opts({ max: 2 })).length, 2)   // the names not read yet: all
+  }
+
+  // `@`: a note's headings, in order, none in fenced code (2026-12-09).
+  function test_headings() {
+    var lines = ["---", "title: x", "---", "# Methods", "text", "```", "# not one", "```", "## Results here ^blk1", "###", "#tag line"]
+    var all = Switch.headings(lines, "")
+    compare(all.map(function (h) { return h.title }), ["Methods", "Results here"])
+    compare(all.map(function (h) { return h.line }), [4, 9])
+    compare(all[1].hint, "##")
+    compare(Switch.headings(lines, "result").length, 1)
+    compare(Switch.headings(lines, "zzz").length, 0)
   }
 
   function test_views_by_any_word() {

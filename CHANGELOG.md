@@ -27,6 +27,11 @@ a group with nothing in it.
 ## Unreleased
 
 ### New
+- **The switcher remembers.** Opened empty it lists, under your projects,
+  the notes and papers you opened last. `@` lists the note's headings to
+  jump to one. `Ctrl+Shift+O` offers your last search again, selected, and
+  "+N more" says when there were more than it shows. The theme, a new
+  project and what's new are in it too.
 - **A door to the switcher.** A faint ⌕ at the right of the note's header
   opens it, and its tip names the key; it gives way first when the header
   is narrow.
