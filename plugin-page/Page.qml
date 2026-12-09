@@ -4561,7 +4561,11 @@ Item {
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i]
       if (r.kind === "band") { cur = { id: String(r.id), items: [] }; groups.push(cur); continue }
-      if (r.kind === "head") { cur = null; continue }       // as the board draws it (WeekBoard.groups)
+      if (r.kind === "head") {                               // as the board draws it (WeekBoard.groups)
+        cur = r.text === "FROM THE AGENT" ? { id: "agent", items: [] } : null
+        if (cur) groups.push(cur)
+        continue
+      }
       if (!cur || !root.rowActs(r)) continue
       if (root.dashOrder === "board" && r.kind !== "task" && r.kind !== "deadline" && r.kind !== "proposal" && r.kind !== "question" && r.kind !== "told") continue
       cur.items.push(i)
@@ -4570,7 +4574,10 @@ Item {
     var none = groups.filter(function (g) { return g.id === "none" })
     var after = groups.filter(function (g) { return g.id === "later" })
     if (root.dashOrder !== "board") return days.concat(none, after).map(function (g) { return g.items })
-    return (dash && dash.boardRail ? none : []).concat(days, after).map(function (g) { return g.items })
+    // The rail one column: Unplanned, then what the agent asks about no day.
+    var rail = groups.filter(function (g) { return g.id === "none" || g.id === "agent" })
+      .reduce(function (a, g) { return a.concat(g.items) }, [])
+    return (dash && dash.boardRail && rail.length > 0 ? [rail] : []).concat(days.concat(after).map(function (g) { return g.items }))
   }
   // ← → to the day before or after (its first row in the week; on the
   // board, the row as far down); ↑ ↓ on the board stay in the day.
@@ -14554,8 +14561,9 @@ Item {
             if (rows[b].kind === "band") { band = String(rows[b].id); break }
             if (rows[b].kind === "head") { band = "head"; break }
           }
-          if (band === "none" && dash && !dash.boardRail) root.toggleRail(true)
-          else if (band === "head" || band === "") {
+          // Under From the agent: in the rail on the board (2026-12-09).
+          if ((band === "none" || band === "head") && dash && !dash.boardRail) root.toggleRail(true)
+          else if (band === "") {
             root.dashOrder = "week"
             root.savePageState()
             root.showHint("week view: this item is under From the agent")
