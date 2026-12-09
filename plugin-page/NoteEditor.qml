@@ -37,6 +37,21 @@ import "Focus.js" as Focus
 // back.
 Item {
   Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
+  // The rows whose citations are fitted once drawn (row.fitCites), by
+  // index, on the editor's Later: never a row's own function, which called
+  // after the row is gone kills the host (Later.qml), and no Later in every
+  // row for the few with citations (2026-12-09). The row at that index
+  // then, whichever it is, is fitted.
+  property var fitQueue: ({})
+  function fitLater(i) { ed.fitQueue[i] = true; later.call(ed.fitQueued) }
+  function fitQueued() {
+    var q = ed.fitQueue
+    ed.fitQueue = ({})
+    for (var i in q) {
+      var it = ed.rowItem(Number(i))
+      if (it && typeof it.fitCites === "function") it.fitCites()
+    }
+  }
   id: ed
 
   property string text: ""
@@ -2935,11 +2950,8 @@ Item {
           row.drawn = row.richText ? row.fieldText() : ""
           if (field.cursorPosition !== col) field.cursorPosition = Math.max(0, Math.min(col, field.length))
           row.rendering = false
-          if (row.citeViews.length > 0) citeLater.call(row.fitCites)
+          if (row.citeViews.length > 0) ed.fitLater(row.index)
         }
-        // The row's own: the editor's outlives a row taken away, and called
-        // then, a function of a row gone kills the host (Later.qml).
-        Later { id: citeLater }
 
         onBodyChanged: { row.fitting = 0; row.show() }
         Component.onCompleted: row.show()
