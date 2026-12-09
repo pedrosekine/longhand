@@ -9,9 +9,12 @@ SERIAL with its reason.
 Run: python3 tests/test_parallel.py
 """
 import importlib.util
+import os
 import pathlib
 import re
+import subprocess
 import sys
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"
@@ -43,6 +46,26 @@ def offenders(pattern: re.Pattern) -> list[str]:
     return out
 
 
+def alive(pid: int) -> bool:
+    """A process still running (not a zombie waiting to be reaped)."""
+    if os.name == "nt":
+        r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL)
+        return str(pid) in r.stdout
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        pass
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL).stdout.strip()
+    return bool(state) and not state.startswith("Z")
+
+
 def main() -> int:
     bad = offenders(FIXED_TMP)
     check(not bad, f"no fixed /tmp path: each file makes its own with tempfile ({', '.join(bad)})")
@@ -57,6 +80,23 @@ def main() -> int:
     names = {name for name, *_ in run_all.jobs()}
     check(all(n in names and why.strip() for n, why in run_all.SERIAL.items()),
           f"each file run alone is a real test, with its reason ({run_all.SERIAL})")
+    order = [name for name, *_ in run_all.jobs() if name.endswith(".py")]
+    check(order[0] == run_all.LONGEST[0] and all(n in names for n in run_all.LONGEST),
+          f"the longest files start first ({order[:3]})")
+
+    # A file that runs past its time, a process it started holding what it
+    # writes to: stopped, that process too, and the run goes on (on Windows
+    # such a one held the pipe, and the whole run waited for good).
+    started = time.time()
+    child = ("import subprocess, sys, time; p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']);"
+             "print(p.pid, flush=True); time.sleep(60)")
+    name, ok, _, out = run_all.run(("slow.py", [sys.executable, "-c", child], None, 2))
+    took = time.time() - started
+    grandchild = int(out.split()[0]) if out.split() and out.split()[0].isdigit() else 0
+    time.sleep(0.5)
+    gone = grandchild and not alive(grandchild)
+    check(not ok and "timed out after 2s" in out and took < 20 and gone,
+          f"a file past its time is stopped with what it started, at once ({took:.1f}s, {out.strip()[-80:]!r})")
 
     print("PASS" if failures == 0 else f"{failures} FAILED")
     return 1 if failures else 0
