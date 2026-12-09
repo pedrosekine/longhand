@@ -144,9 +144,31 @@ def main() -> int:
     check(b == {"HRV", "BPM"}, f"the PDF changed: read anew ({b})")
     check(not (vault / "human" / "Readings").exists(), "nothing is written in the vault")
 
+    spaced_words(env)
     shutil.rmtree(tmp, ignore_errors=True)
     print(f"\n{'all passed' if failures == 0 else f'{failures} failed'}")
     return 1 if failures else 0
+
+
+def spaced_words(env: dict) -> None:
+    """A word with a space of its own (U+00A0, U+2009, a tab: papers cached
+    here have them) at a sentence's start, spelled out: found, never a crash
+    (2026-12-09, counted as two words and looked for before the sentence)."""
+    code = ("import importlib.machinery, importlib.util, json, sys\n"
+            f"loader = importlib.machinery.SourceFileLoader('lr', {str(READ)!r})\n"
+            "spec = importlib.util.spec_from_loader('lr', loader)\n"
+            "lr = importlib.util.module_from_spec(spec); loader.exec_module(lr)\n"
+            "out = {}\n"
+            "for sp in ['\\u00a0', '\\u2009', '\\t']:\n"
+            "    ws = [dict(t=t, x0=20 * i, y0=0, x1=20 * i + 10, y1=10, l=0) for i, t in\n"
+            "          enumerate(['Skin' + sp + 'Conductance', 'Response', '(SCR)', 'rose.'])]\n"
+            "    d = lr.definitions([ws]).get('SCR', {})\n"
+            "    out[repr(sp)] = [d.get('long'), d.get('rects')]\n"
+            "print(json.dumps(out))\n")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+    out = json.loads(r.stdout) if r.returncode == 0 else {}
+    check(len(out) == 3 and all(v == ["Skin Conductance Response", [[0, 0, 50, 10]]] for v in out.values()),
+          f"a word holding a space of its own is spelled out from where it starts ({out or r.stderr[-300:]})")
 
 
 if __name__ == "__main__":

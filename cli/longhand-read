@@ -681,8 +681,18 @@ def definitions(pages: list[list[dict]]) -> dict:
                 long = best_long_form(short, cand)
                 if not (long and long_ok(short, long)):
                     continue
-                # The long form is the window's end, word for word.
-                first, last = window[-len(long.split())], end
+                # The long form is the window's end: its first word is the
+                # token where it starts, counted in characters, as a word
+                # may hold a space of its own (U+00A0, a tab) that split()
+                # would count as two.
+                raw = " ".join(toks[k][0] for k in window)
+                start = len(raw) - len(raw.lstrip(OPEN_PUNCT + CLOSE_PUNCT)) + len(cand) - len(long)
+                first, pos = window[0], 0
+                for k in window:
+                    if pos > start:
+                        break
+                    first, pos = k, pos + len(toks[k][0]) + 1
+                last = end
             # "LF (Long Form)"
             elif len(text.split()) > 1:
                 short = toks[before[-1]][0].strip(OPEN_PUNCT + CLOSE_PUNCT)
