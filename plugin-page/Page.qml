@@ -1119,7 +1119,7 @@ Item {
   // what the sheet calls each.
   readonly property var exportKinds: ["pdf", "docx", "overleaf"]
   readonly property var exportKindWords: ({
-    pdf: { head: "EXPORT AS A PDF", file: "file: PDF", a: "A PDF", the: "the PDF", ext: "pdf",
+    pdf: { head: "EXPORT", file: "file: PDF", a: "A PDF", the: "the PDF", ext: "pdf",
            write: "write the PDF", tip: "Write the PDF and open it" },
     docx: { head: "EXPORT FOR WORD", file: "file: Word", a: "A Word file", the: "the Word file", ext: "docx",
             write: "write the Word file", tip: "Write the Word file and open it" },
@@ -1255,6 +1255,7 @@ Item {
   function exportToggle(i) { return exporter.exportToggle(i) }
   function exportSetLook(look) { return exporter.exportSetLook(look) }
   function exportSetTo(to) { return exporter.exportSetTo(to) }
+  function exportOpenFolder() { return exporter.exportOpenFolder() }
   function exportEditTitle() { return exporter.exportEditTitle() }
   function exportKey(event) { return exporter.exportKey(event) }
   function writeExport() { return exporter.writeExport() }
@@ -3666,7 +3667,7 @@ Item {
               act("dashNoDate", "Take its day off", root.noDateFocused, !shut && !!t.when),
               act("dashPriority", "Change its priority", root.cyclePriorityFocused, !shut), act("dashRename", "Rename", root.startDashRename),
               act("dashFollow", "Follow its link", root.followRowLink, root.rowLinks(row).length > 0),
-              act("dashExport", "Export its section as a PDF", root.exportFocused, !!t.project)])
+              act("dashExport", "Export its section", root.exportFocused, !!t.project)])
       if (t.life > 0 && !shut)
         list = list.concat([act("dashShelve", t.away ? "Bring it back" : "Set it aside", root.shelveFocused),
                             act("dashKeep", "Renew: its clock starts again", root.keepFocused)])
@@ -3686,7 +3687,7 @@ Item {
                             act("dashRename", "Rename", root.startDashRename),
                             act("dashGrade", d.grade !== "" ? "Change its grade" : "Grade it", root.startDashGrade),
                             act("dashFollow", "Follow its link", root.followRowLink, root.rowLinks(row).length > 0),
-                            act("dashExport", "Export its section as a PDF", root.exportFocused, !!d.project),
+                            act("dashExport", "Export its section", root.exportFocused, !!d.project),
                             act("dashDrop", "Cancel it", root.dropFocused)])
     } else if ((k === "proposal" || k === "told") && row.item.kind === "file") {
       list = [act("dashDone", k === "told" ? "Let it stand" : "File it", root.tickFocused),
@@ -11309,7 +11310,7 @@ Item {
       { kind: "view", id: "today", tag: "", title: "today's note", sub: "back to today", keywords: "today home daily note", hint: root.keyName("today") },
       { kind: "view", id: "settings", tag: "", title: "settings", sub: "calendars, autonomy, search, sound, the pointer", keywords: "settings preferences calendar autonomy sound pointer", hint: root.keyName("settings") },
       { kind: "view", id: "keys", tag: "", title: "keys", sub: "every key the page answers to, and moving one", keywords: "keys shortcuts bindings help", hint: root.keyName("keys") },
-      { kind: "view", id: "export", tag: "", title: "export as a PDF", sub: "this section, or what is selected; on the dashboard, the deadline's", keywords: "export pdf print hand in", hint: root.keyName("exportPdf") },
+      { kind: "view", id: "export", tag: "", title: "export", sub: "this section, or what is selected, as PDF, Word or Overleaf; on the dashboard, the deadline's", keywords: "export pdf print hand in word docx overleaf latex zip", hint: root.keyName("exportPdf") },
       { kind: "view", id: "files", tag: "", title: "files", sub: "your notes and papers, as folders in the sidebar", keywords: "files folders vault sidebar", hint: root.keyName("sideSpace") },
       { kind: "view", id: "time", tag: "", title: "calendar and projects", sub: "the sidebar's time space", keywords: "calendar time sidebar projects", hint: root.keyName("pane1") },
       { kind: "view", id: "agent", tag: "", title: "the agent", sub: "the day's conversation (beside a note from Files, the note's)", keywords: "agent chat day conversation", hint: root.keyName("dayChat") || root.keyName("pane3") }

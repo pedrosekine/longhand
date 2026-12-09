@@ -43,7 +43,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Close the overlay | `Esc` | in the note |
 | Make the whole note private (the agent sees nothing) | `Ctrl+Shift+P` | in the note |
 | Make the block private, or the blocks selected (again: not private) | `Ctrl+P` | in the note |
-| Export as a PDF: the section you are in, or the blocks selected | `Ctrl+Shift+E` | in the note |
+| Export: the section you are in, or the blocks selected, as PDF, Word or Overleaf | `Ctrl+Shift+E` | in the note |
 | Only this project's part of the day: the section you are in (again: the whole day) | `Ctrl+Shift+F` | in the note |
 | The tasks this day is for, written on any day: open the list, the keys on it (again: fold it) | `Ctrl+Shift+T` | in the note, in the day's tasks (For today, above the note) |
 | The day's tasks: the one above | `↑` | in the day's tasks (For today, above the note) |
@@ -216,7 +216,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Scroll down | `↓` · `j` | in a document of a task's card |
 | Scroll up | `↑` · `k` | in a document of a task's card |
 | In today's chat, one task attached: its card, what you wrote sent there | `Ctrl+Enter` | in the chat's box |
-| Export its section as a PDF, named after it (it stays open) | `Ctrl+Shift+E` | in the dashboard |
+| Export its section, named after it (it stays open) | `Ctrl+Shift+E` | in the dashboard |
 | Take back the last change made here (it says which); in the sidebar, a deadline ticked or a project archived | `Ctrl+Z` | in the dashboard, in a task's card, in the sidebar's lists |
 | Clear the search; then back to the note | `Esc` | in the dashboard |
 | How Longhand feels this week: the one-minute check-in | `f` | in the dashboard |
@@ -343,7 +343,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Ask every waiting question at once, answered one by one | `Ctrl+Enter` | in a paper's marks (the agent's pane, beside a PDF) |
 | Let go of the marks kept; then close the pane (from the chat, Esc comes back here) | `Esc` | in a paper's marks (the agent's pane, beside a PDF) |
 
-## Export as a PDF
+## Export as PDF, Word or Overleaf
 
 | | Keys | Works |
 |---|---|---|
@@ -352,12 +352,15 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | A screenful of blocks down | `PgDn` | in the export |
 | A screenful of blocks up | `PgUp` | in the export |
 | Put the block in, or leave it out | `Space` | in the export |
+| Every block in; with every one in, all out | `a` | in the export |
+| The blocks as they were found for this section | `r` | in the export |
 | From a deadline: the section found before (its likelier one) | `←` | in the export |
 | From a deadline: the next section found | `→` | in the export |
-| The look: minimal or your Omarchy theme | `l` | in the export |
+| The look: plain or your Omarchy theme | `l` | in the export |
 | The file: a PDF to hand in, Word (its citations set, for whoever edits in Word), or a .zip for Overleaf (main.tex citing with \cite, references.bib) | `w` | in the export |
 | Edit the title (Tab: on to your name; Enter: back to the blocks; Esc: as it was) | `Tab` | in the export |
 | Write the PDF and open it | `Enter` | in the export |
+| Open the folder it is written to | `o` | in the export |
 | Close it, back to the note (or the dashboard it came from) | `Esc` | in the export |
 
 ## The margin

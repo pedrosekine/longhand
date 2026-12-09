@@ -8912,7 +8912,7 @@ def checks() -> int:
             p.call("exportKey", KEY_W, 0)
             kinds.append((ex()["to"], ex()["target"].rsplit(".", 1)[-1], ex()["head"]))
         check(kinds == [("docx", "docx", "EXPORT FOR WORD"), ("overleaf", "zip", "EXPORT FOR OVERLEAF"),
-                        ("pdf", "pdf", "EXPORT AS A PDF")],
+                        ("pdf", "pdf", "EXPORT")],
               f"W: Word, then a .zip for Overleaf, then the PDF again ({kinds})")
         p.call("exportTitle", "Diary 1")
         check(ex()["target"].endswith("Diary 1.pdf"), f"…the file named as the title is typed ({ex()['target']!r})")

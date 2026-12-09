@@ -78,6 +78,9 @@ a group with nothing in it.
   moved.
 
 ### Keys
+- **Every block at once in the export.** `A` puts every block in (with
+  all in, all out), `R` goes back to the blocks as they were found, and
+  `O`, or a click on where it goes, opens the folder.
 - **On a Mac, `Cmd+W` closes the tab first.** With tabs open beside the
   note it closes the one shown; with none it puts the page away.
 - **On a Mac, a project is `Ctrl+Opt` and its digit.** `Ctrl+1`…`9` are
@@ -86,6 +89,9 @@ a group with nothing in it.
   `Cmd+⌫` gives the row back its own key and `Cmd+Shift+⌫` clears it.
 
 ### Fixed
+- **The export says what it does.** It is "Export" wherever it is named
+  (PDF, Word or Overleaf where there is room), its look is "plain" as in
+  Settings, and its top line wraps on a narrow sheet.
 - **`Alt+Enter` everywhere a list has it.** A `?` hit in the switcher
   opens in a tab at its line, as Enter lands on it here, and the files'
   filter box opens the row picked in a tab.

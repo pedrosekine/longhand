@@ -650,6 +650,10 @@ gaps here are theirs.
     byline; a section's last picks come back this session; going to the
     note lets the sheet go, and a deadline's PDF goes back to the
     dashboard.
+    **The review** (2026-12-09): `A` every block in (all in: all out),
+    `R` the blocks as found, `O` (or a click on where it goes) the
+    folder; "Export" wherever it is named, its look "plain" as in
+    Settings; the top line wraps on a narrow sheet.
     Waiting inside it: remembering per project what was left out (the
     diary repeats ten times), once the sheet is in use.
 14. **A `/` menu in the note** (2026-11-04, asked with item 13): `/` at a

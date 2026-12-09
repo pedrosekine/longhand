@@ -95,7 +95,7 @@ var groups = [
   { id: "files", title: "Files in the sidebar" },
   { id: "pdf", title: "A PDF" },
   { id: "paper", title: "A paper's marks and chat" },
-  { id: "export", title: "Export as a PDF" },
+  { id: "export", title: "Export as PDF, Word or Overleaf" },
   { id: "margin", title: "The margin" },
   { id: "settings", title: "Settings" },
   { id: "setup", title: "The first run" },
@@ -186,7 +186,7 @@ var actions = [
   { id: "privateBlock", group: "page", places: ["note"], does: "Make the block private, or the blocks selected (again: not private)", keys: ["Ctrl+P"] },
   // A section of the note as a PDF to hand in (2026-11-04, ExportSheet.qml):
   // E for export, with Shift as Ctrl+Shift+P is the note's larger Ctrl+P.
-  { id: "exportPdf", group: "page", places: ["note"], does: "Export as a PDF: the section you are in, or the blocks selected", keys: ["Ctrl+Shift+E"] },
+  { id: "exportPdf", group: "page", places: ["note"], does: "Export: the section you are in, or the blocks selected, as PDF, Word or Overleaf", keys: ["Ctrl+Shift+E"] },
   // One project's part of the day (2026-11-11, Focus.js): F for focus;
   // Esc gives the whole day back too.
   { id: "focusSection", group: "page", places: ["note"], does: "Only this project's part of the day: the section you are in (again: the whole day)", keys: ["Ctrl+Shift+F"] },
@@ -446,7 +446,7 @@ var actions = [
   { id: "dayToCard", group: "dash", places: ["chat"], does: "In today's chat, one task attached: its card, what you wrote sent there", keys: ["Ctrl+Enter"] },
   // Its section found among its course's, the PDF named after it; the
   // deadline stays open — handing it in is the person's (plan.md item 13).
-  { id: "dashExport", group: "dash", places: ["dash"], does: "Export its section as a PDF, named after it (it stays open)", keys: ["Ctrl+Shift+E"] },
+  { id: "dashExport", group: "dash", places: ["dash"], does: "Export its section, named after it (it stays open)", keys: ["Ctrl+Shift+E"] },
   { id: "dashUndo", group: "dash", places: ["dash", "card", "lists"], does: "Take back the last change made here (it says which); in the sidebar, a deadline ticked or a project archived", keys: ["Ctrl+Z"] },
   { id: "dashBack", group: "dash", places: ["dash"], does: "Clear the search; then back to the note", keys: ["Esc"] },
   // The course strip above the list (2026-11-03): ↑ from the first row
@@ -598,12 +598,16 @@ var actions = [
   { id: "exportPageDown", group: "export", places: ["export"], does: "A screenful of blocks down", keys: ["PgDn"] },
   { id: "exportPageUp", group: "export", places: ["export"], does: "A screenful of blocks up", keys: ["PgUp"] },
   { id: "exportPick", group: "export", places: ["export"], does: "Put the block in, or leave it out", keys: ["Space"] },
+  // Every block at once, and back to what was found (2026-12-09, the review).
+  { id: "exportAll", group: "export", places: ["export"], does: "Every block in; with every one in, all out", keys: ["A"] },
+  { id: "exportReset", group: "export", places: ["export"], does: "The blocks as they were found for this section", keys: ["R"] },
   { id: "exportPrevSection", group: "export", places: ["export"], does: "From a deadline: the section found before (its likelier one)", keys: ["Left"] },
   { id: "exportNextSection", group: "export", places: ["export"], does: "From a deadline: the next section found", keys: ["Right"] },
-  { id: "exportLook", group: "export", places: ["export"], does: "The look: minimal or your " + (onWindows ? "Windows colours" : onMac ? "macOS colours" : "Omarchy theme"), keys: ["L"] },
+  { id: "exportLook", group: "export", places: ["export"], does: "The look: plain or your " + (onWindows ? "Windows colours" : onMac ? "macOS colours" : "Omarchy theme"), keys: ["L"] },
   { id: "exportFormat", group: "export", places: ["export"], does: "The file: a PDF to hand in, Word (its citations set, for whoever edits in Word), or a .zip for Overleaf (main.tex citing with \\cite, references.bib)", keys: ["W"] },
   { id: "exportTitle", group: "export", places: ["export"], does: "Edit the title (Tab: on to your name; Enter: back to the blocks; Esc: as it was)", keys: ["Tab"] },
   { id: "exportWrite", group: "export", places: ["export"], does: "Write the PDF and open it", keys: ["Enter"] },
+  { id: "exportFolder", group: "export", places: ["export"], does: "Open the folder it is written to", keys: ["O"] },
   { id: "exportClose", group: "export", places: ["export"], does: "Close it, back to the note (or the dashboard it came from)", keys: ["Esc"] },
 
   { id: "marginUp", group: "margin", places: ["margin", "chat"], does: "Previous proposal (from an empty box: into the proposals, or the other chats' lines)", keys: ["Up"] },

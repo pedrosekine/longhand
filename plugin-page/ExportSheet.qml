@@ -56,13 +56,15 @@ Item {
   }
   MouseArea { anchors.fill: parent; onClicked: keys.forceActiveFocus() }
 
-  Row {
+  // Its words wrap onto a second line when the sheet is narrow
+  // (2026-12-09, the review: the file's kind went past the edge).
+  Flow {
     id: head
     anchors.top: parent.top
     anchors.left: parent.left
+    anchors.right: parent.right
     spacing: page.sp(10)
     Text {
-      anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       text: page.exportKind.head
       color: page.dim
@@ -71,7 +73,6 @@ Item {
       font.pixelSize: page.fs(Style.font.caption)
     }
     Text {
-      anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       text: "·"
       color: page.faint
@@ -79,9 +80,8 @@ Item {
       font.pixelSize: page.fs(Style.font.caption)
     }
     Text {
-      anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
-      text: page.exportLook === "omarchy" ? "look: your " + page.themeName : "look: minimal"
+      text: page.exportLook === "omarchy" ? "look: your " + page.themeName : "look: plain"
       // A Word file takes no look (Word draws it), nor does Overleaf's LaTeX.
       color: !lookArea.enabled ? page.faint : lookArea.containsMouse && page.handOn ? page.accent : page.foreground
       font.family: page.fontFamily
@@ -96,11 +96,10 @@ Item {
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: { page.exportSetLook(page.exportLook === "omarchy" ? "minimal" : "omarchy"); keys.forceActiveFocus() }
-        Tip { host: page; act: "exportLook"; shown: parent.containsMouse; text: page.tip("Switch between minimal (white) and your " + page.themeName, "exportLook") }
+        Tip { host: page; act: "exportLook"; shown: parent.containsMouse; text: page.tip("Switch between plain (white) and your " + page.themeName, "exportLook") }
       }
     }
     Text {
-      anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       text: "·"
       color: page.faint
@@ -110,7 +109,6 @@ Item {
     // PDF to hand in, Word for whoever edits in Word (2026-12-06), or a
     // .zip for Overleaf (2026-12-08).
     Text {
-      anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       text: page.exportKind.file
       color: sheet.locked ? page.faint : toArea.containsMouse && page.handOn ? page.accent : page.foreground
@@ -531,10 +529,20 @@ Item {
           : page.exportWords + (page.exportWords === 1 ? " word" : " words")
             + page.exportCitesSaid
             + (page.exportTarget !== "" ? "   ·   to " + page.exportTarget + (page.exportReplaces ? ", replacing the one made before" : "") : "")
-        color: page.dim
+        color: folderArea.containsMouse && page.handOn ? page.accent : page.dim
         font.family: page.fontFamily
         font.styleName: page.fontStyle
         font.pixelSize: page.fs(Style.font.bodySmall)
+        // Where it goes, a click away (2026-12-09, the review).
+        MouseArea {
+          id: folderArea
+          anchors.fill: parent
+          enabled: !page.exportWriting && page.exportTarget !== ""
+          hoverEnabled: true
+          cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+          onClicked: { page.exportOpenFolder(); keys.forceActiveFocus() }
+          Tip { host: page; act: "exportFolder"; shown: parent.containsMouse; text: page.tip("Open the folder it is written to", "exportFolder") }
+        }
       }
       Row {
         id: exportActions
