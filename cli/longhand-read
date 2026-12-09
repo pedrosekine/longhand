@@ -217,7 +217,10 @@ def ocr_languages(cfg: dict) -> str:
     """The person's languages (`languages` in the config) that tesseract
     has, English when none of them is there."""
     try:
-        have = set(subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True, timeout=20).stdout.split()[1:])
+        # Its first line says where they are ("List of available languages
+        # in …"): a language a line after it.
+        have = {ln.strip() for ln in subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True,
+                                                      timeout=20).stdout.splitlines()[1:] if ln.strip()}
     except (OSError, subprocess.TimeoutExpired):
         have = set()
     want = [TESSERACT.get(str(x).lower()) for x in cfg.get("languages") or ["English"]]
@@ -238,7 +241,12 @@ def cmd_ocr(cfg: dict, path: Path) -> None:
     for tool in ("pdftoppm", "tesseract", "qpdf"):
         if not shutil.which(tool):
             fail(f"{tool} is not installed: a scan cannot be read")
-    n = int(subprocess.run(["qpdf", "--show-npages", str(path)], capture_output=True, text=True, timeout=60).stdout.strip() or 0)
+    try:
+        n = int(subprocess.run(["qpdf", "--show-npages", str(path)], capture_output=True, text=True, timeout=60).stdout.strip() or 0)
+    except subprocess.TimeoutExpired:
+        fail("qpdf took too long to count the scan's pages")
+    except (OSError, ValueError) as e:
+        fail(f"qpdf could not count the scan's pages: {e}")
     langs = ocr_languages(cfg)
     work = Path(tempfile.mkdtemp(prefix="longhand-ocr-"))
     try:
@@ -259,6 +267,10 @@ def cmd_ocr(cfg: dict, path: Path) -> None:
         os.replace(tmp, out)
     except subprocess.CalledProcessError as e:
         fail(f"{e.cmd[0]} failed: {(e.stderr or b'').decode(errors='replace').strip()[:200]}")
+    except subprocess.TimeoutExpired as e:
+        fail(f"{e.cmd[0]} took too long (over {int(e.timeout)} s): the scan was not read")
+    except OSError as e:
+        fail(f"the scan could not be read: {e}")
     finally:
         shutil.rmtree(work, ignore_errors=True)
         own_tmp(out).unlink(missing_ok=True)
@@ -1337,9 +1349,8 @@ def cmd_move(cfg: dict, src: str, to: str) -> dict:
     dest = Path(to) if to.startswith("/") else vault / to
     if dest.is_dir() or to.endswith("/"):
         dest = dest / path.name
-    try:
-        new = dest.resolve().relative_to(vault.resolve()).as_posix()
-    except ValueError:
+    new = vault_rel(vault, dest)
+    if not new:
         fail(f"not in the vault: {dest}")
     if dest.suffix.lower() != ".pdf":
         fail("the new name must end in .pdf")
@@ -1365,11 +1376,29 @@ def cmd_move(cfg: dict, src: str, to: str) -> dict:
 
 # -------------------------------------------------------------- commands
 
+def vault_rel(vault: Path, path: Path) -> str:
+    """The path within the vault, as the vault's own folders name it, or ""
+    when it is not in it. A folder linked into the vault (a symlink to the
+    papers elsewhere) is the vault's (2026-12-09 review: its PDFs were taken
+    for outside ones); `..` never leads out of it. Followed links only when
+    the plain path is not in it (the vault given by a link of its own)."""
+    plain = os.path.normpath(os.path.abspath(path))
+    root = os.path.normpath(os.path.abspath(vault))
+    if os.path.normcase(plain).startswith(os.path.normcase(root.rstrip(os.sep) + os.sep)):
+        return Path(plain[len(root.rstrip(os.sep)) + 1:]).as_posix()
+    try:
+        return path.resolve().relative_to(vault.resolve()).as_posix()
+    except (ValueError, OSError):
+        return ""
+
+
 def rel_of(cfg: dict, pdf: str) -> tuple[str, Path]:
     vault = Path(cfg["vault"])
     path = Path(pdf) if pdf.startswith("/") or os.path.isabs(pdf) else vault / pdf
     try:
-        rel = path.resolve().relative_to(vault.resolve()).as_posix()
+        rel = vault_rel(vault, path)
+        if not rel:
+            raise ValueError(pdf)
     except ValueError:
         # As it was given: the page knows the paper by that (a path with
         # `/` on Windows stays so).

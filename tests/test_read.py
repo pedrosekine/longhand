@@ -437,6 +437,20 @@ def main() -> int:
     r = run("state", "--pdf", "lit/missing.pdf", ok=False)
     check(r.returncode != 0 and "no PDF" in r.stderr, "a PDF that is not there is refused")
 
+    # A folder of papers linked into the vault is the vault's; `..` is not.
+    pdf(tmp / "elsewhere" / "linked.pdf", [["A paper kept elsewhere."]])
+    try:
+        (vault / "shelf").symlink_to(tmp / "elsewhere", target_is_directory=True)
+    except OSError:
+        print("skip a linked folder (no symlinks here)")
+    else:
+        s = run("state", "--pdf", "shelf/linked.pdf")
+        a = run("state", "--pdf", str(vault / "shelf" / "linked.pdf"))
+        o = run("state", "--pdf", "../elsewhere/linked.pdf")
+        check(s["pdf"] == a["pdf"] == "shelf/linked.pdf" and not s["outside"] and o["outside"],
+              f"a PDF in a folder linked into the vault is in the vault; `..` out of it is not ({s['pdf']}, {o['pdf']})")
+        (vault / "shelf").unlink()
+
     pass_2026_11_27(vault, run)
     held(tmp, env, run)
     moves()
