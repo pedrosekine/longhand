@@ -142,6 +142,25 @@ TestCase {
     compare(Sc.systemName, Qt.platform.os === "windows" ? "Windows" : Qt.platform.os === "osx" ? "macOS" : "Hyprland")
   }
 
+  // The review of 2026-12-09: a click and a place in the system's words,
+  // the sheets' keys movable, and ⌫ wherever Del removes (a MacBook's Del
+  // is Fn+⌫).
+  function test_said_here_and_reachable() {
+    var onMac = Qt.platform.os === "osx"
+    compare(Sc.ctrlClick(), onMac ? "Cmd+click" : "Ctrl+click")
+    verify(Sc.byId.openTab.does.indexOf(Sc.ctrlClick()) >= 0, Sc.byId.openTab.does)
+    compare(Sc.placeName("switcher"), "in the switcher (" + Sc.label("switcher") + ")")
+    Sc.load({ switcher: ["Ctrl+P"] })
+    compare(Sc.placeName("switcher"), "in the switcher (" + Sc.show("Ctrl+P") + ")")
+    Sc.load({})
+    var named = ["pdfReadingNote", "openReply", "checkinSkip", "checkinClear", "autonomyNext", "foldersSwitch", "horizonDefault"]
+    for (var i = 0; i < named.length; i++) verify(Sc.keysOf(named[i]).length > 0, named[i] + " has a key")
+    verify(Sc.keysOf("checkinSkip").indexOf("Shift+Backspace") >= 0)
+    verify(Sc.keysOf("horizonDefault").indexOf("Backspace") >= 0)
+    compare(Sc.keysOf("listArchive").indexOf("Ctrl+Backspace") >= 0, onMac)
+    verify(Sc.rows("check-in").some(function (r) { return r.id === "checkinSkip" }))
+  }
+
   // No two actions that can be pressed in the same place share a key.
   function test_no_default_collides() {
     for (var i = 0; i < Sc.actions.length; i++) {

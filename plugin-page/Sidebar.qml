@@ -596,7 +596,7 @@ BorderSurface {
                 if (mouse.button === Qt.MiddleButton || (mouse.modifiers & Qt.ControlModifier)) page.openCalendarDayTab(modelData)
                 else page.openCalendarDay(modelData)
               }
-              Tip { host: page; shown: parent.containsMouse && !!modelData; text: page.tips([["Open the day in the sheet", "calOpen"], ["In a tab (Ctrl+click, middle click)", "openTab"], ["Today", "calToday"]]) }
+              Tip { host: page; shown: parent.containsMouse && !!modelData; text: page.tips([["Open the day here", "calOpen"], ["In a tab (" + Sc.ctrlClick() + ", middle click)", "openTab"], ["Today", "calToday"]]) }
             }
           }
         }
@@ -754,7 +754,7 @@ BorderSurface {
               if (mouse.button === Qt.MiddleButton || (mouse.modifiers & Qt.ControlModifier)) { page.openInTab(readCell.modelData.pdf); return }
               page.openPdf(readCell.modelData.pdf)
             }
-            Tip { host: page; shown: parent.containsMouse; text: page.tips([["Open it where it was left", "listOpen"], ["In a tab (Ctrl+click, middle click)", "openTab"]]) }
+            Tip { host: page; shown: parent.containsMouse; text: page.tips([["Open it where it was left", "listOpen"], ["In a tab (" + Sc.ctrlClick() + ", middle click)", "openTab"]]) }
           }
         }
       }
@@ -1858,7 +1858,7 @@ BorderSurface {
                   : rowCell.kind === "question" ? "Open the paper on this question"
                   : rowCell.kind === "read" || rowCell.kind === "paper" ? "Open it where it was left"
                   : rowCell.kind === "doc" ? "Open it"
-                  : "Open it in the note", "listOpen"], ["In a tab (Ctrl+click, middle click)", "openTab"]])
+                  : "Open it in the note", "listOpen"], ["In a tab (" + Sc.ctrlClick() + ", middle click)", "openTab"]])
                 : page.tip(rowCell.kind === "fold" ? (modelData.open ? "Fold it" : "Unfold it")
                   : rowCell.kind === "box" ? "Go to its line"
                   : rowCell.kind === "question" ? "Open the paper on this question"

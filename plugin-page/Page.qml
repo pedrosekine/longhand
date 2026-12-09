@@ -7730,7 +7730,7 @@ Item {
   function teachTab() {
     if (root.tabTried || root.tabHints >= 3 || root.backHints < 3) return
     root.tabHints++
-    Qt.callLater(function () { root.showHint(root.keyName("openTab") + " or Ctrl+click opens it in a tab, the note kept") })
+    Qt.callLater(function () { root.showHint(root.keyName("openTab") + " or " + Sc.ctrlClick() + " opens it in a tab, the note kept") })
   }
   // A path opened here that is already open in a tab (Pedro, 2026-12-09:
   // "switch to the tab"): that tab shown, the keys in it, not a second copy
@@ -7962,6 +7962,7 @@ Item {
     if (Sc.hit(event, "privateBlock")) { root.togglePrivateBlock(); return true }
     if (Sc.hit(event, "exportPdf")) { root.openExport(); return true }
     if (Sc.hit(event, "ask")) { root.sendCurrent(); return true }
+    if (Sc.hit(event, "openReply")) { if (root.replyWaiting) root.openUnread(); else root.showHint("no reply waiting in this note"); return true }
     // Selecting to the same edges is the editor's (selectToBlockEdge).
     if (Sc.hit(event, "blockStart")) { root.walkBlocks(-1); return true }
     if (Sc.hit(event, "blockEnd")) { root.walkBlocks(1); return true }
@@ -9027,18 +9028,19 @@ Item {
     var to = root.listStep(seq, f, 0, n - 1)
     if (to !== -2) { root.checkinFocus = to; return true }
     if (Sc.hit(event, "keysHere")) { root.toggleKeys(); return true }
-    if (seq === "Left" || seq === "Right") {
+    var less = Sc.hit(event, "checkinLess")
+    if (less || Sc.hit(event, "checkinMore")) {
       // An empty line's first ← or → lands on the middle, "neither": it
       // jumped past it to 3 or 5, so the middle took two keys.
       var cur = root.checkinAnswers[f]
-      root.setCheckin(f, cur ? Math.max(1, Math.min(7, cur + (seq === "Left" ? -1 : 1))) : 4, false)
+      root.setCheckin(f, cur ? Math.max(1, Math.min(7, cur + (less ? -1 : 1))) : 4, false)
       return true
     }
     if (/^[1-7]$/.test(seq)) { root.setCheckin(f, parseInt(seq, 10), true); return true }
-    if (seq === "Enter") { root.keepCheckin(); return true }
-    // Backspace clears the line; Del skips the week.
-    if (seq === "Backspace") { root.setCheckin(f, 0, false); return true }
-    if (seq === "Del") { root.askSkipCheckin(); return true }
+    if (Sc.hit(event, "checkinKeep")) { root.keepCheckin(); return true }
+    // Backspace clears the line; Del (or Shift+Backspace) skips the week.
+    if (Sc.hit(event, "checkinClear")) { root.setCheckin(f, 0, false); return true }
+    if (Sc.hit(event, "checkinSkip")) { root.askSkipCheckin(); return true }
     return false
   }
   function askSkipCheckin() {
@@ -9175,11 +9177,11 @@ Item {
     var to = root.listStep(seq, root.autonomyFocus, 0, Math.max(0, n - 1), null, 5)
     if (to !== -2) { root.autonomyFocus = to; return true }
     if (Sc.hit(event, "keysHere")) { root.toggleKeys(); return true }
-    if (seq === "Left") { root.stepAutonomy(-1, false); return true }
-    if (seq === "Right") { root.stepAutonomy(1, false); return true }
+    if (Sc.hit(event, "autonomyLess")) { root.stepAutonomy(-1, false); return true }
+    if (Sc.hit(event, "autonomyMore")) { root.stepAutonomy(1, false); return true }
     // Space and Enter go round, as on the pointer's row: at never they
     // did nothing (2026-11-28).
-    if (seq === "Space" || seq === "Enter") { root.stepAutonomy(1, true); return true }
+    if (Sc.hit(event, "autonomyNext")) { root.stepAutonomy(1, true); return true }
     return false
   }
 
@@ -9275,13 +9277,14 @@ Item {
     if (to !== -2) { root.searchFocus = to; return true }
     if (Sc.hit(event, "keysHere")) { root.toggleKeys(); return true }
     if (root.searchFocus < 0) {
-      if (seq === "Left" || seq === "Right") { root.moveHorizon(seq === "Left" ? -1 : 1); return true }
-      if (seq === "Shift+Left" || seq === "Shift+Right") { root.moveHorizon(seq === "Shift+Left" ? -12 : 12); return true }
-      if (seq === "Backspace" || seq === "Del") { root.setHorizon(""); return true }
-      if (seq === "Space" || seq === "Enter") { root.setHorizonAttach(!root.horizonAttach); return true }
+      var months = Sc.hit(event, "horizonEarlier") ? -1 : Sc.hit(event, "horizonLater") ? 1
+        : Sc.hit(event, "horizonYearEarlier") ? -12 : Sc.hit(event, "horizonYearLater") ? 12 : 0
+      if (months !== 0) { root.moveHorizon(months); return true }
+      if (Sc.hit(event, "horizonDefault")) { root.setHorizon(""); return true }
+      if (Sc.hit(event, "foldersSwitch")) { root.setHorizonAttach(!root.horizonAttach); return true }
       return false
     }
-    if (seq === "Space" || seq === "Enter") { root.toggleSearchFolder(root.searchFocus); return true }
+    if (Sc.hit(event, "foldersSwitch")) { root.toggleSearchFolder(root.searchFocus); return true }
     return false
   }
 
@@ -10715,7 +10718,7 @@ Item {
     if (Sc.hit(event, "listArchive")) {
       var pr = root.projectAt(root.projFocus)
       if (pr) root.askArchive(pr)
-      else if (root.projFocus === root.projects.length) root.showHint("archive a project: Del on its row")
+      else if (root.projFocus === root.projects.length) root.showHint("archive a project: " + root.keyName("listArchive") + " on its row")
       return true
     }
     // ← alone: Ctrl+← goes on to the calendar, a month back.
@@ -17812,8 +17815,9 @@ Item {
                 onClicked: if (root.replyWaiting) root.openUnread()
                 Tip {
                   host: root
+                  act: root.replyWaiting ? "openReply" : ""
                   shown: parent.containsMouse
-                  text: root.replyWaiting ? root.tips([["A reply is waiting in this note: open it", ""], ["The agent's pane", "pane3"]])
+                  text: root.replyWaiting ? root.tips([["A reply is waiting in this note: open it", "openReply"], ["The agent's pane", "pane3"]])
                     : root.tips([["The agent is thinking; Esc in its chat stops it", ""], ["The agent's pane", "pane3"]])
                 }
               }
