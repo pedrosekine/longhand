@@ -179,10 +179,10 @@ FocusScope {
       focus: true
       wrapMode: TextArea.Wrap
       textFormat: TextEdit.RichText
-      color: box._drawn ? "transparent" : page.foreground
+      color: box._drawn && !area.inputMethodComposing ? "transparent" : page.foreground
       placeholderTextColor: page.faint
       selectionColor: page.palette.selection
-      selectedTextColor: box._drawn ? "transparent" : page.foreground
+      selectedTextColor: box._drawn && !area.inputMethodComposing ? "transparent" : page.foreground
       font.family: page.fontFamily
       font.styleName: page.fontStyle
       // The chat's size (2026-11-22): what is written reads as it will
@@ -214,7 +214,9 @@ FocusScope {
         if (t === "") later.call(function () { if (box.text === "" && area.length === 0) box._render("") })
       }
       Text {
-        visible: box._drawn !== ""
+        // Not while an input method composes: its letters are the box's
+        // own, drawn by it, and the names in the accent wait (2026-12-09).
+        visible: box._drawn !== "" && !area.inputMethodComposing
         x: area.leftPadding
         y: area.topPadding
         width: area.width - area.leftPadding - area.rightPadding
