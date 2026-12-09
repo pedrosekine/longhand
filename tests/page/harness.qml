@@ -722,6 +722,13 @@ ShellRoot {
                               focus: p.keyFieldRef.activeFocus, tip: p.keyTip })
     }
     function pdfCiteClick(right: bool): void { page.pdfItem.keyClicked(right) }
+    // Its reading in Zotero, said in the foot (2026-12-09, agent/zoteronotes.py).
+    function pdfSent(): string {
+      var p = page.pdfItem
+      if (!p) return "null"
+      return JSON.stringify({ word: p.sentWord, tip: p.sentTip, state: p.sentOf ? p.sentOf.state : "", sending: p.sending, on: page.zoteroWriteOn })
+    }
+    function pdfSentClick(right: bool): void { page.pdfItem.sentClicked(right) }
     function pdfCiteGive(text: string): void { page.pdfItem.keyFieldRef.text = text; page.pdfItem.keyGive() }
     function pdfAcroType(text: string): void { page.pdfItem.acroFieldRef.text = text }
     function pdfAcroEnter(): void { page.pdfItem.acroPick() }

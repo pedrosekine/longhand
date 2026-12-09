@@ -1958,6 +1958,54 @@ Item {
     }
   }
 
+  // Your reading written back into Zotero (2026-12-09, Pedro: "writing
+  // notes and tags back into Zotero, let's go for this one";
+  // agent/zoteronotes.py): a Zotero PDF's marks, a moment after each
+  // change, become one note on its paper, its projects the paper's tags.
+  // On unless turned off in Settings (Notes, "Your reading in Zotero").
+  readonly property bool zoteroWriteOn: root.settingsData.zoteroWrite !== undefined ? root.settingsData.zoteroWrite !== false
+    : !(svc.config && svc.config.zotero && svc.config.zotero.write === false)
+  function toggleZoteroWrite() {
+    var cur = root.readSettings()
+    cur.zoteroWrite = !root.zoteroWriteOn
+    root.saveSettings(cur)
+    root.used("zotero-write", cur.zoteroWrite ? "on" : "off")
+  }
+  property var zoteroSendQueue: []      // [{pdf, force}]
+  signal zoteroSent(var got)
+  function sendToZotero(rel, force) {
+    if (rel === "" || (!root.zoteroWriteOn && !force)) return
+    if (root.zoteroSendQueue.some(function (j) { return j.pdf === rel && (j.force || !force) })) return
+    root.zoteroSendQueue = root.zoteroSendQueue.filter(function (j) { return j.pdf !== rel }).concat([{ pdf: rel, force: !!force }])
+    if (force) zoteroSendSoon.stop()
+    if (force) root.nextZoteroSend(); else zoteroSendSoon.restart()
+  }
+  function zoteroSending(rel) {
+    return (zoteroSendProc.running && zoteroSendProc.job.pdf === rel) || root.zoteroSendQueue.some(function (j) { return j.pdf === rel })
+  }
+  // A few seconds after the last mark: several marks in a row, one write.
+  Timer { id: zoteroSendSoon; interval: 2500; onTriggered: root.nextZoteroSend() }
+  function nextZoteroSend() {
+    if (zoteroSendProc.running || root.zoteroSendQueue.length === 0 || !svc.configured) return
+    zoteroSendProc.job = root.zoteroSendQueue[0]
+    root.zoteroSendQueue = root.zoteroSendQueue.slice(1)
+    zoteroSendProc.command = [svc.readBin, "zotero-send", "--pdf", zoteroSendProc.job.pdf].concat(zoteroSendProc.job.force ? ["--force"] : [])
+    zoteroSendProc.running = true
+  }
+  Process {
+    id: zoteroSendProc
+    property var job: ({ pdf: "", force: false })
+    stdout: StdioCollector {
+      id: zoteroSendOut
+      onStreamFinished: {
+        var got = null
+        try { got = JSON.parse(zoteroSendOut.text) } catch (e) { got = null }
+        if (got) root.zoteroSent(got)
+        Qt.callLater(root.nextZoteroSend)
+      }
+    }
+  }
+
   // Citation keys for the vault's own PDFs (2026-12-09, Pedro: "go ahead
   // with the two"; agent/pdfkeys.py): a PDF in no Zotero library and no
   // .bib is looked up by the DOI it names, in the background, as it opens
@@ -7768,6 +7816,7 @@ Item {
     inbox: { sec: "notes", label: "File papers from a folder", words: "inbox downloads papers pdf file filing documents" },
     inboxDir: { sec: "notes", label: "Papers' folder", words: "inbox downloads papers pdf folder filing" },
     zotero: { sec: "notes", label: "Zotero", words: "zotero library references papers citations collections bibliography" },
+    zoteroWrite: { sec: "notes", label: "Your reading in Zotero", words: "zotero write back notes tags highlights sync annotations" },
     exportAuthor: { sec: "notes", label: "Your name on exports", words: "export pdf author name byline" },
     exportLook: { sec: "notes", label: "Exports look", words: "export pdf look theme style minimal colours colors" },
     exportDir: { sec: "notes", label: "Exports go to", words: "export pdf folder downloads save" },
@@ -7789,7 +7838,7 @@ Item {
     files: { sec: "advanced", label: "The files behind these", words: "config json settings file edit advanced folder" }
   })
   readonly property var settingsKinds: ["sound", "pointer", "weekStart", "theme", "zoom", "font", "codeFont",
-    "notes", "inbox", "inboxDir", "zotero", "exportAuthor", "exportLook", "exportDir", "field",
+    "notes", "inbox", "inboxDir", "zotero", "zoteroWrite", "exportAuthor", "exportLook", "exportDir", "field",
     "model", "effort", "fallback", "notebook", "autonomy", "search", "checkin", "review", "keys",
     "version", "updateCheck", "history", "languages", "shareProposals", "files"]
   // The rows that type: the keys go to their field while one is picked.
@@ -7995,6 +8044,7 @@ Item {
     else if (kind === "effort") root.stepEffort(1, true)
     else if (kind === "keys") root.toggleKeys()
     else if (kind === "shareProposals") root.toggleShareProposals()
+    else if (kind === "zoteroWrite") root.toggleZoteroWrite()
     else if (kind === "files") root.openSettingsFolder()
     else if (root.settingsTextKinds.indexOf(kind) >= 0) settingsSheet.focusActive()
   }

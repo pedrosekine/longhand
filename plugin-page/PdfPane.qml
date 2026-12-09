@@ -910,6 +910,9 @@ Item {
     pane.readError = ""
     // Not looked at yet: its key is found in the background (Page.lookupPdfKeys).
     if (o.key && (o.key.state === "new" || o.key.state === "due")) page.lookupPdfKeys([o.pdf])
+    // Its reading behind Zotero's: written there a moment later (Page.sendToZotero).
+    var zs = o.zotero && o.zotero.sent ? o.zotero.sent.state : ""
+    if (zs === "new" || zs === "due" || (zs === "failed" && !job.mark)) page.sendToZotero(o.pdf, false)
     later.call(pane.showPending)
   }
 
@@ -958,6 +961,42 @@ Item {
   function keyCancel(away) {
     pane.keyAsking = false
     if (!away) keys.forceActiveFocus()
+  }
+  // Its reading in Zotero (2026-12-09, agent/zoteronotes.py): said in the
+  // foot beside its key, a click on it showing the note in Zotero.
+  readonly property var sentOf: pane.read && pane.read.zotero && pane.read.zotero.sent ? pane.read.zotero.sent : null
+  readonly property bool sending: { page.zoteroSendQueue; return pane.rel !== "" && page.zoteroSending(pane.rel) }
+  readonly property string sentWord: !pane.sentOf ? ""
+    : pane.sending ? "·  writing it into Zotero…"
+    : pane.sentOf.state === "sent" ? "·  in Zotero ✓"
+    : pane.sentOf.state === "changed" ? "·  its Zotero note was changed there: kept"
+    : pane.sentOf.state === "deleted" ? "·  its Zotero note was deleted: write it again"
+    : pane.sentOf.state === "failed" ? "·  not in Zotero yet"
+    : !page.zoteroWriteOn ? "" : pane.sentOf.state === "due" ? "·  to Zotero soon" : ""
+  readonly property string sentTip: !pane.sentOf ? ""
+    : pane.sentOf.state === "sent" ? "Your highlights, questions and comments are a note on this paper in Zotero, kept up to date. Click to see it there"
+    : pane.sentOf.state === "changed" ? "Changed in Zotero since Longhand wrote it, so Longhand leaves it as you made it. Click to see it there; right click to write Longhand's over it (the changes made in Zotero are lost)"
+    : pane.sentOf.state === "deleted" ? "Deleted in Zotero, so Longhand stopped writing it. Click to write it again"
+    : pane.sentOf.state === "failed" ? (pane.sentOf.say ? pane.sentOf.say.charAt(0).toUpperCase() + pane.sentOf.say.slice(1) + ". " : "") + "Click to try now"
+    : "Written into Zotero a moment after your last mark"
+  function sentClicked(right) {
+    var s = pane.sentOf ? pane.sentOf.state : ""
+    if (pane.sending || s === "") return
+    if ((s === "sent" || s === "changed") && !right && pane.sentOf.note) {
+      Qt.openUrlExternally("zotero://select/library/items/" + pane.sentOf.note)
+      return
+    }
+    if (s === "changed" && !right) return
+    page.sendToZotero(pane.rel, s === "changed" || s === "deleted")
+  }
+  Connections {
+    target: pane.page
+    function onZoteroSent(got) {
+      if (!got || got.pdf !== pane.rel || !pane.read || !pane.read.zotero) return
+      var r = Object.assign({}, pane.read)
+      r.zotero = Object.assign({}, r.zotero, { sent: got })
+      pane.read = r
+    }
   }
   Connections {
     target: pane.page
@@ -2575,6 +2614,27 @@ Item {
           cursorShape: pane.keyLooking ? Qt.ArrowCursor : Qt.PointingHandCursor
           onClicked: function (mouse) { pane.keyClicked(mouse.button === Qt.RightButton) }
           Tip { host: page; shown: parent.containsMouse && pane.keyTip !== ""; text: pane.keyTip }
+        }
+      }
+
+      Text {
+        visible: pane.sentWord !== ""
+        textFormat: Text.PlainText
+        text: pane.sentWord
+        color: sentArea.containsMouse && page.handOn ? page.accent : pane.sentOf && pane.sentOf.state === "sent" ? page.dim : page.faint
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.caption)
+        font.underline: sentArea.containsMouse && page.handOn
+        MouseArea {
+          id: sentArea
+          anchors.fill: parent
+          anchors.margins: -page.sp(4)
+          hoverEnabled: true
+          acceptedButtons: Qt.LeftButton | Qt.RightButton
+          cursorShape: pane.sending ? Qt.ArrowCursor : Qt.PointingHandCursor
+          onClicked: function (mouse) { pane.sentClicked(mouse.button === Qt.RightButton) }
+          Tip { host: page; shown: parent.containsMouse && pane.sentTip !== ""; text: pane.sentTip }
         }
       }
 
