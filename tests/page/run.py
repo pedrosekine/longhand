@@ -9103,7 +9103,9 @@ def checks() -> int:
         check(p.wait(lambda: int(p.call("dashAt")) == col_of(w_at("wk one"))[0]), "← in the week: the day before, its first row")
         # 2026-12-02: B with the cursor on what the board does not draw left
         # it lit nowhere, the board scrolled to a later day.
-        ask = next((i for i, r in enumerate(wrows()) if r.get("kind") == "question"), -1)
+        ask_at = lambda: next((i for i, r in enumerate(wrows()) if r.get("kind") == "question"), -1)
+        p.wait(lambda: ask_at() >= 0)       # read a moment later on a slow runner (Windows CI)
+        ask = ask_at()
         check(ask >= 0, f"the agent's own question is in the week ({[r.get('kind') for r in wrows()]})")
         p.call("dashFocus", ask)
         p.call("dashType", "b")
