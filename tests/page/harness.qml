@@ -714,6 +714,15 @@ ShellRoot {
     // The pointer following the selection, or not: it moves the pointer off
     // a word hovered on purpose.
     function setPointer(mode: string): void { page.setPointer(mode) }
+    // Its citation key in the foot (2026-12-09, agent/pdfkeys.py).
+    function pdfCite(): string {
+      var p = page.pdfItem
+      if (!p) return "null"
+      return JSON.stringify({ word: p.keyWord, key: p.keyOf, looking: p.keyLooking, asking: p.keyAsking,
+                              focus: p.keyFieldRef.activeFocus, tip: p.keyTip })
+    }
+    function pdfCiteClick(right: bool): void { page.pdfItem.keyClicked(right) }
+    function pdfCiteGive(text: string): void { page.pdfItem.keyFieldRef.text = text; page.pdfItem.keyGive() }
     function pdfAcroType(text: string): void { page.pdfItem.acroFieldRef.text = text }
     function pdfAcroEnter(): void { page.pdfItem.acroPick() }
     function pdfWriteNote(text: string): void { page.pdfItem.noteRef.text = text; page.pdfItem.saveNote() }

@@ -503,6 +503,9 @@ esac
                         PATH=os.pathsep.join(extra_path + [os.environ["PATH"]]), FAKE_HYPR_DIR=str(self.hypr),
                         FAKE_HYPR_REAL=shutil.which("hyprctl") or "")
         self.env.pop("LONGHAND_SILENT", None)
+        # doi.org (agent/pdfkeys.py looks up a vault PDF's DOI as it opens):
+        # never the real one from a test; a pass that wants one serves it.
+        self.env.setdefault("LONGHAND_DOI_URL", "http://127.0.0.1:9/doi")
         # The PDF engines (agent/engines.py): the person's own when they are
         # fetched, read where they are; else none, and never fetched from a
         # test (the page says so instead of writing).
@@ -2143,6 +2146,77 @@ def add_paper_pass() -> None:
         p.close()
 
 
+def pdf_keys_pass() -> None:
+    """A PDF of the vault Zotero and no .bib know (2026-12-09; agent/pdfkeys.py):
+    opened, it is looked up by the DOI on its first page and its foot shows
+    its key, a click copying [@key]; one with no DOI says so, and a click
+    there opens a box to paste its DOI into; the key is then offered by @.
+    Against the stand-in for doi.org of tests/test_getpdf.py."""
+    from test_getpdf import World, serve as serve_world, pdf_bytes
+    own = pathlib.Path(tempfile.mkdtemp(prefix="page-pdf-keys-"))
+    world = World(own / "Zotero", {})
+    base = serve_world(world)
+    world.base = base + "/api"
+    world.tops, world.atts = [], []
+    world.dois["10.1609/aimag.v11i4.854"] = {"type": "article-journal", "DOI": "10.1609/aimag.v11i4.854",
+                                            "title": "Design prototypes: a knowledge representation schema for design",
+                                            "author": [{"family": "Gero", "given": "John S."}], "issued": {"date-parts": [[1990]]},
+                                            "container-title": "AI Magazine"}
+    world.dois["10.1016/j.destud.2011.07.006"] = {"type": "article-journal", "DOI": "10.1016/j.destud.2011.07.006",
+                                                 "title": "The core of 'design thinking' and its application",
+                                                 "author": [{"family": "Dorst", "given": "Kees"}], "issued": {"date-parts": [[2011]]}}
+    os.environ.update(LONGHAND_DOI_URL=base + "/doi")
+    try:
+        p = Page()
+    finally:
+        os.environ.pop("LONGHAND_DOI_URL", None)
+
+    def shot(name):
+        if SHOTS:
+            SHOTS.mkdir(parents=True, exist_ok=True)
+            time.sleep(0.6)
+            p.call("shot", str(SHOTS / f"pdf-key-{name}.png"))
+    try:
+        cfg = json.loads(p.cfg_file.read_text())
+        cfg["zotero"] = {"url": world.base, "dir": (own / "Zotero").as_posix()}
+        p.cfg_file.write_text(json.dumps(cfg))
+        lit = p.vault / "projects" / "adaptable" / "literature"
+        lit.mkdir(parents=True)
+        filler = ["Abstract. " + "Products that adapt to changing needs are studied here at length. " * 4] * 3
+        (lit / "gero.pdf").write_bytes(pdf_bytes(own, "gero.pdf", ["Design prototypes: a knowledge representation",
+                                                                   "schema for design", "John S. Gero", "doi:10.1609/aimag.v11i4.854", *filler]))
+        (lit / "dorst.pdf").write_bytes(pdf_bytes(own, "dorst.pdf", ["The core of design thinking and its application", *filler]))
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Reading\n\nAs \n")
+        p.open_fresh()
+        cite = lambda: json.loads(p.call("pdfCite") or "null") or {}  # noqa: E731
+        p.call("openFile", "projects/adaptable/literature/gero.pdf", "false")
+        check(p.wait(lambda: cite().get("word") == "·  @gero1990design", 30),
+              f"a vault PDF opens and is given its key by the DOI on its first page, shown in its foot ({cite()})")
+        check("Design prototypes" in cite()["tip"] and "Copy [@gero1990design]" in cite()["tip"],
+              f"…its tip says what it was found to be, and that a click copies it ({cite()['tip']})")
+        shot("1-found")
+        p.call("pdfCiteClick", "false")
+        time.sleep(0.3)
+        check(not cite().get("asking"), f"…a click on a key copies it, no box opened ({cite()})")
+        p.call("openFile", "projects/adaptable/literature/dorst.pdf", "false")
+        check(p.wait(lambda: cite().get("word") == "·  no citation key: give its DOI", 30),
+              f"one with no DOI on its pages says so in its foot ({cite()})")
+        p.call("pdfCiteClick", "false")
+        check(p.wait(lambda: cite().get("asking") and cite().get("focus"), 3), f"…a click opens a box to paste its DOI into ({cite()})")
+        shot("2-give-doi")
+        p.call("pdfCiteGive", "https://doi.org/10.1016/j.destud.2011.07.006")
+        check(p.wait(lambda: cite().get("word") == "·  @dorst2011core", 30), f"…pasted: its key ({cite()})")
+        shot("3-given")
+        p.open_fresh()
+        p.call("cursor", p.call("text").index("As ") + 3)
+        p.call("type", "@dor")
+        mention = lambda: json.loads(p.call("mention") or "null")  # noqa: E731
+        check(p.wait(lambda: "@dorst2011core" in (mention() or []), 10), f"@ offers it to cite ({mention()})")
+    finally:
+        p.close()
+        shutil.rmtree(own, ignore_errors=True)
+
+
 def zotero_pdf_pass() -> None:
     """A PDF Zotero keeps (2026-12-08, Pedro: "Yes, any Zotero PDF"): what
     was marked in Zotero's own reader is drawn on its pages beside
@@ -2967,6 +3041,7 @@ def checks() -> int:
     get_all_pass()
     zotero_pdf_pass()
     add_paper_pass()
+    pdf_keys_pass()
     p = Page()
     try:
         # 0. The first open after the shell starts asks the note for the keys

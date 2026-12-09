@@ -70,6 +70,7 @@ Item {
   property alias findBarRef: findBar
   property alias noteRef: noteField
   property alias acroFieldRef: acroField
+  property alias keyFieldRef: keyField
   // What the tip under the pointer says, for the harness.
   readonly property string tipSays: acroTipBox.has ? (acroTipAsked.visible ? acroTipAsked.text + " | " : "") + acroTipLine.text + " | " + acroTipMore.text : ""
   property real zoom: 1                 // over the column's width
@@ -390,7 +391,7 @@ Item {
   // (x, y) in the pane over one of its boxes that shows (find, go to page,
   // note, project question, acronyms): not the pages.
   function overBox(x, y) {
-    var boxes = [findBar, gotoField, noteBar, tagAsk, acroList]
+    var boxes = [findBar, gotoField, noteBar, tagAsk, acroList, keyField]
     for (var i = 0; i < boxes.length; i++) {
       var b = boxes[i]
       if (!b || !b.visible) continue
@@ -410,7 +411,7 @@ Item {
       if (!pane.visible) return
       var was = { find: pane.finding && pane.outsideOf(findBar, at), go: pane.jumpingPage && pane.outsideOf(gotoField, at),
                   note: pane.noting && pane.outsideOf(noteBar, at), tag: pane.askingTag && pane.outsideOf(tagAsk, at),
-                  acro: pane.acroListing && pane.outsideOf(acroList, at) }
+                  acro: pane.acroListing && pane.outsideOf(acroList, at), key: pane.keyAsking && pane.outsideOf(keyField, at) }
       later.call(function () { pane.pressedAway(was) })
     }
   }
@@ -421,6 +422,7 @@ Item {
     if (was.note && pane.noting && noteField.text.trim() === "") pane.closeNote(true)
     if (was.tag && pane.askingTag) pane.chooseProject("", true)
     if (was.acro && pane.acroListing) pane.closeAcronyms(true)
+    if (was.key && pane.keyAsking && keyField.text.trim() === "") pane.keyCancel(true)
   }
 
   // Words the agent quoted, shown where they are for a moment (never kept).
@@ -906,7 +908,71 @@ Item {
     if (pane.picked !== "" && !o.marks.some(function (m) { return m.id === pane.picked })) pane.picked = ""
     pane.read = o
     pane.readError = ""
+    // Not looked at yet: its key is found in the background (Page.lookupPdfKeys).
+    if (o.key && (o.key.state === "new" || o.key.state === "due")) page.lookupPdfKeys([o.pdf])
     later.call(pane.showPending)
+  }
+
+  // ------------------------------------------------- how it is cited
+  //
+  // Its citation key in the foot (2026-12-09, Pedro: "go ahead with the
+  // two"; agent/pdfkeys.py): `@gero1990design`, a click copies [@key]; a PDF
+  // of the vault Zotero and no .bib know is given one by the DOI it names,
+  // looked up as it opens. With none found, "give it its DOI" opens a box
+  // to paste the DOI or the article's link into (a right click on a key
+  // too, for a paper taken for another).
+  readonly property var keyOf: pane.read && pane.read.zotero && pane.read.zotero.citekey
+    ? { state: "zotero", citekey: String(pane.read.zotero.citekey), say: "", label: "", title: "" }
+    : pane.read && pane.read.key ? pane.read.key : null
+  readonly property bool keyLooking: { page.pdfKeysQueue; return !!pane.keyOf && pane.rel !== "" && page.pdfKeyBusy(pane.rel) }
+  readonly property string keyWord: !pane.keyOf ? ""
+    : pane.keyLooking ? "·  finding its citation key…"
+    : pane.keyOf.citekey ? "·  @" + pane.keyOf.citekey
+    : pane.keyOf.state === "new" || pane.keyOf.state === "due" ? ""
+    : "·  no citation key: give its DOI"
+  readonly property string keyTip: !pane.keyOf ? ""
+    : pane.keyOf.citekey ? "Copy [@" + pane.keyOf.citekey + "] to cite it"
+      + (pane.keyOf.state === "elsewhere" ? " (Zotero or your .bib has this paper)" : "")
+      + (pane.keyOf.title ? ". Found as “" + pane.keyOf.title + "”" : "")
+      + (pane.keyOf.state === "keyed" ? ". Right click if that is the wrong paper" : "")
+    : (pane.keyOf.say ? pane.keyOf.say.charAt(0).toUpperCase() + pane.keyOf.say.slice(1) + ". " : "")
+      + "Paste its DOI or the article's link to give it a key"
+  property bool keyAsking: false
+  function keyClicked(right) {
+    if (!pane.keyOf || pane.keyLooking) return
+    if (pane.keyOf.citekey && !(right && pane.keyOf.state === "keyed")) {
+      page.copyPlain("[@" + pane.keyOf.citekey + "]", "[@" + pane.keyOf.citekey + "]")
+      return
+    }
+    if (pane.keyOf.state === "zotero" || pane.keyOf.state === "bib") return
+    pane.keyAsking = true
+    keyField.text = ""
+    keyField.forceActiveFocus()
+  }
+  function keyGive() {
+    var t = keyField.text.trim()
+    pane.keyAsking = false
+    keys.forceActiveFocus()
+    if (t !== "") page.givePdfDoi(pane.rel, t)
+  }
+  function keyCancel(away) {
+    pane.keyAsking = false
+    if (!away) keys.forceActiveFocus()
+  }
+  Connections {
+    target: pane.page
+    function onPdfKeysGot(papers, given) {
+      for (var i = 0; i < papers.length; i++)
+        if (papers[i].pdf === pane.rel && pane.read && pane.read.pdf === pane.rel) {
+          var r = Object.assign({}, pane.read)
+          r.key = papers[i]
+          if (papers[i].label) r.name = papers[i].label
+          pane.read = r
+          // A DOI given by hand: what came of it, said for a moment.
+          if (given) pane.say(papers[i].citekey ? "cited as [@" + papers[i].citekey + "] now · " + (papers[i].title || "")
+                              : (papers[i].say || "no key found") + " · try again from the foot")
+        }
+    }
   }
 
   // Words quoted in the paper's chat, “like this” (p. 12): found on their
@@ -2373,6 +2439,29 @@ Item {
     }
   }
 
+  // Its DOI given by hand (the foot's "give its DOI", 2026-12-09).
+  TextField {
+    FieldMenu { page: pane.page; field: parent }
+    id: keyField
+    z: 55
+    visible: pane.keyAsking
+    anchors.bottom: foot.top
+    anchors.bottomMargin: page.sp(6)
+    anchors.left: parent.left
+    width: Math.min(page.sp(460), parent.width)
+    placeholderText: "its DOI or the article's link · Enter gives it a key · Esc cancels"
+    font.family: page.fontFamily
+    font.styleName: page.fontStyle
+    font.pixelSize: page.fs(Style.font.bodySmall)
+    foreground: page.foreground
+    MouseArea { anchors.fill: parent; z: -1; acceptedButtons: Qt.NoButton; onWheel: function (w) { w.accepted = true } }
+    Keys.onPressed: function (event) {
+      if (page.anywhereKey(event)) { event.accepted = true; return }
+      if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { pane.keyGive(); event.accepted = true }
+      else if (event.key === Qt.Key_Escape) { pane.keyCancel(); event.accepted = true }
+    }
+  }
+
   // Option A: Quiet split clickable footer — status & clickable page jump on
   // the left; subtle clickable toggles (`dark`, `fit`, `find`, `acronyms`,
   // `reading note`) on the right. Full-width status line takes over when
@@ -2465,6 +2554,28 @@ Item {
         font.family: page.fontFamily
         font.styleName: page.fontStyle
         font.pixelSize: page.fs(Style.font.caption)
+      }
+
+      Text {
+        id: keyText
+        visible: pane.keyWord !== ""
+        textFormat: Text.PlainText
+        text: pane.keyWord
+        color: keyArea.containsMouse && page.handOn ? page.accent : pane.keyOf && pane.keyOf.citekey ? page.dim : page.faint
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.caption)
+        font.underline: keyArea.containsMouse && page.handOn
+        MouseArea {
+          id: keyArea
+          anchors.fill: parent
+          anchors.margins: -page.sp(4)
+          hoverEnabled: true
+          acceptedButtons: Qt.LeftButton | Qt.RightButton
+          cursorShape: pane.keyLooking ? Qt.ArrowCursor : Qt.PointingHandCursor
+          onClicked: function (mouse) { pane.keyClicked(mouse.button === Qt.RightButton) }
+          Tip { host: page; shown: parent.containsMouse && pane.keyTip !== ""; text: pane.keyTip }
+        }
       }
 
       Text {

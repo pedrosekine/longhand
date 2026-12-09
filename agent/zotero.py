@@ -433,6 +433,18 @@ def cite_index(cfg: dict, lib: dict | None) -> dict[str, dict]:
             continue
         z = papers.get(same({**b, "key": "bib:" + ck})) if lib else None
         out[ck] = z or {**b, "key": "bib:" + ck}
+    # The vault's PDFs given a key of their own (agent/pdfkeys.py,
+    # 2026-12-09): a paper Zotero or a .bib has is never one of them.
+    import pdfkeys
+    bibbed = {same({**b, "key": "bib:" + ck}) for ck, b in vault_papers(cfg).items()}
+    for ck, p in pdfkeys.papers(cfg).items():
+        if ck in out:
+            continue
+        s = same({**p, "key": "pdf:" + p["file"]})
+        if lib and s in papers:
+            out[ck] = papers[s]
+        elif s not in bibbed:
+            out[ck] = {**p, "key": "pdf:" + p["file"]}
     return out
 
 

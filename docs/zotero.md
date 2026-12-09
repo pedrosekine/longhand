@@ -167,6 +167,35 @@ readability (2026-12-06).
   like a bracketed one is drawn "(Gero 1996)". The export already reads
   a known bare key as narrative (`\citet` on Overleaf).
 
+## PDFs Zotero does not have (2026-12-09)
+
+A PDF in the vault that no Zotero library and no .bib knows is given a key
+of its own (`agent/pdfkeys.py`), made as Zotero's are (`gero1990design`),
+from what the paper is: its record at doi.org, by the DOI the PDF names.
+
+- **Where the DOI comes from**: one the person gives (pasted into the
+  PDF's foot, or a `doi:` line in its reading note), else the PDF's own
+  details (pdfinfo's Subject, Keywords) and its first two pages. A DOI
+  found on the pages is taken only when the record's title is on them, so
+  a reference's DOI is never taken for the paper's.
+- **When**: in the background, as the PDF opens or as its project lists
+  it (`Page.lookupPdfKeys`, `longhand-read pdf-keys`), once; a PDF is
+  looked at again only when its file changes, its note names a new DOI,
+  or doi.org could not be reached (after an hour).
+- **Kept** in the vault, `.longhand/papers.json` ({"version": 1, "papers":
+  {pdf: {how, doi, csl, size, at, said}}}), so the other computers cite it
+  the same without asking, and the export hands citeproc its record. The
+  key is pinned in `.longhand/citekeys.json` to `doi:<DOI>`, so a PDF moved
+  or renamed keeps it. A paper Zotero or a .bib has is cited by that key,
+  never given a second.
+- **Seen** in the PDF's foot: `@gero1990design` (a click copies
+  `[@gero1990design]`, its tip says what it was found to be), "finding
+  its citation key…", or "no citation key: give its DOI", a click on which
+  opens a box to paste the DOI or the article's link into. A right click
+  on a key gives a paper taken for another its right DOI. The project's
+  rows and the PDF's name read as its record has it ("Gero 1990"), and `@`
+  offers it like any paper.
+
 ## What a real library holds (seen 2026-12-06)
 
 Pedro's library on xmg: 164 items, 77 attachments, of which 28 are PDFs,
@@ -468,9 +497,4 @@ own template.
    Zotero's PDFs").
 6. Writing back (notes or tags into Zotero), only if it earns its place.
 7. ~~In-text citations~~: done, "In the text" under "Citing while writing".
-8. **Citation keys for PDFs that Zotero does not have** (2026-12-06): a
-   paper in the vault with no Zotero item has no key, so it cannot be
-   cited. A key made the same way (surname, year, first title word, from
-   the PDF's metadata or its reading note), pinned in the same
-   `.longhand/citekeys.json` so it never changes, and the export given
-   its details from the reading note.
+8. ~~Citation keys for PDFs that Zotero does not have~~: done, "PDFs Zotero does not have".

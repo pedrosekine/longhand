@@ -1951,6 +1951,65 @@ Item {
         // All of them: ProjectView sorts papers from the folder's own
         // documents, and leaves out a note whose PDF is gone.
         try { root.projectPapers = JSON.parse(projectPapersOut.text).papers || [] } catch (e) { /* kept as they were */ }
+        // Its PDFs not looked at yet are given their keys (agent/pdfkeys.py).
+        root.lookupPdfKeys(root.projectPapers.filter(function (r) { return r.pdf && r.key && (r.key.state === "new" || r.key.state === "due") })
+                                              .map(function (r) { return r.pdf }))
+      }
+    }
+  }
+
+  // Citation keys for the vault's own PDFs (2026-12-09, Pedro: "go ahead
+  // with the two"; agent/pdfkeys.py): a PDF in no Zotero library and no
+  // .bib is looked up by the DOI it names, in the background, as it opens
+  // or as its project lists it; once a run each. A DOI the person pastes
+  // (the PDF's foot) goes first. After each, the project's papers and the
+  // cite list are read again, and the PDF's foot is told (pdfKeysGot).
+  property var pdfKeysAsked: ({})
+  property var pdfKeysQueue: []
+  signal pdfKeysGot(var papers, bool given)
+  function lookupPdfKeys(rels) {
+    var fresh = []
+    for (var i = 0; i < rels.length; i++) if (!root.pdfKeysAsked[rels[i]] && fresh.indexOf(rels[i]) < 0) fresh.push(rels[i])
+    if (fresh.length === 0) return
+    var asked = Object.assign({}, root.pdfKeysAsked)
+    fresh.forEach(function (r) { asked[r] = true })
+    root.pdfKeysAsked = asked
+    root.pdfKeysQueue = root.pdfKeysQueue.concat([{ rels: fresh, doi: "" }])
+    root.nextPdfKeys()
+  }
+  function givePdfDoi(rel, doi) {
+    if (rel === "" || doi.trim() === "") return
+    root.used("pdf", "pdf-key-doi")
+    root.pdfKeysQueue = [{ rels: [rel], doi: doi.trim() }].concat(root.pdfKeysQueue)
+    root.nextPdfKeys()
+  }
+  function pdfKeyBusy(rel) {
+    return (pdfKeysProc.running && pdfKeysProc.job.rels.indexOf(rel) >= 0)
+      || root.pdfKeysQueue.some(function (j) { return j.rels.indexOf(rel) >= 0 })
+  }
+  function nextPdfKeys() {
+    if (pdfKeysProc.running || root.pdfKeysQueue.length === 0 || !svc.configured) return
+    pdfKeysProc.job = root.pdfKeysQueue[0]
+    root.pdfKeysQueue = root.pdfKeysQueue.slice(1)
+    pdfKeysProc.command = [svc.readBin, "pdf-keys", "--pdfs", pdfKeysProc.job.rels.join("\n")]
+      .concat(pdfKeysProc.job.doi !== "" ? ["--doi", pdfKeysProc.job.doi] : [])
+    pdfKeysProc.running = true
+  }
+  Process {
+    id: pdfKeysProc
+    property var job: ({ rels: [], doi: "" })
+    stdout: StdioCollector {
+      id: pdfKeysOut
+      onStreamFinished: {
+        var lines = pdfKeysOut.text.split("\n").filter(function (l) { return l.trim() !== "" })
+        var got = null
+        try { got = JSON.parse(lines[lines.length - 1]) } catch (e) { got = null }
+        if (got && got.papers) {
+          root.pdfKeysGot(got.papers, pdfKeysProc.job.doi !== "")
+          if (got.papers.some(function (p) { return p.citekey })) root.loadCites(true)
+          if (root.projectOpen) root.refreshProjectPapers()
+        }
+        Qt.callLater(root.nextPdfKeys)
       }
     }
   }
