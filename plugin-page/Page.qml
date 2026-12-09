@@ -7688,9 +7688,15 @@ Item {
       : !root.dashOpen && root.noteRel !== "" ? root.tabOf(root.noteRel) : null
     var entry = !was ? null : { kind: was.kind === "paper" ? "pdf" : "note", rel: was.rel, name: was.name, page: was.page || 0, heading: "" }
     root.keepBesidePage()
+    // The note's words as written, not as last saved (the save waits a
+    // moment; a day not written in yet has no file): saved now, and shown
+    // in its tab from the editor while its file is read.
+    var words = entry && entry.kind === "note" ? root.firstLines(svc.joinHeader(editor.text), 100000) : ""
+    if (entry && entry.kind === "note") root.flush()
     if (entry && !root.besides.some(function (x) { return x.rel === entry.rel })) {
       root.besides = root.besides.map(function (x) { return x.rel === b.rel ? entry : x })
-      root.besideText = ""
+      root.besideText = words
+      root.besideOwn = words !== "" ? entry.rel : ""
       root.beside = entry
     } else root.dropBeside()
     root.used("tab", "write")
@@ -7705,8 +7711,14 @@ Item {
     id: besideFile
     path: root.beside && root.beside.kind === "note" && svc.configured ? svc.config.vault + "/" + root.beside.rel : ""
     printErrors: false
-    onLoaded: root.besideText = root.firstLines(text(), 100000)
+    onLoaded: {
+      // Given from the editor (besideWrite): the file may not hold them yet.
+      var own = root.besideOwn !== "" && !!root.beside && root.besideOwn === root.beside.rel && root.besideText !== ""
+      root.besideOwn = ""
+      if (!own) root.besideText = root.firstLines(text(), 100000)
+    }
   }
+  property string besideOwn: ""
 
   // The way back, said (3A): where Back goes, by name, for the header's
   // chip and its list.
