@@ -32,6 +32,7 @@ BorderSurface {
   property alias editPanelRef: editPanel
   // The colour open in the editor, whose row the sliders sit under.
   property Item openRow: null
+  Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
 
   visible: page.centerView === "settings" && page.settingsView === "theme"
   // In Settings' detail, beside its rail (2026-11-30, the settings page).
@@ -276,8 +277,8 @@ BorderSurface {
               onOpenChanged: if (open) themeSheet.openRow = editRow
               Component.onCompleted: { if (open) themeSheet.openRow = editRow; if (lit) page.selected(rowHead, "center", true) }
               onLitChanged: page.selected(rowHead, "center", lit)
-              onPickedChanged: if (picked) Qt.callLater(themeSheet.showRow, editRow)
-              onHeightChanged: if (picked) Qt.callLater(themeSheet.showRow, editRow)
+              onPickedChanged: if (picked) later.call(themeSheet.showRow, editRow)
+              onHeightChanged: if (picked) later.call(themeSheet.showRow, editRow)
 
               Rectangle {
                 anchors.fill: parent
