@@ -455,7 +455,12 @@ Item {
     pane.pendingAskMark = ""; pane.pendingCommentMark = ""; pane.commentAfter = ""
     pane.picked = ""; pane.lastMade = ""; pane.readError = ""; pane.noting = false; noteField.text = ""
     pane.footSaid = ""; pane.removed = null
-    pane.readQueue = []
+    // What the paper left was still to be told (its state, its acronyms,
+    // words to find) goes; a change to it still waiting (a mark, a
+    // comment, a removal, a tag) is written all the same: each names its
+    // own paper (--pdf). Until 2026-12-09 those went too, unsaid.
+    pane.readQueue = pane.readQueue.filter(function (j) { return ["state", "acronyms", "find"].indexOf(j.cmd[1]) < 0 })
+      .map(function (j) { return { cmd: j.cmd, mark: false, ask: false, sel: "", acro: false } })
     pane.acro = ({ byShort: {}, list: [], spots: {} }); pane.acroLoaded = false
     pane.hoverAcro = null; pane.tipOn = false; pane.markHovers = []; pane.acroListing = false
     pane.jumpBacks = []; pane.jumpKind = ""; pane.jumpLanding = -1
