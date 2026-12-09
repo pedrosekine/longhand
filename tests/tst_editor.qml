@@ -3,6 +3,7 @@ import QtTest
 import "../plugin-page"
 import "../plugin-page/Rows.js" as Rows
 import "../plugin-page/Say.js" as Say
+import "../plugin-page/Cites.js" as Cites
 
 // The page's editor, driven by keys, offscreen.
 // Run: QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input tests/tst_editor.qml
@@ -2449,6 +2450,32 @@ after")
       start("1. first\n2. second\n3. third", "1. first\n".length + 3)
       type("## ")
       compare(ed.text, "1. first\n## second\n3. third", "numbering does not continue across a heading")
+    }
+    // A bare @key is a citation once the library is read (2026-12-09).
+    // Read after the note was drawn, its row was left as written while the
+    // reading "Gero (1996)" was drawn over it: the row redrew only when it
+    // had links already, and it had none until then.
+    function test_a_bare_key_known_late_is_drawn_once() {
+      ed.citePaper = function (k) { return k === "gero1996" ? { label: "Gero 1996", authors: "Gero", year: "1996" } : null }
+      ed.citeKnown = function (k) { return k === "gero1996" }
+      try {
+        ed.load("As @gero1996 argues\nmore")
+        var row = ed.rowItem(0)
+        compare(row.links.length, 0, "the library not read: a word")
+        compare(row.citeViews.length, 0)
+        Cites.knowKeys(function (k) { return k === "gero1996" })
+        ed.resolveVersion++
+        tryCompare(row, "rich", true)
+        compare(row.citeViews.length, 1, "read: a citation")
+        compare(row.field.textFormat, TextEdit.RichText, "its letters hidden under the reading, not drawn as written")
+        verify(row.field.text.indexOf("font-size:1px") >= 0, "the key's letters drawn to nothing")
+        compare(row.plain(), "As @gero1996 argues")
+      } finally {
+        Cites.knowKeys(null)
+        ed.resolveVersion++
+        ed.citePaper = null
+        ed.citeKnown = null
+      }
     }
   }
 }

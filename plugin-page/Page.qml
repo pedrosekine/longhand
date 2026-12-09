@@ -6366,6 +6366,8 @@ Item {
     root.applying = true
     editor.load(t)
     root.applying = false
+    // A bare @key is a citation only once the library is read (Cites.knowKeys).
+    if (t.indexOf("@") >= 0) root.loadCites()
     // Line indices belong to the text they were taken from.
     root.lastLine = -1
     if (keepCursor) editor.setCursor(Math.min(at, editor.length), editor.holdsFocus())
