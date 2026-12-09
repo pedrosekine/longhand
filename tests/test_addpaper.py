@@ -203,6 +203,8 @@ def main() -> int:
     conf = addpaper.zotero_item({"type": "paper-conference", "title": "T", "container-title": "Proc",
                                  "event": {"name": "DESIGN 2024", "location": "Dubrovnik"}}, "")
     check(conf.get("conferenceName") == "DESIGN 2024", f"Crossref's event, a dict: its name, not its text ({conf.get('conferenceName')})")
+    check(run("papers", "--tag", "adaptable")[-1].get("hasZotero") is True and run("papers", "--tag", "lonely")[-1].get("hasZotero") is False,
+          "`papers` says whether the project takes papers from a Zotero collection, for Alt+N's row")
     lonely = run("zotero-add", "--tag", "lonely", "--text", "10.9999/reconf")[-1]
     check(lonely["state"] == "failed" and "- Zotero:" in lonely["say"],
           f"a project with no Zotero collection: says how to link one ({lonely})")

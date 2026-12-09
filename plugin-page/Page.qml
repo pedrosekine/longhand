@@ -1897,7 +1897,7 @@ Item {
   property var projectFolds: ({ shelf: false, files: false, open: false, earlier: false, get: false, refs: false, tidy: false, added: true })
   readonly property var projectRows: PV.rows(root.sections, root.projectPapers, root.projectOpen ? root.projectDocs() : [],
     { shelf: root.projectFolds.shelf, files: root.projectFolds.files, open: root.projectFolds.open, get: root.projectFolds.get, refs: root.projectFolds.refs, tidy: root.projectFolds.tidy, added: root.projectFolds.added,
-      earlier: root.projectFolds.earlier, iso: root.sectionIso, name: root.projectName,
+      earlier: root.projectFolds.earlier, iso: root.sectionIso, name: root.projectName, zotero: root.projectHasZotero,
       today: Qt.formatDate(new Date(root.sideNow), "yyyy-MM-dd") })
   readonly property var projectRow: PV.find(root.projectRows, root.projectRowKey)
   readonly property var projectPaperCounts: PV.paperCounts(root.projectPapers)
@@ -1932,8 +1932,9 @@ Item {
     root.projectPaperFocus = -1
     if (r && (r.kind === "section" || r.kind === "box")) root.sectionFocus = r.index
   }
+  property bool projectHasZotero: false
   function refreshProjectPapers() {
-    if (!root.projectOpen || root.projectTag === "") { root.projectPapers = []; return }
+    if (!root.projectOpen || root.projectTag === "") { root.projectPapers = []; root.projectHasZotero = false; return }
     if (projectPapersProc.running) { projectPapersAgain.restart(); return }
     projectPapersProc.tag = root.projectTag
     // With the project's folder, its PDFs too, marked or not (2026-11-16).
@@ -1951,7 +1952,11 @@ Item {
         if (projectPapersProc.tag !== root.projectTag) return
         // All of them: ProjectView sorts papers from the folder's own
         // documents, and leaves out a note whose PDF is gone.
-        try { root.projectPapers = JSON.parse(projectPapersOut.text).papers || [] } catch (e) { /* kept as they were */ }
+        try {
+          var gotPapers = JSON.parse(projectPapersOut.text)
+          root.projectPapers = gotPapers.papers || []
+          root.projectHasZotero = !!gotPapers.hasZotero       // its Zotero collection, empty or not
+        } catch (e) { /* kept as they were */ }
         // Its PDFs not looked at yet are given their keys (agent/pdfkeys.py).
         root.lookupPdfKeys(root.projectPapers.filter(function (r) { return r.pdf && r.key && (r.key.state === "new" || r.key.state === "due") })
                                               .map(function (r) { return r.pdf }))
