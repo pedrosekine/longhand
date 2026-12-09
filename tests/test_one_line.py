@@ -101,15 +101,19 @@ def tree() -> list[str]:
     return [rel for rel in listed if rel and (ROOT / rel).is_file()]
 
 
-def tarball(path: pathlib.Path, top: str, marker: str, files: list[str]) -> None:
-    """A release as GitHub serves one: one folder at the top, the tree in it."""
+def tarball(path: pathlib.Path, top: str, marker: str, files: list[str], instead: dict | None = None) -> None:
+    """A release as GitHub serves one: one folder at the top, the tree in it
+    (`instead`: files whose text is other than the repo's)."""
+    instead = instead or {}
     with tarfile.open(path, "w:gz") as tar:
         for rel in files:
-            tar.add(ROOT / rel, arcname=f"{top}/{rel}", recursive=False)
-        data = marker.encode()
-        info = tarfile.TarInfo(f"{top}/{marker}")
-        info.size = len(data)
-        tar.addfile(info, io.BytesIO(data))
+            if rel not in instead:
+                tar.add(ROOT / rel, arcname=f"{top}/{rel}", recursive=False)
+        for name, text in [*instead.items(), (marker, marker)]:
+            data = text.encode()
+            info = tarfile.TarInfo(f"{top}/{name}")
+            info.size, info.mode = len(data), 0o755
+            tar.addfile(info, io.BytesIO(data))
 
 
 def one_shell(shell: str, tmp: pathlib.Path, a: pathlib.Path, b: pathlib.Path) -> None:
@@ -240,6 +244,20 @@ def one_shell(shell: str, tmp: pathlib.Path, a: pathlib.Path, b: pathlib.Path) -
     r = install(LONGHAND_TARBALL=other)
     check(r.returncode != 0 and "not a release of Longhand" in r.stderr, f"[{shell}] a tarball of something else: said ({said(r)!r})")
     as_it_was("not Longhand's")
+    # A release whose install fails once swapped in: the copy before put
+    # back, and its install run again (until 2026-12-09 the new one stayed,
+    # half installed, the one before left in app.old).
+    bad = tmp / "bad.tar.gz"
+    tarball(bad, "longhand-9.9.13", "MARKER-C", tree(),
+            {"tools/install": "import sys\nprint('the install broke')\nsys.exit(5)\n"})
+    r = install(LONGHAND_TARBALL=bad, LONGHAND_VERSION="v9.9.13")
+    check(r.returncode == 5 and "the install broke" in r.stdout
+          and "v9.9.11 is back in ~/.local/share/longhand/app, as it was" in r.stdout
+          and "Longhand v9.9.11 is installed." in r.stdout and not (app / "MARKER-C").exists(),
+          f"[{shell}] a release whose install fails: the copy before back in its place, its install run again ({said(r)!r})")
+    as_it_was("its install failed")
+    check(all(os.path.realpath(p).startswith(str(app) + os.sep) for p in links),
+          f"[{shell}] …the commands still point into it")
 
     # 6. Refused: a git checkout (`longhand update` is its way), a folder of something else.
     checkout = tmp / "checkout"
@@ -339,9 +357,11 @@ def upkeep_release() -> None:
                                      'printf "tag=%s\\n" "${NEXT_TAG:-v1.0.0}" > "$LONGHAND_HOME/RELEASE"\n'
                                      'exit "${INSTALL_EXIT:-0}"\n')
     (copy / "install.ps1").write_text("# played\n")
-    saved = {k: getattr(upkeep, k) for k in ("ROOT", "hosted", "quit_running", "kept_choices", "WINDOWS", "start_window")}
-    saved_env = {k: os.environ.get(k) for k in ("NEXT_TAG", "INSTALL_EXIT")}
+    saved = {k: getattr(upkeep, k) for k in ("ROOT", "hosted", "quit_running", "kept_choices", "WINDOWS", "start_window",
+                                             "hold_lock", "handed_off")}
+    saved_env = {k: os.environ.get(k) for k in ("NEXT_TAG", "INSTALL_EXIT", "XDG_STATE_HOME")}
     try:
+        os.environ["XDG_STATE_HOME"] = str(tmp / "state")     # update.log and the lock, never the home folder's
         upkeep.ROOT = copy
         upkeep.hosted = lambda: False
         upkeep.kept_choices = lambda: []
@@ -367,7 +387,15 @@ def upkeep_release() -> None:
         code, said, ran = update()
         check(code == 3 and "as it was (v1.1.0)" in said and "did not end well" in said and "update.log" in said,
               f"an install that fails: its code, and the copy said to be as it was ({said.strip()!r})")
+        # The new release left in place (install.sh could not put the one
+        # before back): never "updated" (2026-12-09).
+        os.environ["NEXT_TAG"] = "v1.2.0"
+        code, said, ran = update()
+        check(code == 3 and "Longhand updated" not in said and "v1.2.0 is in place, but its install did not end well" in said
+              and "v1.1.0" in said, f"…the new one in place, its install failed: said so, not \"updated\" ({said.strip()!r})")
         os.environ.pop("INSTALL_EXIT")
+        os.environ["NEXT_TAG"] = "v1.1.0"
+        (copy / "RELEASE").write_text("tag=v1.1.0\n")
 
         # Windows: the running Longhand quit, install.ps1 copied out of the
         # copy and started in a window of its own; nothing waited for.
@@ -376,19 +404,44 @@ def upkeep_release() -> None:
         upkeep.hosted = lambda: True
         upkeep.quit_running = lambda: True
         upkeep.kept_choices = lambda: ["--no-autostart"]
-        upkeep.start_window = lambda argv, env, cwd: started.append((argv, env, cwd))
+        upkeep.start_window = lambda argv, env, cwd, log=None: started.append((argv, env, cwd, log)) or 4242
         code, said, ran = update()
-        argv, env, cwd = started[0] if started else ([], {}, None)
+        argv, env, cwd, log = started[0] if started else ([], {}, None, None)
         script = pathlib.Path(argv[argv.index("-File") + 1]) if "-File" in argv else pathlib.Path()
         check(code == 0 and not ran and len(started) == 1, "Windows: install.ps1 started, not install.sh, and not waited for")
         check(script.name == "install.ps1" and script.is_file() and copy not in script.parents,
               f"…a copy of it outside the folder it swaps ({script})")
-        check(cwd == script.parent, f"…started in that copy's folder, not in the one it moves ({cwd})")
+        check(cwd == script.parent.parent and copy not in pathlib.Path(cwd).parents and cwd != copy,
+              f"…started beside that copy's folder (which it takes away), not in the one it moves ({cwd})")
         check(argv[1:5] == ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"] and argv[-2:] == ["--no-open", "--no-autostart"],
               f"…by PowerShell, the person's choices kept ({argv})")
         check(env.get("LONGHAND_HOME") == str(copy) and env.get("LONGHAND_START_AFTER") == "1",
               "…LONGHAND_HOME the copy, and Longhand started again after (it was running)")
+        check(env.get("LONGHAND_UPDATE_TEMP") == str(script.parent) and env.get("LONGHAND_PAUSE_AT_END") == "1"
+              and log is None and "LONGHAND_RESULT" not in env,
+              "…its temporary folder named for it to take away; from a terminal, a window that waits")
         check("PowerShell window" in said, f"…and it says the update goes on there ({said.strip()!r})")
+        if script.is_file():
+            shutil.rmtree(script.parent, ignore_errors=True)
+
+        # Chosen in the page (ended given): no window, nothing waited for,
+        # and how it ended is install.ps1's to say once it has (until
+        # 2026-12-09 ok was written here before the install had begun).
+        started.clear()
+        endings, held = [], []
+        upkeep.hold_lock = held.append
+        upkeep.handed_off = False
+        buf = io.StringIO()
+        code = upkeep.update_release(lambda s="": buf.write(s + "\n"), buf, ended=lambda *a: endings.append(a))
+        argv, env, cwd, log = started[0] if started else ([], {}, None, None)
+        check(code == 0 and not endings, f"…from the page: no result written before install.ps1 has run ({endings})")
+        check("-NonInteractive" in argv and "LONGHAND_PAUSE_AT_END" not in env and log is not None
+              and str(log).endswith("update.log"), f"…with no window and no key waited for ({argv}, {log})")
+        check(env.get("LONGHAND_RESULT", "").endswith("update-result.json") and env.get("LONGHAND_LOCK", "").endswith("update.lock")
+              and env.get("LONGHAND_START_PAGE") == "1", "…install.ps1 told where to say how it ended, the lock, and to open the page")
+        check(held == [4242] and upkeep.handed_off, f"…the lock handed to install.ps1's process ({held})")
+        upkeep.handed_off = False
+        script = pathlib.Path(argv[argv.index("-File") + 1]) if "-File" in argv else pathlib.Path()
         if script.is_file():
             shutil.rmtree(script.parent, ignore_errors=True)
         upkeep.WINDOWS = False

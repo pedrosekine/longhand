@@ -8,8 +8,9 @@
 # tools/install, which does the rest as it does from a clone, and opens the
 # page. Run again, it is the update: the newest release put in place of the
 # copy there (that copy's Python moved into it, so Qt is not fetched again;
-# the copy before kept as app.old), then the install again. `longhand
-# update` on a release copy runs the install.sh that came with it.
+# the copy before kept as app.old), then the install again; an install
+# that fails puts the copy before back in its place. `longhand update` on
+# a release copy runs the install.sh that came with it.
 #
 # It needs only what the system ships: curl, tar, uname, mkdir, mv. On
 # macOS, and on Linux without Omarchy's shell, Longhand runs on a Python of
@@ -43,6 +44,7 @@ work=""
 new=""
 app=""
 swapped=""
+had_old=""
 
 cleanup() {
     if [ -z "$swapped" ] && [ -n "$app" ]; then
@@ -244,7 +246,6 @@ main() {
         if [ -e "$app.old" ]; then
             mv "$app.old" "$work/older"
         fi
-        had_old=""
         if [ -d "$app" ]; then
             mv "$app" "$app.old"
             had_old=1
@@ -312,11 +313,47 @@ main() {
     if [ "$rc" -ne 0 ]; then
         say ""
         say "the install did not end well: what it said is above (the doctor's last)."
-        if [ -n "$swapped" ] && [ -n "$old_tag" ]; then
+        if [ -n "$swapped" ] && [ -n "$had_old" ] && [ -n "$old_tag" ]; then
+            # The copy before put back in its place (2026-12-09: until then
+            # it was left in app.old, the new one half installed, and
+            # `longhand update` said "updated"), and its install run again,
+            # so the plugins and links are its own once more.
+            if put_back; then
+                say "$old_tag is back in $(tilde "$app"), as it was; its install runs again"
+                say ""
+                "$py" "$app/tools/install" --no-open "$@" </dev/null ||
+                    say "the install of $old_tag did not end well either: what it said is above"
+            else
+                say "The copy before ($old_tag) is in $app.old."
+            fi
+        elif [ -n "$swapped" ] && [ -n "$old_tag" ]; then
             say "The copy before ($old_tag) is in $app.old."
         fi
         exit "$rc"
     fi
+}
+
+# After an install that failed: the copy before back in $app, its Python
+# with it (moved into the new copy at the swap), the one before that back
+# as app.old; the new copy goes with the work folder. 1 when a move
+# failed (the copies are then where the swap left them).
+put_back() {
+    cd "$parent" || return 1
+    if [ -d "$app/.venv" ] && [ ! -e "$app.old/.venv" ]; then
+        mv "$app/.venv" "$app.old/.venv" || return 1
+    fi
+    if ! mv "$app" "$work/failed"; then
+        mv "$app.old/.venv" "$app/.venv" 2>/dev/null || true
+        return 1
+    fi
+    if ! mv "$app.old" "$app"; then
+        mv "$work/failed" "$app" || true
+        return 1
+    fi
+    if [ -d "$work/older" ]; then
+        mv "$work/older" "$app.old" || true
+    fi
+    return 0
 }
 
 trap cleanup EXIT
