@@ -47,6 +47,10 @@ Item {
     readonly property int wordMod: mac ? Qt.AltModifier : Qt.ControlModifier
     readonly property int blockMod: mac ? (Qt.ControlModifier | Qt.AltModifier) : Qt.ControlModifier
 
+    // A test that sets the page's leading gives it back even when it
+    // fails, so one failure is not four.
+    function cleanup() { ed.leading = 0 }
+
     function focused() { return ed.rowItem(ed.focusedRow).field }
 
     function start(t, pos) {

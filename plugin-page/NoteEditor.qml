@@ -2616,7 +2616,8 @@ Item {
         height: folded ? 0 : foldTop + foldBottom + room + padBottom
                  + (sunkHead ? baseGap + paperPad : (tableDrawn ? (tableRow === 1 ? Math.round(ed.textSize * 0.5) : baseGap + cellRow.height + Math.round(ed.textSize * 0.5))
                  : img ? baseGap + (reveal ? field.height + imgGap : 0) + picture.height
-                 : baseGap + Math.max(field.height, blank ? ed.lineHeight : row.emptyLine)))
+                 : baseGap + (row.emptyItem && row.emptyLine > 0 ? row.emptyLine
+                              : Math.max(field.height, blank ? ed.lineHeight : 0))))
         Binding { when: row.index === ed.roomRow; target: ed; property: "roomTop"; value: row.y + row.height - row.room - row.foldBottom }
         // A line with its mark and no words yet (a new bullet, checkbox,
         // number, quote or heading) is as tall as it will be written
@@ -2624,7 +2625,10 @@ Item {
         // face's own height, without its line-height, so the first letter
         // typed on a new item pushed every line below it down, and taking
         // it back pulled them up. One written line in this row's face and
-        // leading, measured only while the row is empty.
+        // leading, measured only while the row is empty. It is the row's
+        // height, not a floor under the field's: a heading's leading (1.2)
+        // is tighter than its face's own line, so its empty paragraph is
+        // the taller one, and the first letter pulled the lines below up.
         readonly property bool emptyItem: !blank && richText && leadPct > 0 && body === ""
         Loader {
           id: oneLine
