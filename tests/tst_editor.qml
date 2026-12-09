@@ -197,6 +197,51 @@ after")
       compare(tops[2] - tops[1], tops[1] - tops[0])
     }
 
+    // An edit inside one line is read as that line alone (Rows.edited,
+    // 2026-12-09): whatever the edit, the rows are what reading the whole
+    // note again gives. Many notes, many edits, every row's every field.
+    function test_an_edit_in_one_line_reads_as_the_whole_note() {
+      var kinds = ["# Title", "## Section", "words of a paragraph", "more words", "", "", "  ", "- a bullet", "\t- nested",
+                   "- [ ] a task by fri", "- [x] done ✅ 2026-11-02", "- [ ] due 📅 2026-12-20 ^d7", "1. one", "2. two",
+                   "> a quote", "> [!private] secret", "> more", "> - [ ] in a quote", "```", "code # not", "~~~",
+                   "| a | b |", "|---|---|", "| 1 | 2 |", "![[pic.png]]", "---", "title: x", "  indented words", "#tag line",
+                   "* star", ">", "- ", "|x|"]
+      var seed = 7
+      var rnd = function (n) { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n }
+      var chars = ["a", " ", "#", "-", ">", "`", "|", "[", "]", "x", "*", "1", ".", "\t", "!", ":"]
+      var same = function (x, y) {
+        var ks = {}
+        for (var k in x) ks[k] = true
+        for (k in y) ks[k] = true
+        for (k in ks) if (x[k] !== y[k]) return k
+        return ""
+      }
+      var quick = 0
+      for (var n = 0; n < 60; n++) {
+        var lines = []
+        for (var l = 0; l < 4 + rnd(20); l++) lines.push(kinds[rnd(kinds.length)])
+        var text = lines.join("\n")
+        for (var e = 0; e < 25; e++) {
+          var prev = Rows.derive(text)
+          var at = rnd(lines.length), line = lines[at], pos = rnd(line.length + 1)
+          var how = rnd(4)
+          if (how === 0 && line.length > 0) line = line.substring(0, pos) + line.substring(pos + 1)
+          else if (how === 3) line = kinds[rnd(kinds.length)]
+          else line = line.substring(0, pos) + chars[rnd(chars.length)] + line.substring(pos)
+          lines[at] = line
+          text = lines.join("\n")
+          var got = Rows.derive(text, prev), want = Rows.derive(text)
+          if (got.length && got[0] === prev[0] && at > 0) quick++
+          compare(got.length, want.length, JSON.stringify(text))
+          for (var r = 0; r < want.length; r++) {
+            var diff = same(got[r], want[r])
+            compare(diff, "", "row " + r + " of " + JSON.stringify(text) + ": " + diff + " " + (got[r] || {})[diff] + " vs " + want[r][diff])
+          }
+        }
+      }
+      verify(quick > 300, "most edits read one line (" + quick + ")")
+    }
+
     function test_fence_keeps_markdown() {
       var r = Rows.derive("```\n# not a heading\n```\n# heading")
       compare(r[1].kind, "code"); compare(r[1].body, "# not a heading")

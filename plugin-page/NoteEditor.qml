@@ -1032,8 +1032,8 @@ Item {
   // Bring the model in line with the text, touching only the rows that
   // changed, so the field being typed in is never rebuilt under the cursor.
   function syncRows() {
-    var next = Rows.derive(ed.text)
     var prev = ed.rows
+    var next = Rows.derive(ed.text, prev)
     var a = 0
     while (a < prev.length && a < next.length && prev[a].raw === next[a].raw) a++
     var b = 0
@@ -1073,6 +1073,8 @@ Item {
     for (var i = 0; i < next.length; i++) {
       var mid = i >= a && i < a + newMid
       var cur = mid ? rowModel.get(i) : prev[i < a ? i : i - newMid + oldMid]
+      // The same row, or the same moved along (Rows.edited).
+      if (!mid && (cur === next[i] || (next.changed && next.changed.indexOf(i) < 0))) continue
       var touched = false
       for (var r = 0; r < ed.roles.length; r++) {
         var role = ed.roles[r]
@@ -3283,8 +3285,11 @@ Item {
         // Under the words: search matches (faint, the current one
         // stronger) and a selection across lines. A piece that wraps is
         // drawn as its first line, the whole lines between, and its last.
+        // With no match and no selection it reads no rows, so a keystroke
+        // (a new `ed.rows`) does not ask every line again.
         Repeater {
-          model: ed.paintIn(row.index, ed.marks, ed.currentMark, ed.selAnchor, ed.selCursor, ed.rows)
+          model: ((ed.marks && ed.marks.length > 0) || (ed.selAnchor >= 0 && ed.selCursor >= 0 && ed.selAnchor !== ed.selCursor)
+                  ? ed.paintIn(row.index, ed.marks, ed.currentMark, ed.selAnchor, ed.selCursor, ed.rows) : [])
             .concat(row.pending && !row.cueBad ? [{ a: row.cueAt, b: row.cueEnd >= 0 ? row.cueEnd : row.body.length, kind: "cue" }] : [])
           Item {
             id: mark
