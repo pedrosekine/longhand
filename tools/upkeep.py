@@ -153,10 +153,10 @@ def reload_window() -> None:
     (linux/omarchy-window), which, unlike the shell, does not pick up the
     page's files changing: started again on them, its window opened again
     if it was open, and kept running (warm) if nothing was."""
-    window = pathlib.Path.home() / ".local" / "bin" / "longhand-window"
+    window = pathlib.Path(os.environ.get("LONGHAND_WINDOW") or pathlib.Path.home() / ".local" / "bin" / "longhand-window")
     if window.exists():
         try:
-            subprocess.run([str(window), "restart"], capture_output=True, timeout=30)
+            subprocess.run([str(window), "restart"], capture_output=True, timeout=30, stdin=subprocess.DEVNULL)
         except (OSError, subprocess.TimeoutExpired):
             pass
 

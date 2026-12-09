@@ -137,19 +137,31 @@ def main() -> int:
     dest.mkdir(parents=True, exist_ok=True)
     ok = install(dest, brief=a.brief)
     if ok and a.restart:
-        subprocess.run(["omarchy", "restart", "shell"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        print("restarted the shell")
+        try:
+            shell = subprocess.run(["omarchy", "restart", "shell"], stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL).returncode
+        except OSError:
+            shell = None
+        # Said as it went (until 2026-12-09 "restarted" was said whatever
+        # the command answered, and for a window that was not running).
+        print("restarted the shell" if shell == 0 else "the shell did not restart: omarchy restart shell")
         # The page's window is a process of its own (linux/omarchy-window),
         # which the shell's restart does not touch: started again on the new
-        # files, reopened as it was (and left alone when it is not running).
-        window = pathlib.Path.home() / ".local" / "bin" / "longhand-window"
+        # files, reopened as it was, and left alone when it is not running.
+        # LONGHAND_WINDOW names another launcher, as the bar widget reads it.
+        window = pathlib.Path(os.environ.get("LONGHAND_WINDOW") or pathlib.Path.home() / ".local" / "bin" / "longhand-window")
         if window.exists():
+            quiet = {"stdin": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "timeout": 30}
             try:
-                subprocess.run([str(window), "restart"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, timeout=30)
-                print("restarted the page's window")
+                running = bool(subprocess.run([str(window), "state"], stdout=subprocess.PIPE, **quiet).stdout.strip())
+                done = running and subprocess.run([str(window), "restart"], stdout=subprocess.DEVNULL,
+                                                  **quiet).returncode == 0
             except (OSError, subprocess.TimeoutExpired):
-                print("the page's window did not restart: longhand-window restart")
+                running, done = True, False
+            if done:
+                print("restarted the page's window")
+            elif running:
+                print(f"the page's window did not restart: {window} restart")
     return 0 if ok else 1
 
 

@@ -430,7 +430,7 @@ def theme_hook_path() -> pathlib.Path:
 def theme_hook_there(theme_icon) -> bool:
     """The theme-set hook is there, running this copy's theme_icon.py."""
     try:
-        return theme_hook_path().read_text() == theme_icon.HOOK.format(script=pathlib.Path(theme_icon.__file__).resolve())
+        return theme_hook_path().read_text() == theme_icon.hook_text()
     except OSError:
         return False
 
