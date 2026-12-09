@@ -276,6 +276,12 @@ def main() -> int:
     check(getpdf.matches("", it) == "unsure", "no words (a scan): unsure")
     check(getpdf.matches("bridges and rivers " * 40, it) == "no", "plenty of words, none of its title: another paper")
 
+    # ------------------------------------------------ Zotero closed: said, not a traceback
+    r = subprocess.run([sys.executable, str(READ), "zotero-get", "--item", "ITEMLOST"], capture_output=True, text=True,
+                       env=dict(env, LONGHAND_ZOTERO_URL="http://127.0.0.1:9/api"), timeout=60)
+    check(r.returncode == 0 and "Zotero is not open" in r.stdout and "Traceback" not in r.stderr,
+          f"Zotero closed: zotero-get says so ({r.stdout.strip() or r.stderr[-200:]})")
+
     # ------------------------------------------------ a lost PDF, at its saved address
     got = run("zotero-get", "--item", "ITEMLOST")
     check(got["state"] == "here" and got["attachment"] == "ATTLOSTX", f"a lost PDF: fetched and put into Zotero ({got})")

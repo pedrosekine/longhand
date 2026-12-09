@@ -519,13 +519,12 @@ def get(cfg: dict, item_key: str, file: str = "", sure: bool = False, move: bool
     "refused" / "failed". `lib`: the library already read (get_all), and
     then where the PDF landed is not looked up again."""
     batch = lib is not None
-    if item_key.startswith("bib:"):
+    if lib is None or item_key.startswith("bib:"):
+        # Zotero closed, or the paper gone: said, not a traceback (2026-12-09 review).
         try:
             lib, item = _item(cfg, item_key)
         except Failed as e:
             return {"state": e.state, "say": e.say}
-    elif lib is None:
-        lib, item = paper(cfg, item_key)
     elif item_key in lib["items"]:
         item = lib["items"][item_key]
     else:
