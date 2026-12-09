@@ -1534,8 +1534,11 @@ def updates_pass() -> None:
         (top / "tools").mkdir(parents=True)
         (top / "tools" / "install").write_text("#!/bin/sh\n")
         arch.mkdir(exist_ok=True)
-        with tarfile.open(arch / "v9.1.0.tar.gz", "w:gz") as t:
-            t.add(top, arcname=top.name)
+        if os.name == "nt":                  # install.ps1's kind of archive there
+            shutil.make_archive(str(arch / "v9.1.0"), "zip", top.parent)
+        else:
+            with tarfile.open(arch / "v9.1.0.tar.gz", "w:gz") as t:
+                t.add(top, arcname=top.name)
         st = json.loads(state.read_text())
         st.pop("dismissed", None)
         state.write_text(json.dumps(st))
