@@ -109,6 +109,19 @@ def write_once(path: Path, text: str) -> bool:
     return True
 
 
+def theme_icon():
+    """tools/theme_icon.py, loaded once: the tray asked for it again each
+    time a colour changed (the colour editor, the timer's minute) and ran
+    the file again each time."""
+    if "longhand_theme_icon" not in sys.modules:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("longhand_theme_icon", REPO / "tools" / "theme_icon.py")
+        ti = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ti)
+        sys.modules["longhand_theme_icon"] = ti
+    return sys.modules["longhand_theme_icon"]
+
+
 def themed_icon(background: str, foreground: str, accent: str) -> str:
     import hashlib
     if MACOS:
@@ -119,10 +132,7 @@ def themed_icon(background: str, foreground: str, accent: str) -> str:
         # its shape counts, so it is drawn black.
         svg = (REPO / "launcher" / "longhand-mark.svg").read_text(encoding="utf-8").replace("currentColor", "#000000")
     else:
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("longhand_theme_icon", REPO / "tools" / "theme_icon.py")
-        ti = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(ti)
+        ti = theme_icon()
         tile, mark = ti.colours({"background": hexed(background), "foreground": hexed(foreground), "accent": hexed(accent)})
         svg = ti.render(tile, mark)
     out = state_dir() / "icon" / "tray"
@@ -150,13 +160,9 @@ def tray_glyph(text: str, role: str, background: str, foreground: str, accent: s
     size the system asks; a file URL whose name carries a hash of what it shows."""
     import hashlib
     import html
-    import importlib.util
     bg, fg = hexed(background), hexed(foreground)
     if role == "accent":
-        spec = importlib.util.spec_from_file_location("longhand_theme_icon", REPO / "tools" / "theme_icon.py")
-        ti = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(ti)
-        ink = ti.colours({"background": bg, "foreground": fg, "accent": hexed(accent)})[1]
+        ink = theme_icon().colours({"background": bg, "foreground": fg, "accent": hexed(accent)})[1]
     else:
         ink = {"muted": hexed(muted), "urgent": hexed(urgent)}.get(role, fg)
     # On a Mac a template image (as the seal's, above): the menu bar's ink,
