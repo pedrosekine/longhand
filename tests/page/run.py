@@ -7571,8 +7571,10 @@ def checks() -> int:
         # Both read the one list; read one after the other, a re-read of the
         # projects landing between them (the order by use, after Alt+2) can
         # part them for a moment (Windows CI, 2026-12-06).
+        # Under the projects, the notes opened last (2026-12-09, the UX
+        # audit): the projects lead, every one of them.
         check(p.call("pageKey", 0x4f, CTRL) == "true" and sw()["open"]
-              and p.wait(lambda: sw()["matches"] == walk()["order"]),
+              and p.wait(lambda: sw()["matches"][:len(walk()["order"])] == walk()["order"]),
               f"Ctrl+O opens the switcher on every project ({sw()}, {walk()['order']})")
         p.call("switcherType", "#" + second[:2])
         check(sw()["matches"][0] == second, f"…typing narrows it ({sw()})")
