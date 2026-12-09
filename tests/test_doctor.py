@@ -122,7 +122,10 @@ def main() -> int:
                                                                 if not any(pathlib.Path(d).glob("longhand-agent*"))),
                                  HOME=str(tmp / "release-home"), USERPROFILE=str(tmp / "release-home")))
     cli = next((l for l in rr.stdout.splitlines() if "cli:longhand-agent" in l), "")
-    check(cli.startswith("FAIL") and "the one-line install again" in cli and "install." in cli and "tools/install" not in cli,
+    # On Windows and macOS the doctor also looks beside the Python it runs
+    # on, and CI's venv keeps a longhand-agent there: found, rightly.
+    beside = any(pathlib.Path(sys.executable).parent.glob("longhand-agent*")) and (os.name == "nt" or sys.platform == "darwin")
+    check(beside or cli.startswith("FAIL") and "the one-line install again" in cli and "install." in cli and "tools/install" not in cli,
           f"…and in a copy the one-line install made, its fix is the one line again ({cli!r})")
     check("tools/install" in next((l for l in r2.stdout.splitlines() if "cli:" in l and "FAIL" in l), "tools/install"),
           "…while a clone's is tools/install, by its whole path")
