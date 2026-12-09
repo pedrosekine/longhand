@@ -2042,11 +2042,20 @@ def theme_edit_pass() -> None:
               f"…again: the keys moved while it was open, one step; the accent as it was, in the file too ({filed(mode).get('accent')})")
         # # types its hex.
         check(key(0x23, 0, "#") and st()["part"] == 3 and p.wait(lambda: st()["fieldFocus"], 2), "# goes to its hex, the box typed in")
+        p.call("themeEditType", "#2a5bd7")
+        check(st()["keys"]["accent"] == "#2a5bd7", f"…six digits typed are taken as they are typed ({st()['keys']['accent']})")
         p.call("themeEditType", "#36c")
-        check(st()["keys"]["accent"] == "#3366cc", f"…a colour typed is taken as it is typed ({st()['keys']['accent']})")
+        check(st()["keys"]["accent"] == "#2a5bd7", "…three, maybe the start of six, wait for Enter")
         shot("4-hex")
-        check(p.call("themeEditFieldKey", ENTER, 0) == "true" and not st()["open"], "…Enter takes it and closes the colour")
+        check(p.call("themeEditFieldKey", ENTER, 0) == "true" and not st()["open"] and st()["keys"]["accent"] == "#3366cc",
+              "…Enter takes them (#3366cc) and closes the colour")
         check(p.wait(lambda: filed(mode).get("accent") == "#3366cc", 4), "…into the file")
+        # Enter on what is not a colour: said, the colour still open to put it right.
+        key(0x23, 0, "#")
+        p.call("themeEditType", "#zz")
+        check(p.call("themeEditFieldKey", ENTER, 0) == "true" and st()["open"] and st()["keys"]["accent"] == "#3366cc",
+              "Enter on what is no colour: nothing taken, the colour still open")
+        check(p.call("themeEditFieldKey", ESC, 0) == "true" and not st()["open"], "…Esc closes it as it was")
         # Del: the page's own.
         key(DOWN); key(DOWN)
         check(st()["key"] == "dark_foreground", f"↓↓: the faint words ({st()['key']})")
@@ -2060,6 +2069,8 @@ def theme_edit_pass() -> None:
               f"Tab: the {other} colours, the note beside in them ({st()['sampleBg']})")
         p.call("themeEditClick", 0)
         check(st()["open"] and st()["key"] == "background", "a click on Paper opens it")
+        check(key(DEL) and "background" in st()["keys"] and filed(other).get("background"),
+              "Del on Paper: the paper stays (a theme of one colors.toml left the list without it)")
         key(DOWN); key(DOWN)
         key(RIGHT, SHIFT)
         check(p.wait(lambda: filed(other).get("background") not in (None, before_other["background"]), 4)

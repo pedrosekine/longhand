@@ -47,7 +47,12 @@ QtObject {
   // A theme's paper, ink and colours, in the system's mode or the one
   // asked (`dark`), for Settings' samples (plugin-page/ThemeSheet.qml).
   function sample(id, dark) { return Host.themeSample(id, dark === undefined ? root.dark : !!dark) }
-  function pick(name, fallback) { var v = root.themed[name]; return v ? v : fallback }
+  function pick(name, fallback) { var v = root.loaded[name] || root.themed[name]; return v ? v : fallback }
+  // Colours given by loadColors (as Omarchy's shell is given a colors.toml;
+  // the page test's harness): over the theme's, the bindings below kept.
+  // Until 2026-12-09 it set the colours themselves, which undid their
+  // bindings for good: no theme picked after it was ever drawn.
+  property var loaded: ({})
 
   // System grounds and semantic colours for each mode (Windows 11 Fluent / macOS HIG).
   property color foreground: pick("foreground", onMac ? (dark ? "#f5f5f7" : "#1d1d1f") : (dark ? "#f3f3f3" : "#1b1b1b"))
@@ -56,7 +61,8 @@ QtObject {
   property color urgent: pick("red", onMac ? (dark ? "#ff6961" : "#d70015") : (dark ? "#ff99a4" : "#c42b1c"))
   property color warning: pick("yellow", onMac ? (dark ? "#ffd426" : "#a05a00") : (dark ? "#fce100" : "#9d5d00"))
   // A theme's own grey, taken halfway to the text with Increase Contrast.
-  property color muted: root.themed.muted ? (more ? Qt.tint(root.themed.muted, root.fade(root.foreground, 0.5)) : root.themed.muted)
+  readonly property string themeMuted: root.loaded.muted || root.themed.muted || ""
+  property color muted: root.themeMuted ? (more ? Qt.tint(root.themeMuted, root.fade(root.foreground, 0.5)) : root.themeMuted)
     : more ? (dark ? "#c7c7cc" : "#48484a")
     : onMac ? (dark ? "#98989d" : "#6e6e73") : (dark ? "#9a9a9a" : "#6b6b6b")
   readonly property real edge: more ? 0.45 : 0.16
@@ -69,12 +75,10 @@ QtObject {
       var m = lines[i].match(/^\s*([A-Za-z0-9_-]+)\s*=\s*["']?(#[0-9A-Fa-f]{6})/)
       if (m) got[m[1]] = m[2]
     }
-    if (got.foreground) root.foreground = got.foreground
-    if (got.background) root.background = got.background
-    if (got.accent) root.accent = got.accent
-    if (got.red) root.urgent = got.red
-    if (got.yellow) root.warning = got.yellow
-    if (got.muted) root.muted = got.muted
+    var keep = {}
+    var names = ["foreground", "background", "accent", "red", "yellow", "muted"]
+    for (var k = 0; k < names.length; k++) if (got[names[k]]) keep[names[k]] = got[names[k]]
+    root.loaded = keep
   }
   function loadShell(raw) { /* shell.toml overrides, unused on Windows */ }
 

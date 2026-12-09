@@ -5891,6 +5891,8 @@ Item {
   property var themeEditUndo: []         // [{id, dark, key, was}], the last on top
   property bool themeEditFresh: true     // the next change starts a new step of undo
   property var themeEditPending: ({})    // {"<id>|<mode>": {key: hex or null}}: not yet written
+  // Colours still to be written: the host waits for them as it quits (windows/Main.qml, leaving).
+  readonly property bool themeEditSaving: themeEditProc.running || themeEditSaveTimer.running || Object.keys(root.themeEditPending).length > 0
   property int themeRev: 0               // a theme's file written: the list's marks are read again
   property alias themeEditPal: editPal
   ThemeColors {
@@ -6023,13 +6025,16 @@ Item {
   }
   function themeEditSetPart(part, value) {
     var h = root.themeEditHsl.slice()
-    h[part] = part === 0 ? ((value % 360) + 360) % 360 : Math.max(0, Math.min(100, value))
+    // The hue held at its ends as the others are (dragged to the right
+    // end it is 360°, red as 0° is, and the knob stays where the hand is).
+    h[part] = Math.max(0, Math.min(part === 0 ? 360 : 100, value))
     root.themeEditSetHsl(h)
   }
-  // Typed in its hex box: taken as soon as it is a colour.
-  function themeEditTyped(text) {
+  // Typed in its hex box: taken as soon as it is six digits; three
+  // (#36c) only on Enter (`done`), being the start of six as often.
+  function themeEditTyped(text, done) {
     var hex = Theme.cleanHex(text)
-    if (hex === "") return false
+    if (hex === "" || (!done && String(text).trim().replace(/^#/, "").length !== 6)) return false
     root.themeEditHsl = Theme.hsl(hex)
     root.themeEditSet(root.themeEditRoles[root.themeEditRow].key, hex)
     return true
@@ -6132,6 +6137,9 @@ Item {
       return true
     }
     if (Sc.hit(event, "themeEditClear")) {
+      // The paper stays: the page tells a theme's light from its dark by
+      // it, and a theme of one colors.toml without one left the list.
+      if (root.themeEditRoles[root.themeEditRow].key === "background") { root.showHint("the paper stays: change it instead"); return true }
       root.themeEditFresh = true
       root.themeEditSet(root.themeEditRoles[root.themeEditRow].key, "")
       root.themeEditFresh = true
@@ -6154,12 +6162,23 @@ Item {
     if (Sc.hit(event, "keysHere")) { root.toggleKeys(); return true }
     return false
   }
-  // In the hex box: Enter takes it and closes the colour, Esc closes it as
-  // it was last taken, ↑ goes back to the sliders.
+  // In the hex box: Enter takes it and closes the colour (what is not a
+  // colour is said, and stays to be put right), Esc closes it as it was
+  // last taken, ↑ goes back to the sliders. The page's own keys first, as
+  // in every box.
   function themeEditFieldKey(event, text) {
+    if (root.anywhereKey(event)) return true
     var seq = Sc.fromEvent(event)
     if (Sc.hit(event, "themeEditUndo")) { root.themeEditUndoLast(); return true }
-    if (seq === "Enter") { root.themeEditTyped(text); root.themeEditCloseRow(); return true }
+    if (seq === "Enter") {
+      if (!root.themeEditTyped(text, true) && String(text).trim() !== "") {
+        root.showHint("not a colour: " + String(text).trim() + " (six hex digits, #a1b2c3)")
+        if (themeSheet) themeSheet.themeFieldRef.selectAll()
+        return true
+      }
+      root.themeEditCloseRow()
+      return true
+    }
     if (seq === "Esc") { root.themeEditCloseRow(); return true }
     if (seq === "Up") { root.themeEditToPart(2); return true }
     if (seq === "Tab" && root.themeEditBoth) { root.themeEditFlip(); return true }

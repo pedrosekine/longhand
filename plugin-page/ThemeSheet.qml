@@ -118,8 +118,11 @@ BorderSurface {
           width: themeFlick.width - page.sp(20)
           spacing: page.sp(2)
 
+          // Not while a theme's colours are edited: hidden, each row still
+          // asked its theme's colours again at every colour written, off
+          // Omarchy from the disk (2026-12-09).
           Repeater {
-            model: themeSheet.visible ? page.themeList : []
+            model: themeSheet.visible && !page.themeEditing ? page.themeList : []
             Item {
               id: themeRow
               required property var modelData
@@ -652,6 +655,25 @@ BorderSurface {
               }
             }
           }
+          // A search's matches and a selection, washed over the paper as a
+          // note draws them (Page.qml: yellow at 30%, orange at 55%, the
+          // selection as it is): every colour the editor lists is seen here.
+          Text {
+            id: sampleMarks
+            readonly property var p: sampleNote.pal
+            function over(c, a) { return String(p.mix(p.background, Qt.rgba(c.r, c.g, c.b, 1), a * c.a)) }
+            width: parent.width
+            topPadding: page.sp(2)
+            textFormat: Text.RichText
+            wrapMode: Text.WordWrap
+            text: "Found <span style='background-color:" + over(p.yellow, 0.3) + "'>&nbsp;rain&nbsp;</span> twice, "
+              + "<span style='background-color:" + over(p.orange, 0.55) + "'>&nbsp;rain&nbsp;</span> the one you are on; "
+              + "<span style='background-color:" + over(p.selection, 1) + "'>a few words selected</span>"
+            color: sampleWords.ink
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: sampleNote.size
+          }
           Item { width: 1; height: page.sp(4) }
           // A private block: sunk paper, the lock's colour (docs/files.md, B · Paper).
           Rectangle {
@@ -700,7 +722,7 @@ BorderSurface {
           : page.themeEditing
           ? page.footKeys([["↑↓ pick a colour", ""], ["Enter change it", ""],
                            [page.themeEditBoth ? "Tab light / dark" : "", "themeFlip"],
-                           [page.keyName("themeEditClear") + " the page's own", "themeEditClear"],
+                           [page.themeEditRow === 0 ? "" : page.keyName("themeEditClear") + " the page's own", "themeEditClear"],
                            [page.keyName("themeEditUndo") + " undo", "themeEditUndo"],
                            ["Esc back to the themes", ""]])
           : page.footKeys([["↑↓ try a theme", ""], [page.themeBoth && parent.roomy ? "Tab light / dark" : "", "themeFlip"],
