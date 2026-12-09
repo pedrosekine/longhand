@@ -374,7 +374,22 @@ def linux_upkeep() -> None:
     shutil.rmtree(tmp, ignore_errors=True)
 
 
+def packaged_modules() -> None:
+    """Every module of the Windows and Mac hosts is named in its
+    pyproject.toml (menukey, themes and statusbar were not, 2026-12-09):
+    an editable install finds them all the same, any other build would
+    leave them out."""
+    import tomllib
+    for host in ("windows", "macos"):
+        with open(ROOT / host / "pyproject.toml", "rb") as f:
+            named = set(tomllib.load(f)["tool"]["setuptools"]["py-modules"])
+        there = {p.stem for p in (ROOT / host).glob("*.py")}
+        check(named == there, f"{host}/pyproject.toml names every module there (missing {sorted(there - named)}, "
+                              f"not there {sorted(named - there)})")
+
+
 def main() -> int:
+    packaged_modules()
     if os.name == "nt":
         windows_tools()
     elif sys.platform.startswith("linux"):
