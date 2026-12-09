@@ -31,6 +31,9 @@ Item {
       try {
         compare(Cites.inLine("as @müller2020 says")[0].keys[0].key, "müller2020", "in the text too")
         compare(Cites.inLine("as @key--and")[0].keys[0].key, "key")
+        compare(Cites.inLine("[Read @gero1996](https://x.org)").length, 0, "a link's words are the link's, as the export reads them")
+        compare(Cites.inLine("![a @gero1996 plot](p.png)").length, 0, "and an image's")
+        compare(Cites.inLine("[Read](x.md) @gero1996").length, 1, "a key after a link is one")
       } finally {
         Cites.knowKeys(null)
       }

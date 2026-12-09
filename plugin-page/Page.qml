@@ -5744,8 +5744,9 @@ Item {
          light: !root.omarchyDark, dark: root.omarchyDark, files: {}, keys: {} }].concat(root.omarchyThemes)
   readonly property string themeDefault: root.themesHere ? "longhand" : "omarchy"
   // Whether Omarchy's theme now is a dark one: Longhand's own theme, and
-  // any with both, are drawn in the same mode as it.
-  readonly property bool omarchyDark: root.themesOmarchy && pal.luminance(Commons.Color.menu.background) < 0.5
+  // any with both, are drawn in the same mode as it. Dark below 0.1791,
+  // where black and white read alike (page_themes.CROSSOVER), not 0.5.
+  readonly property bool omarchyDark: root.themesOmarchy && pal.luminance(Commons.Color.menu.background) < 0.1791
   readonly property bool systemDark: root.themesHere ? !!Commons.Color.dark : root.omarchyDark
   // The colors.toml the page is drawn from on Omarchy for theme `id`: ""
   // to follow Omarchy (and for one not in the list).

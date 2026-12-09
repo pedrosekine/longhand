@@ -88,6 +88,10 @@ function inLine(s) {
   }
   if (KNOWN === null) return out
   var groups = out.slice()
+  // A link's or an image's own words, `[Read @key](url)`: the export writes
+  // their @ as text (agent/cites.py), so a bare key there is no citation.
+  var LINKED = /\[[^\[\]\n]*\]\(/g, l
+  while ((l = LINKED.exec(s)) !== null) groups.push({ at: l.index, end: l.index + l[0].length })
   BARE.lastIndex = 0
   var b
   while ((b = BARE.exec(s)) !== null) {
