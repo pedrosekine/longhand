@@ -27,6 +27,9 @@ a group with nothing in it.
 ## Unreleased
 
 ### New
+- **A door to the switcher.** A faint ⌕ at the right of the note's header
+  opens it, and its tip names the key; it gives way first when the header
+  is narrow.
 - **Your reading in Zotero.** What you mark on a PDF Zotero keeps is
   written into Zotero a moment later: one note on the paper with your
   highlights, questions and comments, kept up to date, and your project

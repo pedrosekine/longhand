@@ -373,6 +373,8 @@ Item {
     readonly property bool askFits: askWanted && kept + noteAskFull.width + gap <= room
     readonly property real asked: askFits ? noteAskFull.width + gap : 0
     readonly property bool pinFits: !page.alongside && kept + asked + pinWord.implicitWidth + gap <= room
+    // The switcher's door gives way first.
+    readonly property bool findFits: kept + asked + (pinFits ? pinWord.implicitWidth + gap : 0) + findDoor.implicitWidth + gap <= room
     anchors.right: agentDoor.visible ? agentDoor.left : parent.right
     anchors.rightMargin: agentDoor.visible ? gap : 0
     anchors.verticalCenter: parent.verticalCenter
@@ -388,6 +390,34 @@ Item {
       font.family: page.fontFamily
       font.styleName: page.fontStyle
       font.pixelSize: page.fs(Style.font.bodySmall)
+    }
+
+    // The switcher's door, faint (2026-12-09, the review: Ctrl+O was
+    // found only in the keys sheet). The glyph is the sidebar find's.
+    Text {
+      id: findDoor
+      objectName: "findDoor"
+      readonly property string winIcons: {
+        var f = Qt.fontFamilies()
+        return f.indexOf("Segoe Fluent Icons") >= 0 ? "Segoe Fluent Icons"
+          : f.indexOf("Segoe MDL2 Assets") >= 0 ? "Segoe MDL2 Assets" : ""
+      }
+      visible: headerRight.findFits
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: winIcons !== "" ? "\ue721" : page.onMac ? "\u2315" : "\uf002"
+      color: findArea.containsMouse && page.handOn ? page.accent : page.faint
+      font.family: winIcons !== "" ? winIcons : page.onMac ? "Apple Symbols" : Style.font.family
+      font.pixelSize: Math.round(page.fs(Style.font.bodySmall) * 0.95)
+      MouseArea {
+        id: findArea
+        anchors.fill: parent
+        anchors.margins: -page.sp(5)
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: page.toggleSwitcher()
+        Tip { host: page; act: "switcher"; shown: parent.containsMouse; text: page.tip("Find anything: projects, notes, papers, views; ? searches every note", "switcher") }
+      }
     }
 
     // On the overlay, "window": keep this sheet as a window beside
