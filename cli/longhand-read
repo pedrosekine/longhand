@@ -928,6 +928,7 @@ class Note:
         with os.fdopen(fd, "w") as f:
             f.write(text)
         os.replace(tmp, self.path)
+        forget_notes()
 
 
 def block_lines(kind: str, text: str, rel: str, page: int, day: str, after: str, mid: str, zkey: str = "") -> list[str]:
@@ -936,14 +937,24 @@ def block_lines(kind: str, text: str, rel: str, page: int, day: str, after: str,
     return (["> [!question]"] if kind == "q" else []) + [f"> {text}", link]
 
 
-def find_note(cfg: dict, rel: str) -> Path | None:
-    """The PDF's reading note: the one whose `pdf` links to it, or, for a
-    PDF Zotero keeps, the one with its attachment's key."""
+# The reading notes' tops, read once a run (a project of 300 papers asked
+# for each of its PDFs' note, and read every note's top each time: 2026-12-09
+# review), read again after a note is written (Note.save, relink).
+_NOTES: dict = {}
+
+
+def forget_notes() -> None:
+    _NOTES.clear()
+
+
+def note_index(cfg: dict) -> dict:
+    """{("pdf", its link) or ("zotero", its key): (its place A to Z, the
+    note's path)}, the first note A to Z for each."""
     folder = Path(cfg["vault"]) / readings_dir(cfg)
-    if not folder.is_dir():
-        return None
-    zk = zotero_key(cfg, rel)
-    for p in sorted(folder.glob("*.md")):
+    if folder in _NOTES:
+        return _NOTES[folder]
+    out: dict = {}
+    for i, p in enumerate(sorted(folder.glob("*.md")) if folder.is_dir() else []):
         try:
             with p.open(errors="replace") as f:
                 head = [next(f, "") for _ in range(12)]
@@ -951,12 +962,22 @@ def find_note(cfg: dict, rel: str) -> Path | None:
             continue
         for line in head:
             m = PDF_FIELD_RE.match(line.strip())
-            if m and m.group("target").strip() == rel:
-                return p
-            z = ZOTERO_FIELD_RE.match(line.strip()) if zk else None
-            if z and z.group("key") == zk:
-                return p
-    return None
+            if m:
+                out.setdefault(("pdf", m.group("target").strip()), (i, p))
+            z = ZOTERO_FIELD_RE.match(line.strip())
+            if z:
+                out.setdefault(("zotero", z.group("key")), (i, p))
+    _NOTES[folder] = out
+    return out
+
+
+def find_note(cfg: dict, rel: str) -> Path | None:
+    """The PDF's reading note: the one whose `pdf` links to it, or, for a
+    PDF Zotero keeps, the one with its attachment's key."""
+    index = note_index(cfg)
+    zk = zotero_key(cfg, rel)
+    hits = [index[k] for k in (("pdf", rel), ("zotero", zk)) if k in index and k[1]]
+    return min(hits, key=lambda h: h[0])[1] if hits else None
 
 
 # ------------------------------------------------------------- Zotero
@@ -1081,16 +1102,21 @@ def new_note_path(cfg: dict, rel: str) -> Path:
 # from before either was kept is matched by its marks: a moved paper's
 # quotes are still on their pages.
 
+_IDS: dict = {}   # ids.json, read once a run
+
+
 def pdf_id(path: Path) -> str:
     """The file's size and the start of its sha1, kept by its path, size
     and time in the state folder so a folder of papers is read once."""
     st = path.stat()
     sig = f"{path.resolve()}|{st.st_size}|{st.st_mtime_ns}"
     ids = CACHE / "ids.json"
-    try:
-        known = json.loads(ids.read_text())
-    except (OSError, ValueError):
-        known = {}
+    if "ids" not in _IDS:
+        try:
+            _IDS["ids"] = json.loads(ids.read_text())
+        except (OSError, ValueError):
+            _IDS["ids"] = {}
+    known = _IDS["ids"]
     if sig in known:
         return known[sig]
     h = hashlib.sha1()
@@ -1198,6 +1224,7 @@ def relink(cfg: dict, note: Note, old: str, new: str, path: Path) -> list[str]:
                     break
             note.save()
             os.replace(note.path, dest)
+            forget_notes()
             note.path = dest
             if old_rel:
                 move_talk(cfg, old_rel, dest.relative_to(vault).as_posix())
@@ -1228,9 +1255,13 @@ def reading_notes(cfg: dict) -> list[Note]:
 
 
 def orphans(cfg: dict) -> list[Note]:
-    """Reading notes whose PDF is not where they say."""
-    vault = Path(cfg["vault"])
-    return [n for n in reading_notes(cfg) if (t := note_target(n)) and not (vault / t).is_file()]
+    """Reading notes whose PDF is not where they say: read once a run, again
+    after a note is written."""
+    key = ("orphans", str(cfg["vault"]))
+    if key not in _NOTES:
+        vault = Path(cfg["vault"])
+        _NOTES[key] = [n for n in reading_notes(cfg) if (t := note_target(n)) and not (vault / t).is_file()]
+    return _NOTES[key]
 
 
 def by_marks(note: Note, path: Path) -> bool:
@@ -1268,7 +1299,7 @@ def settle(cfg: dict, rel: str, path: Path, marks: bool = True) -> Note | None:
             note.save()
         return note
     lost = orphans(cfg)
-    if not lost:
+    if not lost or not (marks or any(n.field("pdf-id") for n in lost)):
         return None
     pid = pdf_id(path)
     hits = [n for n in lost if n.field("pdf-id") == pid]
