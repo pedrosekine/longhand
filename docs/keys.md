@@ -381,8 +381,12 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Open the picked folder in the file manager (the notes', the papers', the exports') | `Ctrl+Shift+F` | in settings |
 | The next section of Settings | `Tab` | in settings |
 | The section before | `Shift+Tab` | in settings |
-| The sample note in the theme's other mode, light or dark | `Tab` | in Settings → Theme |
-| Make your own theme from the picked one, its file opened to edit (on your own: open it) | `Ctrl+E` | in Settings → Theme |
+| The sample note in the theme's other mode, light or dark (in its colours: that mode's colours) | `Tab` | in Settings → Theme, in your own theme's colours (Settings → Theme, Ctrl+E) |
+| Change your own theme's colours, here; on another theme, make your own from it first | `Ctrl+E` | in Settings → Theme |
+| Type the colour's hex (#a1b2c3), or paste one | `#` | in your own theme's colours (Settings → Theme, Ctrl+E) |
+| Give the colour back to the page: its key taken out of the file, the page's own choice in its place | `Del` · `Backspace` | in your own theme's colours (Settings → Theme, Ctrl+E) |
+| Take back the last colour changed | `Ctrl+Z` | in your own theme's colours (Settings → Theme, Ctrl+E) |
+| Open the theme's file in your editor | `Ctrl+Shift+E` | in your own theme's colours (Settings → Theme, Ctrl+E) |
 | Find a setting, in every section | `Ctrl+F` · `/` | in settings |
 | Rename the picked calendar | `Ctrl+E` · `F2` | in settings |
 | Remove the picked calendar (it asks first); on a font, back to the page's own | `Del` · `Backspace` | in settings |
