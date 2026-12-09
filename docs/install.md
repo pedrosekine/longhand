@@ -1115,7 +1115,7 @@ on 2026-12-09.
   `upkeep.py app-update --after-quit PID`, which waits for the host's
   process to end, then updates without starting Longhand again; What's
   new shows the next time it opens. Only the person's Quit (the menu's,
-  Cmd+Q): `longhand quit` (which an update itself asks), a signal (the
+  Cmd+Q, the page's Ctrl+Q and Settings → Quit): `longhand quit` (which an update itself asks), a signal (the
   session ending on Linux, launchctl) and Windows ending the session are
   marked (`QUIT_BY`) and install nothing, since a sign-out would cut the
   install short. On Omarchy nothing quits: the page put away

@@ -1038,6 +1038,23 @@ BorderSurface {
               }
             }
 
+            // Where Longhand is a program of its own (Windows, a Linux
+            // desktop): closing the window leaves it running, and on GNOME
+            // no tray icon shows to quit it from (2026-12-09).
+            SettingRow {
+              page: settingsSheet.page
+              kind: "quit"
+              hint: "Closing the window leaves Longhand running, for its keys and its icon by the clock."
+              onChosen: settingsSheet.focusActive()
+              onFocused: function (it) { settingsSheet.rowFocused(it) }
+              SettingLink {
+                page: settingsSheet.page
+                text: "Quit"
+                tip: page.tip("Quit Longhand", "quit")
+                onClicked: { page.settingsFocus = page.settingsAt("quit"); page.quitApp() }
+              }
+            }
+
             // Whether its instructions passed their eval cases: only once
             // there are cases, or a check has run.
             Text {

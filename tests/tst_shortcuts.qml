@@ -226,6 +226,32 @@ TestCase {
     }
   }
 
+  // Where Longhand is a program of its own, Ctrl+Q quits it (2026-12-09):
+  // on a Linux desktop and Windows, never under Omarchy's shell nor on a
+  // Mac (Cmd+Q is the app menu's there).
+  function test_quit_where_it_is_a_program() {
+    var onMac = Qt.platform.os === "osx", onWin = Qt.platform.os === "windows"
+    compare(Sc.byId.quit !== undefined, onWin)
+    var was = Sc.systemName, had = Sc.actions.length
+    Sc.useDesktop("gnome")
+    compare(Sc.byId.quit !== undefined, !onMac)
+    if (!onMac) {
+      verify(Sc.hit(ev(Qt.Key_Q, Qt.ControlModifier), "quit"))
+      var c = Sc.check("quit", "Ctrl+Q")
+      verify(c.ok, c.reason)
+      compare(c.taken.length, 0, c.taken.join(","))
+      Sc.useDesktop("kde")
+      compare(Sc.actions.filter(function (a) { return a.id === "quit" }).length, 1)
+    }
+    if (!onWin && !onMac) {
+      Sc.actions.splice(had)
+      delete Sc.byId.quit
+      delete Sc.omarchyKeys.quit
+    }
+    Sc.desktop = ""
+    Sc.systemName = was
+  }
+
   // A Mac's text keys in the note's words (Sc.macText), on any platform
   // with `mac` given.
   function test_mac_text() {

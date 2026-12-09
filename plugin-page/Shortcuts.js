@@ -37,6 +37,22 @@ function useDesktop(name) {
   desktop = name || ""
   if (desktop === "") return
   systemName = ({ gnome: "GNOME", kde: "KDE", sway: "Sway", hyprland: "Hyprland" })[desktop] || "your desktop"
+  hostActions()
+}
+
+// Where Longhand is a program of its own (Windows, a Linux desktop without
+// Omarchy: the host), closing its window leaves it running, by the clock or
+// in the tray; on GNOME no tray icon shows without an extension, and only
+// `longhand quit` in a terminal ended it (2026-12-09). Ctrl+Q quits it, as
+// a desktop program quits. Not on a Mac, whose app menu has Cmd+Q already
+// (macOwn), nor on Omarchy, where the page is the shell's.
+function hostActions() {
+  if (onMac || byId.quit) return
+  var q = { id: "quit", group: "page", places: ["any"], keys: ["Ctrl+Q"],
+            does: "Quit Longhand (closing the window leaves it running; the app menu starts it again)" }
+  actions.push(q)
+  byId.quit = q
+  omarchyKeys.quit = q.keys.slice()
 }
 
 // Where an action works. "any" is everywhere in the page; the typing ones
@@ -825,6 +841,7 @@ for (var a = 0; a < actions.length; a++) {
   byId[act.id] = act
   if (!act.macOnly) omarchyKeys[act.id] = act.keys.slice()
 }
+if (onWindows) hostActions()
 for (var f = 0; f < fixed.length; f++)
   for (var q = 0; q < fixed[f].keys.length; q++) fixed[f].keys[q] = canonical(fixed[f].keys[q])
 

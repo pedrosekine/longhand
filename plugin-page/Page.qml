@@ -4710,6 +4710,7 @@ Item {
     if (root.editMenuKey(event)) return true
     root.keysTook(event)
     if (Sc.hit(event, "closeWindow")) { root.putAway(); return true }
+    if (Sc.hit(event, "quit")) { root.quitApp(); return true }
     if (root.onMac && Sc.fromEvent(event) === "Ctrl+M") { root.minimizeWindow(); return true }
     if (Sc.hit(event, "zoomIn")) { root.zoomBy(1); return true }
     if (Sc.hit(event, "zoomOut")) { root.zoomBy(-1); return true }
@@ -4950,6 +4951,7 @@ Item {
     if (root.editMenuKey(event)) return true
     root.keysTook(event)   // every pane's keys come through here first
     if (Sc.hit(event, "closeWindow")) { root.putAway(); return true }
+    if (Sc.hit(event, "quit")) { root.quitApp(); return true }
     if (root.onMac && Sc.fromEvent(event) === "Ctrl+M") { root.minimizeWindow(); return true }
     if (Sc.hit(event, "zoomIn")) { root.zoomBy(1); return true }
     if (Sc.hit(event, "zoomOut")) { root.zoomBy(-1); return true }
@@ -6224,6 +6226,17 @@ Item {
   // window's own place (FloatingWindow.keep). Full screen, it comes out of
   // full screen first: a full-screen window hidden left its Space behind,
   // black (2026-11-29).
+  // Quit Longhand (Ctrl+Q, Settings → Quit Longhand; Shortcuts.js
+  // hostActions): where it is a program of its own, the host's leave,
+  // which lets the last save land first (windows/Main.qml). Under
+  // Omarchy's shell there is no such program: nothing is offered.
+  readonly property bool canQuit: !!root.shell && typeof root.shell.quit === "function"
+  function quitApp() {
+    if (!root.canQuit) return
+    root.used("quit")
+    root.flush()
+    root.shell.quit()
+  }
   function putAway() {
     if (root.overlayOpen) { root.dismiss(); return }
     if (!root.windowOpen) return
@@ -8259,12 +8272,13 @@ Item {
     keys: { sec: "keys", label: "Every key", words: "keys shortcuts keyboard bindings remap change hotkey cheat sheet hyprland" },
     languages: { sec: "advanced", label: "Languages you write in", words: "languages language english german stats detection" },
     shareProposals: { sec: "advanced", label: "Proposals on every machine", words: "proposals sync share machines vault" },
-    files: { sec: "advanced", label: "The files behind these", words: "config json settings file edit advanced folder" }
+    files: { sec: "advanced", label: "The files behind these", words: "config json settings file edit advanced folder" },
+    quit: { sec: "advanced", label: "Quit Longhand", words: "quit exit close stop leave tray background running" }
   })
   readonly property var settingsKinds: ["sound", "pointer", "weekStart", "theme", "zoom", "font", "codeFont",
     "notes", "inbox", "inboxDir", "zotero", "zoteroWrite", "exportAuthor", "exportLook", "exportDir", "field",
     "model", "effort", "fallback", "notebook", "autonomy", "search", "checkin", "review", "keys",
-    "version", "updateMode", "updateCheck", "history", "languages", "shareProposals", "files"]
+    "version", "updateMode", "updateCheck", "history", "languages", "shareProposals", "files", "quit"]
   // The rows that type: the keys go to their field while one is picked.
   readonly property var settingsTextKinds: ["field", "exportAuthor", "languages"]
   readonly property int calendarCount: root.settingsState && root.settingsState.configured ? root.settingsState.calendars.length : 0
@@ -8302,6 +8316,7 @@ Item {
     if (kind === "effort") return svc.agentModel && root.modelEfforts.length > 0
     if (kind === "fallback") return svc.agentModel
     if (kind === "inboxDir") return root.inboxFolder !== ""
+    if (kind === "quit") return root.canQuit
     return true
   }
   function settingsSectionTitle(sec) {
@@ -8475,6 +8490,7 @@ Item {
     else if (kind === "shareProposals") root.toggleShareProposals()
     else if (kind === "zoteroWrite") root.toggleZoteroWrite()
     else if (kind === "files") root.openSettingsFolder()
+    else if (kind === "quit") root.quitApp()
     else if (root.settingsTextKinds.indexOf(kind) >= 0) settingsSheet.focusActive()
   }
 

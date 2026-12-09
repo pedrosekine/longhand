@@ -127,7 +127,9 @@ sheet moves them in Hyprland, `plugin-page/hyprkeys.py`).
   as StatusNotifierItems over D-Bus, which KDE, Xfce, Cinnamon, and Sway's
   bars (waybar's tray) show. Stock GNOME shows none without an extension
   (AppIndicator; Ubuntu's GNOME has it on): there the app menu, the keys
-  and `longhand` are the ways in, and the window is the main shape.
+  and `longhand` are the ways in, and the window is the main shape. Ctrl+Q
+  in the page (or Settings → Advanced → Quit) is the way out: closing the
+  window leaves Longhand running.
 - **The overlay is full screen.** On Omarchy it is a layer above
   everything, which only a Wayland shell can make. Elsewhere a program
   cannot keep a window above the others or say where it goes (GNOME

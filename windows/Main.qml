@@ -20,6 +20,10 @@ Item {
   QtObject {
     id: shell
     function hide(id) { page.close(); return true }
+    // The page's Quit (Ctrl+Q, Settings → Quit Longhand): where no tray
+    // icon shows (GNOME without its extension) the window's close left
+    // Longhand running with no way out but `longhand quit` (2026-12-09).
+    function quit() { host.leave(); return true }
   }
 
   Page {
