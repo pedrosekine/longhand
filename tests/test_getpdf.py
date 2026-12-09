@@ -68,6 +68,8 @@ class World:
         self.dois: dict[str, dict] = {}       # doi.org's records (tests/test_addpaper.py)
         self.patched: list[tuple[str, dict, str]] = []
         self.asked_free: list[str] = []
+        self.upload_code = 0                  # the upload's answer, when not taken
+        self.deleted: list[tuple[str, str]] = []
         self.tops = [item("ITEMLOST", "Modularity in adaptable machines"),
                      item("ITEMLAND", "Landing pages and their papers", url="WEB/landing"),
                      item("ITEMWALL", "Behind a sign in wall"),
@@ -121,7 +123,8 @@ class World:
             key = f"ATTNEW{len(self.atts):02d}"
             self.atts.append(att(key, doc["parentItem"], doc["filename"], url=doc.get("url", "")))
             self.version += 1
-            return 200, json.dumps({"success": {"0": key}, "successful": {}, "failed": {}}).encode(), {}
+            return 200, json.dumps({"success": {"0": key}, "successful": {"0": {"key": key, "version": self.version}},
+                                    "failed": {}}).encode(), {}
         if path.startswith("/api/users/0/items/") and path.endswith("/file"):
             key = path.split("/")[-2]
             form = dict(urllib.parse.parse_qsl(body.decode()))
@@ -150,8 +153,16 @@ class World:
             self.version += 1
             it["version"] = self.version
             return 204, b"", {"Last-Modified-Version": str(self.version)}
+        if method == "DELETE":
+            key = path.rsplit("/", 1)[1]
+            self.deleted.append((key, heads.get("If-Unmodified-Since-Version") or ""))
+            self.atts = [a for a in self.atts if a["key"] != key]
+            self.version += 1
+            return 204, b"", {"Last-Modified-Version": str(self.version)}
         if path.startswith("/api/local/uploads/"):
             uk = path.rsplit("/", 1)[1]
+            if self.upload_code:
+                return self.upload_code, b"", {}
             if hashlib.md5(body).hexdigest() != self.uploads[uk]["md5"]:
                 return 400, b"", {}
             self.uploads[uk]["bytes"] = body
@@ -212,6 +223,10 @@ def serve(world: World) -> str:
         def do_PATCH(self):
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             code, out, rheads = world.write(urllib.parse.urlparse(self.path).path, self.headers, body, "PATCH")
+            self.reply(code, out, rheads)
+
+        def do_DELETE(self):
+            code, out, rheads = world.write(urllib.parse.urlparse(self.path).path, self.headers, b"", "DELETE")
             self.reply(code, out, rheads)
 
         def log_message(self, *a):
@@ -276,6 +291,12 @@ def main() -> int:
     check(getpdf.matches("", it) == "unsure", "no words (a scan): unsure")
     check(getpdf.matches("bridges and rivers " * 40, it) == "no", "plenty of words, none of its title: another paper")
 
+    # ------------------------------------------------ Zotero closed: said, not a traceback
+    r = subprocess.run([sys.executable, str(READ), "zotero-get", "--item", "ITEMLOST"], capture_output=True, text=True,
+                       env=dict(env, LONGHAND_ZOTERO_URL="http://127.0.0.1:9/api"), timeout=60)
+    check(r.returncode == 0 and "Zotero is not open" in r.stdout and "Traceback" not in r.stderr,
+          f"Zotero closed: zotero-get says so ({r.stdout.strip() or r.stderr[-200:]})")
+
     # ------------------------------------------------ a lost PDF, at its saved address
     got = run("zotero-get", "--item", "ITEMLOST")
     check(got["state"] == "here" and got["attachment"] == "ATTLOSTX", f"a lost PDF: fetched and put into Zotero ({got})")
@@ -284,6 +305,7 @@ def main() -> int:
     check(got["pdf"].endswith("/storage/ATTLOSTX/Jensen - 2021 - Modularity in adaptable machines.pdf") and pathlib.Path(got["pdf"]).is_file(),
           f"…and is a PDF here, named as Zotero names one ({got['pdf']})")
     check(world.authorized == 1 and (tmp / "state" / "longhand" / "zotero-key.json").is_file(), "…Zotero asked once, its \"Always Allow\" kept")
+    check(((tmp / "state" / "longhand" / "zotero-key.json").stat().st_mode & 0o777) == 0o600, "…readable by the person alone")
     papers = run("papers", "--tag", "adaptable")["papers"]
     row = next(p for p in papers if (p.get("zotero") or {}).get("item") == "ITEMLOST")
     check(row["pdf"] == got["pdf"], f"…and the project has it on its Shelf ({row['pdf'] or row['zotero'].get('state')})")
@@ -294,6 +316,19 @@ def main() -> int:
     check(got["state"] == "here" and world.written[0] == "/api/users/0/items" and pathlib.Path(got["pdf"]).is_file(),
           f"a landing page: the PDF it names, on a new attachment ({got}, {world.written})")
     check(world.authorized == 1, "…asked no more: the key kept")
+
+    # ------------------------------------------------ the file refused: no empty attachment left (2026-12-09 review)
+    world.upload_code = 500
+    n_atts = len(world.atts)
+    world.tops.append(item("ITEMUPNO", "Landing pages and their papers", url=base + "/web/landing"))
+    world.version += 1
+    got = run("zotero-get", "--item", "ITEMUPNO")
+    made = [k for k, _ in world.deleted]
+    check(got["state"] == "failed" and len(world.atts) == n_atts and made and made[0].startswith("ATTNEW")
+          and world.deleted[0][1].isdigit(), f"its bytes refused: the attachment made for it taken away again ({got['state']}, {world.deleted})")
+    world.upload_code = 0
+    world.tops.pop()
+    world.version += 1
 
     # ------------------------------------------------ a sign-in: the browser, then Downloads
     got = run("zotero-get", "--item", "ITEMWALL")
@@ -310,6 +345,8 @@ def main() -> int:
     got = run("zotero-get", "--item", "ITEMSCAN")
     kept = pathlib.Path(got.get("file", ""))
     check(got["state"] == "unsure" and kept.is_file(), f"a scan with no words: asked first, kept meanwhile ({got['state']})")
+    check(kept.parent == tmp / "state" / "longhand" / "unsure" and (kept.parent.stat().st_mode & 0o077) == 0,
+          f"…in Longhand's own folder only the person reads, not a name guessed in /tmp ({kept})")
     got = run("zotero-get", "--item", "ITEMSCAN", "--file", str(kept), "--sure")
     check(got["state"] == "here" and not kept.exists(), f"…said to be it: in Zotero, the kept one gone ({got['state']})")
 
@@ -318,8 +355,20 @@ def main() -> int:
     (dl / "old.pdf").write_bytes(web["wrong.pdf"])
     mine = dl / "fulltext (3).pdf"
     pdf(mine, [["Downloaded by hand at last", "doi:10.1/down.2021", *filler]])
+    # Still downloading (2026-12-09 review): Firefox's empty PDF beside its
+    # .part, or half a PDF just written, is not read, nor asked about.
+    whole = mine.read_bytes()
+    mine.write_bytes(b"")
+    (dl / (mine.name + ".part")).write_bytes(whole[:len(whole) // 2])
+    check(run("zotero-wait", "--item", "ITEMDOWN", "--since", str(since)) == {}, "…still downloading (a .part beside it): not yet")
+    (dl / (mine.name + ".part")).unlink()
+    mine.write_bytes(whole[:len(whole) // 2])
+    check(run("zotero-wait", "--item", "ITEMDOWN", "--since", str(since)) == {}, "…half of it written: not yet")
+    mine.write_bytes(whole)
     found = run("zotero-wait", "--item", "ITEMDOWN", "--since", str(since))
     check(found == {"file": str(mine), "match": "yes"}, f"…the paper downloaded: found by its words, not another ({found})")
+    seen = json.loads((tmp / "state" / "longhand" / "zotero-wait.json").read_text())
+    check(str(dl / "old.pdf") in seen.get("ITEMDOWN", {}), f"…the other paper's PDF not read again while it is unchanged ({seen})")
     got = run("zotero-get", "--item", "ITEMDOWN", "--file", found["file"], "--move")
     check(got["state"] == "here" and not mine.exists() and (dl / "old.pdf").exists(),
           f"…put into Zotero and moved out of Downloads, nothing else touched ({got['state']})")
@@ -339,6 +388,17 @@ def main() -> int:
     free = getpdf.free_copies({}, "10.1234/free.2020")
     check(free == {"pdfs": [base + "/web/free.pdf"], "pmc": "PMC1234567", "page": ""},
           f"…OpenAlex's PDF, Europe PMC's PubMed Central id, never a paid or HTML copy ({free})")
+    # A page naming a file of this computer as its PDF: never read (2026-12-09 review).
+    secret = tmp / "make" / "lost.pdf"
+    web["filemeta"] = f'<meta name="citation_pdf_url" content="file://{secret}">'.encode()
+    try:
+        getpdf.fetch(base + "/web/filemeta", tmp / "t" / "stolen.pdf")
+        took = True
+    except getpdf.Failed as e:
+        took = False
+        said = e.say
+    check(not took and not (tmp / "t" / "stolen.pdf").exists() and "not on the web" in said,
+          "a page naming file:///… as its PDF: refused, nothing of this computer read")
     n = len(world.asked_free)
     check(getpdf.free_copies({"zotero": {"freeCopies": False}}, "10.1234/free.2020") == {"pdfs": [], "pmc": "", "page": ""} and len(world.asked_free) == n,
           "…turned off: no DOI sent anywhere")
@@ -412,6 +472,19 @@ def main() -> int:
     check(any(p["pdf"] == "projects/adapt/papers/jensen2021bib.pdf" for p in papers)
           and not any((p.get("zotero") or {}).get("item") == "bib:jensen2021bib" for p in papers),
           "…then it is one of the folder's PDFs, on the Shelf")
+
+    # A key that names another folder is not followed out of the vault (2026-12-09 review).
+    stray = tmp / "t" / "stray.pdf"
+    stray.write_bytes(web["bibok.pdf"])
+    for ck in ("../../../escaped", "a/b"):
+        try:
+            getpdf.into_vault(cfg, {"citekey": ck, "bib": "projects/adapt/references.bib"}, stray)
+            moved = True
+        except getpdf.Failed:
+            moved = False
+        check(not moved and stray.is_file() and not (tmp / "escaped.pdf").exists(), f"a .bib key {ck!r}: no PDF written outside its folder")
+    check(getpdf.file_name({"authors": "../Evil/Author et al.", "year": "2021", "title": "A/B: c"}, stray) == "Evil Author - 2021 - A B c.pdf",
+          "a PDF's name for Zotero: no folder in it, from its author or its title")
 
     # ------------------------------------------------ Zotero says no
     (tmp / "state" / "longhand" / "zotero-key.json").unlink()

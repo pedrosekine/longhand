@@ -31,10 +31,8 @@ Nothing is sent anywhere but the DOI, to doi.org.
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
-import tempfile
 import time
 from pathlib import Path
 
@@ -50,13 +48,19 @@ def store_file(cfg: dict) -> Path | None:
     return Path(str(v)).expanduser() / ".longhand" / "papers.json" if v else None
 
 
-def known(cfg: dict) -> dict[str, dict]:
-    """{the PDF, vault-relative: what was found of it}."""
+def known(cfg: dict, fresh: bool = False) -> dict[str, dict]:
+    """{the PDF, vault-relative: what was found of it}. Parsed again only
+    when the file changed; `fresh`: read now, for a writer holding it."""
     f = store_file(cfg)
-    try:
-        got = json.loads(f.read_text()) if f else {}
-    except (OSError, ValueError):
+    if not f:
         return {}
+    if fresh:
+        try:
+            got = json.loads(f.read_text())
+        except (OSError, ValueError):
+            got = None
+    else:
+        got = zot.kept_json(f)
     papers = got.get("papers") if isinstance(got, dict) else None
     return {str(k): v for k, v in papers.items() if isinstance(v, dict)} if isinstance(papers, dict) else {}
 
@@ -67,17 +71,13 @@ def _keep(cfg: dict, rel: str, entry: dict) -> None:
     f = store_file(cfg)
     if not f:
         return
-    papers = known(cfg)
-    papers[rel] = entry
-    try:
-        f.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=f.parent, prefix=".papers-")
-        with os.fdopen(fd, "w") as out:
-            json.dump({"version": VERSION, "papers": dict(sorted(papers.items()))}, out, ensure_ascii=False, indent=1)
-            out.write("\n")
-        os.replace(tmp, f)
-    except OSError:
-        pass
+    with zot.held(f):
+        papers = known(cfg, fresh=True)
+        papers[rel] = entry
+        try:
+            zot.write_json(f, {"version": VERSION, "papers": dict(sorted(papers.items()))}, indent=1)
+        except OSError:
+            pass
 
 
 # ------------------------------------------------------ what it is
@@ -124,7 +124,10 @@ def find(path: Path) -> tuple[str, dict, str]:
         if tried >= 3:
             break
         tried += 1
-        csl = addpaper.record(doi)     # getpdf.Failed when doi.org cannot be reached
+        try:
+            csl = addpaper.record(doi)     # getpdf.Failed when doi.org cannot be reached
+        except addpaper.Unknown:
+            continue                        # a DOI no paper has (cut short on the page?): the next one
         said = _said(csl)
         fits = getpdf.matches(text, {"doi": "", "title": said["title"]})
         # Its own details naming a DOI are its word, unless the pages say
@@ -144,18 +147,27 @@ def _ledger_for(pins: dict[str, str], doi: str, rel: str) -> str:
     return next((c for c, i in sorted(pins.items()) if i in want), "")
 
 
+_CITED: dict = {}
+
+
 def _elsewhere(cfg: dict, csl: dict) -> str:
-    """The key Zotero or a .bib already cites this paper by, "" when none."""
+    """The key Zotero or a .bib already cites this paper by, "" when none.
+    Zotero's papers and the .bibs' by what makes them one paper, made once
+    for the library and the bibliographies as read (a project's list asked
+    for every one of them, for each of its PDFs twice)."""
     said = _said(csl)
     same = zot.same({"doi": said["doi"], "title": said["title"], "year": said["year"], "key": "x"})
     lib, _ = zot.library(cfg)
-    for it in (lib or {}).get("items", {}).values():
-        if it.get("citekey") and zot.same(it) == same:
-            return it["citekey"]
-    for ck, b in zot.vault_papers(cfg).items():
-        if zot.same({**b, "key": "bib:" + ck}) == same:
-            return ck
-    return ""
+    bibs = zot.vault_papers(cfg)
+    if _CITED.get("lib") is not lib or _CITED.get("bibs") is not bibs:
+        by: dict[str, str] = {}
+        for it in (lib or {}).get("items", {}).values():
+            if it.get("citekey"):
+                by.setdefault(zot.same(it), it["citekey"])
+        for ck, b in bibs.items():
+            by.setdefault(zot.same({**b, "key": "bib:" + ck}), ck)
+        _CITED.update(lib=lib, bibs=bibs, by=by)
+    return _CITED["by"].get(same, "")
 
 
 def give_key(cfg: dict, rel: str, csl: dict) -> str:
@@ -208,6 +220,11 @@ def look(cfg: dict, rel: str, doi: str = "", how: str = "given", force: bool = F
             if not doi:
                 entry.update(how="none", said=why)
     except getpdf.Failed as e:
+        if doi and had.get("csl"):
+            # A DOI given to put a key right that comes to nothing: the key
+            # it had stays as it was, the person's own included (it was
+            # "failed" from then on, looked for again in its pages).
+            return {**state(cfg, rel), "say": e.say}
         entry.update(how="failed", said=e.say)
         _keep(cfg, rel, {**had, **entry} if had.get("csl") else entry)
         return state(cfg, rel)

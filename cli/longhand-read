@@ -998,16 +998,17 @@ def project_text(cfg: dict, tag: str) -> tuple[str, str]:
     return "", ""
 
 
-def zotero_papers(cfg: dict, tag: str) -> list[dict]:
-    """The papers of the Zotero collections a project is linked to (its
-    `Zotero:` line, else a collection named as it is), from the library
-    as it was last read when Zotero is closed."""
+def zotero_papers(cfg: dict, tag: str) -> tuple[list[dict], bool]:
+    """(the papers of the Zotero collections a project is linked to (its
+    `Zotero:` line, else a collection named as it is), whether it is linked
+    to one at all), from the library as it was last read when Zotero is
+    closed."""
     lib, _ = zot.library(cfg)
     if not lib:
-        return []
+        return [], False
     name, text = project_text(cfg, tag)
     keys = zot.linked(lib, projlib.zotero_of(text), name, tag)
-    return zot.papers_in(lib, keys) if keys else []
+    return (zot.papers_in(lib, keys) if keys else []), bool(keys)
 
 
 def cmd_zotero(cfg: dict) -> dict:
@@ -1646,7 +1647,8 @@ def cmd_papers(cfg: dict, tag: str, folder_rel: str = "") -> dict:
     # whose PDF is here as any paper, with its reading note when it has
     # one; any other as what Zotero has for it, to be opened there.
     have = {r["zotero"]["item"] for r in out if r.get("zotero")}
-    for z in zotero_papers(cfg, tag):
+    zpapers, linked = zotero_papers(cfg, tag)
+    for z in zpapers:
         if have.intersection(z["keys"]):
             # Its reading note listed it: what Zotero lacks for it, still said.
             for r in out:
@@ -1683,7 +1685,11 @@ def cmd_papers(cfg: dict, tag: str, folder_rel: str = "") -> dict:
         if z.get("item") in fresh:
             z["added"] = fresh[z["item"]]
     marked = sorted((r for r in out if r["last"]), key=lambda r: (r["last"], r["saved"], r["title"]), reverse=True)
-    return {"tag": tag, "papers": marked + sorted((r for r in out if not r["last"]), key=lambda r: r["title"].lower())}
+    # `hasZotero`: the project takes papers from a Zotero collection, empty
+    # or not, so Alt+N's "Add a paper" is offered (2026-12-09 review: an
+    # empty collection hid it, Zotero's presence read from its papers).
+    return {"tag": tag, "hasZotero": linked,
+            "papers": marked + sorted((r for r in out if not r["last"]), key=lambda r: r["title"].lower())}
 
 
 LITERATURE = {"literature", "papers", "paper", "readings", "reading", "references", "refs", "bibliography", "sources"}
@@ -1986,7 +1992,8 @@ def main() -> int:
     adp.add_argument("--text", required=True, help="a DOI, an arXiv id, or an address of the article")
     adp.add_argument("--progress", action="store_true", help="each step as it starts, a JSON line each, before the result")
     adp.add_argument("--look", action="store_true", help="only say what it found and what adding would do: writes nothing")
-    adp.add_argument("--csl", default="", help="the record --look printed (its csl), so it is not looked up again")
+    adp.add_argument("--csl", default="", help="the record --look printed (its csl), so it is not looked up again "
+                     "(without it, the one --look found for the same text this past hour)")
     wp = sub.add_parser("zotero-wait", help="a PDF of this paper downloaded since a time, in Downloads")
     wp.add_argument("--item", required=True)
     wp.add_argument("--since", type=float, required=True, help="seconds since the epoch")

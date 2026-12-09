@@ -16,7 +16,9 @@ from pathlib import Path
 
 TAG = re.compile(r"[\w/-]{1,40}")
 TAG_LINE = re.compile(r"Tag:\s*`?#([\w/-]+)")
-DOCS_LINE = re.compile(r"^\s*-?\s*Docs:.*$", re.M)     # its documents' folder (documents.py), the person's
+# `[ \t]`, never `\s`: that matched the blank line before it too, and each
+# rewrite put the line back with one more (2026-12-09 review).
+DOCS_LINE = re.compile(r"^[ \t]*-?[ \t]*Docs:.*$", re.M)     # its documents' folder (documents.py), the person's
 # Put away (2026-12-06, docs/explorations/archive): `- Archived: 2026-12-06`.
 # The person's line, as Tag: and Docs: are: the page writes it when they
 # archive a project and takes it out when they bring it back; the agent
@@ -26,7 +28,7 @@ DOCS_LINE = re.compile(r"^\s*-?\s*Docs:.*$", re.M)     # its documents' folder (
 ARCHIVED_LINE = re.compile(r"^[ \t]*-?[ \t]*Archived:[ \t]*(\d{4}-\d{2}-\d{2})?[ \t]*$", re.M)
 # The Zotero collections its papers come from (agent/zotero.py), the
 # person's too: `- Zotero: Adaptable Design; Thesis / Methods`.
-ZOTERO_LINE = re.compile(r"^\s*-?\s*Zotero:\s*(.*?)\s*$", re.M)
+ZOTERO_LINE = re.compile(r"^[ \t]*-?[ \t]*Zotero:[ \t]*(.*?)[ \t]*$", re.M)
 # The citation style its papers are written in (agent/cites.py), the
 # person's line too: `- Style: apa` (a style's name, as Zotero's styles
 # folder has it, or a path to a .csl file).

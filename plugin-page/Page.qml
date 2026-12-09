@@ -1913,7 +1913,7 @@ Item {
   property var projectFolds: ({ shelf: false, files: false, open: false, earlier: false, get: false, refs: false, tidy: false, added: true })
   readonly property var projectRows: PV.rows(root.sections, root.projectPapers, root.projectOpen ? root.projectDocs() : [],
     { shelf: root.projectFolds.shelf, files: root.projectFolds.files, open: root.projectFolds.open, get: root.projectFolds.get, refs: root.projectFolds.refs, tidy: root.projectFolds.tidy, added: root.projectFolds.added,
-      earlier: root.projectFolds.earlier, iso: root.sectionIso, name: root.projectName,
+      earlier: root.projectFolds.earlier, iso: root.sectionIso, name: root.projectName, zotero: root.projectHasZotero,
       today: Qt.formatDate(new Date(root.sideNow), "yyyy-MM-dd") })
   readonly property var projectRow: PV.find(root.projectRows, root.projectRowKey)
   readonly property var projectPaperCounts: PV.paperCounts(root.projectPapers)
@@ -1948,8 +1948,9 @@ Item {
     root.projectPaperFocus = -1
     if (r && (r.kind === "section" || r.kind === "box")) root.sectionFocus = r.index
   }
+  property bool projectHasZotero: false
   function refreshProjectPapers() {
-    if (!root.projectOpen || root.projectTag === "") { root.projectPapers = []; return }
+    if (!root.projectOpen || root.projectTag === "") { root.projectPapers = []; root.projectHasZotero = false; return }
     if (projectPapersProc.running) { projectPapersAgain.restart(); return }
     projectPapersProc.tag = root.projectTag
     // With the project's folder, its PDFs too, marked or not (2026-11-16).
@@ -1967,7 +1968,11 @@ Item {
         if (projectPapersProc.tag !== root.projectTag) return
         // All of them: ProjectView sorts papers from the folder's own
         // documents, and leaves out a note whose PDF is gone.
-        try { root.projectPapers = JSON.parse(projectPapersOut.text).papers || [] } catch (e) { /* kept as they were */ }
+        try {
+          var gotPapers = JSON.parse(projectPapersOut.text)
+          root.projectPapers = gotPapers.papers || []
+          root.projectHasZotero = !!gotPapers.hasZotero       // its Zotero collection, empty or not
+        } catch (e) { /* kept as they were */ }
         // Its PDFs not looked at yet are given their keys (agent/pdfkeys.py).
         root.lookupPdfKeys(root.projectPapers.filter(function (r) { return r.pdf && r.key && (r.key.state === "new" || r.key.state === "due") })
                                               .map(function (r) { return r.pdf }))
@@ -2018,10 +2023,14 @@ Item {
         var got = null
         try { got = JSON.parse(zoteroSendOut.text) } catch (e) { got = null }
         if (got) root.zoteroSent(got)
-        Qt.callLater(root.nextZoteroSend)
+        zoteroSendNext.restart()
       }
     }
+    // Its output may end before it does: the next is started once it has
+    // (2026-12-09 review: the queue stalled when `running` was still true).
+    onRunningChanged: if (!running) zoteroSendNext.restart()
   }
+  Timer { id: zoteroSendNext; interval: 0; onTriggered: root.nextZoteroSend() }
 
   // Citation keys for the vault's own PDFs (2026-12-09, Pedro: "go ahead
   // with the two"; agent/pdfkeys.py): a PDF in no Zotero library and no
@@ -2074,10 +2083,12 @@ Item {
           if (got.papers.some(function (p) { return p.citekey })) root.loadCites(true)
           if (root.projectOpen) root.refreshProjectPapers()
         }
-        Qt.callLater(root.nextPdfKeys)
+        pdfKeysNext.restart()
       }
     }
+    onRunningChanged: if (!running) pdfKeysNext.restart()      // as zoteroSendProc's
   }
+  Timer { id: pdfKeysNext; interval: 0; onTriggered: root.nextPdfKeys() }
   property var pendingSection: null  // a heading to land on once its note is open
   property var tasks: []
   onTasksChanged: {
@@ -11551,9 +11562,10 @@ Item {
   }
   // Downloads, for the papers waiting: one at a time, every few seconds,
   // for zoteroWaitMinutes.
+  property string zoteroWaitLast: ""      // the paper looked for last: the next one's turn now
   function zoteroWaitAll() {
     if (zoteroWaitProc.running || zoteroGetProc.running) return
-    var now = Date.now() / 1000
+    var now = Date.now() / 1000, waiting = []
     for (var k in root.zoteroGets) {
       var g = root.zoteroGets[k]
       if (g.state !== "waiting") continue
@@ -11561,11 +11573,16 @@ Item {
         root.setZoteroGet(k, { state: "failed", say: "no PDF of it came to Downloads; Enter tries again" })
         continue
       }
-      zoteroWaitProc.item = k
-      zoteroWaitProc.command = [svc.readBin, "zotero-wait", "--item", k, "--since", String(g.since)]
-      zoteroWaitProc.running = true
-      return
+      waiting.push(k)
     }
+    if (waiting.length === 0) return
+    // Each waiting paper in its turn (2026-12-09 review: the first one
+    // waiting was the only one looked for, the others until it timed out).
+    var item = waiting[(waiting.indexOf(root.zoteroWaitLast) + 1) % waiting.length]
+    root.zoteroWaitLast = item
+    zoteroWaitProc.item = item
+    zoteroWaitProc.command = [svc.readBin, "zotero-wait", "--item", item, "--since", String(root.zoteroGets[item].since)]
+    zoteroWaitProc.running = true
   }
   function stopZoteroWait(p) {
     var g = root.zoteroGetOf(p)
@@ -11715,8 +11732,9 @@ Item {
       root.addPhase = "adding"
       root.addSteps = []
       root.zoteroAdding = String(root.addLook.found && root.addLook.found.title || root.addLooked).slice(0, 60)
-      var cmd = [svc.readBin, "zotero-add", "--progress", "--tag", root.projectTag, "--text", root.addLooked,
-                 "--csl", JSON.stringify(root.addLook.csl || {})]
+      // The record the look found is kept by longhand-read itself: not
+      // handed back here, where a long one passed Windows' 32 KB command line.
+      var cmd = [svc.readBin, "zotero-add", "--progress", "--tag", root.projectTag, "--text", root.addLooked]
       // The look's result line comes before its process has ended
       // (2026-12-09, Windows page test): an Enter then would start nothing,
       // the card stuck on "Adding". It starts once the look has ended.
@@ -11859,8 +11877,11 @@ Item {
       root.setZoteroGet(r.item, { state: "browser", r: r, say: r.state === "no" ? "the PDF at its address is another paper's" : r.say })
     else if (r.state === "unsure") root.setZoteroGet(r.item, { state: "unsure", file: r.file, say: r.say })
     else root.setZoteroGet(r.item, r)
-    if (r.state === "here") root.refreshProjectPapers()     // on the Shelf as it comes
+    // On the Shelf as they come, a few at a time: each PDF Zotero takes
+    // moves its library on, and each list read again read all of it.
+    if (r.state === "here" && !zoteroAllShelf.running) zoteroAllShelf.start()
   }
+  Timer { id: zoteroAllShelf; interval: 4000; onTriggered: root.refreshProjectPapers() }
   function zoteroAllEnded(s) {
     // Rows still "getting" (the run cut short): said, Enter tries again.
     var g = Object.assign({}, root.zoteroGets), left = 0
