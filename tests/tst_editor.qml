@@ -678,6 +678,17 @@ after")
       compare(ed.rows[1].kind, "plain")
     }
 
+    // A row drawn rich, the cursor in its hidden marker, then plain: the
+    // words kept the marker's one-pixel format and the line was two pixels
+    // high (2026-12-09, found by the lit-date test running after this one).
+    function test_a_row_drawn_rich_then_plain_keeps_its_height() {
+      start("\n**bold** item", 1)
+      var tall = ed.rowItem(1).field.contentHeight
+      ed.load("\nessay")
+      compare(ed.rowItem(1).field.textFormat, TextEdit.PlainText)
+      verify(ed.rowItem(1).field.contentHeight >= tall - 1, ed.rowItem(1).field.contentHeight + " < " + tall)
+    }
+
     function test_a_code_line_keeps_its_markdown() {
       start("\n```\na **b** c\n```")
       compare(ed.rows[2].kind, "code")
@@ -2644,6 +2655,50 @@ after")
       compare(pillClicked.signalArguments[0][0], 1)
       start("\n- [x] read ⏳ 2099-01-05")
       compare(ed.rows[1].doDay, "", "a ticked box has no day to do it")
+    }
+
+    // Both days on one pill, "do Mon · due Fri" (2026-12-09): each half is
+    // its own click, so the day to do it is reached once there is a deadline.
+    function test_both_days_each_take_their_click() {
+      var dos = 0, dues = 0
+      var onDo = function () { dos++ }, onDue = function () { dues++ }
+      ed.doPillClicked.connect(onDo)
+      ed.datePillClicked.connect(onDue)
+      start("\n- [ ] read ⏳ 2099-01-05 📅 2099-01-09 ^d7\nafter")
+      verify(ed.rows[1].deadline > 0 && ed.rows[1].doDay !== "")
+      verify(ed.rows[1].dueLabel.indexOf(" · ") > 0, ed.rows[1].dueLabel)
+      var pill = ed.rowItem(1).pill
+      tryVerify(function () { return pill.visible && pill.width > 0 })
+      var p = pill.mapToItem(ed, pill.width / 2, pill.height / 2)
+      mouseMove(ed, p.x, p.y)
+      verify(ed.pillDual, "both days under the hand")
+      mouseClick(pill, 3, pill.height / 2)
+      compare(dos, 1, "the do half asks do on?")
+      mouseClick(pill, pill.width - 3, pill.height / 2)
+      compare(dues, 1, "the due half asks its new day")
+      ed.doPillClicked.disconnect(onDo)
+      ed.datePillClicked.disconnect(onDue)
+    }
+
+    // A date lit up as it is typed answers the mouse too (2026-12-09): a
+    // click asks "due?" with it.
+    function test_a_lit_date_answers_a_click() {
+      var asked = -1
+      var conn = function (i) { asked = i }
+      ed.cuePillClicked.connect(conn)
+      start("\n- [ ] essay")
+      type(" by friday")
+      verify(ed.rowItem(1).pending)
+      var pill = ed.rowItem(1).pill
+      tryVerify(function () { return pill.visible && pill.width > 0 })
+      var p = pill.mapToItem(ed, pill.width / 2, pill.height / 2)
+      verify(ed.hitTest(p.x, p.y).pill, "the lit pill takes its own click")
+      mouseMove(ed, 2, 2)
+      mouseMove(ed, p.x, p.y)
+      verify(ed.pillPending && !ed.pillDoOnly)
+      mouseClick(pill, pill.width / 2, pill.height / 2)
+      compare(asked, 1)
+      ed.cuePillClicked.disconnect(conn)
     }
 
     // Google Docs' rule: what is typed takes the emphasis of the letter on

@@ -73,7 +73,13 @@ Item {
   // Item from the page, as boxTip): lit and named as the dashboard's are.
   property int pillHover: -1
   // The pill under the mouse is a day to work on it, not a deadline.
-  readonly property bool pillDoOnly: pillHover >= 0 && !!rows[pillHover] && rows[pillHover].deadline <= 0
+  readonly property bool pillDoOnly: pillHover >= 0 && !!rows[pillHover] && rows[pillHover].deadline <= 0 && !pillPending
+  // …a deadline with a day to work on it too ("do Tue · due Fri"), each
+  // half its own click (2026-12-09);
+  readonly property bool pillDual: pillHover >= 0 && !!rows[pillHover] && rows[pillHover].deadline > 0 && rows[pillHover].doDay !== ""
+  // …or a date lit up as it is typed, not bound yet (`pillBad`: not read).
+  readonly property bool pillPending: pillHover >= 0 && !!rowItem(pillHover) && rowItem(pillHover).pending
+  readonly property bool pillBad: pillPending && !!rows[pillHover] && rows[pillHover].cueBad
   property Component pillTip: null
   // What shows of the note (the page's Flickable): a drag past its edge keeps selecting.
   property Item viewport: null
@@ -115,6 +121,10 @@ Item {
   signal boxClicked()
   // A deadline's date pill clicked: the page asks for its new day, as Ctrl+D.
   signal datePillClicked(int lineIndex)
+  // The "do …" half of a pill that has both days: the page asks "do on?".
+  signal doPillClicked(int lineIndex)
+  // A date lit up as it is typed, clicked: the page asks "due?" with it.
+  signal cuePillClicked(int lineIndex)
   // A right click on the lines (x, y in the editor's own coordinates): the
   // page's edit menu, its acts done by `editAct` as their keys do them.
   signal menuAsked(real x, real y)
@@ -1899,7 +1909,7 @@ Item {
     var box = r.kind === "task" && !!b && !ed.readOnly && x >= b.x - pad && x <= b.x + b.width + pad && ly >= b.y - pad && ly <= b.y + b.height + pad
     // A deadline's date pill takes its own click (its reschedule).
     var pl = item.pill
-    var pill = (r.deadline > 0 || r.doDay !== "") && !!pl && pl.visible && !ed.readOnly && x >= pl.x - pad && x <= pl.x + pl.width + pad && ly >= pl.y - pad && ly <= pl.y + pl.height + pad
+    var pill = (r.deadline > 0 || r.doDay !== "" || item.pending) && !!pl && pl.visible && !ed.readOnly && x >= pl.x - pad && x <= pl.x + pl.width + pad && ly >= pl.y - pad && ly <= pl.y + pl.height + pad
     var f = item.field
     var col = item.tableDrawn ? item.tableCol(x, ly) : f.positionAt(x - f.x, ly - f.y)
     // `raw`: where the mouse is, for a link under it (a citation is one
@@ -3085,6 +3095,11 @@ Item {
           if (row.showLater) return
           var col = field.cursorPosition
           row.rendering = true
+          // Rich to plain: cleared first, or the plain words took the format
+          // the cursor last stood in — a hidden marker's, one pixel — and the
+          // line was drawn two pixels high (2026-12-09; setting the text to
+          // "" does not do it, clear() does).
+          if (field.textFormat === TextEdit.RichText && !row.richText) field.clear()
           field.textFormat = row.richText ? TextEdit.RichText : TextEdit.PlainText
           field.shown = want
           field.text = want
@@ -3498,7 +3513,9 @@ Item {
             // A day to work on it (⏳) with no deadline answers the mouse
             // too (2026-11-27): it reads as a date, and a click on it now asks
             // "do on?", as a deadline's asks for its new day.
-            readonly property bool clickable: row.deadline > 0 || row.doDay !== ""
+            // A date lit up as typed answers too (2026-12-09): a click asks
+            // "due?" with it, to put it right before it binds.
+            readonly property bool clickable: row.deadline > 0 || row.doDay !== "" || row.pending
             readonly property bool lit: ed.pillHover === row.index && clickable && ed.handOn
             border.width: row.deadline > 0 || row.pending || row.binding ? 1 : 0
             // A date meant but not read: the pill says so, quietly.
@@ -3519,10 +3536,21 @@ Item {
               id: dueArea
               anchors.fill: parent
               anchors.margins: -Math.round(ed.textSize * 0.2)
-              enabled: due.clickable && !row.pending && !ed.readOnly
+              enabled: due.clickable && !ed.readOnly
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
-              onClicked: ed.datePillClicked(row.index)
+              onClicked: function (mouse) {
+                if (row.pending) { ed.cuePillClicked(row.index); return }
+                // Both days: the "do …" half is the day to work on it.
+                var x = mouse.x + dueArea.anchors.margins
+                if (row.deadline > 0 && row.doDay !== "" && x < dueText.x + doHalf.advanceWidth) ed.doPillClicked(row.index)
+                else ed.datePillClicked(row.index)
+              }
+            }
+            TextMetrics {
+              id: doHalf
+              font: dueText.font
+              text: row.dueLabel.indexOf(" · ") >= 0 ? row.dueLabel.substring(0, row.dueLabel.indexOf(" · ") + 2) : ""
             }
             Loader { anchors.fill: parent; active: !!ed.pillTip && due.lit; sourceComponent: ed.pillTip }
           }

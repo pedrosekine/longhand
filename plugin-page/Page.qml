@@ -14998,7 +14998,7 @@ Item {
     var r = editor.rows[i]
     if (!r) return
     if (r.kind !== "task") {
-      if (r.kind !== "plain" && r.kind !== "bullet" && r.kind !== "blank") return
+      if (r.kind !== "plain" && r.kind !== "bullet" && r.kind !== "ordered" && r.kind !== "blank") return
       editor.toggleCheckbox(i)
       r = editor.rows[i]
     }
@@ -15017,7 +15017,12 @@ Item {
       if (!w) { root.openWhen(r.raw, 0, c.phrase, c.head); return }
       // Lit up while being written: Ctrl+D keeps it words. Otherwise (an
       // old line, or one kept as words): it becomes the deadline now.
-      if (r.raw === editor.typedRaw && !root.declined[r.raw]) { root.decline(r.raw); root.used("cue", "kept"); return }
+      // Said (2026-12-09: the pill went, and nothing said why).
+      if (r.raw === editor.typedRaw && !root.declined[r.raw]) {
+        root.decline(r.raw); root.used("cue", "kept")
+        root.showHint("kept as words · " + root.keyName("deadline") + " again makes it the deadline")
+        return
+      }
       root.undecline(r.raw)
       root.bindCue(r.raw, c, w, false)
       return
@@ -15033,6 +15038,27 @@ Item {
     whenField.text = r.doDay
     whenField.forceActiveFocus()
     whenField.selectAll()
+  }
+
+  // Ctrl+D in "due?" asks "do on?" for the same box, and back (2026-12-09):
+  // once a box had a deadline, nothing in the note reached its ⏳ day.
+  // Only where a day to do it can be: a deadline, or a ⏳ already there.
+  readonly property bool whenFlips: {
+    var a = root.whenFor
+    if (!a || a.doOn || a.id > 0) return !!a
+    var r = root.rowByRaw(a.raw)
+    return !!r && r.doDay !== ""
+  }
+  function flipWhen() {
+    var a = root.whenFor
+    if (!root.whenFlips) return
+    var r = a.id > 0 ? root.rowByDeadline(a.id) : root.rowByRaw(a.raw)
+    if (!r) return
+    if (!a.doOn) { root.openDoOn(r); return }
+    var d = r.deadline > 0 ? dl.byId[r.deadline] : null
+    var at = d ? new Date(d.due * 1000) : null
+    var timed = at && !(at.getHours() === 23 && at.getMinutes() === 59)
+    root.openWhen(r.raw, r.deadline > 0 ? r.deadline : 0, at ? Qt.formatDateTime(at, timed ? "yyyy-MM-dd HH:mm" : "yyyy-MM-dd") : "")
   }
 
   function openWhen(raw, id, text, head) {
@@ -17525,7 +17551,12 @@ Item {
             roomRow: whenBox.visible || mentionBox.visible || nameBox.visible || peekCard.visible ? root.lineIndexAt(root.newProject ? root.newProject.end : editor.cursorPosition) : -1
             roomHeight: (whenBox.visible ? whenBox.height : mentionBox.visible ? mentionBox.height : nameBox.visible ? nameBox.height : peekCard.visible ? peekCard.height : 0) + root.sp(12)
             boxTip: Component { Item { Tip { host: root; shown: true; text: root.tip("Tick or untick it", "checkbox") } } }
-            pillTip: Component { Item { Tip { host: root; shown: true; text: editor.pillDoOnly ? root.tip("Another day to do it", "") : root.tip("Its new day", "deadline") } } }
+            pillTip: Component { Item { Tip { host: root; shown: true
+              text: editor.pillBad ? root.tip("Write its date", "deadline")
+                : editor.pillPending ? root.tips([["Its date, to change it", ""], ["Bind it now", "cueAccept"], ["Keep it as words", "deadline"]])
+                : editor.pillDoOnly ? root.tip("Another day to do it", "")
+                : editor.pillDual ? root.tips([["Its new day", "deadline"], ["On “do”: another day to do it (" + root.keyName("deadline") + " twice)", ""]])
+                : root.tip("Its new day", "deadline") } } }
             // A link's hint: where it goes, and how to edit it instead
             // (2026-11-25, the mouse pass: a click always followed it).
             linkTip: Component {
@@ -17570,6 +17601,19 @@ Item {
               if (r.deadline <= 0 && r.doDay !== "") { root.openDoOn(r); return }
               root.deadlineKey()
               root.mouseDid("deadline")
+            }
+            onDoPillClicked: function (i) {
+              var r = editor.rows[i]
+              if (!r) return
+              editor.setCursor(r.start + r.prefixLen + r.body.length, true)
+              root.openDoOn(r)
+            }
+            onCuePillClicked: function (i) {
+              var r = editor.rows[i]
+              var c = r ? Bound.cue(r.body) : null
+              if (!c) return
+              editor.setCursor(r.start + r.prefixLen + r.body.length, true)
+              root.openWhen(r.raw, 0, c.phrase, c.head)
             }
             authors: root.shownAuthors
             x: root.gutter
@@ -17776,6 +17820,7 @@ Item {
                 foreground: root.foreground
                 Keys.onPressed: function (event) {
                   if (root.anywhereKey(event)) { event.accepted = true; return }
+                  if (Sc.hit(event, "deadline")) { root.flipWhen(); event.accepted = true; return }
                   if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { root.submitWhen(); event.accepted = true }
                   else if (event.key === Qt.Key_Escape) { root.closeWhen(); event.accepted = true }
                 }
@@ -17806,6 +17851,7 @@ Item {
               text: !root.whenFor ? ""
                 : "Enter " + (root.whenFor.doOn ? "sets the day" : root.whenFor.id > 0 ? "moves it" : "makes it a deadline")
                   + (root.whenFor.id > 0 || root.whenFor.doOn ? " · empty takes it off" : "") + " · Esc leaves it as it is"
+                  + (root.whenFlips ? " · " + root.keyName("deadline") + (root.whenFor.doOn ? " due?" : " do on?") : "")
               color: root.faint
               font.family: root.fontFamily
               font.styleName: root.fontStyle
