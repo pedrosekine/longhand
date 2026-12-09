@@ -49,6 +49,7 @@ def instance_name() -> str:
     if len(path.encode("utf-8")) < 100:
         try:
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            folder.chmod(0o700)         # made before by another (a cache's default 0755): its owner's alone
             return path
         except OSError:
             pass

@@ -28,8 +28,9 @@ TestCase {
   // The update card (2026-12-05): keys in an item's words drawn as keys,
   // nothing else of it taken for markup; the highlights split from the rest.
   function test_styled_keys() {
-    compare(Notes.styled("Press `Ctrl+E` <b> & go", "#ff0000"), "Press <font color=\"#ff0000\">Ctrl+E</font> &lt;b&gt; &amp; go")
-    compare(Notes.bare("Press `Ctrl+E` now"), "Press Ctrl+E now")
+    var e = Qt.platform.os === "osx" ? "Cmd+E" : "Ctrl+E"     // an action's key, as this computer has it
+    compare(Notes.styled("Press `Ctrl+E` <b> & go", "#ff0000"), "Press <font color=\"#ff0000\">" + e + "</font> &lt;b&gt; &amp; go")
+    compare(Notes.bare("Press `Ctrl+E` now"), "Press " + e + " now")
     compare(Notes.styled(undefined, "#000"), "")
   }
 

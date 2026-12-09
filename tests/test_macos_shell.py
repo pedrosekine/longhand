@@ -513,7 +513,9 @@ def main() -> int:
     check(r.returncode == 0 and len(lines) == 3, f"one Longhand: the probe runs ({r.stderr.strip()[-300:]})")
     if len(lines) == 3:
         check(lines[0] == lines[1], f"one Longhand: asking and listening name one socket ({lines[0]} / {lines[1]})")
-        check(os.path.isabs(lines[1]) and os.path.basename(lines[1]).startswith(f"longhand-{os.getuid()}-")
+        name = os.path.basename(lines[1])
+        own = pathlib.Path(lines[1]).parent.parts[-3:] == ("Library", "Caches", "Longhand")
+        check(os.path.isabs(lines[1]) and name.startswith("longhand-" if own else f"longhand-{os.getuid()}-")
               and lines[1].endswith(".sock"),
               f"one Longhand: the socket is macOS's own, a full path ({lines[1]})")
         check(lines[2].replace("\\", "/").endswith("windows/notify.py"),
