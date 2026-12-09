@@ -393,6 +393,16 @@ def main() -> int:
     check(d.returncode == 0 and "Smith 2020" in on15 and on15["Smith 2020"]["pdf"] == paper and on15["Smith 2020"]["h"] >= 1,
           f"days: each day's papers, from the marks' own days ({days.get('2026-11-15')})")
     check("Smith 2020" in on16 and on16["Smith 2020"]["h"] + on16["Smith 2020"]["q"] >= 3, "…counted as highlights and questions that day")
+    # A note saved in another encoding (Latin-1) never hides the others.
+    latin = reading.parent / "Latin.md"
+    latin.write_bytes(b'---\npdf: "[[lit/none.pdf]]"\n---\n# Caf\xe9\n\n> caf\xe9 au lait\n> \xe2\x80\x94 [[lit/none.pdf#page=1|p. 1]] \xc2\xb7 2026-11-15 ^h1\n')
+    d = subprocess.run([str(READ), "days"], capture_output=True, text=True, env=env)
+    on15 = {r["title"]: r for r in json.loads(d.stdout or "{}").get("days", {}).get("2026-11-15", [])}
+    rd = subprocess.run([str(READ), "reading", "--days", "3650"], capture_output=True, text=True, env=env)
+    st = subprocess.run([str(READ), "state", "--pdf", paper], capture_output=True, text=True, env=env)
+    check(d.returncode == 0 and "Smith 2020" in on15 and "none" in on15 and rd.returncode == 0 and st.returncode == 0,
+          f"a note that is not UTF-8 is read, and every other paper still listed ({d.stderr[-200:]}{rd.stderr[-200:]}{st.stderr[-200:]})")
+    latin.unlink()
 
     # A scan (plan.md item 15, step 5): no words of its own; `ocr` reads it
     # into a copy with a text layer, kept in the state folder, and then it

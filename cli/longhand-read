@@ -105,6 +105,7 @@ LINK_RE = re.compile(
 QUESTION_RE = re.compile(r"^>\s*\[!question\][-+]?\s*$", re.I)
 PDF_FIELD_RE = re.compile(r"^pdf:\s*\"?\[\[(?P<target>[^\]|#]+)(?:\|[^\]]*)?\]\]\"?\s*$")
 ZOTERO_FIELD_RE = re.compile(r"^zotero:\s*\"?(?P<key>[A-Z0-9]{8})\"?\s*$")
+ZOTERO_KEY_RE = re.compile(r"^[A-Z0-9]{8}$")
 TAG_LINE_RE = re.compile(r"^(?:#[\w/-]+\s*)+$")
 TAG_RE = re.compile(r"#([\w/-]+)")
 
@@ -944,7 +945,7 @@ def find_note(cfg: dict, rel: str) -> Path | None:
     zk = zotero_key(cfg, rel)
     for p in sorted(folder.glob("*.md")):
         try:
-            with p.open() as f:
+            with p.open(errors="replace") as f:
                 head = [next(f, "") for _ in range(12)]
         except OSError:
             continue
@@ -977,6 +978,9 @@ _ZKEYS: dict = {}
 def zotero_key(cfg: dict, rel: str) -> str:
     """The attachment's key of a PDF outside the vault that Zotero keeps,
     else ""."""
+    if away(rel):
+        # A Zotero paper not on this computer, known by its key (note_pdf).
+        return rel[7:] if ZOTERO_KEY_RE.match(rel[7:]) else ""
     if not outside(rel):
         return ""
     if rel not in _ZKEYS:
@@ -986,12 +990,31 @@ def zotero_key(cfg: dict, rel: str) -> str:
 
 def note_pdf(cfg: dict, note: "Note") -> str:
     """The PDF a reading note is about: where Zotero keeps it now, for one
-    known by its key ("" when it is not on this computer), else its link."""
+    known by its key, else its link. One Zotero keeps that is not on this
+    computer (read on the other one; Zotero closed, its folder not synced
+    yet) is `zotero:<key>`, as the agent and the page's chat know it, so
+    its marks still count (2026-12-09 review)."""
     for line in note.lines[:12]:
         z = ZOTERO_FIELD_RE.match(line.strip())
         if z:
-            return zot.pdf_path(cfg, z.group("key"))
+            return zot.pdf_path(cfg, z.group("key")) or f"zotero:{z.group('key')}"
     return note_target(note)
+
+
+def away(pdf: str) -> bool:
+    """A Zotero paper not on this computer (note_pdf)."""
+    return pdf.startswith("zotero:")
+
+
+def shown_as(cfg: dict, pdf: str, note: "Note") -> tuple[str, str]:
+    """(title, name) a paper is listed by: a PDF's stem and paper_name; one
+    not on this computer, as Zotero has it, else its note's heading."""
+    title, name = Path(pdf).stem, paper_name(cfg, pdf)
+    if away(pdf):
+        head = next((ln[2:].strip() for ln in note.lines[note.body_start():] if ln.startswith("# ")), "")
+        title = zot.about(cfg, pdf[7:]).get("title") or head or title
+        name = title if name == Path(pdf).stem else name
+    return title, name
 
 
 def project_text(cfg: dict, tag: str) -> tuple[str, str]:
@@ -1186,12 +1209,19 @@ def relink(cfg: dict, note: Note, old: str, new: str, path: Path) -> list[str]:
 
 
 
+def read_note(f: Path) -> "Note":
+    """A reading note as it is on disk; a byte that is not UTF-8 (a note
+    saved in another encoding) is read as U+FFFD, as Obsidian shows it,
+    so one such note never hides every other paper."""
+    return Note(f, f.read_text(errors="replace").split("\n"))
+
+
 def reading_notes(cfg: dict) -> list[Note]:
     folder = Path(cfg["vault"]) / readings_dir(cfg)
     out = []
     for f in sorted(folder.glob("*.md")) if folder.is_dir() else []:
         try:
-            out.append(Note(f, f.read_text().split("\n")))
+            out.append(read_note(f))
         except OSError:
             continue
     return out
@@ -1411,7 +1441,7 @@ def new_note(cfg: dict, rel: str, path: Path) -> Note:
 
 def load_note(cfg: dict, rel: str) -> Note | None:
     p = find_note(cfg, rel)
-    return Note(p, p.read_text().split("\n")) if p else None
+    return read_note(p) if p else None
 
 
 def next_id(note: Note) -> str:
@@ -1557,7 +1587,7 @@ def cmd_days(cfg: dict) -> dict:
     days: dict[str, dict] = {}
     for f in sorted(folder.glob("*.md")) if folder.is_dir() else []:
         try:
-            note = Note(f, f.read_text().split("\n"))
+            note = read_note(f)
         except OSError:
             continue
         pdf = note_pdf(cfg, note)
@@ -1566,8 +1596,11 @@ def cmd_days(cfg: dict) -> dict:
         for m in note.marks():
             if not m["day"]:
                 continue
-            row = days.setdefault(m["day"], {}).setdefault(pdf, {"pdf": pdf, "title": Path(pdf).stem, "name": paper_name(cfg, pdf), "h": 0, "q": 0,
-                                                                  "note": f.relative_to(Path(cfg["vault"])).as_posix()})
+            if pdf not in days.get(m["day"], {}):
+                title, name = shown_as(cfg, pdf, note)
+                days.setdefault(m["day"], {})[pdf] = {"pdf": pdf, "title": title, "name": name, "h": 0, "q": 0,
+                                                      "note": f.relative_to(Path(cfg["vault"])).as_posix()}
+            row = days[m["day"]][pdf]
             row[m["kind"]] += 1
     return {"days": {d: sorted(v.values(), key=lambda r: r["name"].lower()) for d, v in sorted(days.items())}}
 
@@ -1604,7 +1637,7 @@ def cmd_reading(cfg: dict, days: int, today: dt.date | None = None) -> dict:
     papers = []
     for f in sorted(folder.glob("*.md")) if folder.is_dir() else []:
         try:
-            note = Note(f, f.read_text().split("\n"))
+            note = read_note(f)
         except OSError:
             continue
         pdf = note_pdf(cfg, note)
@@ -1620,7 +1653,8 @@ def cmd_reading(cfg: dict, days: int, today: dt.date | None = None) -> dict:
                    for m in marks if m["kind"] == "q" and m["id"] not in answered]
         if not recent and not waiting:
             continue
-        papers.append({"pdf": pdf, "title": Path(pdf).stem, "name": paper_name(cfg, pdf), "tags": note.tags(),
+        title, name = shown_as(cfg, pdf, note)
+        papers.append({"pdf": pdf, "title": title, "name": name, "tags": note.tags(),
                        "days": [{"day": d, **c} for d, c in sorted(recent.items())],
                        "last": max((m["day"] for m in marks if m["day"]), default=""), "waiting": waiting})
     papers.sort(key=lambda r: r["last"], reverse=True)
@@ -1644,7 +1678,7 @@ def cmd_papers(cfg: dict, tag: str, folder_rel: str = "") -> dict:
     out = []
     for f in sorted(folder.glob("*.md")) if folder.is_dir() else []:
         try:
-            note = Note(f, f.read_text().split("\n"))
+            note = read_note(f)
         except OSError:
             continue
         if tag not in [t.lower() for t in note.tags()]:
@@ -1652,7 +1686,7 @@ def cmd_papers(cfg: dict, tag: str, folder_rel: str = "") -> dict:
         pdf = note_pdf(cfg, note)
         if not pdf:
             continue
-        out.append(paper_row(cfg, pdf, note, folder_rel))
+        out.append(away_row(cfg, pdf, note) if away(pdf) else paper_row(cfg, pdf, note, folder_rel))
     # Every paper of the project's Zotero collections (2026-12-06): one
     # whose PDF is here as any paper, with its reading note when it has
     # one; any other as what Zotero has for it, to be opened there.
@@ -1965,6 +1999,26 @@ def bib_rows(cfg: dict, folder_rel: str, rows: list[dict]) -> list[dict]:
                         "cite": {"authors": b["authors"], "year": b["year"], "title": b["title"]},
                         "name": b.get("label") or key})
     return out
+
+
+def away_row(cfg: dict, pdf: str, note: "Note") -> dict:
+    """A Zotero paper marked here whose PDF is not on this computer: its
+    marks counted, listed as a Zotero paper to get (`zotero_row`)."""
+    row = paper_row(cfg, pdf, note)
+    key, item = pdf[7:], row["zotero"]["item"]
+    lib, _ = zot.library(cfg)
+    it = (lib or {}).get("items", {}).get(item) or {}
+    row["title"], row["name"] = shown_as(cfg, pdf, note)
+    row.update(pdf="", missing=False, kind="paper", key=None)
+    w = zot.where(lib, it) if it else {}
+    if w.get("state") in (None, "here"):
+        w = {"state": "elsewhere", "say": zot.SAY["elsewhere"], "open": f"zotero://open-pdf/library/items/{key}"}
+    row["zotero"].update({"state": w["state"], "group": zot.GROUP[w["state"]], "say": w["say"],
+                          "open": w["open"], "doi": it.get("doi", ""),
+                          "type": it.get("type", ""), "venue": it.get("venue", ""), "copies": 1,
+                          "tidy": zot.tidy(it) if it else [],
+                          "select": f"zotero://select/library/items/{item or key}"})
+    return row
 
 
 def zotero_row(z: dict) -> dict:
