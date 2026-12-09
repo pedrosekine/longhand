@@ -522,8 +522,17 @@ newcomer would.
   names the key, the file it writes is in the row's detail, and the rows
   are "Use these keys" / "Later (Ctrl+/ → last row)".
 - **The programs not installed** are rows of their own under one caption,
-  their names in a column, the line in the code face: Enter or C copies it
-  (the note's clipboard path). "↑↓ choose" only with more than one row.
+  their names in a column, the line in the code face: Enter, C or a click
+  copies it (the note's clipboard path), and "copied" shows beside it in
+  the accent (2026-12-09: it was faint, at the line's end). "↑↓ choose"
+  only with more than one row. One installed meanwhile is picked when the
+  sheet looks again (R, or coming back to the window). With no program
+  signed in no row is picked, and the line under the list says only "↓
+  chooses · R looks again": Enter has nothing to take.
+- **A sign-in whose browser did not open**: the address it printed is a
+  line of its own under the explanation, in the code face; a click opens
+  it, C copies it ("copied" in the accent). It was words in the
+  explanation, neither clickable nor selectable.
 - **The first page**: the status line's "hold Ctrl…" (cut off in the
   window, gone in 6 s) is a line of the welcome now, as is one honest line
   about what asking sends, or, with no model, that the agent is off and
