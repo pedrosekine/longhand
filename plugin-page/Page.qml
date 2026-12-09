@@ -470,6 +470,26 @@ Item {
     sizeProc.command = ["python3", root.pageFsPy, "sizes"].concat(batch.map(Links.fromFileUrl))
     sizeProc.running = true
   }
+  Process {
+    id: sizeProc
+    property var batch: []
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var lines = String(text).split("\n")
+        var sizes = {}
+        for (var k in root.imageSizes) sizes[k] = root.imageSizes[k]
+        for (var i = 0; i < sizeProc.batch.length; i++) {
+          // The last "W x H" on the line: a JPEG's "density 1x1" comes first.
+          var all = (lines[i] || "").match(/(\d+)\s*x\s*(\d+)/g)
+          var m = all ? all[all.length - 1].match(/(\d+)\s*x\s*(\d+)/) : null
+          sizes[sizeProc.batch[i]] = m && +m[1] > 0 && +m[2] > 0 ? { w: +m[1], h: +m[2] } : { none: true }
+        }
+        root.imageSizes = sizes
+        root.imageSizesVersion++
+        if (root.sizeQueue.length > 0) Qt.callLater(root.probeSizes)
+      }
+    }
+  }
 
   // A picture's file url, "" when the vault has none such, "?" while the
   // index is still being read.
@@ -1279,6 +1299,14 @@ Item {
     horizonProc.command = [svc.runner, "horizon"]
     horizonProc.running = true
   }
+  Process {
+    id: horizonProc
+    // Asked while it ran (2026-11-26: a setting changed during a read was
+    // never read, on a slow machine): once more when it ends.
+    property bool again: false
+    onExited: if (horizonProc.again) { horizonProc.again = false; Qt.callLater(function () { horizonProc.running = true }) }
+    stdout: StdioCollector { onStreamFinished: { try { root.horizonData = JSON.parse(text); root.readFailed("horizon", false) } catch (e) { root.readFailed("horizon", true) } } }
+  }
 
   // A date ("YYYY-MM-DD"), or "" for the default: the first day the agent
   // kept. Never later than today.
@@ -2054,12 +2082,24 @@ Item {
     refFilesProc.command = [svc.runner, "conversation", "--files"]
     refFilesProc.running = true
   }
+  Process {
+    id: refFilesProc
+    stdout: StdioCollector {
+      onStreamFinished: { try { root.refFiles = JSON.parse(text).files || []; root.refFilesFor = root.refFilesWant } catch (e) {} }
+    }
+  }
   Timer { id: refFilesAgain; interval: 400; onTriggered: root.loadRefFiles() }
   onWorkingChanged: if (!root.working && root.convoShown) root.loadConvoView()
   function loadConvoView() {
     if (convoViewProc.running) return
     convoViewProc.command = [svc.runner, "conversation", "--view"]
     convoViewProc.running = true
+  }
+  Process {
+    id: convoViewProc
+    stdout: StdioCollector {
+      onStreamFinished: { try { root.convoView = JSON.parse(text) } catch (e) {} }
+    }
   }
   readonly property var convoDays: root.convoShown && root.convoView ? (root.convoView.days || []) : []
   // One chat that scrolls up into the days before (2026-11-21, the
@@ -2253,6 +2293,21 @@ Item {
     elsewhereProc.asked = w
     elsewhereProc.command = cmd
     elsewhereProc.running = true
+  }
+  Process {
+    id: elsewhereProc
+    property string asked: ""
+    property string wanted: ""
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try {
+          var d = JSON.parse(text)
+          root.elsewhere = d
+          root.elsewhereFor = elsewhereProc.asked
+        } catch (e) {}
+      }
+    }
+    onExited: function (code, status) { if (elsewhereProc.wanted !== elsewhereProc.asked) Qt.callLater(root.loadElsewhere) }
   }
   readonly property var elsewhereTurns: root.elsewhere && root.elsewhereFor === root.elsewhereWant ? (root.elsewhere.turns || []) : []
   // "About this", one stream: a task's or a block's own turns, and those
@@ -4149,6 +4204,7 @@ Item {
       : '[ "$(omarchy-shell notifications isDnd 2>/dev/null)" = on ] && exit 0; ' + play, root.tickFile]
     tickSoundProc.running = true
   }
+  Process { id: tickSoundProc }
   property var hyprKeys: null        // Hyprland's keys for the page: hyprkeys.py's state
   property bool keysAdopt: false     // Enter pressed once on "let the page keep these keys"
   readonly property var keyRows: { root.keysVersion; return Sc.rows(root.keysFilter, root.hyprKeys) }
@@ -4731,6 +4787,19 @@ Item {
       else Qt.callLater(function () { root.openGiven(given) })
     }
   }
+  // The weekly review of the agent (docs/agent.md, the improvement loop):
+  // written when the page opens and a week has passed, said once.
+  Process {
+    id: reviewProc
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try {
+          var r = JSON.parse(text)
+          if (r.written) root.showHint("this week's review of the agent is ready — Settings → The agent")
+        } catch (e) {}
+      }
+    }
+  }
 
   // A file given to the page from outside it: dropped on the page or its
   // window, and on a Mac dropped on the Dock's icon or opened with "Open
@@ -4787,6 +4856,7 @@ Item {
     root.usageBuf = []
     usageProc.running = true
   }
+  Process { id: usageProc; onExited: root.flushUsage() }
 
   onShowingChanged: {
     if (root.showing) {
@@ -5489,6 +5559,7 @@ Item {
     warpProc.command = ["hyprctl", "eval", lua]
     warpProc.running = true
   }
+  Process { id: warpProc }
 
   readonly property var pointerModes: ["panes", "every", "off"]
   function cyclePointer() {
@@ -5679,6 +5750,22 @@ Item {
     var baseId = t.follow ? base.toLowerCase() : t.id
     makeThemeProc.command = ["python3", root.pageThemesPy, "make", baseId, base, JSON.stringify(modes)]
     makeThemeProc.running = true
+  }
+  Process {
+    id: makeThemeProc
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var got = null
+        try { got = JSON.parse(text) } catch (e) {}
+        if (!got || got.error || !got.id) {
+          root.showHint("no theme made" + (got && got.error ? ": " + got.error : ""))
+          return
+        }
+        root.themeMade = got
+        if (root.themesHere) { Commons.Color.reloadThemes(); root.madeTheme() }
+        else root.loadOmarchyThemes()
+      }
+    }
   }
   function madeTheme() {
     var got = root.themeMade
@@ -6015,22 +6102,6 @@ Item {
     if (seq === "Tab" && root.themeEditBoth) { root.themeEditFlip(); return true }
     return false
   }
-  Process {
-    id: makeThemeProc
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var got = null
-        try { got = JSON.parse(text) } catch (e) {}
-        if (!got || got.error || !got.id) {
-          root.showHint("no theme made" + (got && got.error ? ": " + got.error : ""))
-          return
-        }
-        root.themeMade = got
-        if (root.themesHere) { Commons.Color.reloadThemes(); root.madeTheme() }
-        else root.loadOmarchyThemes()
-      }
-    }
-  }
   function themeKey(event) {
     if (root.anywhereKey(event)) return true
     if (root.themeEditing) return root.themeEditKey(event)
@@ -6159,6 +6230,7 @@ Item {
       'hl.dispatch(hl.dsp.focus({ window = "title:^' + root.windowTitle + '$" }))']
     raiseProc.running = true
   }
+  Process { id: raiseProc }
 
   function toggle() {
     if (root.opened) root.dismiss()
@@ -6203,6 +6275,7 @@ Item {
       'hl.dispatch(hl.dsp.window.fullscreen({ mode = "fullscreen", action = "toggle", window = "title:^' + root.windowTitle + '$" }))']
     fullProc.running = true
   }
+  Process { id: fullProc }
   function focusPinned() {
     var p = root.pinFrom
     root.pinFrom = "center"
@@ -7925,6 +7998,15 @@ Item {
     root.declinesWaiting = root.declinesWaiting.slice(1)
     declineProc.running = true
   }
+  Process {
+    id: declineProc
+    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page decline: " + text.trim()) }
+    onExited: function (code, status) {
+      agent.reload()
+      if (root.talkThread !== "") root.fetchTalk()
+      root.nextDecline()
+    }
+  }
 
   function acceptProposal(i) {
     var p = root.currentProposals[i]
@@ -8304,6 +8386,10 @@ Item {
       agentChecksProc.running = true
     }
   }
+  Process {
+    id: agentChecksProc
+    stdout: StdioCollector { onStreamFinished: { try { root.agentChecks = JSON.parse(text) } catch (e) { root.agentChecks = null } } }
+  }
   property int settingsAsking: -1      // the calendar Del asked about, until Enter or Esc
   property int settingsRenaming: -1    // the calendar the field renames, while it does
   property string settingsDraft: ""    // an address typed before a rename took the field, given back after
@@ -8519,6 +8605,18 @@ Item {
     folderPickProc.running = true
     root.settingsNote = "choose the folder in the window that opened"
   }
+  // A folder from the system's picker, for the papers or the exports.
+  Process {
+    id: folderPickProc
+    property string kind: ""
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var path = ""
+        try { path = String(JSON.parse(text).path || "") } catch (e) { path = "" }
+        root.folderPicked(folderPickProc.kind, path)
+      }
+    }
+  }
   function folderPicked(kind, path) {
     root.settingsNote = ""
     if (path === "") return
@@ -8552,6 +8650,17 @@ Item {
     configSetProc.command = [svc.runner, "setup", "set", "--key", key, "--value", value]
     configSetProc.running = true
     root.used("config", key)
+  }
+  // The effort or the fallback written to config.json (`setup set`): read
+  // again once written, or why not said.
+  Process {
+    id: configSetProc
+    stderr: StdioCollector { id: configSetErr }
+    onExited: function (code) {
+      if (code === 0) { svc.reloadConfig(); return }
+      var said = configSetErr.text.trim().split("\n").filter(function (l) { return l.indexOf("longhand-agent:") === 0 })
+      root.settingsNote = said.length ? said[said.length - 1].replace(/^longhand-agent:\s*/, "") : "config.json could not be changed"
+    }
   }
   readonly property string fallbackNow: String((svc.config && svc.config.fallbackModel) || "")
   function sayFallback() {
@@ -8793,6 +8902,24 @@ Item {
     checkinProc.command = [svc.runner, "checkin"]
     checkinProc.running = true
   }
+  Process {
+    id: checkinProc
+    // Asked while it ran (2026-11-26: a setting changed during a read was
+    // never read, on a slow machine): once more when it ends.
+    property bool again: false
+    onExited: if (checkinProc.again) { checkinProc.again = false; Qt.callLater(function () { checkinProc.running = true }) }
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try { root.checkinData = JSON.parse(text); root.readFailed("checkin", false) } catch (e) { root.readFailed("checkin", true) }
+        // Read after the sheet opened: this week's answers, if kept and
+        // nothing is answered yet.
+        if (root.settingsOpen && root.settingsView === "checkin" && !root.checkinTouched) {
+          root.fillCheckin()
+          root.checkinFocus = Math.max(0, root.checkinAnswers.indexOf(0))
+        }
+      }
+    }
+  }
   // This week's answers, once kept: opened again, the sheet shows them to
   // change, not eight empty lines over a week already answered.
   function checkinKept() {
@@ -8883,6 +9010,17 @@ Item {
     checkinSaveProc.command = [svc.runner, "checkin", "--skip"]
     checkinSaveProc.kept = false
     checkinSaveProc.running = true
+  }
+  Process {
+    id: checkinSaveProc
+    property bool kept: false
+    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") root.showHint("not kept — " + Queue.failure(text)) }
+    onExited: function (code, status) {
+      if (code !== 0) return
+      root.showHint(checkinSaveProc.kept ? "kept — thank you; next week's is due Monday" : "skipped this week")
+      root.loadCheckin()
+      root.closeCheckin()
+    }
   }
   function signed(x) { return (x > 0 ? "+" : x < 0 ? "−" : "±") + Math.abs(x).toFixed(1) }
   function sayCheckinWeek(w) {
@@ -9081,6 +9219,17 @@ Item {
     root.searchData = d
     if (searchFoldersProc.running) searchFoldersProc.again = true      // what it reads now is from before
     root.saveSettings(cur, root.loadSearchFolders)
+  }
+  Process {
+    id: searchFoldersProc
+    // Asked while it ran (2026-11-26: a setting changed during a read was
+    // never read, on a slow machine): once more when it ends.
+    property bool again: false
+    onExited: if (searchFoldersProc.again) { searchFoldersProc.again = false; Qt.callLater(function () { searchFoldersProc.running = true }) }
+    // A read a change has overtaken (asked again while it ran) is not
+    // drawn: it would put the old state back over the one just shown, and
+    // the next Space would flip it the wrong way (2026-11-30).
+    stdout: StdioCollector { onStreamFinished: { if (searchFoldersProc.again) return; try { root.searchData = JSON.parse(text); root.readFailed("search", false) } catch (e) { root.readFailed("search", true) } } }
   }
 
   function searchFoldersKey(event) {
@@ -9326,6 +9475,23 @@ Item {
     notebookProc.command = [svc.runner, "notebook"]
     notebookProc.running = true
   }
+  Process {
+    id: notebookProc
+    // Asked while it ran (2026-11-26: a setting changed during a read was
+    // never read, on a slow machine): once more when it ends.
+    property bool again: false
+    onExited: if (notebookProc.again) { notebookProc.again = false; Qt.callLater(function () { notebookProc.running = true }) }
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try { root.notebookData = JSON.parse(text); root.readFailed("notebook", false) } catch (e) { root.readFailed("notebook", true); root.notebookNote = "the runner did not answer" }
+        var rows = root.notebookList
+        if (root.notebookFocus >= rows.length || (rows[root.notebookFocus] && rows[root.notebookFocus].kind === "head"))
+          root.notebookFocus = root.nextNotebookRow(Math.min(root.notebookFocus, rows.length), -1)
+        if (root.notebookFocus < 0 || !rows[root.notebookFocus] || rows[root.notebookFocus].kind === "head")
+          root.notebookFocus = root.nextNotebookRow(-1, 1)
+      }
+    }
+  }
 
   function nextNotebookRow(from, dir) {
     var rows = root.notebookList
@@ -9390,6 +9556,18 @@ Item {
     root.notebookPendingNote = j.note
     notebookActProc.command = [svc.runner, "notebook"].concat(j.args)
     notebookActProc.running = true
+  }
+  Process {
+    id: notebookActProc
+    property var queue: []
+    onExited: Qt.callLater(root.nextNotebookAct)
+    stdout: StdioCollector {
+      onStreamFinished: {
+        if (text.trim() !== "") root.notebookNote = root.notebookPendingNote
+        root.loadNotebook()
+      }
+    }
+    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") root.notebookNote = text.trim().replace(/^longhand-agent: /, "") }
   }
   property string notebookPendingNote: ""
 
@@ -9618,6 +9796,36 @@ Item {
     root.settingsBusy = flags.indexOf("--fetch") >= 0
     settingsProc.command = [svc.runner, "timetable"].concat(flags)
     settingsProc.running = true
+  }
+  Process {
+    id: settingsProc
+    stdout: StdioCollector {
+      onStreamFinished: {
+        // The calendars come first in Settings' list, so a count that
+        // changes moves every row after them: the row picked stays the
+        // same setting, a calendar just added is picked once it is there,
+        // and one removed gives way to the one before it or the field.
+        var before = root.settingsPicked()
+        try { root.settingsState = JSON.parse(text) } catch (e) { root.settingsNote = "the runner did not answer" }
+        // (A read asked before the calendar was added can land first,
+        // without it: the one wanted waits for a read that has it.)
+        if (root.settingsWant >= 0 && root.settingsWant < root.calendarCount) {
+          root.settingsFocus = root.settingsWant
+          root.settingsWant = -1
+        } else if (before !== "calendar") root.settingsFocus = root.settingsAt(before)
+        else if (root.settingsFocus >= root.calendarCount) root.settingsFocus = root.calendarCount > 0 ? root.calendarCount - 1 : root.settingsAt("field")
+        root.settingsBusy = false
+        root.settingsBusyIndex = -1
+        root.refreshProjects()
+        if (root.timetableAgain !== null) {
+          var again = root.timetableAgain
+          root.timetableAgain = null
+          root.settingsBusyIndex = again.index
+          root.runTimetable(again.flags)
+        }
+      }
+    }
+    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page timetable: " + text.trim()) }
   }
 
   // One calendar's state, in one line that answers "is it in use?" —
@@ -9948,6 +10156,23 @@ Item {
     root.keepKeyRow(wantId, wasIdx)
     if (forSetup) setupSheet.keysAdopted(st)
   }
+  Process {
+    id: hyprProc
+    property string kind: ""          // state, adopt or set
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var st = null
+        try { st = JSON.parse(text) } catch (e) { console.warn("longhand.page hyprkeys: " + text.trim()) }
+        root.hyprDone(st)
+        if (root.hyprQueue.length > 0) {
+          var next = root.hyprQueue[0]
+          root.hyprQueue = root.hyprQueue.slice(1)
+          root.hypr(next.args, next.undoing)
+        }
+      }
+    }
+    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page hyprkeys: " + text.trim()) }
+  }
 
   // Letting the page keep the six is asked once, in words, and done on a
   // second Enter: it writes into the student's Hyprland config.
@@ -10003,6 +10228,7 @@ Item {
       : 'if hl.get_current_submap() == "longhand-keys" then hl.dispatch(hl.dsp.submap("reset")) end']
     submapProc.running = true
   }
+  Process { id: submapProc }
 
   function doesList(ids) { return ids.map(function (id) { return Sc.does(id) }).join("”, “") }
 
@@ -10164,6 +10390,36 @@ Item {
     tasksProc.running = true
     root.traceTasks("read")
   }
+  Process {
+    id: tasksProc
+    stderr: StdioCollector { id: tasksErr }
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try {
+          var nx = JSON.parse(text)
+          root.tasks = nx.tasks || []
+          root.raised = nx.raised || []
+          root.tasksError = ""
+          root.tasksRead = true
+        } catch (e) {
+          var why = String(tasksErr.text || "").trim().split("\n").pop()
+          root.tasksError = why !== "" ? why.slice(0, 160) : "its answer could not be read"
+          console.warn("longhand.page next: " + root.tasksError)
+        }
+        root.pendingPrio = ({})
+        // The list now says what was drawn ahead of it, or will soon.
+        root.settleDoneNow()
+        root.taskFocus = Math.min(root.taskFocus, Math.max(0, root.taskRows.length - 1))
+        // Read after a box ticked, moved or put aside from the dashboard:
+        // the project's list beside it counts them too, and its card the
+        // note's lines under it (its steps, ticked on their own rows).
+        root.notesChanged()
+        if (root.talkThread !== "") root.fetchTalk()
+        root.refreshDated()
+        if (root.tasksAgain) { root.tasksAgain = false; Qt.callLater(root.refreshTasks) }
+      }
+    }
+  }
   property bool tasksAfterSave: false
   property bool tasksAgain: false
 
@@ -10172,6 +10428,15 @@ Item {
     if (datedProc.running) { root.datedAgain = true; return }
     datedProc.command = [svc.runner, "dated"]
     datedProc.running = true
+  }
+  Process {
+    id: datedProc
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try { root.dated = JSON.parse(text).days || ({}) } catch (e) { }
+        if (root.datedAgain) { root.datedAgain = false; Qt.callLater(root.refreshDated) }
+      }
+    }
   }
   property bool datedAgain: false
   // The open note's dated lines (a 📅 or a ⏳ on them), as last read: a save
@@ -10601,6 +10866,19 @@ Item {
     if (archiveProc.running || root.archiveQueue.length === 0) return
     archiveProc.command = root.archiveQueue.shift()
     archiveProc.running = true
+  }
+  // The runner writes or takes out a project's `Archived:` line, one at a
+  // time; the list is read again after the last.
+  Process {
+    id: archiveProc
+    stderr: StdioCollector {
+      onStreamFinished: if (text.trim() !== "") root.showHint(text.trim().replace(/^longhand-agent: /, ""))
+    }
+    onExited: function (code, status) {
+      root.archiveDone++
+      if (root.archiveQueue.length > 0) root.nextArchive()
+      else root.refreshProjects()
+    }
   }
   // The undo from the mouse: the fold's "undo" while the hint shows.
   readonly property bool archiveUndoShown: root.archiveUndoHint !== "" && root.hint === root.archiveUndoHint
@@ -11490,6 +11768,22 @@ Item {
     zoteroWaitProc.command = [svc.readBin, "zotero-wait", "--item", item, "--since", String(root.zoteroGets[item].since)]
     zoteroWaitProc.running = true
   }
+  Process {
+    id: zoteroWaitProc
+    property string item: ""
+    stdout: StdioCollector {
+      id: zoteroWaitOut
+      onStreamFinished: {
+        var r = null
+        try { r = JSON.parse(zoteroWaitOut.text) } catch (e) { r = null }
+        var item = zoteroWaitProc.item, g = root.zoteroGets[item]
+        if (!r || !r.file || !g || g.state !== "waiting") return
+        if (r.match === "yes") root.zoteroGet(item, r.file, false, true)
+        else root.setZoteroGet(item, { state: "unsure", file: r.file, move: true,
+                                       say: "a PDF came to Downloads (" + r.file.replace(/^.*[\\/]/, "") + "), and Longhand cannot tell from its words whether it is this paper" })
+      }
+    }
+  }
   function stopZoteroWait(p) {
     var g = root.zoteroGetOf(p)
     if (g && g.state === "waiting") { root.setZoteroGet(p.zotero.item, null); root.showHint("stopped waiting for it") }
@@ -11845,22 +12139,6 @@ Item {
     onExited: zoteroGetEnd.restart()
   }
   Timer { id: zoteroGetEnd; interval: 500; onTriggered: if (!zoteroGetProc.ended && !zoteroGetProc.running) root.zoteroGot(root.zoteroGetting, null) }
-  Process {
-    id: zoteroWaitProc
-    property string item: ""
-    stdout: StdioCollector {
-      id: zoteroWaitOut
-      onStreamFinished: {
-        var r = null
-        try { r = JSON.parse(zoteroWaitOut.text) } catch (e) { r = null }
-        var item = zoteroWaitProc.item, g = root.zoteroGets[item]
-        if (!r || !r.file || !g || g.state !== "waiting") return
-        if (r.match === "yes") root.zoteroGet(item, r.file, false, true)
-        else root.setZoteroGet(item, { state: "unsure", file: r.file, move: true,
-                                       say: "a PDF came to Downloads (" + r.file.replace(/^.*[\\/]/, "") + "), and Longhand cannot tell from its words whether it is this paper" })
-      }
-    }
-  }
 
   // Enter in a project, by what the row is: the project's or the week's
   // page opens; a fold opens or closes; a section or an open box goes to
@@ -12050,6 +12328,31 @@ Item {
     planProc.running = true
     if (force) root.used("plan", "asked")
   }
+  Process {
+    id: planProc
+    onRunningChanged: if (running) root.planPhase = ""
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var r = null
+        try { r = JSON.parse(text) } catch (e) {}
+        root.planError = r && r.error ? root.sayPlanError(r.error) : (r && r.ran === false ? root.planError : "")
+        if (root.planError !== "" && r && r.error) root.showHint("the agent could not plan: " + root.planError)
+      }
+    }
+    stderr: SplitParser {
+      onRead: function (line) {
+        var ph = Queue.phase(line)
+        if (ph !== "") { root.planPhase = ph; return }
+        if (line.trim() !== "") console.warn("longhand.page plan: " + line)
+      }
+    }
+    onExited: function (code, status) {
+      root.planning = false
+      root.planPhase = ""
+      root.refreshProposals()
+      if (root.planAgain) { root.planAgain = false; root.runPlan(true) }
+    }
+  }
 
   // Why a run failed — a block's ask, its chat, a plan — in words that say
   // what to do, and where, when it is the person's to fix (2026-11-29: a
@@ -12093,6 +12396,49 @@ Item {
     proposalsProc.command = [svc.runner, "proposals"]
     proposalsProc.running = true
   }
+  Process {
+    id: proposalsProc
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try {
+          var p = JSON.parse(text)
+          root.proposals = (p.open || []).filter(function (x) { return !x.auto }).concat(
+            (p.told || []).map(function (x) { return Object.assign({ told: true }, x) }))
+            .filter(function (x) { return !root.settledHere[x.id] })
+          root.proposalsReadAt = root.proposalsAsked
+          root.applyAuto(p.open || [])
+          // The inbox could not be read (a Mac refusing Downloads): the
+          // other proposals still come, and why no document does is said,
+          // once each time it starts or changes.
+          if ((p.inboxUnread || "") !== root.inboxUnread) {
+            root.inboxUnread = p.inboxUnread || ""
+            if (root.inboxUnread !== "") root.showHint(root.inboxUnread)
+          }
+          // What waited above the cap went quiet: said once, when it goes.
+          if (p.trimmed > 0)
+            root.showHint(p.trimmed + (p.trimmed === 1 ? " older proposal" : " older proposals")
+                          + " set aside · the newest 3 a course wait for you")
+          // Kept, not replaced: a conversation whose proposal was just
+          // settled stays in the margin until it is closed.
+          root.threads = p.threads || {}
+          if (root.acceptAfterRefresh >= 0) {
+            var agreed = root.proposals.filter(function (x) { return x.id === root.acceptAfterRefresh })[0]
+            // A list read before the conversation's answer was written does
+            // not have it yet: wait for the one asked for after it.
+            if (agreed || !root.proposalsAgain) root.acceptAfterRefresh = -1
+            if (agreed) {
+              root.acceptPlanned({ kind: Say.askKind(agreed), item: agreed, task: root.taskOfKey(agreed.key) })
+              root.showHint("accepted, as you agreed")
+            }
+          }
+          if (root.proposalsAgain) { root.proposalsAgain = false; Qt.callLater(root.refreshProposals) }
+          var d = {}
+          for (var i = 0; i < (p.accepted || []).length; i++) d[p.accepted[i].key] = p.accepted[i].date
+          root.agentDates = d
+        } catch (e) {}
+      }
+    }
+  }
 
   // The person's answer: the row goes at once, the runner records it in
   // order.
@@ -12116,6 +12462,18 @@ Item {
     proposalProc.command = root.proposalQueue[0]
     root.proposalQueue = root.proposalQueue.slice(1)
     proposalProc.running = true
+  }
+  Process {
+    id: proposalProc
+    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page proposal: " + text.trim()) }
+    // A filed document shows in its course in the sidebar at once.
+    // What was just done on its own (a box ticked because the student asked
+    // it in a chat) shows as told, to let stand or undo: the list read again.
+    onExited: function (code, status) {
+      var applied = (proposalProc.command || []).indexOf("applied") >= 0
+      root.nextProposal()
+      if (root.proposalQueue.length === 0) { root.refreshProjects(); if (applied) root.refreshProposals() }
+    }
   }
 
   // Enter on one of the planner's proposals, questions, or things it did:
@@ -12239,6 +12597,36 @@ Item {
     threadProc.serial = root.talkSerial
     threadProc.command = [svc.runner, "thread"].concat(root.talkId >= 0 ? ["--id", String(root.talkId)] : ["--key", root.talkTask])
     threadProc.running = true
+  }
+  Process {
+    id: threadProc
+    property int serial: 0
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try {
+          var d = JSON.parse(text)
+          if (root.talkThread !== "" && threadProc.serial === root.talkSerial) {
+            root.talkData = d
+            root.talkThread = d.thread
+            if (root.talkId < 0 && d.thread) root.talkTask = d.thread
+            root.markChatSeen(d)
+            // A card just accepted leaves the keys on the next, or the box.
+            if (root.talkCardFocus >= root.talkCards.length) {
+              if (root.talkCards.length > 0) root.talkCardFocus = root.talkCards.length - 1
+              else { root.talkCardFocus = -1; margin.chatFieldRef.forceActiveFocus() }
+            }
+            var hadPending = !root.talking && !!root.pendingTalk && root.pendingTalk.thread === d.thread
+            if (!root.talking) root.pendingTalk = null
+            if (hadPending && d.turns && d.turns.length > 0) {
+              var lastAgent = d.turns[d.turns.length - 1]
+              if (lastAgent && lastAgent.role === "agent" && lastAgent.open && lastAgent.open.length > 0) root.openFromTurn(lastAgent)
+            }
+            if (root.cardCarry) Qt.callLater(root.sendCardCarry)
+          }
+        } catch (e) {}
+        if (root.talkFetchAgain) { root.talkFetchAgain = false; Qt.callLater(root.fetchTalk) }
+      }
+    }
   }
 
   // Back to the rows (Esc), or the dashboard closed with it.
@@ -13288,6 +13676,14 @@ Item {
       root.runInTurn(dismissProc, [svc.runner, "dismiss", "--date", row.item.date, "--kind", row.item.kind, "--index", String(row.item.index)])
     }
   }
+  Process {
+    id: dismissProc
+    property var queue: []
+    // A closure each, not Qt.callLater(root.nextInTurn, …): calls of one
+    // function queued in one pass run once, with the last arguments, and
+    // two queues ending together left one of them stalled.
+    onExited: function (code, status) { root.refreshTasks(); agent.reload(); Qt.callLater(function () { root.nextInTurn(dismissProc) }) }
+  }
 
   // Enter on the dashboard (2026-12-01, docs/explorations/dashboard-week):
   // a task opens its space beside the list — what it is, what its note says
@@ -13428,6 +13824,13 @@ Item {
   function touchBox(t, how) {
     if (!t || !t.key || t.life === 0) return
     root.runInTurn(boxProc, [svc.runner, "box", how, "--key", t.key])
+  }
+  // A box kept or put aside: the clock is written, then the list read again.
+  Process {
+    id: boxProc
+    property var queue: []
+    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page box: " + text.trim()) }
+    onExited: function (code, status) { root.refreshTasks(); Qt.callLater(function () { root.nextInTurn(boxProc) }) }
   }
 
   // A write to the runner, in the order asked. Setting `running` on a
@@ -14691,6 +15094,27 @@ Item {
     newProjectProc.command = [svc.runner, "project", "--tag", tag, "--name", name]
     newProjectProc.running = true
   }
+  // The runner makes the project's file; the list is read again for it.
+  Process {
+    id: newProjectProc
+    property string made: ""
+    property string typed: ""
+    property bool fromSidebar: false
+    stdout: StdioCollector {
+      onStreamFinished: if (text.trim() !== "") {
+        root.showHint("#" + newProjectProc.made + " is a project now")
+        if (newProjectProc.fromSidebar) root.projectToFocus = newProjectProc.made
+        root.refreshProjects()
+      }
+    }
+    stderr: StdioCollector {
+      onStreamFinished: if (text.trim() !== "") {
+        root.showHint(text.trim().replace(/^longhand-agent: /, ""))
+        if (newProjectProc.fromSidebar && newProjectProc.typed !== "" && root.sidebarOpen) root.openSidebarProject(newProjectProc.typed)
+        root.refreshProjects()
+      }
+    }
+  }
 
   function submitWhen() {
     var a = root.whenFor
@@ -15705,62 +16129,12 @@ Item {
     }
   }
 
-  Process {
-    id: declineProc
-    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page decline: " + text.trim()) }
-    onExited: function (code, status) {
-      agent.reload()
-      if (root.talkThread !== "") root.fetchTalk()
-      root.nextDecline()
-    }
-  }
-
-  Process {
-    id: datedProc
-    stdout: StdioCollector {
-      onStreamFinished: {
-        try { root.dated = JSON.parse(text).days || ({}) } catch (e) { }
-        if (root.datedAgain) { root.datedAgain = false; Qt.callLater(root.refreshDated) }
-      }
-    }
-  }
-
   // The list as the runner reads it. A read that fails keeps the list it
   // had, and says why (`tasksError`), rather than showing "nothing open"
   // over boxes it could not read (2026-11-27); until the first read,
   // the dashboard says it is reading (`tasksRead`).
   property bool tasksRead: false
   property string tasksError: ""
-  Process {
-    id: tasksProc
-    stderr: StdioCollector { id: tasksErr }
-    stdout: StdioCollector {
-      onStreamFinished: {
-        try {
-          var nx = JSON.parse(text)
-          root.tasks = nx.tasks || []
-          root.raised = nx.raised || []
-          root.tasksError = ""
-          root.tasksRead = true
-        } catch (e) {
-          var why = String(tasksErr.text || "").trim().split("\n").pop()
-          root.tasksError = why !== "" ? why.slice(0, 160) : "its answer could not be read"
-          console.warn("longhand.page next: " + root.tasksError)
-        }
-        root.pendingPrio = ({})
-        // The list now says what was drawn ahead of it, or will soon.
-        root.settleDoneNow()
-        root.taskFocus = Math.min(root.taskFocus, Math.max(0, root.taskRows.length - 1))
-        // Read after a box ticked, moved or put aside from the dashboard:
-        // the project's list beside it counts them too, and its card the
-        // note's lines under it (its steps, ticked on their own rows).
-        root.notesChanged()
-        if (root.talkThread !== "") root.fetchTalk()
-        root.refreshDated()
-        if (root.tasksAgain) { root.tasksAgain = false; Qt.callLater(root.refreshTasks) }
-      }
-    }
-  }
 
   Process {
     id: sectionsProc
@@ -15782,23 +16156,6 @@ Item {
     }
     onExited: function (code, status) { if (root.sectionsAgain) { root.sectionsAgain = false; Qt.callLater(root.refreshSections) } }
     stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page sections: " + text.trim()) }
-  }
-
-  Process {
-    id: dismissProc
-    property var queue: []
-    // A closure each, not Qt.callLater(root.nextInTurn, …): calls of one
-    // function queued in one pass run once, with the last arguments, and
-    // two queues ending together left one of them stalled.
-    onExited: function (code, status) { root.refreshTasks(); agent.reload(); Qt.callLater(function () { root.nextInTurn(dismissProc) }) }
-  }
-
-  // A box kept or put aside: the clock is written, then the list read again.
-  Process {
-    id: boxProc
-    property var queue: []
-    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page box: " + text.trim()) }
-    onExited: function (code, status) { root.refreshTasks(); Qt.callLater(function () { root.nextInTurn(boxProc) }) }
   }
 
   // One-line rewrite of another day's note when a task is ticked from
@@ -16002,46 +16359,8 @@ Item {
     onCountChanged: root.collectDays()
   }
 
-  Process { id: usageProc; onExited: root.flushUsage() }
-
   // The sessions move on while the sidebar stays open.
   Timer { interval: 300000; repeat: true; running: root.sidebarOpen && root.showing; onTriggered: root.refreshProjects() }
-
-  // The runner writes or takes out a project's `Archived:` line, one at a
-  // time; the list is read again after the last.
-  Process {
-    id: archiveProc
-    stderr: StdioCollector {
-      onStreamFinished: if (text.trim() !== "") root.showHint(text.trim().replace(/^longhand-agent: /, ""))
-    }
-    onExited: function (code, status) {
-      root.archiveDone++
-      if (root.archiveQueue.length > 0) root.nextArchive()
-      else root.refreshProjects()
-    }
-  }
-
-  // The runner makes the project's file; the list is read again for it.
-  Process {
-    id: newProjectProc
-    property string made: ""
-    property string typed: ""
-    property bool fromSidebar: false
-    stdout: StdioCollector {
-      onStreamFinished: if (text.trim() !== "") {
-        root.showHint("#" + newProjectProc.made + " is a project now")
-        if (newProjectProc.fromSidebar) root.projectToFocus = newProjectProc.made
-        root.refreshProjects()
-      }
-    }
-    stderr: StdioCollector {
-      onStreamFinished: if (text.trim() !== "") {
-        root.showHint(text.trim().replace(/^longhand-agent: /, ""))
-        if (newProjectProc.fromSidebar && newProjectProc.typed !== "" && root.sidebarOpen) root.openSidebarProject(newProjectProc.typed)
-        root.refreshProjects()
-      }
-    }
-  }
 
   Process {
     id: projectsProc
@@ -16175,28 +16494,12 @@ Item {
   // A write that never says it is done must not hold back what waits on it.
   Timer { id: settingsSaveGuard; interval: 3000; onTriggered: root.settingsSaved(true) }
 
-  Process { id: tickSoundProc }
-  Process { id: warpProc }
   // A moment for the keys to settle (a pane opening, the row it lands on)
   // before the pointer follows, so it moves once.
   Timer { id: warpTimer; interval: 40; onTriggered: root.warpNow() }
 
   // Which Longhand this is, and whether a newer one is out (Updates.qml).
   Updates { id: updater; svc: svc; onStatusRead: root.updatesRead() }
-
-  // The weekly review of the agent (docs/agent.md, the improvement loop):
-  // written when the page opens and a week has passed, said once.
-  Process {
-    id: reviewProc
-    stdout: StdioCollector {
-      onStreamFinished: {
-        try {
-          var r = JSON.parse(text)
-          if (r.written) root.showHint("this week's review of the agent is ready — Settings → The agent")
-        } catch (e) {}
-      }
-    }
-  }
 
   FileView {
     id: noteTalkFile
@@ -16208,26 +16511,6 @@ Item {
     onFileChanged: reload()
   }
   Timer { id: sizeTimer; interval: 40; onTriggered: root.probeSizes() }
-  Process {
-    id: sizeProc
-    property var batch: []
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var lines = String(text).split("\n")
-        var sizes = {}
-        for (var k in root.imageSizes) sizes[k] = root.imageSizes[k]
-        for (var i = 0; i < sizeProc.batch.length; i++) {
-          // The last "W x H" on the line: a JPEG's "density 1x1" comes first.
-          var all = (lines[i] || "").match(/(\d+)\s*x\s*(\d+)/g)
-          var m = all ? all[all.length - 1].match(/(\d+)\s*x\s*(\d+)/) : null
-          sizes[sizeProc.batch[i]] = m && +m[1] > 0 && +m[2] > 0 ? { w: +m[1], h: +m[2] } : { none: true }
-        }
-        root.imageSizes = sizes
-        root.imageSizesVersion++
-        if (root.sizeQueue.length > 0) Qt.callLater(root.probeSizes)
-      }
-    }
-  }
   Process {
     id: indexProc
     stdout: StdioCollector {
@@ -16254,25 +16537,6 @@ Item {
     }
   }
   Process {
-    id: horizonProc
-    // Asked while it ran (2026-11-26: a setting changed during a read was
-    // never read, on a slow machine): once more when it ends.
-    property bool again: false
-    onExited: if (horizonProc.again) { horizonProc.again = false; Qt.callLater(function () { horizonProc.running = true }) }
-    stdout: StdioCollector { onStreamFinished: { try { root.horizonData = JSON.parse(text); root.readFailed("horizon", false) } catch (e) { root.readFailed("horizon", true) } } }
-  }
-  Process {
-    id: searchFoldersProc
-    // Asked while it ran (2026-11-26: a setting changed during a read was
-    // never read, on a slow machine): once more when it ends.
-    property bool again: false
-    onExited: if (searchFoldersProc.again) { searchFoldersProc.again = false; Qt.callLater(function () { searchFoldersProc.running = true }) }
-    // A read a change has overtaken (asked again while it ran) is not
-    // drawn: it would put the old state back over the one just shown, and
-    // the next Space would flip it the wrong way (2026-11-30).
-    stdout: StdioCollector { onStreamFinished: { if (searchFoldersProc.again) return; try { root.searchData = JSON.parse(text); root.readFailed("search", false) } catch (e) { root.readFailed("search", true) } } }
-  }
-  Process {
     id: autonomyProc
     // Asked while it ran (2026-11-26: a setting changed during a read was
     // never read, on a slow machine): once more when it ends.
@@ -16282,35 +16546,6 @@ Item {
     // drawn: it would put the old state back over the one just shown, and
     // the next Space would flip it the wrong way (2026-11-30).
     stdout: StdioCollector { onStreamFinished: { if (autonomyProc.again) return; try { root.autonomyData = JSON.parse(text); root.readFailed("autonomy", false) } catch (e) { root.readFailed("autonomy", true) } } }
-  }
-  Process {
-    id: notebookProc
-    // Asked while it ran (2026-11-26: a setting changed during a read was
-    // never read, on a slow machine): once more when it ends.
-    property bool again: false
-    onExited: if (notebookProc.again) { notebookProc.again = false; Qt.callLater(function () { notebookProc.running = true }) }
-    stdout: StdioCollector {
-      onStreamFinished: {
-        try { root.notebookData = JSON.parse(text); root.readFailed("notebook", false) } catch (e) { root.readFailed("notebook", true); root.notebookNote = "the runner did not answer" }
-        var rows = root.notebookList
-        if (root.notebookFocus >= rows.length || (rows[root.notebookFocus] && rows[root.notebookFocus].kind === "head"))
-          root.notebookFocus = root.nextNotebookRow(Math.min(root.notebookFocus, rows.length), -1)
-        if (root.notebookFocus < 0 || !rows[root.notebookFocus] || rows[root.notebookFocus].kind === "head")
-          root.notebookFocus = root.nextNotebookRow(-1, 1)
-      }
-    }
-  }
-  Process {
-    id: notebookActProc
-    property var queue: []
-    onExited: Qt.callLater(root.nextNotebookAct)
-    stdout: StdioCollector {
-      onStreamFinished: {
-        if (text.trim() !== "") root.notebookNote = root.notebookPendingNote
-        root.loadNotebook()
-      }
-    }
-    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") root.notebookNote = text.trim().replace(/^longhand-agent: /, "") }
   }
 
   // What Settings says about the agent: which prompts and models have
@@ -16331,10 +16566,6 @@ Item {
     if (!svc.configured) return ""
     return root.settingsFailed[what] ? "Could not be read: longhand-agent " + what + " did not answer." : "Reading…"
   }
-  Process {
-    id: agentChecksProc
-    stdout: StdioCollector { onStreamFinished: { try { root.agentChecks = JSON.parse(text) } catch (e) { root.agentChecks = null } } }
-  }
   // Whether Settings speaks of evals at all: once there are eval cases, or
   // a prompt has been checked against them. Before, "never checked" led
   // The agent's section on day one (2026-11-29).
@@ -16352,137 +16583,6 @@ Item {
     if (!row) return ""
     return (job === "margin" ? "Replies" : "Planning") + " · " + row.model + " · "
       + (row.checked === "passed" ? "passed its evals" : row.checked === "failed" ? "failed its last evals" : "not checked yet")
-  }
-
-  Process {
-    id: planProc
-    onRunningChanged: if (running) root.planPhase = ""
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var r = null
-        try { r = JSON.parse(text) } catch (e) {}
-        root.planError = r && r.error ? root.sayPlanError(r.error) : (r && r.ran === false ? root.planError : "")
-        if (root.planError !== "" && r && r.error) root.showHint("the agent could not plan: " + root.planError)
-      }
-    }
-    stderr: SplitParser {
-      onRead: function (line) {
-        var ph = Queue.phase(line)
-        if (ph !== "") { root.planPhase = ph; return }
-        if (line.trim() !== "") console.warn("longhand.page plan: " + line)
-      }
-    }
-    onExited: function (code, status) {
-      root.planning = false
-      root.planPhase = ""
-      root.refreshProposals()
-      if (root.planAgain) { root.planAgain = false; root.runPlan(true) }
-    }
-  }
-
-  Process {
-    id: proposalsProc
-    stdout: StdioCollector {
-      onStreamFinished: {
-        try {
-          var p = JSON.parse(text)
-          root.proposals = (p.open || []).filter(function (x) { return !x.auto }).concat(
-            (p.told || []).map(function (x) { return Object.assign({ told: true }, x) }))
-            .filter(function (x) { return !root.settledHere[x.id] })
-          root.proposalsReadAt = root.proposalsAsked
-          root.applyAuto(p.open || [])
-          // The inbox could not be read (a Mac refusing Downloads): the
-          // other proposals still come, and why no document does is said,
-          // once each time it starts or changes.
-          if ((p.inboxUnread || "") !== root.inboxUnread) {
-            root.inboxUnread = p.inboxUnread || ""
-            if (root.inboxUnread !== "") root.showHint(root.inboxUnread)
-          }
-          // What waited above the cap went quiet: said once, when it goes.
-          if (p.trimmed > 0)
-            root.showHint(p.trimmed + (p.trimmed === 1 ? " older proposal" : " older proposals")
-                          + " set aside · the newest 3 a course wait for you")
-          // Kept, not replaced: a conversation whose proposal was just
-          // settled stays in the margin until it is closed.
-          root.threads = p.threads || {}
-          if (root.acceptAfterRefresh >= 0) {
-            var agreed = root.proposals.filter(function (x) { return x.id === root.acceptAfterRefresh })[0]
-            // A list read before the conversation's answer was written does
-            // not have it yet: wait for the one asked for after it.
-            if (agreed || !root.proposalsAgain) root.acceptAfterRefresh = -1
-            if (agreed) {
-              root.acceptPlanned({ kind: Say.askKind(agreed), item: agreed, task: root.taskOfKey(agreed.key) })
-              root.showHint("accepted, as you agreed")
-            }
-          }
-          if (root.proposalsAgain) { root.proposalsAgain = false; Qt.callLater(root.refreshProposals) }
-          var d = {}
-          for (var i = 0; i < (p.accepted || []).length; i++) d[p.accepted[i].key] = p.accepted[i].date
-          root.agentDates = d
-        } catch (e) {}
-      }
-    }
-  }
-
-  Process {
-    id: convoViewProc
-    stdout: StdioCollector {
-      onStreamFinished: { try { root.convoView = JSON.parse(text) } catch (e) {} }
-    }
-  }
-
-  Process {
-    id: refFilesProc
-    stdout: StdioCollector {
-      onStreamFinished: { try { root.refFiles = JSON.parse(text).files || []; root.refFilesFor = root.refFilesWant } catch (e) {} }
-    }
-  }
-
-  Process {
-    id: elsewhereProc
-    property string asked: ""
-    property string wanted: ""
-    stdout: StdioCollector {
-      onStreamFinished: {
-        try {
-          var d = JSON.parse(text)
-          root.elsewhere = d
-          root.elsewhereFor = elsewhereProc.asked
-        } catch (e) {}
-      }
-    }
-    onExited: function (code, status) { if (elsewhereProc.wanted !== elsewhereProc.asked) Qt.callLater(root.loadElsewhere) }
-  }
-
-  Process {
-    id: checkinProc
-    // Asked while it ran (2026-11-26: a setting changed during a read was
-    // never read, on a slow machine): once more when it ends.
-    property bool again: false
-    onExited: if (checkinProc.again) { checkinProc.again = false; Qt.callLater(function () { checkinProc.running = true }) }
-    stdout: StdioCollector {
-      onStreamFinished: {
-        try { root.checkinData = JSON.parse(text); root.readFailed("checkin", false) } catch (e) { root.readFailed("checkin", true) }
-        // Read after the sheet opened: this week's answers, if kept and
-        // nothing is answered yet.
-        if (root.settingsOpen && root.settingsView === "checkin" && !root.checkinTouched) {
-          root.fillCheckin()
-          root.checkinFocus = Math.max(0, root.checkinAnswers.indexOf(0))
-        }
-      }
-    }
-  }
-
-  Process {
-    id: checkinSaveProc
-    property bool kept: false
-    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") root.showHint("not kept — " + Queue.failure(text)) }
-    onExited: function (code, status) {
-      if (code !== 0) return
-      root.showHint(checkinSaveProc.kept ? "kept — thank you; next week's is due Monday" : "skipped this week")
-      root.loadCheckin()
-      root.closeCheckin()
-    }
   }
 
   Process {
@@ -16539,50 +16639,6 @@ Item {
     }
   }
 
-  Process {
-    id: threadProc
-    property int serial: 0
-    stdout: StdioCollector {
-      onStreamFinished: {
-        try {
-          var d = JSON.parse(text)
-          if (root.talkThread !== "" && threadProc.serial === root.talkSerial) {
-            root.talkData = d
-            root.talkThread = d.thread
-            if (root.talkId < 0 && d.thread) root.talkTask = d.thread
-            root.markChatSeen(d)
-            // A card just accepted leaves the keys on the next, or the box.
-            if (root.talkCardFocus >= root.talkCards.length) {
-              if (root.talkCards.length > 0) root.talkCardFocus = root.talkCards.length - 1
-              else { root.talkCardFocus = -1; margin.chatFieldRef.forceActiveFocus() }
-            }
-            var hadPending = !root.talking && !!root.pendingTalk && root.pendingTalk.thread === d.thread
-            if (!root.talking) root.pendingTalk = null
-            if (hadPending && d.turns && d.turns.length > 0) {
-              var lastAgent = d.turns[d.turns.length - 1]
-              if (lastAgent && lastAgent.role === "agent" && lastAgent.open && lastAgent.open.length > 0) root.openFromTurn(lastAgent)
-            }
-            if (root.cardCarry) Qt.callLater(root.sendCardCarry)
-          }
-        } catch (e) {}
-        if (root.talkFetchAgain) { root.talkFetchAgain = false; Qt.callLater(root.fetchTalk) }
-      }
-    }
-  }
-
-  Process {
-    id: proposalProc
-    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page proposal: " + text.trim()) }
-    // A filed document shows in its course in the sidebar at once.
-    // What was just done on its own (a box ticked because the student asked
-    // it in a chat) shows as told, to let stand or undo: the list read again.
-    onExited: function (code, status) {
-      var applied = (proposalProc.command || []).indexOf("applied") >= 0
-      root.nextProposal()
-      if (root.proposalQueue.length === 0) { root.refreshProjects(); if (applied) root.refreshProposals() }
-    }
-  }
-
   // authors.json: who made each box and bullet, by day (docs/agent.md). The
   // layer's, beside the deadline store — never in the notes.
   FileView {
@@ -16619,81 +16675,7 @@ Item {
     onTriggered: threadsFile.setText(JSON.stringify(root.threadsStore, null, 1) + "\n")
   }
 
-  // A folder from the system's picker, for the papers or the exports.
-  Process {
-    id: folderPickProc
-    property string kind: ""
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var path = ""
-        try { path = String(JSON.parse(text).path || "") } catch (e) { path = "" }
-        root.folderPicked(folderPickProc.kind, path)
-      }
-    }
-  }
-  // The effort or the fallback written to config.json (`setup set`): read
-  // again once written, or why not said.
-  Process {
-    id: configSetProc
-    stderr: StdioCollector { id: configSetErr }
-    onExited: function (code) {
-      if (code === 0) { svc.reloadConfig(); return }
-      var said = configSetErr.text.trim().split("\n").filter(function (l) { return l.indexOf("longhand-agent:") === 0 })
-      root.settingsNote = said.length ? said[said.length - 1].replace(/^longhand-agent:\s*/, "") : "config.json could not be changed"
-    }
-  }
 
-  Process {
-    id: settingsProc
-    stdout: StdioCollector {
-      onStreamFinished: {
-        // The calendars come first in Settings' list, so a count that
-        // changes moves every row after them: the row picked stays the
-        // same setting, a calendar just added is picked once it is there,
-        // and one removed gives way to the one before it or the field.
-        var before = root.settingsPicked()
-        try { root.settingsState = JSON.parse(text) } catch (e) { root.settingsNote = "the runner did not answer" }
-        // (A read asked before the calendar was added can land first,
-        // without it: the one wanted waits for a read that has it.)
-        if (root.settingsWant >= 0 && root.settingsWant < root.calendarCount) {
-          root.settingsFocus = root.settingsWant
-          root.settingsWant = -1
-        } else if (before !== "calendar") root.settingsFocus = root.settingsAt(before)
-        else if (root.settingsFocus >= root.calendarCount) root.settingsFocus = root.calendarCount > 0 ? root.calendarCount - 1 : root.settingsAt("field")
-        root.settingsBusy = false
-        root.settingsBusyIndex = -1
-        root.refreshProjects()
-        if (root.timetableAgain !== null) {
-          var again = root.timetableAgain
-          root.timetableAgain = null
-          root.settingsBusyIndex = again.index
-          root.runTimetable(again.flags)
-        }
-      }
-    }
-    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page timetable: " + text.trim()) }
-  }
-
-  Process {
-    id: hyprProc
-    property string kind: ""          // state, adopt or set
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var st = null
-        try { st = JSON.parse(text) } catch (e) { console.warn("longhand.page hyprkeys: " + text.trim()) }
-        root.hyprDone(st)
-        if (root.hyprQueue.length > 0) {
-          var next = root.hyprQueue[0]
-          root.hyprQueue = root.hyprQueue.slice(1)
-          root.hypr(next.args, next.undoing)
-        }
-      }
-    }
-    stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page hyprkeys: " + text.trim()) }
-  }
-  Process { id: submapProc }
-  Process { id: raiseProc }
-  Process { id: fullProc }
   // The sheet stops waiting a little before Hyprland would leave the submap.
   Timer {
     id: hyprListenTimer
