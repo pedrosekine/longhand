@@ -952,7 +952,7 @@ def session_cost(cfg: dict, paths: Paths, session: str) -> tuple[float, dict] | 
     if not session:
         return None
     try:
-        proc = subprocess.run(_win_cmd([cfg.get("opencode", "opencode"), "session", "export", session,
+        proc = subprocess.run(_program_cmd([cfg.get("opencode", "opencode"), "session", "export", session,
                                         "--standalone"], None),
                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, cwd=str(paths.cwd))
         info = (json.loads(proc.stdout) or {}).get("info") or {}
@@ -1101,16 +1101,23 @@ def _on_stop(signum, frame) -> None:
             pass
 
 
-def _win_cmd(cmd: list[str], env: dict | None) -> list[str]:
-    """On Windows, CreateProcess finds only .exe by bare name, not .cmd/.bat
-    shims (such as npm-installed codex.cmd). Resolving through PATH hands
-    Popen the full path, which Windows runs cleanly even with spaces."""
-    if not WINDOWS or not cmd:
+def _program_cmd(cmd: list[str], env: dict | None) -> list[str]:
+    """A model program named bare (`claude`, `codex`, `opencode`, the
+    config's default) found where the first run found it: on PATH, else in
+    the folders a program installs itself to that the PATH Longhand was
+    started with may not name (firstrun.program_dirs: ~/.claude/local,
+    ~/.opencode/bin, nvm's, Homebrew's). The first run said such a program
+    was ready and the run then failed "not found" (2026-12-09); found again
+    at each run, so a program moved or updated is still found. On Windows
+    the same gives CreateProcess the full path, which it needs for a .cmd
+    shim (npm's codex.cmd) and runs cleanly with spaces. A path the config
+    names is started as it is."""
+    if not cmd:
         return cmd
     head = str(cmd[0])
-    if Path(head).is_file():
+    if Path(head).is_file() or os.sep in head or (os.altsep and os.altsep in head):
         return cmd
-    found = shutil.which(head, path=(env or os.environ).get("PATH"))
+    found = firstrun._which(head, dict(env or os.environ))
     return [found, *cmd[1:]] if found else cmd
 
 
@@ -1123,7 +1130,7 @@ def run_child(cmd: list[str], payload: str, timeout: int, cwd: str, env: dict | 
     fails never fails the run."""
     if _STOP["asked"]:
         return subprocess.CompletedProcess(cmd, -signal.SIGTERM, "", "")
-    p = subprocess.Popen(_win_cmd(cmd, env), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    p = subprocess.Popen(_program_cmd(cmd, env), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                          text=True, cwd=cwd, env=env, start_new_session=True)
     if WINDOWS:
         winproc.adopt(p)

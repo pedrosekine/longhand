@@ -803,8 +803,10 @@ that was offered tools, or whose saved transcript shows Claude Code attached
 anything else (memory, files), is dropped.
 `variant` becomes the effort (`low` … `max`). On a subscription the ledger
 says 0 per pass, since it is not billed per token; it counts against the
-plan's usage limits. `"claude"` in the config names the binary if it is not
-on `PATH`.
+plan's usage limits. `"claude"` in the config names the binary if it is
+neither on `PATH` nor where its installer puts it (`~/.claude/local`, npm's
+and nvm's folders, Homebrew's: the first run and the doctor look there too,
+and so does each run, so a program moved or updated is still found).
 
 A model named `codex/<model>` (e.g. `"codex/gpt-6.2-sol#high"`) runs through
 the Codex CLI (`codex exec`) on your own ChatGPT sign-in, in a Codex folder

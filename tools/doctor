@@ -123,6 +123,24 @@ def _bin_found(name: str, extra_path: str = "", strict: bool = False) -> str:
     return ""
 
 
+def _model_program(name: str) -> str:
+    """A model program named bare, where the agent finds it when it runs:
+    on PATH, else in the folders such a program installs itself to
+    (agent/firstrun.py, program_dirs: ~/.claude/local, ~/.opencode/bin,
+    nvm's, Homebrew's). The first run found it there and the doctor, on
+    PATH only, said it was missing (2026-12-09). A path is not looked for."""
+    if not name or pathlib.Path(name).name != name:
+        return ""
+    sys.path.insert(0, str(ROOT / "agent"))
+    try:
+        import firstrun
+    except ImportError:
+        return ""
+    finally:
+        sys.path.pop(0)
+    return firstrun._which(name, dict(os.environ))
+
+
 def _is_poppler(pdftotext: str) -> bool:
     """Whether a pdftotext is poppler's (the one whose -bbox-layout Longhand
     reads), not xpdf's: Git for Windows' shell carries xpdf's, and it can be
@@ -212,7 +230,7 @@ def diagnose() -> tuple[list[tuple[str, str, str]], bool]:
             continue
         seen.add(program)
         custom = str((cfg or {}).get(cfg_key) or "")
-        found = _bin_found(program, custom, strict=True)
+        found = _bin_found(program, custom, strict=True) or _model_program(custom or program)
         label = f"model route ({program})"
         if found:
             rows.append(("ok", label, found + (f" for {model}" if model else "")))

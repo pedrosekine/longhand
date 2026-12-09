@@ -223,6 +223,24 @@ def main() -> int:
     cx = [l for l in r12.stdout.splitlines() if "codex sign-in" in l]
     check(bool(cx) and cx[0].startswith("WARN") and str(other) in cx[0], f"codexHome is the folder asked about ({cx})")
 
+    # A model program off PATH, where its installer put it (Claude Code's
+    # ~/.claude/local): the first run found it there and called it ready,
+    # and the doctor, on PATH only, said it was missing (2026-12-09). Found
+    # where the agent finds it.
+    ch_home = tmp / "claude-home"
+    local = ch_home / ".claude" / "local"
+    local.mkdir(parents=True)
+    claude_bin = local / ("claude.cmd" if WINDOWS else "claude")
+    claude_bin.write_text("@echo claude\n" if WINDOWS else "#!/bin/sh\n")
+    claude_bin.chmod(0o755)
+    cfg_path.write_text(json.dumps({"vault": str(vault), "daily": {"dir": "Daily"}, "agentDir": "agents/longhand",
+                                    "model": "claude-code/sonnet"}))
+    off_path = dict(base_env, PATH=str(bin_dir), HOME=str(ch_home), USERPROFILE=str(ch_home))
+    r13 = subprocess.run([sys.executable, str(DOCTOR)], env=off_path, capture_output=True, text=True)
+    cl = [l for l in r13.stdout.splitlines() if "model route (claude)" in l]
+    check(bool(cl) and cl[0].startswith("ok") and str(local) in cl[0],
+          f"a model program off PATH, in its installer's folder, is found as the agent finds it ({cl})")
+
     if WINDOWS:
         lines = r3.stdout.splitlines()
         check(any(l.startswith("ok") and "page (longhand)" in l for l in lines), "Windows: the page's host is found")
