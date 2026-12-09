@@ -378,6 +378,20 @@ def main() -> int:
     f = run("find", "--pdf", paper, "--page", "1", "--text", "words that are nowhere at all")
     check(f["found"] == 0 and f["boxes"] == [], "…and nothing when they are nowhere")
 
+    # A double click selects a word, a triple click its line (2026-12-09 audit).
+    w = run("word", "--pdf", paper, "--page", "1", "--x", "76", "--y", "82")["word"]
+    check(w and w["t"] == "Retrieval" and w["x0"] < w["from"][0] < w["to"][0] < w["x1"],
+          f"word: the one under a double click, and where to select it from and to ({w})")
+    w = run("word", "--pdf", paper, "--page", "1", "--x", "76", "--y", "96")["word"]
+    whole = run("word", "--pdf", paper, "--page", "1", "--x", "76", "--y", "96", "--line")["word"]
+    check(w and w["t"] == "retrieves" and whole and w["x1"] < whole["x1"],
+          f"…without the comma after it ({w and w['t']})")
+    check(whole and whole["t"] == "retrieves, each recall makes the next" and whole["to"][0] > w["to"][0],
+          f"…and with --line, its whole line ({whole and whole['t']})")
+    check(run("word", "--pdf", paper, "--page", "1", "--x", "500", "--y", "600")["word"] is None
+          and run("word", "--pdf", paper, "--page", "9", "--x", "76", "--y", "82")["word"] is None,
+          "…and none in a margin or past the last page")
+
     # Ctrl+F (2026-11-17): every place, loosely, with the words round each.
     before = reading.read_text()
     f = run("search", "--pdf", paper, "--text", "testing is RETRIEVAL".lower())

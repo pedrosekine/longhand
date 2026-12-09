@@ -68,6 +68,11 @@ Item {
   // for when it is done.
   property bool selecting: false
   signal selectionMade(string text)
+  // A double click on page `page` (from 0) at x, y (points from its top
+  // left): its word is asked for, or with a third click its line. Qt's
+  // selection has no words of its own, so the pane asks `longhand-read
+  // word` and hands the answer back to pinWords (2026-12-09 audit).
+  signal wordAsked(int page, real x, real y, bool line)
   signal linkTapped(var link)
   signal pinched()
 
@@ -267,8 +272,21 @@ Item {
   }
   function clearSelection(except) {
     var ds = pages.drawn()
-    for (var i = 0; i < ds.length; i++) if (ds[i] !== except && ds[i].selection.text !== "") ds[i].selection.clear()
+    for (var i = 0; i < ds.length; i++) if (ds[i] !== except) {
+      ds[i].pinned = false
+      if (ds[i].selection.text !== "") ds[i].selection.clear()
+    }
     if (!except) pages.selectedText = ""
+  }
+  // Selects from one place on page `i` to another (points), as a drag
+  // between them would: a word or a line found for a double click.
+  function pinWords(i, from, to) {
+    var sh = pages.sheet(i)
+    if (!sh) return false
+    pages.clearSelection(sh)
+    sh.pin(Qt.point(from[0] * pages.renderScale, from[1] * pages.renderScale),
+           Qt.point(to[0] * pages.renderScale, to[1] * pages.renderScale))
+    return true
   }
 
   Connections {
@@ -348,6 +366,20 @@ Item {
             readonly property alias selection: selection
             readonly property alias image: image
             readonly property Item marks: overlayLoader.item
+            // A selection made by pinWords, not by the drag: its ends stand
+            // until the next press. `pinning` lets go of the hold the moment
+            // they are set, so the selection takes them.
+            property bool pinned: false
+            property bool pinning: false
+            property point pinFrom
+            property point pinTo
+            function pin(a, b) {
+              sheet.pinning = true
+              sheet.pinFrom = a
+              sheet.pinTo = b
+              sheet.pinned = true
+              sheet.pinning = false
+            }
             PdfPageImage {
               id: image
               anchors.fill: parent
@@ -387,7 +419,7 @@ Item {
               id: drag
               target: null
               acceptedDevices: PointerDevice.Mouse | PointerDevice.Stylus | PointerDevice.TouchPad
-              onActiveChanged: { pages.selecting = active; if (active) pages.clearSelection(sheet) }
+              onActiveChanged: { pages.selecting = active; if (active) { sheet.pinned = false; pages.clearSelection(sheet) } }
             }
             // Over the words, the text cursor: what a drag does here. A
             // mark's or a link's hand is over it (theirs are above).
@@ -395,6 +427,12 @@ Item {
             TapHandler {
               id: tap
               acceptedDevices: PointerDevice.Mouse | PointerDevice.Stylus | PointerDevice.TouchPad
+              onPressedChanged: if (pressed) sheet.pinned = false
+              // Two clicks: the word; three: its line.
+              onTapped: function (point) {
+                if (tap.tapCount >= 2 && pages.textual)
+                  pages.wordAsked(sheet.index, point.position.x / pages.renderScale, point.position.y / pages.renderScale, tap.tapCount >= 3)
+              }
             }
             Repeater {
               model: PdfLinkModel { document: pages.document; page: sheet.index }
@@ -412,9 +450,9 @@ Item {
               document: pages.document
               page: sheet.index
               renderScale: pages.renderScale
-              from: drag.centroid.pressPosition
-              to: drag.centroid.position
-              hold: !drag.active && !tap.pressed
+              from: sheet.pinned ? sheet.pinFrom : drag.centroid.pressPosition
+              to: sheet.pinned ? sheet.pinTo : drag.centroid.position
+              hold: !drag.active && !tap.pressed && !sheet.pinning
               // No `focus`: a page drawn as it scrolls into view would take
               // the keys from the pane.
               onTextChanged: { pages.selectedText = text; pages.selectionMade(text) }

@@ -708,6 +708,8 @@ Item {
       pane.selectionRev++
       if (text !== "" && !pane.noting) keys.forceActiveFocus()
     }
+    // A double click selects its word, a triple click its line (wordGot).
+    function onWordAsked(index, x, y, line) { pane.askWord(index, x, y, line) }
     // A pinch sizes the view itself, about the fingers: taken as the zoom.
     function onPinched() { if (pane.fitBase > 0) pane.zoom = pane.view.renderScale / pane.fitBase }
   }
@@ -896,7 +898,8 @@ Item {
   function readRun(args, job) {
     if (pane.rel === "") return
     var j = { cmd: [pane.readPath, args[0], "--pdf", pane.rel].concat(args.slice(1)),
-              mark: !!(job && job.mark), ask: !!(job && job.ask), sel: job && job.sel ? job.sel : "", acro: !!(job && job.acro) }
+              mark: !!(job && job.mark), ask: !!(job && job.ask), sel: job && job.sel ? job.sel : "", acro: !!(job && job.acro),
+              word: job && job.word ? job.word : 0 }
     pane.readQueue = pane.readQueue.concat([j])
     pane.readNext()
   }
@@ -917,6 +920,7 @@ Item {
     try { o = JSON.parse(out) } catch (e) { o = null }
     var job = readProc.job || {}
     if (!o || o.pdf !== pane.rel) return
+    if (o.word !== undefined) { pane.wordGot(o); return }
     if (o.acronyms !== undefined) { pane.acroRead(o); return }
     if (o.found !== undefined && o.marks === undefined) { pane.flashDone(o); return }
     if (job.mark) {
@@ -1390,6 +1394,26 @@ Item {
   // The marks under a click hear it themselves (tapAt). It brings the keys
   // here too, as a click on a mark does (2026-11-25, the mouse pass: a
   // click on the words left them in the sidebar, or in the find field).
+  // A double click's word, or a triple click's line (2026-12-09 audit: a
+  // word took a drag). Not on a mark: a click there picks it. Only the
+  // last asked is selected, and only while nothing else has been since.
+  property int wordAsks: 0
+  property string wordPinned: ""
+  function askWord(index, x, y, line) {
+    if (pane.rel === "") return
+    var s = pane.view ? pane.view.renderScale : 1
+    if (Marks.under(pane.read.marks || [], index, x, y, 1.5 / Math.max(0.01, s)).length > 0) return
+    pane.wordAsks++
+    pane.readRun(["word", "--page", String(index + 1), "--x", x.toFixed(2), "--y", y.toFixed(2)].concat(line ? ["--line"] : []),
+                 { word: pane.wordAsks })
+  }
+  function wordGot(o) {
+    var job = readProc.job || {}
+    if (job.word !== pane.wordAsks || !o.word || !pane.view || pane.view.selecting) return
+    var now = pane.view.selectedText
+    if (now !== "" && now !== pane.wordPinned) return
+    if (pane.view.pinWords(o.page - 1, o.word.from, o.word.to)) pane.wordPinned = pane.view.selectedText
+  }
   function tapAway(index, x, y, s) {
     if (pane.rel === "") return
     if (Marks.under(pane.read.marks || [], index, x, y, 1.5 / Math.max(0.01, s)).length > 0) return
