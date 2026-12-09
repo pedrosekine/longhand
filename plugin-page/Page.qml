@@ -15991,6 +15991,7 @@ Item {
     // file is opened once it is written.
     property var queue: []
     property bool busy: false   // a file open or being written
+    property string writing: "" // the edited text, written a tick after it is read
     atomicWrites: true
     printErrors: false
     onLoaded: {
@@ -16030,11 +16031,25 @@ Item {
         var next = root.applyEdit(lines[at], mine[k].how, mine[k].arg)
         if (next !== lines[at]) { lines[at] = next; changed = true }
       }
-      if (changed) setText(lines.join("\n"))
       if (missed.length > 0) root.showHint("“" + Say.taskTitle(missed[0]) + "” is not in its note as it was — nothing changed; the list is read again")
-      // (setText writes at once; waiting for a saved signal left the queue
-      // stuck after the first file.)
-      Qt.callLater(editFile.nextFile)
+      // Written a tick later, and the next file opened once that write has
+      // landed. Until 2026-12-09 the write went from in here: Quickshell
+      // then lets go of it (its `saved` never comes), and an edit queued
+      // meanwhile for the same file read it again while that write was
+      // still on its way, and wrote the older text back over it.
+      if (!changed) { Qt.callLater(editFile.nextFile); return }
+      editFile.writing = lines.join("\n")
+      Qt.callLater(editFile.writeOut)
+    }
+    onSaved: if (editFile.busy) Qt.callLater(editFile.nextFile)
+    onSaveFailed: {
+      root.showHint("could not write " + String(editFile.path).split("/").pop() + " — nothing changed in it")
+      if (editFile.busy) Qt.callLater(editFile.nextFile)
+    }
+    function writeOut() {
+      // Quickshell writes nothing, and says nothing, for the text it holds.
+      if (editFile.text() === editFile.writing) { editFile.nextFile(); return }
+      setText(editFile.writing)
     }
     onLoadFailed: {
       var lost = editFile.queue.filter(function (q) { return q.task.file === editFile.path })
