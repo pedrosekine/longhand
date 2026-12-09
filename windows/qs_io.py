@@ -21,7 +21,16 @@ from PySide6.QtQml import QmlElement, QmlSingleton
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import palette  # noqa: E402
-from pyshim.longhand_replace import BRIEF, replace  # noqa: E402
+from pyshim.longhand_replace import replace  # noqa: E402
+
+# How long a FileView's write waits for Windows to let go of the file it
+# replaces: a virus scanner or the search indexer opening a file just
+# written holds it for a few hundred milliseconds, longer than BRIEF's
+# seven times 20 ms (2026-12-09). About 0.6 s at most, the window frozen
+# that long only while something holds the file; past it the write is
+# refused (saveFailed) and the page writes again a moment later, waiting
+# longer each time (Service.qml, `writeError`), with nothing lost.
+HELD = (0.02, 0.03, 0.05, 0.1, 0.15, 0.25)
 
 QML_IMPORT_NAME = "Quickshell.Io"
 QML_IMPORT_MAJOR_VERSION = 1
@@ -948,8 +957,16 @@ class FileView(QObject):
                     f.flush()
                     os.fsync(f.fileno())
                 # Windows refuses the rename while another program holds the
-                # file open (a sync tool, an editor): a few tries, briefly.
-                replace(tmp, path, BRIEF)
+                # file open (a sync tool, an editor, a scanner): tried again
+                # for a moment (HELD); refused, the temp file goes.
+                try:
+                    replace(tmp, path, HELD)
+                except OSError:
+                    try:
+                        os.remove(tmp)
+                    except OSError:
+                        pass
+                    raise
             else:
                 with open(path, "wb") as f:
                     f.write(data)
