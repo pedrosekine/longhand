@@ -36,16 +36,20 @@ TAB=$'\t'
 
 # Runtime durations (secs). Loaded from state so a custom length chosen via
 # `pomo start <phase> <minutes>` becomes the new default for that phase.
-FOCUS_LEN=$(sed -n 's/.*"focus_len":\([0-9]*\).*/\1/p' "$STATE_FILE" 2>/dev/null | head -1 || true)
-BREAK_LEN=$(sed -n 's/.*"break_len":\([0-9]*\).*/\1/p' "$STATE_FILE" 2>/dev/null | head -1 || true)
-TOTAL=$(sed -n 's/.*"total":\([0-9]*\).*/\1/p' "$STATE_FILE" 2>/dev/null | head -1 || true)
-# The deadline id this session is for (`pomo start --for 3`), 0 when none.
-# Lives in state so pause/resume/complete can carry it into their log lines.
-FOR=$(sed -n 's/.*"for":\([0-9]*\).*/\1/p' "$STATE_FILE" 2>/dev/null | head -1 || true)
-FOCUS_LEN=${FOCUS_LEN:-1500}
-BREAK_LEN=${BREAK_LEN:-300}
-TOTAL=${TOTAL:-0}
-FOR=${FOR:-0}
+# The deadline id this session is for (`pomo start --for 3`), 0 when none,
+# lives in state so pause/resume/complete can carry it into their log lines.
+# Read again once a timer command holds the state's lock (below).
+load_lengths() {
+  FOCUS_LEN=$(sed -n 's/.*"focus_len":\([0-9]*\).*/\1/p' "$STATE_FILE" 2>/dev/null | head -1 || true)
+  BREAK_LEN=$(sed -n 's/.*"break_len":\([0-9]*\).*/\1/p' "$STATE_FILE" 2>/dev/null | head -1 || true)
+  TOTAL=$(sed -n 's/.*"total":\([0-9]*\).*/\1/p' "$STATE_FILE" 2>/dev/null | head -1 || true)
+  FOR=$(sed -n 's/.*"for":\([0-9]*\).*/\1/p' "$STATE_FILE" 2>/dev/null | head -1 || true)
+  FOCUS_LEN=${FOCUS_LEN:-1500}
+  BREAK_LEN=${BREAK_LEN:-300}
+  TOTAL=${TOTAL:-0}
+  FOR=${FOR:-0}
+}
+load_lengths
 
 now() { date +%s; }
 
@@ -77,8 +81,11 @@ get() { # $1=key $2=default
 
 save() { # $1=phase $2=status $3=ends_at $4=remaining [$5=auto, $6=countup; keep current when empty]
   local auto="${5:-$(get auto "false")}" countup="${6:-$(get countup "false")}"
+  # Written beside it and renamed over it: the bar reads it every second,
+  # and a read between the truncation and the write saw no state at all.
   printf '{"phase":"%s","status":"%s","ends_at":%d,"remaining":%d,"auto":%s,"countup":%s,"focus_len":%d,"break_len":%d,"total":%d,"for":%d}\n' \
-    "$1" "$2" "$3" "$4" "$auto" "$countup" "$FOCUS_LEN" "$BREAK_LEN" "$TOTAL" "$FOR" > "$STATE_FILE"
+    "$1" "$2" "$3" "$4" "$auto" "$countup" "$FOCUS_LEN" "$BREAK_LEN" "$TOTAL" "$FOR" > "$STATE_FILE.$$.tmp"
+  mv -f "$STATE_FILE.$$.tmp" "$STATE_FILE"
 }
 
 for_text() { # -> " · for #3 Essay draft" when this session targets a deadline, else empty
@@ -173,7 +180,7 @@ cmd_start() { # [focus|break|up] [minutes|up] [--for <id>], default focus + stor
       echo "pomo: no deadline #$target" >&2
       exit 1
     fi
-    FOR=$target
+    FOR=$((10#$target))
   else
     FOR=0
   fi
@@ -190,7 +197,7 @@ cmd_start() { # [focus|break|up] [minutes|up] [--for <id>], default focus + stor
     case "$mins" in
       ''|*[!0-9]*|0) echo "minutes must be a positive number or \"up\"" >&2; exit 1 ;;
     esac
-    len=$(( mins * 60 ))
+    len=$(( 10#$mins * 60 ))
     if [ "$phase" = "focus" ]; then FOCUS_LEN=$len; else BREAK_LEN=$len; fi
   elif [ "$countup" = "true" ]; then
     len=0
@@ -258,7 +265,8 @@ cmd_resume() {
     exit 0
   fi
   remaining=$(get remaining "0")
-  if [ "$remaining" -le 0 ]; then
+  if [ "$remaining" -le 0 ] && [ "$(get countup "false")" != "true" ]; then
+    # (A count-up paused in its first second has 0 elapsed: resumed.)
     # Legacy expired-paused state (paused at 0:00 before the done fix):
     # mark finished instead of resuming a timer that would instantly re-expire
     # and log a duplicate completion.
@@ -292,21 +300,17 @@ cmd_toggle() {
     esac
     return
   fi
-  if [ "$status" = "paused" ] && [ "$(get remaining "0")" -le 0 ]; then
+  if [ "$status" = "paused" ] && [ "$(get remaining "0")" -le 0 ] && [ "$(get countup "false")" != "true" ]; then
     # Legacy expired-paused state: same as done, start next (completion already logged).
     cmd_resume # converts to done + reports
     return
   fi
   if is_expired_running; then
-    # Expired but completion not logged yet: log once, then start next
-    # (unless auto-start already advanced us).
+    # Expired but completion not logged yet: log once, then start the phase
+    # cmd_expired armed (unless auto-start already started it).
     cmd_expired
-    if [ "$(get status "idle")" = "done" ]; then
-      case "$(get phase "idle")" in
-        focus) cmd_start "break" ;;
-        break) cmd_start "focus" ;;
-        *)     cmd_start "focus" ;;
-      esac
+    if [ "$(get status "idle")" != "running" ]; then
+      cmd_start "$(get phase "focus")"
     fi
     return
   fi
@@ -339,9 +343,12 @@ cmd_skip() {
     # cmd_expired auto-starts next when auto is on (then we're done);
     # otherwise it marks done and we advance below.
     cmd_expired
-    if [ "$(get status "idle")" = "running" ]; then
-      return
+    # Auto-start started the next phase; else it is armed: start it, not
+    # the one after it (skipping a just-ended focus skipped its break too).
+    if [ "$(get status "idle")" != "running" ]; then
+      cmd_start "$(get phase "focus")"
     fi
+    return
   fi
   if [ "$(get countup "false")" = "true" ] && [ "$(get status "idle")" != "idle" ]; then
     # Leaving a count-up focus (only skip/reset can end it — it never expires):
@@ -349,8 +356,11 @@ cmd_skip() {
     local elapsed
     elapsed=$(live_remaining)
     TOTAL=$elapsed
-    report "focus completed · $(fmt "$elapsed") · count-up$(for_text)"
-    notify-send "Pomodoro" "Count-up focus done · $(fmt "$elapsed")" 2>/dev/null || true
+    # Not a second of it: no session to count.
+    if [ "$elapsed" -gt 0 ]; then
+      report "focus completed · $(fmt "$elapsed") · count-up$(for_text)"
+      notify-send "Pomodoro" "Count-up focus done · $(fmt "$elapsed")" 2>/dev/null || true
+    fi
   fi
   case "$(get phase "idle")" in
     focus) cmd_start "break" ;;
@@ -383,7 +393,8 @@ count_from() { # $1=start-date (YYYY-MM-DD) -> focus sessions completed since th
     echo 0
     return
   fi
-  awk -v s="$1" '$1 >= s && /focus completed/' "$LOG_FILE" | wc -l
+  # The message itself, not a deadline's title that holds the words.
+  awk -v s="$1" '$1 >= s && $3 == "focus" && $4 == "completed"' "$LOG_FILE" | wc -l
 }
 
 cmd_stats() { # [day|week|month|--json], default day
@@ -526,6 +537,12 @@ parse_when() { # $1=free date text -> epoch
   # "22nd" would come out as 22:00 today.
   if printf '%s' "$norm" | grep -qiE '\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b'; then
     norm=$(printf '%s' "$norm" | sed -E 's/^the[[:space:]]+//I; s/\b([0-9]{1,2})(st|nd|rd|th)\b/\1/gI; s/[[:space:]]+of[[:space:]]+/ /gI')
+    # The day before the month with no year ("8 feb at 17", the "at" gone):
+    # GNU date takes the number after it for a year (2017), so the month
+    # goes first ("feb 8 17" is 17:00).
+    if ! printf '%s' "$norm" | grep -qE '[0-9]{4}'; then
+      norm=$(printf '%s' "$norm" | sed -E 's/^([0-9]{1,2})[[:space:]]+((jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?)([[:space:]]|$)/\2 \1\4/I')
+    fi
   fi
   # A dotted day, day first ("12.11", "12.11.", "12.11.2026", "12.11.26"),
   # as written in Germany and Brazil: GNU date reads none of them. Written
@@ -560,14 +577,37 @@ parse_when() { # $1=free date text -> epoch
   case "${norm,,}" in
     today|tomorrow|yesterday) norm="$(date -d "${norm,,}" +%F) 00:00" ;;
   esac
-  ts=$(date -d "$norm" +%s 2>/dev/null) || return 1
+  if ! ts=$(date -d "$norm" +%s 2>/dev/null); then
+    # A day this year does not have ("29 feb" in 2026), no year given: the
+    # next year that has it.
+    ts=""
+    if ! printf '%s' "$norm" | grep -qE '[0-9]{4}' \
+      && printf '%s' "$norm" | grep -qiE '\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b'; then
+      local y k
+      y=$(date +%Y)
+      for k in 1 2 3 4; do
+        if ts=$(date -d "$norm $(( y + k ))" +%s 2>/dev/null); then norm="$norm $(( y + k ))"; break; fi
+        ts=""
+      done
+    fi
+    [ -n "$ts" ] || return 1
+  fi
   # A date with no year ("15 jan", "1/15") is this year to GNU date, even when
   # that day is already over. Nobody names a month to set a deadline in the
   # past, so it is next year's ("15 jan" written in October is January next).
   if ! printf '%s' "$norm" | grep -qE '[0-9]{4}' \
     && printf '%s' "$norm" | grep -qiE '\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|[0-9]/[0-9]' \
     && [[ "$(date -d "@$ts" +%F)" < "$(date +%F)" ]]; then
-    ts=$(date -d "$(date -d "@$ts" '+%F %T') next year" +%s)
+    # The same day of the next year that has it: "next year" rolled 29 Feb
+    # into 1 March.
+    local md hms yr k
+    md=$(date -d "@$ts" +%m-%d); hms=$(date -d "@$ts" +%T); yr=$(date -d "@$ts" +%Y)
+    for k in 1 2 3 4 5 6 7 8; do
+      if [ "$(date -d "$(( yr + k ))-$md" +%m-%d 2>/dev/null)" = "$md" ]; then
+        ts=$(date -d "$(( yr + k ))-$md $hms" +%s)
+        break
+      fi
+    done
   fi
   # A bare day ("friday", "tomorrow", "2026-09-12") parses to 00:00, which as a
   # deadline means the *start* of the day nobody intends. Land on its end
@@ -652,6 +692,12 @@ split_deadline() { # $1=normalized line -> sets ID TS TITLE STATUS DONE_AT GRADE
   IFS="$US" read -r ID TS TITLE STATUS DONE_AT GRADE PROJECT LINK <<< "${1//$TAB/$US}"
 }
 
+end_line() { # the store's last line ended: a line appended to one cut short joined it
+  if [ -s "$DEADLINE_FILE" ] && [ -n "$(tail -c 1 "$DEADLINE_FILE")" ]; then
+    printf '\n' >> "$DEADLINE_FILE"
+  fi
+}
+
 clean_field() { # $1=text -> text with tabs/newlines flattened to spaces (they are the record delimiters)
   local s="$1"
   s=${s//$'\t'/ }
@@ -673,7 +719,7 @@ find_deadline() { # $1=id -> the normalized line, or empty
 sorted_deadlines() {
   normalize_deadlines < "$DEADLINE_FILE" \
     | awk -F'\t' 'BEGIN { OFS = "\t"; r["open"] = 0; r["done"] = 1; r["hidden"] = 2; r["cancelled"] = 3 } { print r[$4], $0 }' \
-    | sort -t"$TAB" -k1,1n -k3,3n \
+    | LC_ALL=C sort -t"$TAB" -k1,1n -k3,3n \
     | cut -f2-
 }
 
@@ -736,7 +782,7 @@ cmd_deadline_add() { # <title> [--project <s>] [--link <l>] [--id <n>] <when...>
       echo "pomo: deadline #$want exists already" >&2
       exit 1
     fi
-    id=$want
+    id=$((10#$want))
     # Never hand this id out again here: the high-water mark moves past it.
     local seq=0
     [ -s "$DEADLINE_SEQ" ] && seq=$(tr -cd '0-9' < "$DEADLINE_SEQ" || true)
@@ -744,6 +790,7 @@ cmd_deadline_add() { # <title> [--project <s>] [--link <l>] [--id <n>] <when...>
   else
     id=$(next_id)
   fi
+  end_line
   printf '%d\t%d\t%s\topen\t0\t\t%s\t%s\n' "$id" "$ts" "$title" "$project" "$link" >> "$DEADLINE_FILE"
   report "deadline #$id · $(when_text "$ts") · $title${project:+ · $project}"
 }
@@ -767,12 +814,15 @@ cmd_deadline_put() { # <id> --due <epoch> --title <t> --status <s> [--done-at <n
   case "$due" in ''|*[!0-9]*) echo "pomo: put needs --due <epoch>" >&2; exit 1 ;; esac
   case "$done_at" in ''|*[!0-9]*) done_at=0 ;; esac
   case "$status" in open|done|hidden|cancelled) ;; *) echo "pomo: put needs --status open|done|hidden|cancelled" >&2; exit 1 ;; esac
+  # Decimal, whatever zeros lead them (bash reads 08 as octal).
+  id=$((10#$id)); due=$((10#$due)); done_at=$((10#$done_at))
   title=$(clean_field "$title"); grade=$(clean_field "$grade"); project=$(clean_field "$project"); link=$(clean_field "$link")
   was=$(find_deadline "$id")
   if [ -n "$was" ]; then
     write_deadline "$id" "$due" "$title" "$status" "$done_at" "$grade" "$project" "$link"
   else
     mkdir -p "$STATE_DIR"
+    end_line
     printf '%d\t%d\t%s\t%s\t%d\t%s\t%s\t%s\n' "$id" "$due" "$title" "$status" "$done_at" "$grade" "$project" "$link" >> "$DEADLINE_FILE"
     cmd_deadline_reserve "$id"
   fi
@@ -785,9 +835,9 @@ cmd_deadline_reserve() { # <id>: the high-water mark at least this — an id
   # another machine handed out (its `^dN` came with the synced notes) is never
   # handed out here as well.
   case "${1:-}" in ''|*[!0-9]*) echo "usage: pomo deadline reserve <id>" >&2; exit 1 ;; esac
-  local seq=0
+  local seq=0 id=$((10#$1))
   [ -s "$DEADLINE_SEQ" ] && seq=$(tr -cd '0-9' < "$DEADLINE_SEQ" || true)
-  if [ "$1" -gt "${seq:-0}" ]; then printf '%d\n' "$1" > "$DEADLINE_SEQ"; fi
+  if [ "$id" -gt "$((10#${seq:-0}))" ]; then printf '%d\n' "$id" > "$DEADLINE_SEQ"; fi
 }
 
 set_usage() {
@@ -845,7 +895,7 @@ cmd_deadline_done() { # <id> [--at <epoch>] -> submitted: drops out of the count
   local at
   require_deadline "${1:-}" done
   at=$(now)
-  if [ "${2:-}" = "--at" ] && [[ "${3:-}" =~ ^[0-9]+$ ]]; then at="$3"; fi
+  if [ "${2:-}" = "--at" ] && [[ "${3:-}" =~ ^[0-9]+$ ]]; then at=$((10#$3)); fi
   if [ "$STATUS" = "done" ]; then
     echo "deadline #$ID already done"
     return
@@ -875,7 +925,7 @@ cmd_deadline_grade() { # <id> [<grade...>] -> record the mark; no grade clears i
       exit 1 ;;
   esac
   require_deadline "$id" grade
-  grade=${grade//"$TAB"/ }
+  grade=$(clean_field "$grade")
   status="$STATUS"
   done_at="$DONE_AT"
   # A graded deadline has been handed in, so grading an open one marks it done
@@ -1136,6 +1186,18 @@ usage() {
   echo "       pomo deadline add|set|list|done|reopen|grade|hide|unhide|rm|next  (pomo deadline help)" >&2
 }
 
+case "${1:-}" in
+  start|pause|resume|toggle|reset|skip|autostart|expired)
+    # One writer of the timer at a time: the bar's tick (`expired`), a key
+    # and the page can call at once, and two `expired` logged one session
+    # twice (2026-12-09 review). The state is read again under the lock.
+    exec 8>"$STATE_FILE.lock"
+    if ! flock -w 10 8; then
+      echo "pomo: the timer is busy, try again" >&2
+      exit 1
+    fi
+    load_lengths ;;
+esac
 ensure_state
 case "${1:-}" in
   start)  shift; cmd_start "$@" ;;

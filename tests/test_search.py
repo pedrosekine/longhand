@@ -15,6 +15,7 @@ import string
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 AGENT = ROOT / "agent" / "longhand-agent"
@@ -127,6 +128,34 @@ def units(tmp: pathlib.Path) -> None:
     back = search._pdf_pages(v / "human" / "Studies" / "RTA reading.pdf", fresh, {"until": float("inf")})
     check(gone == [] and (not shutil.which("pdftotext") or any("Shortlist" in p for p in back)),
           f"a PDF pdftotext could not read is read again next time, not cached as empty ({back[:1]})")
+    # One pdftotext fails on, or is slow with: not read again at every
+    # search, and never past the search's budget (2026-12-09 review).
+    if os.name == "posix":
+        fake = tmp / "slowbin"
+        fake.mkdir()
+        (fake / "pdftotext").write_text('#!/bin/sh\necho x >> "$TRIES"\n[ -n "$SLOW" ] && exec sleep 30\nexit 1\n')
+        (fake / "pdftotext").chmod(0o755)
+        tries = tmp / "tries"
+        os.environ.update(PATH=str(fake) + os.pathsep + path, TRIES=str(tries))
+        try:
+            bad = v / "human" / "Studies" / "broken.pdf"
+            bad.write_bytes(b"%PDF-1.4 broken")
+            a = search._pdf_pages(bad, fresh, {"until": float("inf")})
+            b = search._pdf_pages(bad, fresh, {"until": float("inf")})
+            n = len(tries.read_text().split())
+            os.environ["SLOW"] = "1"
+            slow = v / "human" / "Studies" / "slow.pdf"
+            slow.write_bytes(b"%PDF-1.4 slow")
+            t0 = time.monotonic()
+            c = search._pdf_pages(slow, fresh, {"until": time.monotonic() + 1.5})
+            took = time.monotonic() - t0
+        finally:
+            os.environ["PATH"] = path
+            os.environ.pop("SLOW", None)
+        check(a == b == [] and n == 1, f"a PDF pdftotext fails on is not read again at the next search ({n} reads)")
+        check(c == [] and took < 10, f"…a slow one is given up within the search's budget ({took:.1f} s)")
+        bad.unlink()
+        slow.unlink()
     check(r["withheld"].get("private") == 1 and r["withheld"].get("name") == 1 and r["withheld"].get("type") == 1,
           f"what was withheld is counted, never named ({r['withheld']})")
 

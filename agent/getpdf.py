@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import html
+import http.client
 import json
 import os
 import re
@@ -109,6 +110,9 @@ def _get(url: str) -> tuple[bytes, str, str]:
             raise Failed(f"{urllib.parse.urlparse(url).hostname or 'the site'} turned Longhand away (it answered {e.code})",
                          "browser", url) from None
         raise Failed(f"the site answered {e.code}", "browser" if e.code < 500 else "failed", url) from None
+    except http.client.HTTPException:
+        # A body cut short (IncompleteRead), a broken answer.
+        raise Failed("the download was cut short: try again", "failed", url) from None
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise Failed(f"the site could not be reached ({getattr(e, 'reason', e)})", "failed", url) from None
 
@@ -186,7 +190,7 @@ def _call(cfg: dict, method: str, url: str, data: bytes | None = None, heads: di
             return r.status, r.read(), {k.lower(): v for k, v in r.headers.items()}
     except urllib.error.HTTPError as e:
         return e.code, e.read() or b"", {k.lower(): v for k, v in (e.headers or {}).items()}
-    except (urllib.error.URLError, OSError) as e:
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
         raise Failed("Zotero is not open: open it and press Enter again", "failed") from None
 
 
@@ -216,7 +220,7 @@ def authorize(cfg: dict, sid: str) -> str:
         raise Failed("Zotero asked too often; try again in a minute", "failed")
     if code >= 300:
         raise Failed(f"Zotero did not let Longhand in ({code})", "failed")
-    got = json.loads(body.decode("utf-8") or "{}")
+    got = answer_json(body)
     if got.get("remember"):
         # Made readable by the person alone from its first byte (mkstemp's
         # 0600), not chmod-ed after it was written with the umask's.
@@ -282,7 +286,7 @@ def _attach(cfg: dict, item: dict, lost: str, path: Path, url: str) -> str:
         if code == 401:
             forget_key()
             raise Failed("Zotero no longer lets Longhand in: press Enter to be asked again", "failed")
-        got = json.loads(body.decode("utf-8") or "{}") if code < 300 else {}
+        got = answer_json(body) if code < 300 else {}
         att = str((got.get("success") or {}).get("0") or "")
         if not att:
             raise Failed(f"Zotero did not take the attachment ({code})", "failed")
@@ -323,7 +327,9 @@ def _upload(cfg: dict, sid: str, key: str, att: str, name: str, path: Path) -> N
         raise Failed("Zotero already has a file for it: look at it in Zotero", "failed")
     if code >= 300:
         raise Failed(f"Zotero did not take the file ({code})", "failed")
-    up = json.loads(body.decode("utf-8") or "{}")
+    up = answer_json(body)
+    if not up.get("exists") and not up.get("url"):
+        raise Failed("Zotero gave no place for the file's bytes", "failed")
     if not up.get("exists"):
         code, _, _ = _call(cfg, "POST", up["url"], (up.get("prefix") or "").encode() + data + (up.get("suffix") or "").encode(),
                            {"Content-Type": up.get("contentType") or "application/pdf"}, timeout=120)
@@ -440,8 +446,18 @@ def _json(url: str) -> dict:
         with _WEB.open(req, timeout=FIND_TIMEOUT) as r:
             got = json.loads(r.read(5_000_000).decode("utf-8"))
             return got if isinstance(got, dict) else {}
-    except (urllib.error.URLError, OSError, ValueError):
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException):
         return {}
+
+
+def answer_json(body: bytes) -> dict:
+    """Zotero's answer as a dict, {} when it is not one (cut short, not
+    JSON: 2026-12-09 review, a traceback)."""
+    try:
+        got = json.loads(body.decode("utf-8") or "{}")
+    except ValueError:
+        return {}
+    return got if isinstance(got, dict) else {}
 
 
 def free_copies(cfg: dict, doi: str) -> dict:

@@ -183,9 +183,14 @@ def main() -> int:
     check(r1[1] < r2[1] and r1[2] > 0 and r1[3] > 0, "…in points from the top left, top line first")
     check(r1[1] + r1[3] <= r2[1] + 0.01, "…the lines' boxes never crossing, so nothing is drawn twice")
     check(s["span"] is None, "too few words to tell where the text stands: no span")
+    if os.name == "posix":
+        check(reading.stat().st_mode & 0o777 == 0o644, f"…a plain file, others can read it ({oct(reading.stat().st_mode & 0o777)})")
+        reading.chmod(0o640)
 
     # A question, on a later page, then a highlight on an earlier one: page order.
     s = run("mark", "--pdf", paper, "--page", "2", "--text", "Sessions a day apart", "--kind", "q", "--day", "2026-11-15")
+    if os.name == "posix":
+        check(reading.stat().st_mode & 0o777 == 0o640, "…written again, it keeps the permissions it was given")
     s = run("mark", "--pdf", paper, "--page", "1", "--text", "Why testing helps", "--day", "2026-11-16")
     ids = [(x["id"], x["kind"], x["page"]) for x in s["marks"]]
     check(ids == [("h3", "h", 1), ("h1", "h", 1), ("h2", "q", 2)],
@@ -383,6 +388,8 @@ def main() -> int:
     check(f["cased"] and f["total"] == 2 and g["total"] == 3,
           f"…a capital typed makes the case count ({f['total']} with it, {g['total']} without)")
     check(run("search", "--pdf", paper, "--text", "e")["hits"] == [], "…one letter finds nothing yet")
+    check(run("search", "--pdf", paper, "--text=-retrieval")["search"] == "-retrieval",
+          "…words that start with a dash, as the page sends them (--text=…), are words")
     check(reading.read_text() == before, "…and nothing is written")
 
     # What was read on each day, from the reading notes alone.
@@ -393,6 +400,16 @@ def main() -> int:
     check(d.returncode == 0 and "Smith 2020" in on15 and on15["Smith 2020"]["pdf"] == paper and on15["Smith 2020"]["h"] >= 1,
           f"days: each day's papers, from the marks' own days ({days.get('2026-11-15')})")
     check("Smith 2020" in on16 and on16["Smith 2020"]["h"] + on16["Smith 2020"]["q"] >= 3, "…counted as highlights and questions that day")
+    # A note saved in another encoding (Latin-1) never hides the others.
+    latin = reading.parent / "Latin.md"
+    latin.write_bytes(b'---\npdf: "[[lit/none.pdf]]"\n---\n# Caf\xe9\n\n> caf\xe9 au lait\n> \xe2\x80\x94 [[lit/none.pdf#page=1|p. 1]] \xc2\xb7 2026-11-15 ^h1\n')
+    d = subprocess.run([str(READ), "days"], capture_output=True, text=True, env=env)
+    on15 = {r["title"]: r for r in json.loads(d.stdout or "{}").get("days", {}).get("2026-11-15", [])}
+    rd = subprocess.run([str(READ), "reading", "--days", "3650"], capture_output=True, text=True, env=env)
+    st = subprocess.run([str(READ), "state", "--pdf", paper], capture_output=True, text=True, env=env)
+    check(d.returncode == 0 and "Smith 2020" in on15 and "none" in on15 and rd.returncode == 0 and st.returncode == 0,
+          f"a note that is not UTF-8 is read, and every other paper still listed ({d.stderr[-200:]}{rd.stderr[-200:]}{st.stderr[-200:]})")
+    latin.unlink()
 
     # A scan (plan.md item 15, step 5): no words of its own; `ocr` reads it
     # into a copy with a text layer, kept in the state folder, and then it
@@ -426,6 +443,20 @@ def main() -> int:
 
     r = run("state", "--pdf", "lit/missing.pdf", ok=False)
     check(r.returncode != 0 and "no PDF" in r.stderr, "a PDF that is not there is refused")
+
+    # A folder of papers linked into the vault is the vault's; `..` is not.
+    pdf(tmp / "elsewhere" / "linked.pdf", [["A paper kept elsewhere."]])
+    try:
+        (vault / "shelf").symlink_to(tmp / "elsewhere", target_is_directory=True)
+    except OSError:
+        print("skip a linked folder (no symlinks here)")
+    else:
+        s = run("state", "--pdf", "shelf/linked.pdf")
+        a = run("state", "--pdf", str(vault / "shelf" / "linked.pdf"))
+        o = run("state", "--pdf", "../elsewhere/linked.pdf")
+        check(s["pdf"] == a["pdf"] == "shelf/linked.pdf" and not s["outside"] and o["outside"],
+              f"a PDF in a folder linked into the vault is in the vault; `..` out of it is not ({s['pdf']}, {o['pdf']})")
+        (vault / "shelf").unlink()
 
     pass_2026_11_27(vault, run)
     held(tmp, env, run)
@@ -464,8 +495,11 @@ def held(tmp: pathlib.Path, env: dict, run) -> None:
     env2 = dict(env, PATH=str(bindir) + os.pathsep + env["PATH"], PDF_TRIES=str(tries), PDF_HELD=str(lock), PDF_REAL=real)
     r = subprocess.run([str(READ), "state", "--pdf", "lit/held.pdf"], capture_output=True, text=True, env=env2)
     s = json.loads(r.stdout) if r.returncode == 0 else {}
-    check(not s.get("text") and len(tries.read_text()) > 1,
-          f"a PDF that cannot be opened is tried again ({len(tries.read_text())} tries), and has no words yet")
+    check(not s.get("text") and 1 < len(tries.read_text()) <= 4,
+          f"a PDF that cannot be opened is tried again, a few times once a run ({len(tries.read_text())} tries), and has no words yet")
+    r = subprocess.run([str(READ), "acronyms", "--pdf", "lit/held.pdf"], capture_output=True, text=True, env=env2)
+    kept = list((pathlib.Path(env["XDG_STATE_HOME"]) / "longhand" / "reading" / "acronyms").glob("*.json"))
+    check(r.returncode == 0 and not kept, f"…its acronyms, none while it cannot be read, are not kept ({kept})")
     lock.unlink()
     s = run("state", "--pdf", "lit/held.pdf")
     check(s["text"] and s["pages"] == 1, f"…and let go, it is read: what the failed read gave was not kept ({s.get('pages')})")

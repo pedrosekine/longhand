@@ -778,7 +778,7 @@ Item {
     var q = findField.text.trim()
     if (q.length < 2 || pane.rel === "") { pane.clearFind(); return }
     if (searchProc.running) { searchProc.again = true; return }
-    searchProc.command = [pane.readPath, "search", "--pdf", pane.rel, "--text", q]
+    searchProc.command = [pane.readPath, "search", "--pdf", pane.rel, "--text=" + q]
     searchProc.running = true
   }
   function findDone(out) {
@@ -1051,7 +1051,7 @@ Item {
   function flash(page1, words) {
     pane.flashBoxes = []
     pane.flashMissed = ""
-    pane.readRun(["find", "--page", String(page1), "--text", words])
+    pane.readRun(["find", "--page", String(page1), "--text=" + words])
   }
   function flashDone(o) {
     if (!o.boxes || o.boxes.length === 0) { pane.flashMissed = "not found on that page"; flashTimer.restart(); return }
@@ -1302,7 +1302,7 @@ Item {
   // are not taken for it (2026-11-27).
   function markText(pageIndex, text, y, kind, x) {
     if (!pane.markable) { pane.readError = Links.isAbs(pane.rel) ? "only a PDF in the vault, or one Zotero keeps, takes marks" : "a scan, no words to mark: " + page.keyName("pdfOcr") + " reads it"; return false }
-    var args = ["mark", "--page", String(pageIndex + 1), "--text", text, "--kind", kind]
+    var args = ["mark", "--page", String(pageIndex + 1), "--text=" + text, "--kind", kind]
     if (y !== undefined && y !== null && !isNaN(y)) args.push("--y", String(Math.round(y * 10) / 10))
     if (x !== undefined && x !== null && !isNaN(x)) args.push("--x", String(Math.round(x * 10) / 10))
     pane.readRun(args, { mark: true, ask: kind === "q", sel: text })
@@ -1427,7 +1427,7 @@ Item {
     if (!r) { pane.say("nothing removed to bring back"); return }
     pane.removed = null
     pane.footSaid = ""
-    var args = ["mark", "--page", String(r.page), "--text", r.text, "--kind", r.kind, "--id", r.id]
+    var args = ["mark", "--page", String(r.page), "--text=" + r.text, "--kind", r.kind, "--id", r.id]
     if (r.day !== "") args.push("--day", r.day)
     if (r.note !== "") args.push("--note", r.note)
     pane.readRun(args)
@@ -1483,7 +1483,7 @@ Item {
     if (!away) keys.forceActiveFocus()
   }
   function saveNote() {
-    if (pane.notingId !== "") pane.readRun(["note", "--id", pane.notingId, "--text", noteField.text])
+    if (pane.notingId !== "") pane.readRun(["note", "--id", pane.notingId, "--text=" + noteField.text])
     page.used("pdf", "note")
     pane.noting = false
     keys.forceActiveFocus()

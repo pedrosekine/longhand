@@ -314,6 +314,27 @@ def main() -> int:
     r = run("move", "--pdf", str(renamed), "--to", "lit/", ok=False)
     check(r.returncode != 0 and "Zotero" in r.stderr and renamed.is_file(), f"a PDF Zotero keeps is never moved ({r.stderr.strip()})")
 
+    # Read on the other computer: its storage folder not here, Zotero
+    # closed. Its marks still count, under `zotero:<key>` (2026-12-09).
+    gone = tmp / "elsewhere"
+    os.rename(renamed.parent, gone)
+    closed = tmp / "closed.json"
+    closed.write_text(json.dumps({**cfg, "zotero": {"url": "http://127.0.0.1:9/api", "dir": str(data)}}))
+    env_open = env.copy()
+    env["LONGHAND_CONFIG"] = str(closed)
+    days = run("days")["days"].get("2026-12-06") or []
+    check([(d["pdf"], d["name"], d["h"], d["q"]) for d in days] == [("zotero:ATTAAAAA", "Eckert and Clarkson 2003", 1, 1)],
+          f"not on this computer: the day's reading still has it, as the agent knows it ({days})")
+    rd = run("reading", "--days", "3650")["papers"]
+    check(any(p["pdf"] == "zotero:ATTAAAAA" and p["waiting"] for p in rd), f"…so does what is being read ({rd})")
+    got = run("papers", "--tag", "adaptable")["papers"]
+    row = [r for r in got if (r.get("zotero") or {}).get("item") == "ITEMAAAA"]
+    check(len(row) == 1 and row[0]["pdf"] == "" and row[0]["h"] == 1 and row[0]["q"] == 1
+          and row[0]["zotero"]["group"] == "get" and row[0]["name"] == "Eckert and Clarkson 2003",
+          f"…and its project lists it once, marked, a PDF in Zotero to get ({row})")
+    env.update(env_open)
+    os.rename(gone, renamed.parent)
+
     # Any other PDF outside the vault: read, never marked.
     stray = tmp / "Downloads" / "Stray.pdf"
     pdf(stray, [["Nothing to keep here."]])

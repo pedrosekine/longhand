@@ -75,7 +75,7 @@ def _keep(cfg: dict, rel: str, entry: dict) -> None:
         papers = known(cfg, fresh=True)
         papers[rel] = entry
         try:
-            zot.write_json(f, {"version": VERSION, "papers": dict(sorted(papers.items()))}, indent=1)
+            zot.write_json(f, {"version": VERSION, "papers": dict(sorted(papers.items()))}, indent=1, shared=True)
         except OSError:
             pass
 
@@ -179,16 +179,28 @@ def give_key(cfg: dict, rel: str, csl: dict) -> str:
     if had:
         return had
     lib, _ = zot.library(cfg)
-    taken = {c.lower() for c in pins} | {str(it.get("citekey") or "").lower() for it in (lib or {}).get("items", {}).values()} \
+    others = {str(it.get("citekey") or "").lower() for it in (lib or {}).get("items", {}).values()} \
         | {c.lower() for c in zot.vault_papers(cfg)}
     made = zot.made_key({"authors": said["authors"], "year": said["year"], "title": said["title"]})
-    n = 0
-    while True:
-        cand = made + ("" if n == 0 else chr(ord("a") + n - 1) if n <= 26 else str(n))
-        n += 1
-        if cand.lower() not in taken:
-            break
-    zot.pin(cfg, {cand: "doi:" + doi.lower() if doi else "pdf:" + rel})
+    want = "doi:" + doi.lower() if doi else "pdf:" + rel
+    for _ in range(5):
+        taken = others | {c.lower() for c in pins}
+        n = 0
+        while True:
+            cand = made + ("" if n == 0 else chr(ord("a") + n - 1) if n <= 26 else str(n))
+            n += 1
+            if cand.lower() not in taken:
+                break
+        # Another process may have pinned that key to another paper since
+        # the ledger was read: the ledger as it is now says, and a key is
+        # chosen again from it (2026-12-09 review).
+        now = zot.pin(cfg, {cand: want})
+        if now.get(cand, want) == want:
+            return cand
+        had = _ledger_for(now, doi, rel)
+        if had:
+            return had
+        pins = now
     return cand
 
 
@@ -220,12 +232,18 @@ def look(cfg: dict, rel: str, doi: str = "", how: str = "given", force: bool = F
             if not doi:
                 entry.update(how="none", said=why)
     except getpdf.Failed as e:
+        # A reading note's DOI that came to nothing is kept as tried, so it
+        # is not asked for again at every listing, only after an hour
+        # (`due`; 2026-12-09 review).
+        tried = {"tried": doi.lower(), "tried_at": int(time.time())} if doi and how == "note" else {}
         if doi and had.get("csl"):
             # A DOI given to put a key right that comes to nothing: the key
             # it had stays as it was, the person's own included (it was
             # "failed" from then on, looked for again in its pages).
+            if tried:
+                _keep(cfg, rel, {**had, **tried})
             return {**state(cfg, rel), "say": e.say}
-        entry.update(how="failed", said=e.say)
+        entry.update(how="failed", said=e.say, **tried)
         _keep(cfg, rel, {**had, **entry} if had.get("csl") else entry)
         return state(cfg, rel)
     if entry.get("how") != "none":
@@ -242,7 +260,8 @@ def due(cfg: dict, rel: str, note_doi: str = "") -> bool:
     if not e:
         return True
     if note_doi and str(e.get("doi") or "").lower() != note_doi.lower() and e.get("how") != "given":
-        return True
+        if not (e.get("tried") == note_doi.lower() and time.time() - float(e.get("tried_at") or 0) <= RETRY):
+            return True
     path = Path(str(cfg["vault"])).expanduser() / rel
     if e.get("how") in ("none", "found") and path.is_file() and path.stat().st_size != e.get("size"):
         return True
