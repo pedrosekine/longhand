@@ -869,14 +869,32 @@ def main() -> int:
             if sock is None:
                 return
 
+            # A message may come in more than one read (a pipe on Windows,
+            # a busy socket): what has no newline yet waits for the rest.
+            held = bytearray()
+
+            def take(line: bytes) -> None:
+                try:
+                    act(json.loads(line.decode("utf-8", "replace")))
+                except ValueError:
+                    pass
+
             def read() -> None:
-                for line in bytes(sock.readAll()).decode("utf-8", "replace").splitlines():
-                    try:
-                        act(json.loads(line))
-                    except ValueError:
-                        pass
+                held.extend(bytes(sock.readAll()))
+                while (end := held.find(b"\n")) >= 0:
+                    line = bytes(held[:end])
+                    del held[:end + 1]
+                    if line.strip():
+                        take(line)
+
+            def gone() -> None:
+                read()
+                if held.strip():                    # a last message with no newline
+                    take(bytes(held))
+                held.clear()
+                sock.deleteLater()
             sock.readyRead.connect(read)
-            sock.disconnected.connect(sock.deleteLater)
+            sock.disconnected.connect(gone)
             read()
         server.newConnection.connect(heard)
         server.listen(instance_name())

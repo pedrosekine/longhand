@@ -166,6 +166,21 @@ def main() -> int:
                                                  for m in heard(log)), 20),
               f"a `longhand` with one running tells it and ends ({code} {said(len(errs) - 1) if code else ''})")
 
+        # A message that comes in two reads is still heard (it was dropped:
+        # each read was taken for whole lines).
+        if os.name != "nt":
+            import socket as so
+            with so.socket(so.AF_UNIX, so.SOCK_STREAM) as s:
+                s.settimeout(5)
+                s.connect(instance)
+                whole = (json.dumps({"do": "summon", "payload": '{"goto":"2026-11-25"}'}) + "\n").encode()
+                s.sendall(whole[:15])
+                time.sleep(0.5)
+                s.sendall(whole[15:])
+                time.sleep(0.2)
+            check(wait_for(lambda: any(m.get("payload") == '{"goto":"2026-11-25"}' for m in heard(log)), 20),
+                  "a message that comes in two pieces is heard whole")
+
         # `longhand quit`: the one running goes, and its lock with it.
         q = start("quit")
         q.wait(60)
