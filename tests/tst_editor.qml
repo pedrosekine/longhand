@@ -4,6 +4,7 @@ import "../plugin-page"
 import "../plugin-page/Rows.js" as Rows
 import "../plugin-page/Say.js" as Say
 import "../plugin-page/Cites.js" as Cites
+import "../plugin-page/Find.js" as Find
 
 // The page's editor, driven by keys, offscreen.
 // Run: QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input tests/tst_editor.qml
@@ -34,7 +35,8 @@ Item {
   SignalSpy { id: carried; target: ed; signalName: "declineCarried" }
   SignalSpy { id: stayed; target: ed; signalName: "privateKept" }
   SignalSpy { id: pillClicked; target: ed; signalName: "datePillClicked" }
-  // What shows of a long note: the page's Flickable, 200 px tall.
+  SignalSpy { id: linkHit; target: ed; signalName: "linkActivated" }
+  SignalSpy { id: rowMenu; target: ed; signalName: "rowMenuAsked" }  // What shows of a long note: the page's Flickable, 200 px tall.
   Flickable { id: shown; x: 595; width: 5; height: 200; contentHeight: ed.height }
 
   TestCase {
@@ -2752,6 +2754,134 @@ after")
       } finally {
         ed.citePaper = null
       }
+    }
+
+    // Find reads a citation as it is drawn, "(Gero 1996)", and by its key
+    // (2026-12-09): each of those letters stands for the whole citation.
+    function test_find_reads_a_citation_as_drawn() {
+      ed.citePaper = function (k) { return k === "gero1996" ? { label: "Gero 1996", authors: "Gero", year: "1996" } : null }
+      Cites.knowKeys(function (k) { return k === "gero1996" })
+      try {
+        start("\nas [@gero1996] said\nafter", 0)
+        var d = ed.drawnWords(1)
+        verify(d.text.indexOf("(Gero 1996)") > 0, d.text)
+        var body = ed.rows[1].body
+        var at = body.indexOf("[@"), end = body.indexOf("]") + 1
+        var hits = Find.inWords(d, "gero 1996")
+        compare(hits.length, 1)
+        compare(hits[0].a, at); compare(hits[0].b, end)
+        hits = Find.inWords(d, "gero")
+        compare(hits.length, 1, "the label and the key: one match")
+        hits = Find.inWords(d, "said")
+        compare(body.slice(hits[0].a, hits[0].b), "said")
+      } finally {
+        Cites.knowKeys(null)
+        ed.resolveVersion++
+        ed.citePaper = null
+      }
+    }
+
+    // A click on a link to peek leaves the cursor just past it, so it
+    // stays drawn under the card (2026-12-09: the cursor inside opened it,
+    // its address drawn out).
+    function test_a_click_on_a_link_leaves_it_drawn() {
+      linkHit.clear()
+      start("\nsee [the site](https://example.org/a/very/long/path) here\nafter", 0)
+      var body = ed.rows[1].body
+      var p = spot(1, body.indexOf("site") + 1)
+      mouseClick(ed, p.x, p.y)
+      compare(linkHit.count, 1)
+      var how = linkHit.signalArguments[0][2]
+      compare(how.after, ed.rows[1].start + ed.rows[1].prefixLen + body.indexOf(" here"))
+      ed.setCursor(how.after, true)
+      compare(ed.rowItem(1).revealLink, -1, "the link stays drawn")
+    }
+
+    // A web address pasted over words makes them its link (2026-12-09);
+    // over an address, or with nothing selected, it is pasted as it is.
+    function test_an_address_pasted_over_words_links_them() {
+      start("\nread the docs today", 1)
+      var f = ed.rowItem(1).field
+      f.select(5, 13)
+      ed.copyText("https://example.org/docs")
+      keyClick(Qt.Key_V, Qt.ControlModifier)
+      compare(ed.text, "\nread [the docs](https://example.org/docs) today")
+      ed.undo()
+      compare(ed.text, "\nread the docs today")
+      start("\nhttps://old.example.org", 1)
+      ed.rowItem(1).field.select(0, ed.rows[1].body.length)
+      keyClick(Qt.Key_V, Qt.ControlModifier)
+      compare(ed.text, "\nhttps://example.org/docs", "an address over an address replaces it")
+      start("\nplain", 6)
+      keyClick(Qt.Key_V, Qt.ControlModifier)
+      compare(ed.text, "\nplainhttps://example.org/docs")
+    }
+
+    // Ctrl+K over lines writes nothing and says so (2026-12-09); a
+    // selection ending at the next line's start is the line before.
+    function test_a_link_is_one_lines_words() {
+      start("\none\ntwo\nthree", 1)
+      ed.selectSpan(1, 8)
+      verify(!ed.makeLink(), "over two lines: refused")
+      compare(ed.text, "\none\ntwo\nthree")
+      ed.selectSpan(1, 5)
+      verify(ed.makeLink())
+      compare(ed.text, "\n[one]()\ntwo\nthree")
+    }
+
+    // A note's undo outlives a visit elsewhere (2026-12-09): kept for the
+    // last eight notes left, given back when it comes back as it was left,
+    // dropped when it changed on disk meanwhile.
+    function test_undo_is_kept_across_notes() {
+      ed.undoKept = []
+      ed.load("\nalpha", "/v/a.md")
+      ed.setCursor(6, true)
+      type(" one")
+      compare(ed.text, "\nalpha one")
+      ed.load("\nbeta", "/v/b.md")
+      compare(ed.undoStack.length, 0, "another note: its own undo")
+      ed.load("\nalpha one", "/v/a.md")
+      verify(ed.undoStack.length > 0, "back: the steps are there")
+      ed.undo()
+      compare(ed.text, "\nalpha")
+      ed.load("\nbeta", "/v/b.md")
+      ed.load("\nalpha changed outside", "/v/a.md")
+      compare(ed.undoStack.length, 0, "changed on disk: none")
+      compare(ed.redoStack.length, 0)
+      for (var k = 0; k < 10; k++) { ed.load("\nn" + k, "/v/n" + k + ".md"); ed.setCursor(3, true); type("x") }
+      ed.load("\nx", "/v/last.md")
+      verify(ed.undoKept.length <= 8, "eight at most: " + ed.undoKept.length)
+      ed.undoKept = []
+      ed.load("", "")
+    }
+
+    // A line that began in bold, and another note in its place: the new
+    // line is drawn at its own size, not 2 px tall in the hidden marker's
+    // face (2026-12-09).
+    function test_a_line_after_a_bold_start_keeps_its_height() {
+      start("\n**world** today", 1)
+      start("\nplain words\nafter", 0)
+      verify(ed.rowItem(1).height > ed.textSize, "height " + ed.rowItem(1).height)
+    }
+
+    // A right click on a box or its date: their own menu (2026-12-09).
+    function test_a_right_click_on_a_box_asks_for_its_menu() {
+      rowMenu.clear()
+      start("\n- [ ] read ⏳ 2099-01-05\nafter", 0)
+      var b = ed.rowItem(1).box
+      var p = b.mapToItem(ed, b.width / 2, b.height / 2)
+      verify(ed.hitTest(p.x, p.y).box, "on the box")
+      mouseClick(ed, p.x, p.y, Qt.RightButton)
+      compare(rowMenu.count, 1)
+      compare(rowMenu.signalArguments[0][0], 1)
+      compare(rowMenu.signalArguments[0][1], "box")
+      var pill = ed.rowItem(1).pill
+      tryVerify(function () { return pill.visible && pill.width > 0 })
+      p = pill.mapToItem(ed, pill.width / 2, pill.height / 2)
+      mouseClick(ed, p.x, p.y, Qt.RightButton)
+      compare(rowMenu.count, 2)
+      compare(rowMenu.signalArguments[1][1], "pill")
+      compare(ed.text, "\n- [ ] read ⏳ 2099-01-05\nafter", "nothing ticked")
     }
   }
 }

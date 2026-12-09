@@ -118,6 +118,12 @@ Item {
   // A right click on the lines (x, y in the editor's own coordinates): the
   // page's edit menu, its acts done by `editAct` as their keys do them.
   signal menuAsked(real x, real y)
+  // A right click on a line's box or its date pill (`what`: "box", "pill"):
+  // the page's menu for them, tick and date.
+  signal rowMenuAsked(int lineIndex, string what, real x, real y)
+  // Ctrl+V with no words on the clipboard: perhaps a picture (a screenshot),
+  // which the page keeps in the vault and writes in (Page.attachPicture).
+  signal pictureAsked()
 
   property string fontFamily: "sans-serif"
   property string fontStyle: ""        // the cut of the prose face (Page.qml)
@@ -841,21 +847,45 @@ Item {
   // Ctrl+K: a link, the way Obsidian writes one. Words selected become its
   // text and the cursor waits between the parentheses for the address;
   // with none, `[]()` and the cursor between the brackets for the words.
+  // A link is one line's words: over lines it writes nothing and says
+  // false (2026-12-09: it put `[` before the first line and `]()` after the
+  // last, which read as no link at all). A selection that ends at the next
+  // line's start is the line before it.
   function makeLink() {
-    if (ed.readOnly) return
-    ed.snapshot(true)
+    if (ed.readOnly) return true
     var sel = ed.selected()
     if (sel) {
       var a = sel.a, b = sel.b
+      while (b > a && ed.text.charAt(b - 1) === "\n") b--
+      if (ed.text.slice(a, b).indexOf("\n") >= 0) return false
+    }
+    ed.snapshot(true)
+    if (sel && b > a) {
       ed.insert(b, "]()")              // the far end first: the near offset holds
       ed.insert(a, "[")
       ed.clearSelection()
       ed.setCursor(b + 3, true)
     } else {
-      var c = ed.cursorPosition
+      ed.clearSelection()
+      var c = sel ? a : ed.cursorPosition
       ed.insert(c, "[]()")
       ed.setCursor(c + 1, true)
     }
+    return true
+  }
+
+  // A web address pasted over words of one line: they become its link,
+  // `[words](address)` (2026-12-09), as Obsidian, Notion and GitHub do.
+  // Over an address, over lines, or in code it replaces them as any paste
+  // does. What to put from `a` to `b`, or null for the paste as it is.
+  function linkPaste(a, b, t) {
+    var url = String(t).trim()
+    if (a >= b || ed.readOnly || !/^https?:\/\/\S+$/i.test(url)) return null
+    var words = ed.text.slice(a, b)
+    if (/[\n\[\]]/.test(words) || /^\s*[a-z][a-z0-9+.-]*:\/\//i.test(words)) return null
+    var r = ed.rows[Rows.rowAt(ed.rows, a)]
+    if (!r || r.kind === "code" || r.kind === "front") return null
+    return "[" + words + "](" + url + ")"
   }
 
   // Alt+Up / Alt+Down: the line the cursor is on — or every line a
@@ -1890,9 +1920,10 @@ Item {
       var pasted = ed.pasteText().replace(/\r/g, "")
       if (pasted !== "" && !ed.readOnly) {
         var pa = ed.selStart, pb = ed.selEnd
+        var linked = ed.linkPaste(pa, pb, pasted)
         ed.snapshot(true)
         ed.clearSelection()
-        ed.replace(pa, pb, ed.pasteShape(pa, pasted))
+        ed.replace(pa, pb, linked !== null ? linked : ed.pasteShape(pa, pasted))
         ed.placeCursor(true)
       }
       return true
@@ -2697,10 +2728,11 @@ Item {
       if (pasted !== "" && !ed.readOnly) {
         var from = noSel ? ed.cursorPosition : ed.absOf(i, Math.min(f.selectionStart, f.selectionEnd))
         var to = noSel ? from : ed.absOf(i, Math.max(f.selectionStart, f.selectionEnd))
+        var asLink = ed.linkPaste(from, to, pasted)
         ed.snapshot(true)
-        ed.replace(from, to, ed.pasteShape(from, pasted))
+        ed.replace(from, to, asLink !== null ? asLink : ed.pasteShape(from, pasted))
         ed.placeCursor(true)
-      }
+      } else if (!ed.readOnly) ed.pictureAsked()
       event.accepted = true
       return
     }
@@ -3768,12 +3800,20 @@ Item {
       }
       // The right button: the edit menu, on the selection if the click is
       // in it, else on the cursor put where it was clicked.
+      // On a box or its date pill: their own menu, the cursor at the
+      // line's end, as a click on the pill puts it (2026-12-09: nothing).
       if (mouse.button === Qt.RightButton) {
-        if (h.fold || h.box || h.pill) return
+        if (h.fold) return
+        var e = pointer.mapToItem(ed, mouse.x, mouse.y)
+        if (h.box || h.pill) {
+          ed.clearSelection()
+          ed.placeAt(h.i, ed.rows[h.i].body.length)
+          ed.rowMenuAsked(h.i, h.pill ? "pill" : "box", e.x, e.y)
+          return
+        }
         var at = ed.absOf(h.i, h.col)
         var sel = ed.selectedSpan()
         if (!sel || at < sel.a || at > sel.b) { ed.clearSelection(); ed.setCursor(at, true) }
-        var e = pointer.mapToItem(ed, mouse.x, mouse.y)
         ed.menuAsked(e.x, e.y)
         return
       }
@@ -3875,7 +3915,11 @@ Item {
     }
     onReleased: {
       pointer.downAt = -1
-      if (pointer.linkDown) { var d = pointer.linkDown; pointer.linkDown = null; ed.linkActivated(d.i, d.link, { pos: d.pos, ctrl: d.ctrl }) }
+      // `after`: the place just past the link, where a click to peek puts
+      // the cursor (2026-12-09): put where it landed, inside the link, it
+      // opened the link to be edited, its long address drawn out behind
+      // the card.
+      if (pointer.linkDown) { var d = pointer.linkDown; pointer.linkDown = null; ed.linkActivated(d.i, d.link, { pos: d.pos, after: ed.absOf(d.i, d.link.end), ctrl: d.ctrl }) }
     }
     onExited: { ed.linkHover = false; ed.hoverLink = null; ed.pillHover = -1; ed.boxHover = -1; ed.foldHot = "" }
   }

@@ -2908,6 +2908,15 @@ Item {
     root.used("chat", "chip")
     root.openRoom(root.currentHash, false)
   }
+  // Whether the block at the cursor can be talked about: what Ctrl+Enter
+  // (sendCurrent) and the two above refuse, asked before offering it (the
+  // Hold-Ctrl badge, the right click's menu).
+  function blockChatOpen() {
+    if (root.pdfShown || svc.notePrivate || !svc.agentModel) return false
+    if (!root.dayNote) return root.noteAskable
+    if (root.currentHash === "" || root.blockPrivate(root.currentHash)) return false
+    return !root.beforeHorizon || root.horizonAttach
+  }
 
   // "ask about this note" in the header, and the agent's pane on a file.
   function openRoom(block, note) {
@@ -3743,19 +3752,66 @@ Item {
   }
 
   // The note's, at (x, y) in the editor: its edits as their keys do them.
+  // Only what applies where it was clicked (2026-12-09): on words
+  // selected, the clipboard and their formatting; on a line, its box, its
+  // date, private and undo. Each says its key, so the menu teaches them.
   function noteMenu(x, y) {
     root.used("edit-menu", "note")
     var sel = editor.hasSelection(), ro = editor.readOnly
-    editMenu.openAt(editor, x, y, [
-      { text: "Cut", key: Sc.show("Ctrl+X"), enabled: sel && !ro, run: function () { editor.editAct(Qt.Key_X) } },
-      { text: "Copy", key: Sc.show("Ctrl+C"), enabled: sel, run: function () { editor.editAct(Qt.Key_C) } },
-      { text: "Paste", key: Sc.show("Ctrl+V"), enabled: !ro && editor.pasteText() !== "", run: function () { editor.editAct(Qt.Key_V) } },
-      { text: "Select more", key: Sc.show("Ctrl+A"), run: function () { editor.editAct(Qt.Key_A) } },
-      // The mouse's way to Ctrl+Enter since the header's "chat" went
-      // (2026-12-02): the block the click put the cursor in.
-      { text: "Chat about this block", key: root.keyName("ask"), enabled: root.agentOn && !ro && root.currentHash !== "" && !root.pdfShown,
-        run: function () { root.sendCurrent() } }
-    ])
+    var i = root.lineIndexAt(editor.cursorPosition), r = editor.rows[i]
+    var act = function (text, id, run) { return { text: text, key: root.keyName(id), run: run } }
+    var list = []
+    if (sel) list.push({ text: "Cut", key: Sc.show("Ctrl+X"), enabled: !ro, run: function () { editor.editAct(Qt.Key_X) } },
+                       { text: "Copy", key: Sc.show("Ctrl+C"), run: function () { editor.editAct(Qt.Key_C) } })
+    if (!ro) list.push({ text: "Paste", key: Sc.show("Ctrl+V"), enabled: editor.pasteText() !== "", run: function () { editor.editAct(Qt.Key_V) } })
+    if (sel && !ro) list.push(act("Bold", "bold", function () { editor.emphasise("**") }),
+                              act("Italic", "italic", function () { editor.emphasise("*") }),
+                              act("Code", "code", function () { editor.emphasise("`") }),
+                              act("Link", "link", function () { if (!editor.makeLink()) root.showHint("a link is one line's words: select them in one line") }))
+    if (!sel && !ro && r && !r.blank) root.lineMenu(list, i, r)
+    if (!ro && r && !r.blank && !root.pdfShown)
+      list.push(act(r.priv ? "Not private" : sel ? "Make them private" : "Make it private", "privateBlock", root.togglePrivateBlock))
+    if (!ro && editor.undoStack.length > 0) list.push(act("Undo", "undo", editor.undo))
+    list.push({ text: "Select more", key: Sc.show("Ctrl+A"), run: function () { editor.editAct(Qt.Key_A) } })
+    // The mouse's way to Ctrl+Enter since the header's "chat" went
+    // (2026-12-02): the block the click put the cursor in.
+    if (root.blockChatOpen()) list.push(act("Chat about this block", "ask", root.sendCurrent))
+    editMenu.openAt(editor, x, y, list)
+  }
+  // A line's box and its date, for its menu: tick or untick, make it a
+  // box, a date for it or another.
+  function lineMenu(list, i, r) {
+    var act = function (text, id, run) { return { text: text, key: id ? root.keyName(id) : "", run: run } }
+    if (r.kind === "task") list.push(act(r.cancelled ? "Bring it back" : r.checked ? "Untick it" : "Tick it", "checkbox", function () { editor.toggleCheckbox(i) }))
+    else if (r.kind === "bullet" || r.kind === "plain") list.push(act("Make it a box", "checkbox", function () { editor.toggleCheckbox(i) }))
+    if (!root.dayNote || r.priv || (r.kind !== "task" && r.kind !== "bullet" && r.kind !== "plain")) return
+    list.push(act(r.deadline > 0 ? "Change its date" : "A date for it", "deadline", function () { editor.setCursor(r.start + r.prefixLen + r.body.length, true); root.deadlineKey() }))
+    if (r.deadline > 0) list.push(act("Clear its date", "", function () { root.clearDate(i, "deadline") }))
+  }
+  // A right click on a line's box or its date (NoteEditor.rowMenuAsked).
+  function rowMenu(i, what, x, y) {
+    var r = editor.rows[i]
+    if (!r) return
+    root.used("edit-menu", what)
+    var list = []
+    if (what === "pill" && r.deadline <= 0 && r.doDay !== "") {
+      list.push({ text: "Another day to work on it", key: "", run: function () { root.openDoOn(r) } },
+                { text: "Take its day off", key: "", run: function () { root.clearDate(i, "do") } })
+      list.push({ text: r.checked ? "Untick it" : "Tick it", key: root.keyName("checkbox"), run: function () { editor.toggleCheckbox(i) } })
+    } else root.lineMenu(list, i, r)
+    if (root.blockChatOpen()) list.push({ text: "Chat about this block", key: root.keyName("ask"), run: root.sendCurrent })
+    editMenu.openAt(editor, x, y, list)
+  }
+  // A line's date gone, as an emptied "when?" takes it (submitWhen): the
+  // deadline's, asked about as a deleted line's is, or the day to work on it.
+  function clearDate(i, which) {
+    var r = editor.rows[i]
+    if (!r) return
+    if (which === "deadline" && r.deadline > 0) root.whenFor = { raw: r.raw, id: r.deadline, head: "" }
+    else if (which === "do" && r.doDay !== "") root.whenFor = { raw: r.raw, id: 0, doOn: true }
+    else return
+    whenField.text = ""
+    root.submitWhen()
   }
   function copyChatSelection(event, box) {
     if (event.key !== Qt.Key_C || (event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier)) !== Qt.ControlModifier) return false
@@ -5358,7 +5414,9 @@ Item {
   function ctrlLetGo() { ctrlWait.stop(); root.ctrlShown = false }
   function ctrlShow() {
     root.caretAt = null
-    if (root.centerView === "note" && editor.focusedRow >= 0) {
+    // Only where Ctrl+Enter would chat (2026-12-09): not in a private note
+    // or block, nor with no model chosen.
+    if (root.centerView === "note" && editor.focusedRow >= 0 && root.blockChatOpen()) {
       var r = editor.cursorRect
       root.caretAt = editor.mapToItem(content, editor.width, r.y + r.height / 2)
     }
@@ -6343,7 +6401,7 @@ Item {
   function applyText(t, keepCursor) {
     var at = editor.cursorPosition
     root.applying = true
-    editor.load(t)
+    editor.load(t, svc.notePath)     // its undo kept, for coming back to it (NoteEditor.load)
     root.applying = false
     // A bare @key is a citation only once the library is read (Cites.knowKeys).
     if (t.indexOf("@") >= 0) root.loadCites()
@@ -17733,9 +17791,10 @@ Item {
             citePaper: root.citePaper
             linkLabel: root.linkLabel
             onLinkActivated: function (i, l, how) {
-              // A click puts the cursor where it landed, so the card opens
-              // under its line (Ctrl and a click opens straight away).
-              if (how && !how.ctrl && how.pos !== undefined) editor.setCursor(how.pos, true)
+              // A click puts the cursor on its line, just past the link, so
+              // the card opens under the line and the link stays drawn
+              // (Ctrl and a click opens straight away).
+              if (how && !how.ctrl && how.pos !== undefined) editor.setCursor(how.after !== undefined ? how.after : how.pos, true)
               root.peekOrFollow(l, how)
             }
             onFoldClicked: root.scheduleRepaint()
@@ -17834,6 +17893,8 @@ Item {
             }
             viewport: flick
             onMenuAsked: function (x, y) { root.noteMenu(x, y) }
+            onRowMenuAsked: function (i, what, x, y) { root.rowMenu(i, what, x, y) }
+            onPictureAsked: root.attachPicture("")
             onCursorRectChanged: flick.keepCursor()
             onRoomHeightChanged: Qt.callLater(flick.keepCursor)
             onRoomTopChanged: Qt.callLater(flick.keepCursor)
