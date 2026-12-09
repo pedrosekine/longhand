@@ -556,6 +556,22 @@ BorderSurface {
               }
             }
 
+            // Your reading written into Zotero (2026-12-09, agent/zoteronotes.py).
+            SettingRow {
+              page: settingsSheet.page
+              kind: "zoteroWrite"
+              hint: "Each Zotero paper you mark gets one note in Zotero with your highlights, questions and comments, "
+                + "kept up to date, and your project tags (#tag, Zotero's automatic tags). Nothing of yours there is changed."
+              onChosen: settingsSheet.focusActive()
+              onFocused: function (it) { settingsSheet.rowFocused(it) }
+              SettingSwitch {
+                page: settingsSheet.page
+                on: page.zoteroWriteOn
+                tip: page.tip("Your reading written into Zotero: on or off", "settingsChange")
+                onToggled: { page.settingsFocus = page.settingsAt("zoteroWrite"); page.toggleZoteroWrite(); settingsSheet.focusActive() }
+              }
+            }
+
             SettingRow {
               id: authorRow
               page: settingsSheet.page
@@ -1098,6 +1114,7 @@ BorderSurface {
               ? "↑↓ · " + page.keyName("settingsChange") + " another folder · " + page.keyName("settingsOpenFolder") + " opens it" + around
             : kind === "version" || kind === "updateCheck" ? "↑↓ · " + page.keyName("settingsChange") + (kind === "version" ? " what's new" : " turns it on or off")
               + " · " + page.keyName("settingsFetch") + " looks now" + around
+            : kind === "zoteroWrite" ? "↑↓ · " + page.keyName("settingsChange") + " turns it on or off" + around
             : kind === "theme" ? "↑↓ · " + page.keyName("settingsChange") + " the themes" + around
             : kind === "zoom" ? "↑↓ · ←→ smaller or larger · " + page.keyName("settingsChange") + " back to 100%" + around
             : kind === "font" || kind === "codeFont" ? "↑↓ · " + page.keyName("settingsChange") + " chooses another · " + page.keyName("settingsForget") + (kind === "codeFont" && page.noteService.pageCodeFont === "" ? " back to System" : " the page's own") + around

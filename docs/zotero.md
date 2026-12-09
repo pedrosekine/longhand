@@ -167,6 +167,38 @@ readability (2026-12-06).
   like a bracketed one is drawn "(Gero 1996)". The export already reads
   a known bare key as narrative (`\citet` on Overleaf).
 
+## Your reading in Zotero (2026-12-09)
+
+Pedro's pick ("One note per paper + tags", 2026-12-09): what is read in
+Longhand from a PDF Zotero keeps is written back into Zotero
+(`agent/zoteronotes.py`, `longhand-read zotero-send`), so it is in the
+library on every computer, on zotero.org and on the phone.
+
+- **One note per paper**, a child note of the paper's item: the reading
+  note's heading, what was written above the marks, then each mark in page
+  order (its words, its page as a `zotero://open-pdf` link, its day, its
+  comment; a question marked as one). It carries Zotero's automatic tag
+  `Longhand`.
+- **The paper's projects** (the reading note's tags) as automatic tags on
+  the item, `#adaptable`; one Longhand added and the note no longer has is
+  taken off again. The person's own tags are never touched, and Zotero's
+  "Delete Automatic Tags in This Library" removes all of Longhand's.
+- **When**: a few seconds after a mark, a comment or a tag changes (one
+  write for several in a row), and on opening a paper whose reading is
+  behind Zotero's (`Page.sendToZotero`). Settings, Notes, "Your reading in
+  Zotero" turns it off.
+- **Never over the person's words**: a note changed in Zotero since
+  Longhand wrote it (by its words; its version moves with every sync) is
+  left as it is, and one deleted there is not made again, until asked (a
+  right click, or a click, on the foot's word; `--force`).
+- **Seen** in the PDF's foot: "in Zotero ✓" (a click shows the note in
+  Zotero), "writing it into Zotero…", "not in Zotero yet" (Zotero closed:
+  its tip says why, a click tries again), "its Zotero note was changed
+  there: kept", "its Zotero note was deleted: write it again".
+- **Kept** in the vault, `.longhand/zotero-notes.json` ({"version": 1,
+  "notes": {attachment key: {item, note, seen, hash, tags, state, at}}}),
+  so the other computers update the same note.
+
 ## PDFs Zotero does not have (2026-12-09)
 
 A PDF in the vault that no Zotero library and no .bib knows is given a key
@@ -495,6 +527,6 @@ own template.
 5. ~~Whether the agent may read Zotero's PDFs, and Zotero's own
    annotations shown beside Longhand's marks~~: done ("The agent and
    Zotero's PDFs").
-6. Writing back (notes or tags into Zotero), only if it earns its place.
+6. ~~Writing back (notes or tags into Zotero)~~: done, "Your reading in Zotero".
 7. ~~In-text citations~~: done, "In the text" under "Citing while writing".
 8. ~~Citation keys for PDFs that Zotero does not have~~: done, "PDFs Zotero does not have".

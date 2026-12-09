@@ -84,6 +84,7 @@ import projects as projlib  # noqa: E402  (a project's file: its Zotero line)
 import zotero as zot  # noqa: E402  (the person's Zotero library, read where it is)
 import getpdf  # noqa: E402  (a Zotero paper's missing PDF, got and put into Zotero)
 import pdfkeys  # noqa: E402  (a vault PDF's own citation key, by its DOI)
+import zoteronotes  # noqa: E402  (the reading, written back into Zotero)
 
 CONFIG_PATH = Path(os.environ.get("LONGHAND_CONFIG")
                    or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "longhand" / "config.json")
@@ -1329,7 +1330,9 @@ def state(cfg: dict, rel: str, path: Path, note: Note | None) -> dict:
     zk = zotero_key(cfg, rel)
     if zk:
         z = zot.about(cfg, zk) or {"key": zk}
-        out["zotero"] = {**z, "projects": zotero_projects(cfg, z), "annotations": zotero_marks(cfg, zk)}
+        out["zotero"] = {**z, "projects": zotero_projects(cfg, z), "annotations": zotero_marks(cfg, zk),
+                         # Its reading in Zotero (2026-12-09): written, due, or why not.
+                         "sent": zoteronotes.state(cfg, zk, reading_of(note))}
         out["name"] = paper_name(cfg, rel)
     # How it is cited (2026-12-09): its key, or why it has none yet; the
     # foot shows it, and "new" has the pane look it up (`key`).
@@ -1348,6 +1351,28 @@ def state(cfg: dict, rel: str, path: Path, note: Note | None) -> dict:
         if not at:
             out["unplaced"] += 1
     return out
+
+
+def reading_of(note: "Note | None") -> dict:
+    """A reading note as agent/zoteronotes.py writes it into Zotero: its
+    heading, what was written above the marks (its tag lines left out),
+    its tags, its marks."""
+    if not note:
+        return {"title": "", "intro": "", "tags": [], "marks": []}
+    body = note.lines[note.body_start():]
+    title, intro = "", []
+    for line in body:
+        if line.startswith(">"):
+            break
+        if not title and line.startswith("# "):
+            title = line[2:].strip()
+            continue
+        if TAG_LINE_RE.match(line.strip()):
+            continue
+        intro.append(line)
+    return {"title": title, "intro": "\n".join(intro).strip(), "tags": note.tags(),
+            "marks": [{"kind": m["kind"], "page": m["page"], "day": m["day"], "text": m["text"], "note": m["note"]}
+                      for m in note.marks()]}
 
 
 def zotero_projects(cfg: dict, z: dict) -> list[str]:
@@ -1965,6 +1990,10 @@ def main() -> int:
     wp = sub.add_parser("zotero-wait", help="a PDF of this paper downloaded since a time, in Downloads")
     wp.add_argument("--item", required=True)
     wp.add_argument("--since", type=float, required=True, help="seconds since the epoch")
+    zs = sub.add_parser("zotero-send", help="write a Zotero PDF's reading (its marks and comments) into Zotero, "
+                        "as one note on its paper, with the paper's projects as tags")
+    zs.add_argument("--pdf", required=True, help="the PDF, where Zotero keeps it")
+    zs.add_argument("--force", action="store_true", help="write it even when the note was changed or deleted in Zotero")
     kp = sub.add_parser("pdf-keys", help="give the vault's PDFs their citation keys, by the DOI each names "
                         "(looked up at doi.org; a JSON line a PDF, then all)")
     kp.add_argument("--pdfs", required=True, help="the PDFs, vault-relative, separated by newlines")
@@ -2029,7 +2058,9 @@ def main() -> int:
         try:
             tag = a.tag.lstrip("#")
             if a.look:
-                print(json.dumps(addpaper.look(cfg, a.text, tag), ensure_ascii=False))
+                print(json.dumps(addpaper.look(cfg, a.text, tag), ensure_ascii=False), flush=True)
+                # A test's slow machine: the result said, the process not yet ended.
+                time.sleep(float(os.environ.get("LONGHAND_TEST_LINGER") or 0))
             else:
                 csl = json.loads(a.csl) if a.csl.strip() else None
                 print(json.dumps(addpaper.add(cfg, a.text, tag, csl if isinstance(csl, dict) else None), ensure_ascii=False))
@@ -2041,6 +2072,15 @@ def main() -> int:
             print(json.dumps(getpdf.waiting(cfg, a.item, a.since), ensure_ascii=False))
         except getpdf.Failed as e:
             print(json.dumps({"state": e.state, "say": e.say}, ensure_ascii=False))
+        return 0
+    if a.cmd == "zotero-send":
+        rel = a.pdf
+        zk = zotero_key(cfg, rel)
+        if not zk:
+            print(json.dumps({"pdf": rel, "state": "none", "say": "only a PDF Zotero keeps is written back"}, ensure_ascii=False))
+            return 0
+        got = zoteronotes.send(cfg, zk, reading_of(load_note(cfg, rel)), a.force)
+        print(json.dumps({"pdf": rel, **got}, ensure_ascii=False))
         return 0
     if a.cmd == "pdf-keys":
         rels = [r for r in a.pdfs.split("\n") if r.strip()]

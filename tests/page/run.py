@@ -2249,11 +2249,14 @@ def add_paper_pass() -> None:
     world = World(data, web)
     base = serve_world(world)
     world.base = base + "/api"
-    os.environ.update(LONGHAND_DOI_URL=base + "/doi", LONGHAND_OPENALEX_URL=base + "/openalex", LONGHAND_EUROPEPMC_URL=base + "/epmc")
+    # A look that says what it found a second before it ends, as on a slow
+    # Windows runner (2026-12-09): Enter then must still add it.
+    os.environ.update(LONGHAND_DOI_URL=base + "/doi", LONGHAND_OPENALEX_URL=base + "/openalex", LONGHAND_EUROPEPMC_URL=base + "/epmc",
+                      LONGHAND_TEST_LINGER="1.5")
     try:
         p = Page()
     finally:
-        for k in ("LONGHAND_DOI_URL", "LONGHAND_OPENALEX_URL", "LONGHAND_EUROPEPMC_URL"):
+        for k in ("LONGHAND_DOI_URL", "LONGHAND_OPENALEX_URL", "LONGHAND_EUROPEPMC_URL", "LONGHAND_TEST_LINGER"):
             os.environ.pop(k, None)
     try:
         world.tops = [t for t in world.tops if t["key"] == "ITEMLOST"]
@@ -2393,6 +2396,62 @@ def pdf_keys_pass() -> None:
         p.call("type", "@dor")
         mention = lambda: json.loads(p.call("mention") or "null")  # noqa: E731
         check(p.wait(lambda: "@dorst2011core" in (mention() or []), 10), f"@ offers it to cite ({mention()})")
+    finally:
+        p.close()
+        shutil.rmtree(own, ignore_errors=True)
+
+
+def zotero_write_pass() -> None:
+    """Your reading written into Zotero (2026-12-09; agent/zoteronotes.py): a
+    mark on a PDF Zotero keeps becomes, a moment later, one note on its
+    paper in Zotero, and the PDF's foot says it is there; a note changed in
+    Zotero is left alone and said so. Against the stand-in for Zotero of
+    tests/test_zoteronotes.py, never the person's own."""
+    from test_zoteronotes import Noted
+    from test_getpdf import att as zatt, item as zitem, pdf_bytes, serve as serve_world
+    own = pathlib.Path(tempfile.mkdtemp(prefix="page-zotero-write-"))
+    data = own / "Zotero"
+    world = Noted(data, {})
+    base = serve_world(world)
+    world.base = base + "/api"
+    world.tops = [zitem("ITEMREAD", "Can Pahl and Beitz be a model of designing?")]
+    pdf = data / "storage" / "ATTREAD1" / "Jensen - 2021 - Can Pahl.pdf"
+    pdf.parent.mkdir(parents=True)
+    filler = ["Filler words about design processes and their models, at some length here."] * 4
+    pdf.write_bytes(pdf_bytes(own, "read.pdf", ["Procedures are adapted to the task.", "Designers follow the model loosely.", *filler]))
+    world.atts = [zatt("ATTREAD1", "ITEMREAD", pdf.name, md5="0" * 32)]
+    p = Page()
+    try:
+        cfg = json.loads(p.cfg_file.read_text())
+        cfg["zotero"] = {"url": world.base, "dir": data.as_posix()}
+        p.cfg_file.write_text(json.dumps(cfg))
+        p.open_fresh()
+        p.call("openFile", pdf.as_posix(), "false")
+        sent = lambda: json.loads(p.call("pdfSent") or "null") or {}  # noqa: E731
+        check(p.wait(lambda: json.loads(p.call("pdf"))["ready"] and bool(json.loads(p.call("pdfMarks"))["read"].get("zotero")), 20)
+              and sent().get("on"), f"a PDF Zotero keeps opens, known as Zotero's ({sent()})")
+        check(sent().get("word") == "" and not world.notes, f"…nothing marked: nothing in its foot, nothing written ({sent()})")
+        p.call("pdfMarkText", "0", "Procedures are adapted to the task.", "h")
+        check(p.wait(lambda: len(world.notes) == 1, 30), f"a mark: a moment later, one note on the paper in Zotero ({sent()})")
+        check(p.wait(lambda: sent().get("word") == "·  in Zotero ✓", 10), f"…and the foot says it is there ({sent()})")
+        n = next(iter(world.notes.values()))["data"]
+        check(n.get("parentItem") == "ITEMREAD" and "Procedures are adapted to the task." in n.get("note", ""),
+              f"…under its paper, the highlight in it ({n.get('parentItem')})")
+        if SHOTS:
+            SHOTS.mkdir(parents=True, exist_ok=True)
+            time.sleep(0.8)
+            p.call("shot", str(SHOTS / "zotero-write-1-sent.png"))
+        # Changed in Zotero: the next mark leaves it, and the foot says so.
+        key = next(iter(world.notes))
+        world.version += 1
+        world.notes[key]["data"]["note"] += "<p>mine</p>"
+        world.notes[key]["version"] = world.version
+        p.call("pdfMarkText", "0", "Designers follow the model loosely.", "h")
+        check(p.wait(lambda: sent().get("state") == "changed", 30) and "<p>mine</p>" in world.notes[key]["data"]["note"],
+              f"a note changed in Zotero is left as it is; the foot says so ({sent()})")
+        p.call("pdfSentClick", "true")
+        check(p.wait(lambda: sent().get("state") == "sent" and "<p>mine</p>" not in world.notes[key]["data"]["note"], 30),
+              f"…a right click writes Longhand's over it ({sent()})")
     finally:
         p.close()
         shutil.rmtree(own, ignore_errors=True)
@@ -3223,6 +3282,7 @@ def checks() -> int:
     zotero_pdf_pass()
     add_paper_pass()
     pdf_keys_pass()
+    zotero_write_pass()
     p = Page()
     try:
         # 0. The first open after the shell starts asks the note for the keys

@@ -351,7 +351,10 @@ A PDF Zotero keeps has its chat like one in the vault (kept by its Zotero
 key, so it follows you between computers), the agent may read the
 project's other Zotero PDFs when a question needs them, and what you marked
 in Zotero's own reader is drawn on the page beside your marks. Nothing is
-written to Zotero but what you ask for: `Alt+N` in the project opens a box
+written to Zotero but your reading and what you ask for: what you mark on
+a Zotero PDF becomes one note on its paper in Zotero (kept up to date,
+never over changes you made there) and its projects the paper's tags
+(Settings → Notes turns it off); `Alt+N` in the project opens a box
 to paste a paper's DOI or a link to it into, shows what it found and where
 it goes, and Enter adds it to the project's Zotero collection and gets its
 PDF; "Just added" lists the week's additions. A PDF in your vault that
