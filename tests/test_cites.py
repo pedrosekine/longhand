@@ -294,6 +294,14 @@ def end_to_end() -> None:
     with zipfile.ZipFile(plain["pdf"]) as z:
         check(z.namelist() == ["main.tex"] and "natbib" not in z.read("main.tex").decode(),
               "…a section citing nothing: main.tex alone, no natbib")
+    (vault / "Daily" / "2026-12-09.md").write_text("# Gaps #thesis\nSee [@nobody2020x].\n\n## References\n")
+    made = json.loads(agent("export", "--date", "2026-12-09", "--line", "1", "--to", "overleaf").stdout)
+    with zipfile.ZipFile(made["pdf"]) as z:
+        tex = z.read("main.tex").decode()
+        check("references.bib" in z.namelist() and "\\citep{nobody2020x}" in tex and "\\bibliography{references}" in tex
+              and "\\renewcommand\\refname{References}" in tex,
+              "…a section citing only keys not found: natbib's \\citep all the same, and its References list, "
+              "for the entries to be added in Overleaf")
 
     if fetch or not engines.missing():
         # The PDF: pandoc's citeproc sets the citations, Typst the page.

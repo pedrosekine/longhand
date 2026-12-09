@@ -71,6 +71,10 @@ CODE_SPAN = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)")
 ARROW = re.compile(r"<->|->|<-")
 ARROW_GLYPH = {"<->": "↔", "->": "→", "<-": "←"}
 LINK = re.compile(r"!?\[([^\]\n]*)\]\([^)\n]*\)")
+# Markdown's own picture, ![words](path) or ![words](<a path>), a title
+# after it or not. A path with a scheme (https://, data:) is not a file.
+IMAGE = re.compile(r"!\[([^\]\n]*)\]\((?:<([^>\n]+)>|([^)\s]+))(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'))?\s*\)")
+SCHEME = re.compile(r"^[a-z][a-z0-9+.-]+:", re.I)          # C:\ is a drive, not a scheme
 EMPHASIS = re.compile(r"(\*\*|__|==|~~|(?<![\w*])\*(?=\S)|(?<=\S)\*(?![\w*]))")
 
 
@@ -157,11 +161,13 @@ def arrowed(text: str) -> str:
     return "".join(out)
 
 
-def clean_line(line: str, arrows: bool = False) -> str:
+def clean_line(line: str, arrows: bool = False, image=None) -> str:
     """One line without the layer's marks: tags, task dates and
     priorities, block ids, wikilink brackets (the words stay). Inline code
-    is left as written: `#include` and `a[[0]]` are code, not a tag or a
-    link. `arrows`: `->` written as the note draws it, →."""
+    is left as written: `#include`, `a[[0]]` and `![[x.png]]` are code,
+    not a tag, a link or a picture. `arrows`: `->` written as the note
+    draws it, →. `image`: each picture by its path (`embed`, `pictured`),
+    held aside while the marks go, so a #word in a folder's name stays."""
     parts, at = [], 0
     for m in CODE_SPAN.finditer(line):
         parts.append((False, line[at:m.start()]))
@@ -171,6 +177,13 @@ def clean_line(line: str, arrows: bool = False) -> str:
     out = []
     for code, text in parts:
         if not code:
+            held: list[str] = []
+            if image is not None:
+                def hold(s: str) -> str:
+                    held.append(s)
+                    return f"\x00{len(held) - 1}\x00"
+                text = EMBED.sub(lambda m: hold(embed(m, image)), text)
+                text = IMAGE.sub(lambda m: hold(pictured(m, image)), text)
             text = TASK_DATE.sub("", text)
             text = PRIORITY.sub("", text)
             text = BLOCK_ID.sub("", text)
@@ -178,6 +191,7 @@ def clean_line(line: str, arrows: bool = False) -> str:
             text = TAG.sub("", text)
             if arrows:
                 text = arrowed(text)
+            text = re.sub("\x00(\\d+)\x00", lambda m: held[int(m.group(1))], text)
         out.append(text)
     line = "".join(out)
     return re.sub(r"[ \t]+$", "", re.sub(r"(?<=\S)[ \t]{2,}", " ", line))
@@ -199,18 +213,17 @@ def clean(block: dict, shift: int, image, arrows: bool = False) -> str:
         return block["text"].strip("\n")
     out = []
     for line in block["text"].split("\n"):
-        line = EMBED.sub(lambda m: embed(m, image), line)
         m = HEADING.match(line) if block["kind"] == "heading" else None
         if m:
             n = max(1, len(m.group(1)) - shift)
-            line = "#" * n + " " + clean_line(m.group(2), arrows)
+            line = "#" * n + " " + clean_line(m.group(2), arrows, image)
         else:
             c = CALLOUT.match(line) if block["kind"] == "callout" else None
             if c:
-                said = clean_line(c.group(3), arrows).strip() or c.group(2).replace("-", " ").capitalize()
+                said = clean_line(c.group(3), arrows, image).strip() or c.group(2).replace("-", " ").capitalize()
                 line = c.group(1) + "**" + said + "**"
             else:
-                line = clean_line(line, arrows)
+                line = clean_line(line, arrows, image)
         out.append(line)
     return "\n".join(out).strip("\n")
 
@@ -234,15 +247,31 @@ def shown(block: dict, shift: int = 0) -> str:
 
 def lost(block: dict, image) -> list[str]:
     """What a block embeds that the PDF will not have: a picture not
-    found, a note (embedded notes are not drawn)."""
+    found, a note (embedded notes are not drawn). Not in inline code."""
     if block["kind"] == "code":
         return []
     out = []
-    for m in EMBED.finditer(block["text"]):
+    text = CODE_SPAN.sub("", block["text"])
+    for m in EMBED.finditer(text):
         name = m.group(1).strip()
         if not name.lower().endswith(IMAGE_EXT) or not image(name):
             out.append(name)
+    for m in IMAGE.finditer(text):
+        name = local(m)
+        if name and not image(name):
+            out.append(name)
     return out
+
+
+def pictures_in(block: dict, image) -> list[str]:
+    """The pictures a block draws that are found, by the names written:
+    the sheet says which of them Overleaf's LaTeX cannot place (.svg…)."""
+    if block["kind"] == "code":
+        return []
+    text = CODE_SPAN.sub("", block["text"])
+    names = [m.group(1).strip() for m in EMBED.finditer(text) if m.group(1).strip().lower().endswith(IMAGE_EXT)]
+    names += [n for n in (local(m) for m in IMAGE.finditer(text)) if n]
+    return [n for n in names if image(n)]
 
 
 def embed(m: re.Match, image) -> str:
@@ -251,6 +280,28 @@ def embed(m: re.Match, image) -> str:
         return ""                                     # an embedded note: not drawn in slice 1
     path = image(name)
     return f"![](<{path}>)" if path else ""
+
+
+def local(m: re.Match) -> str:
+    """A Markdown picture's file, as written (%20 a space); "" for an
+    address (https://…, data:…)."""
+    from urllib.parse import unquote
+    src = (m.group(2) or m.group(3) or "").strip()
+    return "" if not src or SCHEME.match(src) else unquote(src)
+
+
+def pictured(m: re.Match, image) -> str:
+    """A Markdown picture, `![words](a.png)`, by its path as an embed is
+    (`image`: beside the note first, Obsidian's rule), so the PDF and the
+    Overleaf .zip have it too; one not found keeps its words. An address
+    stays as written."""
+    name = local(m)
+    if not name:
+        return m.group(0)
+    path = image(name)
+    if path:
+        return f"![{m.group(1)}](<{path}>)"
+    return f"*{m.group(1).strip()}*" if m.group(1).strip() else ""
 
 
 def assemble(kept: list[dict], shift: int, image, arrows: bool = False) -> str:
@@ -539,12 +590,18 @@ TEX_HEADER = r"""\usepackage{newunicodechar}
 \newunicodechar{…}{\ldots}
 """
 TEMPLATE = Path(__file__).resolve().parent / "export.typst"
-PICTURE = re.compile(r"!\[([^\]\n]*)\]\(<([^>\n]+)>\)")
+
+
+def reader(pandoc: str) -> str:
+    """READER for this pandoc: one before 3.1.12 knows no `mark` (==x==),
+    and is asked without it rather than failing."""
+    v = engines.pandoc_version(pandoc)
+    return READER if not v or v >= engines.MARK else READER.replace("+mark", "")
 
 
 def needs(fmt: str = "pdf") -> list[dict]:
     """What the first export of `fmt` will fetch (engines.missing): Word
-    needs only a pandoc, which PATH's serves."""
+    needs only a pandoc, which PATH's serves when it is new enough."""
     if fmt in ("docx", "overleaf") and engines.pandoc_for_word():
         return []
     got = engines.missing()
@@ -556,27 +613,47 @@ def pictures(body: str, into: Path, only: tuple[str, ...] = (), left: list | Non
     named there: Typst reads no file outside its folder, and a vault may be
     on another drive than the temporary one. `only`: the kinds that may go
     (LaTeX's); another is left out, its caption kept as text, and its name
-    added to `left`."""
+    added to `left`. One neither can read (an address, a file gone) keeps
+    its caption, and is named in `left` too. Code is left as written."""
     n = 0
 
     def one(m: re.Match) -> str:
         nonlocal n
-        src = Path(m.group(2))
-        if not src.is_file():
-            return m.group(0)
+        raw = m.group(2) or m.group(3)
+        src = Path(raw)
+        words = f"*{m.group(1).strip()}*" if m.group(1).strip() else ""
+        if SCHEME.match(raw) or not src.is_file():
+            if left is not None:
+                left.append(raw)
+            return words
         if only and src.suffix.lower() not in only:
             if left is not None:
                 left.append(src.name)
-            return f"*{m.group(1)}*" if m.group(1).strip() else ""
+            return words
         n += 1
         name = f"picture-{n}{src.suffix.lower()}"
         shutil.copyfile(src, into / name)
         return f"![{m.group(1)}](<{name}>)"
-    return PICTURE.sub(one, body)
+    out, fence = [], ""
+    for line in body.split("\n"):
+        f = FENCE.match(line)
+        if fence:
+            if f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence) and not line[f.end():].strip():
+                fence = ""
+        elif f:
+            fence = f.group(1)
+        else:
+            parts, at = [], 0
+            for c in CODE_SPAN.finditer(line):
+                parts.append(IMAGE.sub(one, line[at:c.start()]) + c.group(0))
+                at = c.end()
+            line = "".join(parts) + IMAGE.sub(one, line[at:])
+        out.append(line)
+    return "\n".join(out)
 
 
 def _run(cmd: list[str], cwd: str, what: str) -> subprocess.CompletedProcess:
-    r = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd, timeout=180)
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=cwd, timeout=180)
     if r.returncode != 0:
         lines = [l.strip() for l in (r.stderr or "").splitlines() if l.strip()]
         err = [l for l in lines if l.lower().startswith("error") or "Error" in l] or lines[-3:]
@@ -608,13 +685,17 @@ def render(body: str, meta: dict, look: str, colors: dict, face: str, out: Path,
             try:
                 pandoc = str(engines.fetch("pandoc", progress and (lambda d, t: progress("pandoc", d, t))))
             except engines.Unavailable as e:
-                raise RuntimeError(str(e)) from None
+                # No newer pandoc to be had: PATH's older one, asked without
+                # what it does not know, rather than nothing.
+                pandoc = engines.pandoc_on_path()
+                if not pandoc:
+                    raise RuntimeError(str(e)) from None
     with tempfile.TemporaryDirectory(prefix="longhand-export-") as tmp:
         t = Path(tmp)
         made = t / ("out." + EXT[fmt])
-        cmd = [pandoc, "-f", READER]
+        cmd = [pandoc, "-f", reader(pandoc)]
         if refs is not None and cite_args and fmt != "overleaf":
-            (t / "refs.json").write_text(json.dumps(refs, ensure_ascii=False))
+            (t / "refs.json").write_text(json.dumps(refs, ensure_ascii=False), encoding="utf-8")
             cmd += cite_args(t / "refs.json")
         for k, v in meta.items():
             if v:
@@ -631,7 +712,7 @@ def render(body: str, meta: dict, look: str, colors: dict, face: str, out: Path,
                 # pandoc's colours for code are dark ink for a white page: on
                 # the theme's ground, code is drawn in the theme's text.
                 cmd += ["--syntax-highlighting=none"]
-            (t / "in.md").write_text(body)
+            (t / "in.md").write_text(body, encoding="utf-8")
             _run(cmd + [str(t / "in.md")], tmp, "pandoc")
             typ = [typst, "compile", "--root", str(t)]
             cuts = fonts_dir(face)
@@ -640,7 +721,7 @@ def render(body: str, meta: dict, look: str, colors: dict, face: str, out: Path,
             _run(typ + [str(t / "out.typ"), str(made)], tmp, "Typst")
         else:
             cmd += ["-o", str(made), "--resource-path", str(beside)]   # a ![](picture.png) beside the note
-            (t / "in.md").write_text(body)
+            (t / "in.md").write_text(body, encoding="utf-8")
             _run(cmd + [str(t / "in.md")], tmp, "pandoc")
         if not made.is_file():
             raise RuntimeError("nothing was written")
@@ -663,18 +744,21 @@ def _overleaf(pandoc: str, body: str, meta: dict, t: Path, made: Path, refs: lis
     work.mkdir()
     left: list[str] = []
     body = pictures(body, work, TEX_PICTURES, left)
-    cmd = [pandoc, "-f", READER, "-t", "latex", "-s", "-o", str(work / "main.tex"),
+    cmd = [pandoc, "-f", reader(pandoc), "-t", "latex", "-s", "-o", str(work / "main.tex"),
            "-V", "papersize=a4", "-V", "geometry=margin=2.5cm", "-V", "colorlinks=true",
            "-H", str(t / "header.tex")]
-    (t / "header.tex").write_text(TEX_HEADER)
-    if refs and cite_args:
+    (t / "header.tex").write_text(TEX_HEADER, encoding="utf-8")
+    if refs is not None and cite_args:
+        # Keys not found are cited all the same, natbib's \citep (LaTeX's
+        # "?" until their entry is in references.bib), and the section's
+        # heading for the list stays LaTeX's.
         from cites import bibtex                      # the papers as BibTeX, by the same pandoc
-        (work / "references.bib").write_text(bibtex(pandoc, refs))
+        (work / "references.bib").write_text(bibtex(pandoc, refs), encoding="utf-8")
         cmd += cite_args(work / "references.bib")
     for k, v in meta.items():
         if v:
             cmd += ["-M", f"{k}={v}"]
-    (t / "in.md").write_text(body)
+    (t / "in.md").write_text(body, encoding="utf-8")
     _run(cmd + [str(t / "in.md")], str(t), "pandoc")
     with zipfile.ZipFile(made, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(work.iterdir(), key=lambda f: (f.name != "main.tex", f.name)):
