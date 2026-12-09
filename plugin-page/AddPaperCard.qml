@@ -23,6 +23,19 @@ Rectangle {
   readonly property var found: card.look && card.look.found ? card.look.found : ({})
   readonly property var result: page.addResult
   property alias fieldRef: field
+  // The project it adds to: the one it was opened in while its paper is
+  // on its way there (page.addTag), else the one open.
+  readonly property string tag: ["adding", "getting", "needs", "done"].indexOf(card.phase) >= 0 && page.addTag !== "" ? page.addTag : page.projectTag
+
+  // Over the middle only while the project it was opened in is: another
+  // project, the dashboard or settings put it away (the work goes on,
+  // said in the hint), the keys left where they went.
+  Connections {
+    target: card.page
+    function onProjectTagChanged() { card.page.closeAddPaper(true) }
+    function onProjectOpenChanged() { if (!card.page.projectOpen) card.page.closeAddPaper(true) }
+    function onCenterViewChanged() { card.page.closeAddPaper(true) }
+  }
 
   visible: page.addOpen
   z: 90
@@ -98,7 +111,7 @@ Rectangle {
       width: parent.width
       textFormat: Text.PlainText
       elide: Text.ElideRight
-      text: "ADD A PAPER TO #" + page.projectTag.toUpperCase()
+      text: "ADD A PAPER TO #" + card.tag.toUpperCase()
       color: page.dim
       font.family: page.fontFamily
       font.styleName: page.fontStyle
@@ -126,7 +139,7 @@ Rectangle {
       textFormat: Text.PlainText
       wrapMode: Text.WordWrap
       text: card.phase === "" && field.text.trim() === ""
-        ? "Copy a paper's DOI or its link in the browser, then paste it here (Ctrl+V). Copied before pressing " + page.keyName("listAddPaper") + "? It is filled in for you."
+        ? "Copy a paper's DOI or its link in the browser, then paste it here (" + Sc.show("Ctrl+V") + "). Copied before pressing " + page.keyName("listAddPaper") + "? It is filled in for you."
         : card.phase === "looking" ? "Looking it up…"
         : card.phase === "failed" ? page.addSay
         : ""

@@ -10590,7 +10590,8 @@ Item {
       else if (root.projFocus === root.projects.length) root.showHint("archive a project: Del on its row")
       return true
     }
-    if (event.key === Qt.Key_Left && root.archiveOpen && root.foldRow >= 0 && root.projFocus >= root.foldRow) {
+    // ← alone: Ctrl+← goes on to the calendar, a month back.
+    if (Sc.fromEvent(event) === "Left" && root.archiveOpen && root.foldRow >= 0 && root.projFocus >= root.foldRow) {
       root.archiveOpen = false
       root.projFocus = root.foldRow
       return true
@@ -11595,6 +11596,7 @@ Item {
   // are, and opened. Esc closes the card; the work goes on in the hint.
   property bool addOpen: false
   property string addFrom: "center"
+  property string addTag: ""             // the project the card was opened in (zoteroAddPaper)
   // "" (nothing looked up), "looking", "found", "failed", "adding",
   // "getting" (its PDF), "needs" (only the person can get it), "done".
   property string addPhase: ""
@@ -11619,6 +11621,9 @@ Item {
     if (root.switcherOpen) root.switcherDone()
     root.used("project-paper", "zotero-add")
     root.addOpen = true
+    // The project it adds to, as it was opened: one still being added
+    // goes on to its own, whichever project the card opens in again.
+    if (!zoteroAddProc.running && root.addPhase !== "getting") root.addTag = root.projectTag
     Qt.callLater(function () { if (root.addCard) { root.addCard.fieldRef.forceActiveFocus(); root.addCard.fieldRef.selectAll() } })
     // Still adding the last one: the card shows how that goes.
     if (zoteroAddProc.running || root.addPhase === "getting") return
@@ -11634,10 +11639,13 @@ Item {
     root.addText = root.addPaperLike(t) ? t : ""
     if (root.addText !== "") root.addPaperFind()
   }
-  function closeAddPaper() {
+  // `quietly`: the page went on elsewhere (another project, the
+  // dashboard, settings; AddPaperCard.qml), the keys left where they went.
+  function closeAddPaper(quietly) {
     if (!root.addOpen) return
     root.addOpen = false
     addPaperLook.stop()
+    if (quietly) return
     if (!root.pdfShown && !root.focusPane(root.addFrom)) root.focusCenter()
   }
   // Typed or pasted into the field: looked up once it reads as a paper's.

@@ -67,7 +67,11 @@ BorderSurface {
     function onSidebarSpaceChanged() {
       sidebar.spaceShift = page.spaceStep * page.sp(28)
       spaceSlide.restart()
+      // An archive asked about is let go with its space, and with the
+      // sidebar (it stayed asked, and an Enter on coming back archived).
+      page.archiveAsking = ""
     }
+    function onSidebarOpenChanged() { if (!page.sidebarOpen) page.archiveAsking = "" }
   }
 
   // Swiping between the spaces: two fingers sideways on the sidebar, one
@@ -86,8 +90,11 @@ BorderSurface {
     orientation: Qt.Horizontal
     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
     onWheel: function (e) {
-      var dx = e.pixelDelta.x !== 0 ? e.pixelDelta.x : e.angleDelta.x / 4
-      var dy = e.pixelDelta.y !== 0 ? e.pixelDelta.y : e.angleDelta.y / 4
+      // A wheel's notch (120) is a whole swipe: one click of a side wheel
+      // turns a space (at a quarter of it, it took two).
+      var notch = page.sp(60) / 120
+      var dx = e.pixelDelta.x !== 0 ? e.pixelDelta.x : e.angleDelta.x * notch
+      var dy = e.pixelDelta.y !== 0 ? e.pixelDelta.y : e.angleDelta.y * notch
       var d = Math.abs(dx) > Math.abs(dy) ? -dx : 0
       if (d === 0) return
       swipeRest.restart()
@@ -165,7 +172,7 @@ BorderSurface {
       else if (Sc.hit(event, "openTab")) page.openInProjectTab()
       else if (Sc.hit(event, "listOpen")) page.openInProject()
       else if (Sc.hit(event, "listInto") && fold) { if (!fold.open) page.openInProject() }
-      else if (event.key === Qt.Key_Left && fold && fold.open) page.openInProject()
+      else if (Sc.fromEvent(event) === "Left" && fold && fold.open) page.openInProject()
       else if (Sc.hit(event, "calBack")) page.toggleSidebar()
       else if (Sc.hit(event, "listBack")) page.leaveProject()
       else return false
