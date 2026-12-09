@@ -243,7 +243,7 @@ hold Win, and one Windows or another program has is refused, saying so.
 A key the running Longhand could not take when it started (another program
 held it first) does nothing when pressed; the keys sheet says so as it
 opens, naming what is left without a key, and so does a line in the tray's
-menu, where the console Longhand was started from would otherwise have been
+menu (chosen, it opens the window on the keys sheet), where the console Longhand was started from would otherwise have been
 the only place it was said (`windows-keys-problems.json` in the state
 folder, written each time the keys are taken, gone when Longhand quits).
 The agent's manual says these keys, as Windows writes them.
