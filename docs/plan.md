@@ -344,68 +344,15 @@ What is waiting, and only that, in the order it is worth doing; each says
 what it needs. New ideas land here first (date, where they came from, what
 they need) rather than in code. Cleaned up on 2026-10-17: what is done or
 decided against moved out of the way — to the record at the end of this
-section, word for word, and to the diary's decisions log.
+section, word for word, and to the diary's decisions log. Again on
+2026-12-09: the items built since went to the head of the record, word for
+word, keeping their numbers (code and notes cite them by number), so the
+gaps here are theirs.
 
 ### Open, in order
 
-0. **The day conversation** (grilled 2026-10-20/21; `docs/agent.md`, "The
-   day conversation"): an agent to talk to about the day — the tasks, the
-   context, what was written, searchable — in the right pane from anywhere
-   (Ctrl+J; Ctrl+Shift+Enter with the block referenced; the seal, moved to
-   the header's centre), one conversation a day with a brief carried to the
-   next, cross-visible with the block and task conversations, searching
-   every folder switched on in Settings and never what is private,
-   proposing as the planner does. Slices: (1) the conversation in the pane
-   — *built 2026-10-21*: `longhand-agent day`, its own agent
-   (`longhand-day.md`), one session a day in the day's state; `DayPane.qml`;
-   Ctrl+J, Ctrl+Shift+Enter, the seal at the centre, the date opening the
-   sidebar; the morning line; past days read-only; a private day talks
-   blind; cross-visibility both ways; `tests/test_day.py` and live checks;
-   (2) search — *built 2026-10-21*: `agent/search.py` (folders on or off,
-   the daily notes' own always on by default; never private notes or
-   blocks, `_Secrets`, other types, identity/money/health/contract/secret
-   names, nor what gitleaks flags; IBANs and card numbers masked; withheld
-   counted, never named), the agent's `search` and `read` of a file in two
-   rounds, Settings → what the agent may search (Ctrl+F), citations as
-   links that open a note at its line; `tests/test_search.py`;
-   (3) `@` references and proposal cards — *built 2026-10-21*: `@` in the
-   day's box lists the note's blocks, narrowing as you type, and points at
-   one; the day proposes through the planner's checks into the one ledger
-   (`from: day`), each proposal a ◇ card under the answer — kind in small
-   caps, the box, the day as a pill, the reason faint — with ↑ onto the
-   cards, Enter/Space to do, Del to decline or undo; `tests/test_day.py`
-   and live checks; (4) the day's brief — *built 2026-10-21*: the day's
-   first run writes each missing brief of the last seven days into
-   `days/<date>.md` (once a day, never for a private day, the student's
-   corrections applied); every payload carries the last three; Settings →
-   what the agent knows lists them, correctable line by line;
-   `tests/test_day.py`; (5) its eval cases — *built 2026-10-21*: the eval
-   runner knows the day job (said or silent, asking to search or read,
-   proposals kept or refused by plan.py's checks, a brief's lines); `eval
-   add` joins a later message to its day's first message and the turns
-   between; answers are rated helpful or not in the pane (Alt+= / Alt+-, or
-   a click), and the weekly review lists the misses with the command that
-   makes each a case; six seed cases pass, and the install gate now checks
-   `longhand-day.md`; `tests/test_day_evals.py`.
-1. **The agent that does things, while the person drives** — designed
-   2026-10-17 in a grilling; the whole design is `docs/agent.md`. Checkboxes
-   are its environment (structured work, not authored words); who made each
-   line is kept in the layer and drawn (the box, ◇, the seal for
-   "together"); autonomy per kind of action, all starting at "ask me"; it
-   asks when it would have to guess, at most two questions a run; proposals
-   and questions are dashboard rows with the app's own keys; a ledger of
-   outcomes; its notebook visible and correctable; course documents from
-   the Downloads inbox, read in three tiers; a pluggable route to the model.
-   In slices: **(1)** who made it (built 2026-10-17) → **(2)** proposals and planning (built 2026-10-17), starting
-   with do-dates → **(3)** the notebook, visible (built 2026-10-18) → **(4)** documents (built 2026-10-18: inbox, filing, sidebar, index, reading whole and search) →
-   **(5)** the other actions (built 2026-10-18). **Needs from the student:** a new OpenCode
-   Go API key (the one in use expired — found 2026-10-17 on the first real
-   plan; every agent run fails until it is replaced), and a re-login to
-   ChatGPT in opencode before a second model route.
-   **The improvement loop, built 2026-10-18** (docs/agent.md): the prompt
-   version and model on every run, *helpful / not helpful* on replies, an
-   eval set of real runs (cases in the vault), the check before a prompt is
-   installed, and a weekly review written when the page opens.
+*Items 0 and 1: built, in the record below.*
+
 2. **The agent's cheap tiers** (2026-10-14, "the agent's tools" in the
    record). *Self-knowledge*: "how do I add a deadline?" answered from a
    payload section listing what the CLIs and the page can do — static,
@@ -498,30 +445,9 @@ section, word for word, and to the diary's decisions log.
    written again. Read-only means it is not asked about and not exported
    (it is gathered from notes that are). Still to come: editing in place,
    each edit landing in its day's note.
-6. **A sent block keeps its conversation through word edits.** A tick, a
-   date or a priority keep it since `7740b51`; changing the words still
-   detaches it. Identity in the layer (its last words and place, followed
-   through every edit in the page), never a tag in the prose. *Done
-   2026-10-18*: `plugin-page/Threads.js` pins an answered block's
-   conversation to its first line and carries it through every edit with
-   authorship's machinery (`Authorship.carryBy`, now for any line), kept by
-   the lines' words in `threads.json`; the runner reads it, so a chat tells
-   the model what the block reads now and the open pass does not take the
-   reworded block for a new one. An edit made in Obsidian still lets it go,
-   as it does a line's authorship. `tests/tst_threads.qml`,
-   `tests/test_threads.py`, and the live check that used to assert the
-   opposite.
-7. **The deadline popup's tick** — the same sound and feel as the page's
-   (its own plugin, `plugin-deadline`); its day is already written by the
-   check. *Done 2026-10-18*: the page's sound (the same file, written by
-   `tools/make_tick.py` for both; off when the page's Settings turned it
-   off, never under Do Not Disturb, never on reopening), and the row's mark
-   pops, the strike is drawn left to right, the row glows. The popup's bar
-   colours had the Qt 6.12 `Color` problem too, fixed. `tests/test_popup.py`.
-8. **The logo follows the theme on the launcher** (the page's seal already
-   does), and the live launcher looked at once. `docs/brand/README.md`
-   tracks both. *Built 2026-10-18* (`tools/theme_icon.py`, a `theme-set`
-   hook); the live launcher after a real theme change is still to be seen.
+
+*Items 6, 7 and 8: built, in the record below.*
+
 9. **Notes beyond the calendar** (grilled 2026-10-26; the design is in
    `docs/files.md`). Built in this order, each step shippable alone:
    1. ~~**The horizon.**~~ *built 2026-10-26* (`docs/files.md`, "The
@@ -586,9 +512,12 @@ section, word for word, and to the diary's decisions log.
    Waiting inside it:
    - the mixed folders (`projects/`, `reference/`, `inbox/`): whose are they,
      and how do they show?
-   - tabs;
-   - a fuzzy switcher, if the tree's filter is not enough (its key is
-     decided: `Ctrl+O`, `docs/keys-proposal.md`);
+   - ~~tabs~~ *built 2026-12-06* (a paper, a note or a day beside the note
+     in a tab; `Ctrl+Tab` between them since 2026-12-07);
+   - ~~a fuzzy switcher, if the tree's filter is not enough (its key is
+     decided: `Ctrl+O`, `docs/keys-proposal.md`)~~ *built*: projects
+     2026-11-17 (item 19), notes, papers and views, and `?` across every
+     note, 2026-11-20 (item 25);
    - **a new note** (2026-10-27, the keys grilling): creating a note file
      in Files, on `Ctrl+N` as in Obsidian, Notion and Craft. Not built;
      `Ctrl+N` is kept free for it.
@@ -636,37 +565,8 @@ section, word for word, and to the diary's decisions log.
    - **Embedded notes and blocks** (`![[Note#^id]]`) drawn inline; footnote
      previews.
 
-Small, when passing by:
+*Items 10 and 11: built, in the record below.*
 
-- ~~**Making a project**~~ *built 2026-10-22* (a short grilling that day:
-  where it starts, what it asks, what the agent may change, the agent's
-  part). A project was a file in the agent's `knowledge/projects/` that
-  only the agent or a hand-written file could make. Now the person makes
-  one, the runner writes it (`longhand-agent project --tag T --name N`,
-  `agent/projects.py`): from the note, `@name` or a new `#tag` when nothing
-  matches offers "+ make #x a project" (`@`: Enter; `#`: ↓ then Enter, so
-  Enter stays a new line), then asks "name?" under the line; from the
-  sidebar, "+ new project" takes "Name #tag" (the name's words when no
-  tag). Never over one that exists. The agent may add to a project's file
-  but never rename or re-tag it (its H1 and `Tag:` put back by the runner),
-  and never makes one: a new `project` proposal, a question only, accepted
-  like any card. `tests/test_projects.py`, `tests/tst_tags.qml`, 11d' and
-  12i in `tests/page/run.py`.
-
-10. **The keys after the benchmark apps** (grilled 2026-10-27, the design
-    and the build plan are in `docs/keys-proposal.md`): panes by number,
-    one word "chat" on `Ctrl+Enter` / `C`, back and forward through one
-    history, Todoist's keys on the dashboard. Five slices, in order: chat on
-    a task, what a row's chat shows, panes by number, one history, the rest
-    of the map. Started from the dashboard, where a task had no visible way
-    to talk with the agent. *All five built 2026-10-28* (`docs/keys-proposal.md`);
-    left from it: "find anything" on `Ctrl+O`, which item 19 may take up.
-11. **Hover hints, after the benchmark apps** (study 2026-10-30,
-    `docs/hints.md`): A (hints follow the hand), D (hover marks too),
-    B (warm hints) and C (the key named after a click) are built; then the
-    look, from six mockups: keycaps for the mouse (with E, a hint that
-    fits) and Hold Ctrl for the keyboard (F), both built the same day.
-    Left: hints that graduate (G), which wait on use.
 12. **An agent's line says where it came from** (grilled 2026-11-03; the
     design is `docs/agent.md`, "Where it came from"): an accepted #thesis
     deadline was written at the end of the day's note, inside the #dtm
@@ -853,20 +753,9 @@ Small, when passing by:
       that answer a question is not part of this.
     Mockups: the session's scratchpad (`reader-mockups.html`,
     `reader-b-variants.html`), not kept.
-16. ~~**Dates with no cue word**~~ *decided and built 2026-11-15*: a date
-    alone at a box's end is its **📅 deadline** (the student: "if there is
-    nothing, assume it is the deadline — you cannot plan a do-date without
-    a deadline first"). "- [ ] essay monday" binds as "by monday" does,
-    lit up as typed, Backspace keeps it words. Bare words that count: a
-    weekday (sat/sun/wed only after this/next), today, tomorrow, next
-    week/month, a day and a month by name, an ISO day, a dotted day; each
-    maybe with a time (colon or am/pm). Never a month or a number alone,
-    never after from/since/after/of/about/last/every/on…, never after a
-    Tasks mark. Dotted days are day first ("12.11", "1.5.", "12.11.2026")
-    and read everywhere a date is read (the cue, "on 12.11", `Ctrl+D`'s
-    "when?", the dashboard's `t`, `pomo`); in a cue with no cue word both
-    numbers need two figures or a trailing dot, so "exercise 2.3" and
-    "python 3.12" stay words (`Bound.js`, `Dates.js`, `cli/pomo`).
+
+*Item 16: built, in the record below.*
+
 17. **Two page-test failures, parked for 2026-11-16** (the student: "park
     those errors for us to address tomorrow"). Found while fixing the lost
     anchors (`e316130`: a store gone while the check read it stripped the
@@ -1011,56 +900,9 @@ Small, when passing by:
       real Shift+Tab presses in a private Hyprland walked the lists
       backwards exactly; the usage log never counted a Shift+Tab, though,
       so the keys may lose their Shift on the way through fcitx5. Open.
-20. ~~**A question's answer, one click away**~~ *built 2026-11-16* with
-    item 18's "a question's answer, hovered" (`0af67ba`, `5e2062a`;
-    `docs/files.md`, "A question's answer, hovered"). The answer shows
-    over the mark on hover, under "you asked: …"; `Enter`, or a click on the
-    mark, opens the paper's chat at that exchange, lit and held there; the
-    paper's marks list shows each answer's first words; a question's row in
-    the project's view opens the paper on that mark. Each answer is tied to
-    its question in the chat (`Answers.js`, its own `hN:` part when asked
-    together), and "N more answers after it" when the talk went on. What
-    was asked (2026-11-16, the student: "accessing
 
-    the answer to a question by clicking on it, or a similar experience, not
-    sure"). Follows item 15's reader. Today an answered question is only
-    marked as answered — on the page, in the paper's marks, in the
-    project's Open list — and its answer stays in the paper's chat, so
-    finding it again means opening the chat and scrolling. The idea: a click
-    on the question (or `Enter` on its row) brings its answer up. Undecided,
-    so the "similar experience" is open:
-    - **Where it shows:** the chat scrolled to that answer and lit a
-      moment, as a quoted passage lights on the PDF; or the answer folded
-      open under the question's row; or a card over the mark on the page.
-    - **Which places:** the question on the PDF page, its row in the
-      paper's marks, its row in the project's view — maybe all three,
-      maybe the marks first.
-    - **Needs:** each answer tied to the question it answers in the paper's
-      chat (asked alone, attached, or one of several asked together with
-      `Ctrl+Enter`, item 15's (d)), so the click finds the right turn; a
-      question asked again keeps its answers in order, the newest shown.
-      The answer is still never written into the person's reading note.
-21. ~~**Recheck GPT-6.2 Sol, around 2026-11-20**~~ *rechecked and routed
-    2026-11-18*: the ChatGPT sign-in reaches `gpt-6.2-sol` from Codex 0.170.0
-    on, and opencode does once the model is under `provider.openai.models`
-    (both added; `~/.codex/config.toml`'s default is now 6.2 Sol, high).
-    The student chose the Codex route for Longhand, thinking high: built
-    the same day (`codex/<model>`, docs/agent.md, "The Codex route"), and
-    `model`/`planModel` are `codex/gpt-6.2-sol`, both variants `high`.
-    Signed in the same night; on the 25 cases with Fable 5.2 as the new
-    judge, 6.2 Sol 25/25, Opus 5.5 24/25, 6.1 Sol 20/25 (docs/agent.md).
-    What was parked (2026-11-17, the student:
-    "I'll recheck in a few days"). OpenAI released `gpt-6.2-sol` on
-    2026-11-17, but a ChatGPT login can't reach it yet. Through opencode,
-    and through the Codex CLI itself (0.169.0, which has no details for the
-    model yet), the answer is "not supported when using Codex with a
-    ChatGPT account". The runs stay on `gpt-6.1-sol`. Also, opencode 2.3's
-    built-in model list stops at 6.1. **The check:** `codex exec -m
-    gpt-6.2-sol "Reply with just: ok"` answers. **Then:** add the model
-    under `provider.openai.models` in opencode's own config, switch
-    `model` and `planModel` in Longhand's config, and run `longhand-agent
-    eval run --model openai/gpt-6.2-sol` before trusting it. An API key
-    would reach it today but is billed per token, so it isn't the plan.
+*Items 20 and 21: built, in the record below.*
+
 22. **The agent's chat: stop a request, rewind to an earlier turn**
     (2026-11-17, the student: "agent chat with the ability to stop the
     request, rewind the chat to an earlier state (rewinding the state of
@@ -1288,7 +1130,9 @@ Small, when passing by:
     GitHub release into a folder of their own, get uv (and its Python)
     where needed and run `tools/install`; run again, or `longhand update` on
     that copy, they swap in the newest release, its Python kept.
-    *Next:* the first release, then signed downloads.
+    *Next:* the first release, then signed downloads. (*2026-12-09:* the
+    first release was v0.1.0, 2026-11-29; signed downloads wait,
+    `docs/install.md` → Next.)
 
 28. **One chat, a paper's room, and sittings** (2026-12-01, the student:
     "I am confused" by the chats; the design is `docs/agent.md`, "One chat,
@@ -1307,26 +1151,11 @@ Small, when passing by:
     a block's chat retires; (4) a Files note a chip, a private note's chat
     removed, a day before the horizon a chip attached on purpose (a
     switch beside the horizon in Settings, on by default, lets a new
-    user say never). *Watch:* is an hour the right
+    user say never). *All four built 2026-12-01* (`8798767`). *Watch:* is an hour the right
     gap; is the pane scrolled up past a sitting's rule; does the morning
     line crowd a clean sitting.
-29. **Zotero, what is left** (2026-12-06, the student: "write about this
-    … so we remember to tackle that later"; `docs/zotero.md`, "Next"):
-    in-text citations ("Gero (1996) shows…", Pandoc's bare `@key`, drawn
-    as the name in the sentence) and citation keys for PDFs in the vault
-    that Zotero does not have. Also there: one key for all of To get,
-    tidying hints, the agent and Zotero's PDFs, writing back.
 
-- ~~**Tag suggestions while typing**~~ *done 2026-10-18*: `#` and a letter
-  offer the tags that exist — the projects', then those written in the
-  notes, most used first (`Tags.js`) — in the `@` list; never for a lone
-  `#` (a heading on its way), never once the word is a tag already.
-- ~~**"on" as a cue word**~~ *done 2026-10-18*: "conference on the 8th of
-  Feb" binds — but only when a weekday or a month follows "on", so "work on
-  part 3" and "focus on today" stay words (`Bound.js`, `tests/tst_bound.qml`).
-- ~~**The calendar and the open pass race**~~ *fixed 2026-10-18*: the open
-  pass and the day's plan wait for the fetch the opening started (at most
-  20 s); the live suite checks the order with a slow fetch.
+*Item 29: built, in the record below.*
 
 Later, by the student's own word (2026-09-17: "explicitly later"):
 **study mode** (14.8; the Anki hook of GitHub issue #7 belongs here — it
@@ -1395,8 +1224,11 @@ this list, with *Open, in order* above. Each says why it waits.
   - ~~dotted dates ("12.11") are not read~~ *read since 2026-11-15* (item 16);
   - ~~scanned PDFs have no text~~ *read by OCR since 2026-11-15* (item 15,
     step 5: `r` in the reader);
-  - the installed `longhand.pomo` plugin is not in this repo and still has
-    the bare `Color` fallback Qt 6.12 broke (only used without a bar).
+  - ~~the installed `longhand.pomo` plugin is not in this repo and still has
+    the bare `Color` fallback Qt 6.12 broke (only used without a bar)~~
+    *wrong on both counts by 2026-11-25*: it is `plugin/` (copied as
+    `longhand.pomo` by `tools/install-plugins`), and it names the shell's
+    palette as `Commons.Color` since `3b36c66`.
 
 ### Built — to evaluate in use
 
@@ -1863,14 +1695,17 @@ from 2026-09/10 and still stand.
   leave after selecting is felt as a cost.
 - **Three panes, the bracket keys, the pointer following** (2026-10-23,
   docs/navigation.md; the bracket layout is the student's): `Ctrl+[ \ ]`
-  are the sidebar, the middle and the agent's pane, Alt+←/→ only move, Esc
+  are the sidebar, the middle and the agent's pane (*since 2026-10-28, item
+  10: the panes are `Ctrl+1/2/3`, `Ctrl+\` and `Ctrl+|` open and close the
+  side panes, and `Ctrl+[ ]` are Back and On*), Alt+←/→ only move, Esc
   backs out one level and gives the keys back where they were, an accent
   frame is around the pane with the keys, and the pointer follows the
   selection. Watch: whether the days on `Alt+[ ]` are found (they were
   `Ctrl+[ ]`), whether anyone misses Alt+→ opening the margin (yes: back
   on 2026-10-25, in the note at the right edge), and whether
   "every selection" for the pointer is felt as help or as the mouse being
-  taken (the `pointer` counts in the usage log).
+  taken (the `pointer` counts in the usage log; *since 2026-11-20, item 25,
+  it follows pane changes only, unless Settings says otherwise*).
 - **Hints follow the hand** (built 2026-10-30, `docs/hints.md`): any key
   but a modifier alone puts the hover hints away until the hand moves the
   pointer. Watch: whether a hint is missed after typing (moving the mouse
@@ -1922,6 +1757,222 @@ from 2026-09/10 and still stand.
 
 Everything below is done, settled or superseded, kept as it was written on
 the day; the reasoning is in the diary's decisions log.
+
+**Moved from *Open, in order* on 2026-12-09**, built, each as it was
+written (numbered as before: code and notes cite them):
+
+0. **The day conversation** (grilled 2026-10-20/21; `docs/agent.md`, "The
+   day conversation"): an agent to talk to about the day — the tasks, the
+   context, what was written, searchable — in the right pane from anywhere
+   (Ctrl+J; Ctrl+Shift+Enter with the block referenced; the seal, moved to
+   the header's centre), one conversation a day with a brief carried to the
+   next, cross-visible with the block and task conversations, searching
+   every folder switched on in Settings and never what is private,
+   proposing as the planner does. Slices: (1) the conversation in the pane
+   — *built 2026-10-21*: `longhand-agent day`, its own agent
+   (`longhand-day.md`), one session a day in the day's state; `DayPane.qml`;
+   Ctrl+J, Ctrl+Shift+Enter, the seal at the centre, the date opening the
+   sidebar; the morning line; past days read-only; a private day talks
+   blind; cross-visibility both ways; `tests/test_day.py` and live checks;
+   (2) search — *built 2026-10-21*: `agent/search.py` (folders on or off,
+   the daily notes' own always on by default; never private notes or
+   blocks, `_Secrets`, other types, identity/money/health/contract/secret
+   names, nor what gitleaks flags; IBANs and card numbers masked; withheld
+   counted, never named), the agent's `search` and `read` of a file in two
+   rounds, Settings → what the agent may search (Ctrl+F), citations as
+   links that open a note at its line; `tests/test_search.py`;
+   (3) `@` references and proposal cards — *built 2026-10-21*: `@` in the
+   day's box lists the note's blocks, narrowing as you type, and points at
+   one; the day proposes through the planner's checks into the one ledger
+   (`from: day`), each proposal a ◇ card under the answer — kind in small
+   caps, the box, the day as a pill, the reason faint — with ↑ onto the
+   cards, Enter/Space to do, Del to decline or undo; `tests/test_day.py`
+   and live checks; (4) the day's brief — *built 2026-10-21*: the day's
+   first run writes each missing brief of the last seven days into
+   `days/<date>.md` (once a day, never for a private day, the student's
+   corrections applied); every payload carries the last three; Settings →
+   what the agent knows lists them, correctable line by line;
+   `tests/test_day.py`; (5) its eval cases — *built 2026-10-21*: the eval
+   runner knows the day job (said or silent, asking to search or read,
+   proposals kept or refused by plan.py's checks, a brief's lines); `eval
+   add` joins a later message to its day's first message and the turns
+   between; answers are rated helpful or not in the pane (Alt+= / Alt+-, or
+   a click), and the weekly review lists the misses with the command that
+   makes each a case; six seed cases pass, and the install gate now checks
+   `longhand-day.md`; `tests/test_day_evals.py`.
+1. **The agent that does things, while the person drives** — designed
+   2026-10-17 in a grilling; the whole design is `docs/agent.md`. Checkboxes
+   are its environment (structured work, not authored words); who made each
+   line is kept in the layer and drawn (the box, ◇, the seal for
+   "together"); autonomy per kind of action, all starting at "ask me"; it
+   asks when it would have to guess, at most two questions a run; proposals
+   and questions are dashboard rows with the app's own keys; a ledger of
+   outcomes; its notebook visible and correctable; course documents from
+   the Downloads inbox, read in three tiers; a pluggable route to the model.
+   In slices: **(1)** who made it (built 2026-10-17) → **(2)** proposals and planning (built 2026-10-17), starting
+   with do-dates → **(3)** the notebook, visible (built 2026-10-18) → **(4)** documents (built 2026-10-18: inbox, filing, sidebar, index, reading whole and search) →
+   **(5)** the other actions (built 2026-10-18). **Needs from the student:** a new OpenCode
+   Go API key (the one in use expired — found 2026-10-17 on the first real
+   plan; every agent run fails until it is replaced), and a re-login to
+   ChatGPT in opencode before a second model route. (*Both done: the
+   OpenAI login renewed 2026-10-17, the OpenCode Go key 2026-10-18;
+   `docs/agent.md`, "In use since 2026-10-17".*)
+   **The improvement loop, built 2026-10-18** (docs/agent.md): the prompt
+   version and model on every run, *helpful / not helpful* on replies, an
+   eval set of real runs (cases in the vault), the check before a prompt is
+   installed, and a weekly review written when the page opens.
+
+<!-- -->
+
+6. **A sent block keeps its conversation through word edits.** A tick, a
+   date or a priority keep it since `7740b51`; changing the words still
+   detaches it. Identity in the layer (its last words and place, followed
+   through every edit in the page), never a tag in the prose. *Done
+   2026-10-18*: `plugin-page/Threads.js` pins an answered block's
+   conversation to its first line and carries it through every edit with
+   authorship's machinery (`Authorship.carryBy`, now for any line), kept by
+   the lines' words in `threads.json`; the runner reads it, so a chat tells
+   the model what the block reads now and the open pass does not take the
+   reworded block for a new one. An edit made in Obsidian still lets it go,
+   as it does a line's authorship. `tests/tst_threads.qml`,
+   `tests/test_threads.py`, and the live check that used to assert the
+   opposite.
+7. **The deadline popup's tick** — the same sound and feel as the page's
+   (its own plugin, `plugin-deadline`); its day is already written by the
+   check. *Done 2026-10-18*: the page's sound (the same file, written by
+   `tools/make_tick.py` for both; off when the page's Settings turned it
+   off, never under Do Not Disturb, never on reopening), and the row's mark
+   pops, the strike is drawn left to right, the row glows. The popup's bar
+   colours had the Qt 6.12 `Color` problem too, fixed. `tests/test_popup.py`.
+8. **The logo follows the theme on the launcher** (the page's seal already
+   does), and the live launcher looked at once. `docs/brand/README.md`
+   tracks both. *Built 2026-10-18* (`tools/theme_icon.py`, a `theme-set`
+   hook); the live launcher after a real theme change is still to be seen.
+Small, when passing by:
+
+- ~~**Making a project**~~ *built 2026-10-22* (a short grilling that day:
+  where it starts, what it asks, what the agent may change, the agent's
+  part). A project was a file in the agent's `knowledge/projects/` that
+  only the agent or a hand-written file could make. Now the person makes
+  one, the runner writes it (`longhand-agent project --tag T --name N`,
+  `agent/projects.py`): from the note, `@name` or a new `#tag` when nothing
+  matches offers "+ make #x a project" (`@`: Enter; `#`: ↓ then Enter, so
+  Enter stays a new line), then asks "name?" under the line; from the
+  sidebar, "+ new project" takes "Name #tag" (the name's words when no
+  tag). Never over one that exists. The agent may add to a project's file
+  but never rename or re-tag it (its H1 and `Tag:` put back by the runner),
+  and never makes one: a new `project` proposal, a question only, accepted
+  like any card. `tests/test_projects.py`, `tests/tst_tags.qml`, 11d' and
+  12i in `tests/page/run.py`.
+
+10. **The keys after the benchmark apps** (grilled 2026-10-27, the design
+    and the build plan are in `docs/keys-proposal.md`): panes by number,
+    one word "chat" on `Ctrl+Enter` / `C`, back and forward through one
+    history, Todoist's keys on the dashboard. Five slices, in order: chat on
+    a task, what a row's chat shows, panes by number, one history, the rest
+    of the map. Started from the dashboard, where a task had no visible way
+    to talk with the agent. *All five built 2026-10-28* (`docs/keys-proposal.md`);
+    left from it: "find anything" on `Ctrl+O`, which item 19 may take up.
+    (*Taken up: the switcher, projects on 2026-11-17, notes, papers and
+    views on 2026-11-20.*)
+11. **Hover hints, after the benchmark apps** (study 2026-10-30,
+    `docs/hints.md`): A (hints follow the hand), D (hover marks too),
+    B (warm hints) and C (the key named after a click) are built; then the
+    look, from six mockups: keycaps for the mouse (with E, a hint that
+    fits) and Hold Ctrl for the keyboard (F), both built the same day.
+    Left: hints that graduate (G), which wait on use. (*Built 2026-11-30
+    for the lines under the chat boxes, `docs/hints.md` G.*)
+
+<!-- -->
+
+16. ~~**Dates with no cue word**~~ *decided and built 2026-11-15*: a date
+    alone at a box's end is its **📅 deadline** (the student: "if there is
+    nothing, assume it is the deadline — you cannot plan a do-date without
+    a deadline first"). "- [ ] essay monday" binds as "by monday" does,
+    lit up as typed, Backspace keeps it words. Bare words that count: a
+    weekday (sat/sun/wed only after this/next), today, tomorrow, next
+    week/month, a day and a month by name, an ISO day, a dotted day; each
+    maybe with a time (colon or am/pm). Never a month or a number alone,
+    never after from/since/after/of/about/last/every/on…, never after a
+    Tasks mark. Dotted days are day first ("12.11", "1.5.", "12.11.2026")
+    and read everywhere a date is read (the cue, "on 12.11", `Ctrl+D`'s
+    "when?", the dashboard's `t`, `pomo`); in a cue with no cue word both
+    numbers need two figures or a trailing dot, so "exercise 2.3" and
+    "python 3.12" stay words (`Bound.js`, `Dates.js`, `cli/pomo`).
+
+<!-- -->
+
+20. ~~**A question's answer, one click away**~~ *built 2026-11-16* with
+    item 18's "a question's answer, hovered" (`0af67ba`, `5e2062a`;
+    `docs/files.md`, "A question's answer, hovered"). The answer shows
+    over the mark on hover, under "you asked: …"; `Enter`, or a click on the
+    mark, opens the paper's chat at that exchange, lit and held there; the
+    paper's marks list shows each answer's first words; a question's row in
+    the project's view opens the paper on that mark. Each answer is tied to
+    its question in the chat (`Answers.js`, its own `hN:` part when asked
+    together), and "N more answers after it" when the talk went on. What
+    was asked (2026-11-16, the student: "accessing
+
+    the answer to a question by clicking on it, or a similar experience, not
+    sure"). Follows item 15's reader. Today an answered question is only
+    marked as answered — on the page, in the paper's marks, in the
+    project's Open list — and its answer stays in the paper's chat, so
+    finding it again means opening the chat and scrolling. The idea: a click
+    on the question (or `Enter` on its row) brings its answer up. Undecided,
+    so the "similar experience" is open:
+    - **Where it shows:** the chat scrolled to that answer and lit a
+      moment, as a quoted passage lights on the PDF; or the answer folded
+      open under the question's row; or a card over the mark on the page.
+    - **Which places:** the question on the PDF page, its row in the
+      paper's marks, its row in the project's view — maybe all three,
+      maybe the marks first.
+    - **Needs:** each answer tied to the question it answers in the paper's
+      chat (asked alone, attached, or one of several asked together with
+      `Ctrl+Enter`, item 15's (d)), so the click finds the right turn; a
+      question asked again keeps its answers in order, the newest shown.
+      The answer is still never written into the person's reading note.
+21. ~~**Recheck GPT-6.2 Sol, around 2026-11-20**~~ *rechecked and routed
+    2026-11-18*: the ChatGPT sign-in reaches `gpt-6.2-sol` from Codex 0.170.0
+    on, and opencode does once the model is under `provider.openai.models`
+    (both added; `~/.codex/config.toml`'s default is now 6.2 Sol, high).
+    The student chose the Codex route for Longhand, thinking high: built
+    the same day (`codex/<model>`, docs/agent.md, "The Codex route"), and
+    `model`/`planModel` are `codex/gpt-6.2-sol`, both variants `high`.
+    Signed in the same night; on the 25 cases with Fable 5.2 as the new
+    judge, 6.2 Sol 25/25, Opus 5.5 24/25, 6.1 Sol 20/25 (docs/agent.md).
+    What was parked (2026-11-17, the student:
+    "I'll recheck in a few days"). OpenAI released `gpt-6.2-sol` on
+    2026-11-17, but a ChatGPT login can't reach it yet. Through opencode,
+    and through the Codex CLI itself (0.169.0, which has no details for the
+    model yet), the answer is "not supported when using Codex with a
+    ChatGPT account". The runs stay on `gpt-6.1-sol`. Also, opencode 2.3's
+    built-in model list stops at 6.1. **The check:** `codex exec -m
+    gpt-6.2-sol "Reply with just: ok"` answers. **Then:** add the model
+    under `provider.openai.models` in opencode's own config, switch
+    `model` and `planModel` in Longhand's config, and run `longhand-agent
+    eval run --model openai/gpt-6.2-sol` before trusting it. An API key
+    would reach it today but is billed per token, so it isn't the plan.
+
+<!-- -->
+
+29. **Zotero, what is left** (2026-12-06, the student: "write about this
+    … so we remember to tackle that later"; `docs/zotero.md`, "Next"):
+    in-text citations ("Gero (1996) shows…", Pandoc's bare `@key`, drawn
+    as the name in the sentence) and citation keys for PDFs in the vault
+    that Zotero does not have. Also there: one key for all of To get,
+    tidying hints, the agent and Zotero's PDFs, writing back. (*All built
+    by 2026-12-09: `docs/zotero.md`, "Next", each struck there.*)
+
+- ~~**Tag suggestions while typing**~~ *done 2026-10-18*: `#` and a letter
+  offer the tags that exist — the projects', then those written in the
+  notes, most used first (`Tags.js`) — in the `@` list; never for a lone
+  `#` (a heading on its way), never once the word is a tag already.
+- ~~**"on" as a cue word**~~ *done 2026-10-18*: "conference on the 8th of
+  Feb" binds — but only when a weekday or a month follows "on", so "work on
+  part 3" and "focus on today" stay words (`Bound.js`, `tests/tst_bound.qml`).
+- ~~**The calendar and the open pass race**~~ *fixed 2026-10-18*: the open
+  pass and the day's plan wait for the fetch the opening started (at most
+  20 s); the live suite checks the order with a slow fetch.
 
 
 Everything waiting, in one place. The freeze decided the order on
@@ -2414,14 +2465,16 @@ pomo status  # JSON for scripts/bar
 
 Hypr bindings (the page's keys sheet can take these over into
 `~/.config/hypr/longhand.lua` instead, since 2026-10-16; see the README,
-"Every key, and moving one"):
+"Every key, and moving one"). As they are now (`plugin-page/hyprkeys.py`):
+the deadlines left D for U on 2026-11-25, and the page runs in a process of
+its own, `longhand-window`, since 2026-12-04:
 ```lua
 o.bind("SUPER + ALT + P", "Pomo toggle", "pomo toggle")
 o.bind("SUPER + ALT + N", "Pomo skip", "pomo skip")
 o.bind("SUPER + ALT + O", "Pomo popup", "omarchy-shell longhand.pomo toggle")
-o.bind("SUPER + ALT + D", "Deadlines popup", "omarchy-shell longhand.deadline toggle")
-o.bind("SUPER + ALT + equal", "Page (today's note)", "omarchy-shell shell toggle longhand.page '{}'")
-o.bind("SUPER + ALT + backslash", "Page alongside", "omarchy-shell shell summon longhand.page '{\"shape\":\"alongside\"}'")
+o.bind("SUPER + ALT + U", "Deadlines popup", "omarchy-shell longhand.deadline toggle")
+o.bind("SUPER + ALT + equal", "Page (today's note)", "longhand-window toggle '{}'")
+o.bind("SUPER + ALT + backslash", "Page alongside", "longhand-window summon '{\"shape\":\"alongside\"}'")
 ```
 
 ## Decisions
