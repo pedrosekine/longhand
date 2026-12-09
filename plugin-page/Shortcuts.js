@@ -576,9 +576,12 @@ var actions = [
   // comment, that gets no agent response, but is recorded nevertheless").
   // The id stays pdfNote, so a key moved in keys.json still applies.
   { id: "pdfNote", group: "pdf", places: ["pdf"], does: "Comment: on the words selected (kept as a highlight), else on the mark clicked or the last one made; kept in the reading note, never sent to the agent to answer", keys: ["C"] },
-  { id: "pdfRemove", group: "pdf", places: ["pdf"], does: "Remove the mark clicked, and its note", keys: ["X", "Del", "Backspace"] },
-  { id: "pdfUndo", group: "pdf", places: ["pdf"], does: "Bring back the mark just removed, with its note and name", keys: ["U", "Ctrl+Z"] },
+  { id: "pdfRemove", group: "pdf", places: ["pdf"], does: "Remove the mark clicked, and its comment", keys: ["X", "Del", "Backspace"] },
+  { id: "pdfUndo", group: "pdf", places: ["pdf"], does: "Bring back the mark just removed, with its comment and name", keys: ["U", "Ctrl+Z"] },
   { id: "pdfAcronyms", group: "pdf", places: ["pdf"], does: "The paper's acronyms: each underlined on the pages, and a list to find one by its letters or words", keys: ["A"] },
+  // The paper's own table of contents (2026-12-09, the audit), read only
+  // when it is asked for.
+  { id: "pdfContents", group: "pdf", places: ["pdf"], does: "Its contents, as the PDF lists them: a list to go to a heading from (as it is typed, it narrows)", keys: ["T"] },
   { id: "pdfGo", group: "pdf", places: ["pdf"], does: "On what is under the pointer (or the mark clicked): an acronym, to where the paper spells it out (back: the back key); a question, its answer in the paper's chat; else (a highlight, a question not asked) the paper's chat with it attached", keys: ["Enter"] },
   { id: "pdfClose", group: "pdf", places: ["pdf"], does: "Let go of the mark clicked (a click on the page away from it does too) or the words selected; then close it, back to the note (beside the note: back to the note, the paper kept as its tab)", keys: ["Esc"] },
   { id: "paperUp", group: "paper", places: ["paper"], does: "The mark above (the PDF goes to it)", keys: ["Up", "K"] },

@@ -32,6 +32,7 @@ FocusScope {
   signal keyPressed(var event)
   function remove(a, b) { area.remove(a, b) }
   function insert(at, s) { area.insert(at, box._esc(s)) }
+  function selectAll() { area.selectAll() }
 
   // At the chat's own leading (2026-11-22): a TextArea has no line height,
   // and plain text none at all, so the box is rich text, one paragraph with

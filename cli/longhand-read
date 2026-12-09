@@ -1622,6 +1622,10 @@ def cmd_note(cfg, rel, path, a) -> Note:
     while not LINK_RE.match(note.lines[link]):
         link += 1
     new = [""] + a.text.strip().split("\n") if a.text.strip() else []
+    # A comment of several lines (written in the reader's box since
+    # 2026-12-09): a line of it that would read as a quote or a heading
+    # would end it there, so it is written as Markdown's plain `\>`, `\#`.
+    new = ["\\" + ln if ln.startswith(">") or re.match(r"#{1,6}(\s|$)", ln) else ln for ln in new]
     note.lines[link + 1:m["end"]] = new
     note.save()
     return note

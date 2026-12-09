@@ -10,6 +10,7 @@ import "PdfPlaces.js" as Places
 import "PdfMarks.js" as Marks
 import "Answers.js" as Answers
 import "Links.js" as Links
+import "Layout.js" as Layout
 
 // A PDF in the middle, in the note's place (docs/files.md, step 5,
 // 2026-10-27): its pages one under the next, fitted to the column, drawn as
@@ -281,6 +282,19 @@ Item {
     pane.markHovers = pane.markHovers.filter(function (h) { return h.item !== item })
     if (pane.markHovers.length === 0 && !pane.hoverAcro) tipLeaveTimer.restart()
   }
+  // What was marked in Zotero's own reader, under the pointer: { a, item }.
+  // Its tip is the marks' own, by it (2026-12-09, the audit: it was said in
+  // the hint line at the window's top, far from the words).
+  property var hoverZotero: null
+  function zoteroHover(a, item) {
+    pane.hoverZotero = { a: a, item: item }
+    pane.tipWait()
+  }
+  function zoteroLeave(item) {
+    if (!pane.hoverZotero || pane.hoverZotero.item !== item) return
+    pane.hoverZotero = null
+    if (pane.markHovers.length === 0 && !pane.hoverAcro) tipLeaveTimer.restart()
+  }
   // What a mark's tip says: { line (styled), more (plain) }, or null.
   function markTip(id) {
     var m = pane.markById(id)
@@ -334,12 +348,13 @@ Item {
     pane.tipOn = false
     pane.hoverAcro = null
     pane.markHovers = []
+    pane.hoverZotero = null
   }
   Timer { id: tipLeaveTimer; interval: 180; onTriggered: { pane.hoverAcro = null; pane.tipOn = pane.tipHas() } }
   // Something to say under the pointer: an acronym, or a mark with a tip (a
   // highlight with no note has none).
   function tipHas() {
-    return pane.hoverAcro !== null || (pane.hoverMarkAt !== null && pane.markTip(pane.hoverMarkAt.id) !== null)
+    return pane.hoverAcro !== null || (pane.hoverMarkAt !== null && pane.markTip(pane.hoverMarkAt.id) !== null) || pane.hoverZotero !== null
   }
   // To where the paper spells it out: the place read now kept for the back
   // key, the words lit a moment. One it never spells out: its chat asked.
@@ -1107,10 +1122,11 @@ Item {
     }
     return out
   }
-  function zoteroSaid(a) {
-    return "in Zotero" + (a.kind === "c" ? ", a comment" : a.kind === "h" ? ", highlighted" : "")
-      + (a.note ? ": " + a.note : a.text && a.kind !== "h" ? ": " + a.text : "")
-      + " · read-only here, changed in Zotero"
+  // Its tip's line: its comment, else its words, else what it is.
+  function zoteroLine(a) {
+    var said = a.note ? a.note : a.text && a.kind !== "h" ? a.text : ""
+    return said !== "" ? pane.esc(said.length > 300 ? said.substring(0, 300) + "…" : said)
+      : "<i>" + (a.kind === "c" ? "a comment in Zotero" : "highlighted in Zotero") + "</i>"
   }
   function markById(id) {
     var ms = pane.read.marks || []
@@ -1285,10 +1301,19 @@ Item {
     pane.jumpingPage = false
     if (!away) keys.forceActiveFocus()
   }
+  // A number that is no page keeps the field, and says the pages there
+  // are (2026-12-09, the audit: it closed and nothing moved, unsaid).
   function commitGoto() {
-    var n = parseInt(gotoField.text.trim(), 10)
+    var t = gotoField.text.trim(), n = parseInt(t, 10)
+    if (t === "") { pane.closeGoto(); return }
+    if (isNaN(n) || !/^\d+$/.test(t) || n < 1 || n > pane.pages) {
+      pane.say("no page " + t + ": pages 1 to " + pane.pages)
+      gotoField.selectAll()
+      return
+    }
     pane.jumpingPage = false
-    if (!isNaN(n) && n >= 1 && n <= pane.pages) pane.jumpAway("goto", n - 1, 0)
+    pane.footSaid = ""
+    pane.jumpAway("goto", n - 1, 0)
     keys.forceActiveFocus()
   }
   function fitToggle() {
@@ -1387,8 +1412,31 @@ Item {
     return { x: pane.view.pageLeft(b.page) + (first[0] + first[2] / 2) * s,
              top: top + first[1] * s, bottom: top + (last[1] + last[3]) * s }
   }
+  // The selection's pill: what its keys do on the words selected. Comment
+  // and copy too (2026-12-09, the audit: only `c` and Ctrl+C did them).
+  readonly property var selWords: [
+    { word: "highlight", act: "pdfMark", dot: "h", does: "Highlight the selected passage" },
+    { word: "question", act: "pdfQuestion", dot: "q", does: "Mark as a question and ask in chat" },
+    { word: "comment", act: "pdfNote", dot: "", does: "Comment on it, kept as a highlight (never sent to the agent to answer)" },
+    { word: "copy", act: "", key: "Ctrl+C", dot: "", does: "Copy the words, as one line" }]
+  function selDo(word) {
+    if (word === "highlight") pane.mark("h")
+    else if (word === "question") pane.mark("q")
+    else if (word === "comment") pane.startNote()
+    else if (word === "copy") pane.copySelection()
+  }
+  // The words selected, as one line, a word a line broke joined again
+  // (2026-11-27: nothing was copied; the chat's key let it by).
+  function copySelection() {
+    if (!pane.view || pane.view.selectedText === "") return false
+    page.editorItem.copyText(pane.view.selectedText.replace(/[￾­]\s*/g, "").replace(/\s+/g, " ").trim())
+    page.showHint("copied")
+    page.used("pdf", "copy")
+    keys.forceActiveFocus()
+    return true
+  }
   // The pill's words, each what a key does on the mark picked, as the foot
-  // names them: chat, the other kind, note, remove.
+  // names them: chat, the other kind, comment, remove.
   readonly property var pickWords: {
     var m = pane.markById(pane.picked)
     if (!m) return []
@@ -1458,18 +1506,9 @@ Item {
     }
     var id = pane.noteTarget()
     if (id === "") { pane.readError = "select words first, then " + page.keyName("pdfNote"); return }
-    // A note of several lines (written in the reading note) is edited
-    // there: the field here is one line, and would run them together.
-    var m = pane.markById(id)
-    if ((m.note || "").indexOf("\n") >= 0 && pane.read.note) {
-      var note = pane.read.note
-      page.pendingLine = m.line || -1
-      page.openFile(note, false)
-      // Open already (no load to land after): at its line now.
-      if (page.noteService.filePath === note && page.noteService.ready) page.landOnLine()
-      page.showHint("a comment of several lines: written in the reading note")
-      return
-    }
+    // A comment of several lines is edited here too (2026-12-09, the
+    // audit: the field was one line, so one of several went to the
+    // reading note instead): the field wraps and Shift+Enter starts a line.
     pane.notingId = id
     pane.picked = id
     noteField.text = pane.markById(id).note || ""
@@ -1548,8 +1587,9 @@ Item {
             color: Qt.rgba(zbox.ink.r, zbox.ink.g, zbox.ink.b, 0.85)
           }
           HoverHandler {
-            onHoveredChanged: if (hovered) page.showHint(pane.zoteroSaid(zbox.modelData))
+            onHoveredChanged: hovered ? pane.zoteroHover(zbox.modelData, zbox) : pane.zoteroLeave(zbox)
           }
+          Component.onDestruction: if (pane) pane.zoteroLeave(zbox)
         }
       }
       // The marks see-through, each place painted once: where two cover the
@@ -1697,14 +1737,8 @@ Item {
     if (pane.jumpBack && Sc.hit(event, "linkBack")) { pane.jumpReturn(); return true }
     if (page.anywhereKey(event)) return true
     if (page.chatSelectionKey(event, !!(pane.view && pane.view.selectedText !== ""))) return true
-    // Ctrl+C: the words selected, as one line, a word a line broke joined
-    // again (2026-11-27: nothing was copied; the chat's key let it by).
-    if (pane.view && pane.view.selectedText !== "" && Sc.fromEvent(event) === "Ctrl+C") {
-      page.editorItem.copyText(pane.view.selectedText.replace(/[\ufffe\u00ad]\s*/g, "").replace(/\s+/g, " ").trim())
-      page.showHint("copied")
-      page.used("pdf", "copy")
-      return true
-    }
+    // Ctrl+C: the words selected, as one line (copySelection).
+    if (pane.view && pane.view.selectedText !== "" && Sc.fromEvent(event) === "Ctrl+C") return pane.copySelection()
     if (Sc.hit(event, "pdfGo")) {
       // The keys' own mark first while the hand is off the mouse (one
       // chosen in the paper's list): the pointer resting on an acronym
@@ -1760,8 +1794,8 @@ Item {
     Keys.onPressed: function (event) { if (pane.key(event)) event.accepted = true }
   }
 
-  // `n`: a note under a mark, in a panel as the find bar's (2026-11-22: a
-  // bare field, see-through, lay over the page's words).
+  // `c`: a comment under a mark, in a panel as the find bar's (2026-11-22:
+  // a bare field, see-through, lay over the page's words).
   Rectangle {
     id: noteBar
     visible: pane.noting
@@ -1793,24 +1827,24 @@ Item {
         text: {
           var m = pane.markById(pane.notingId)
           var t = !m ? "" : m.text.length > 60 ? m.text.substring(0, 60) + "…" : m.text
-          return (m ? "A note under “" + t + "” (p. " + m.page + ")" : "A note") + " · Enter keeps it · Esc"
+          return (m ? "A comment on “" + t + "” (p. " + m.page + ")" : "A comment") + " · Enter keeps it · Shift+Enter a new line · Esc"
         }
         color: page.dim
         font.family: page.fontFamily
         font.styleName: page.fontStyle
         font.pixelSize: page.fs(Style.font.caption)
       }
-      TextField {
-        FieldMenu { page: pane.page; field: parent }
+      // A box that wraps and grows, as the chat's (2026-12-09, the audit: a
+      // one-line field, so a comment of several lines could not be written
+      // here). Enter keeps it; Shift+Enter is left to the box, a new line.
+      ChatField {
         id: noteField
+        page: pane.page
         width: parent.width
-        placeholderText: "your note"
-        font.family: page.fontFamily
-        font.styleName: page.fontStyle
-        font.pixelSize: page.fs(Style.font.bodySmall)
-        foreground: page.foreground
-        Keys.priority: Keys.BeforeItem
-        Keys.onPressed: function (event) {
+        height: implicitHeight
+        maxLines: 6
+        placeholderText: "your comment"
+        onKeyPressed: function (event) {
           if (page.anywhereKey(event)) { event.accepted = true; return }
           var seq = Sc.fromEvent(event)
           if (seq === "Enter") { pane.saveNote(); event.accepted = true }
@@ -1826,7 +1860,10 @@ Item {
     readonly property var d: pane.hoverAcro ? pane.acro.byShort[pane.hoverAcro.a] || null : null
     // A mark's, when no acronym is under the pointer.
     readonly property var m: !d && pane.hoverMark !== "" ? pane.markTip(pane.hoverMark) : null
-    readonly property Item anchor: d && pane.hoverAcro ? pane.hoverAcro.item : pane.hoverMarkAt ? pane.hoverMarkAt.item : null
+    // Zotero's, when neither is: what it is, read-only here.
+    readonly property var z: !d && !m && pane.hoverZotero ? pane.hoverZotero.a : null
+    readonly property Item anchor: d && pane.hoverAcro ? pane.hoverAcro.item : m && pane.hoverMarkAt ? pane.hoverMarkAt.item
+      : z ? pane.hoverZotero.item : pane.hoverMarkAt ? pane.hoverMarkAt.item : null
     readonly property point at: {
       pane.tipOn
       if (!anchor) return Qt.point(0, 0)
@@ -1838,7 +1875,7 @@ Item {
     // hint (docs/hints.md, A), and warm with them: it opens and closes as
     // one of the page's (2026-11-25, the mouse pass). Enter still acts on
     // what is under the pointer, shown or not.
-    readonly property bool has: pane.tipOn && (d !== null || m !== null)
+    readonly property bool has: pane.tipOn && (d !== null || m !== null || z !== null)
     // Not over words being selected, or selected with their pill up: the
     // tip lay over the same passage (2026-11-27).
     visible: has && page.handOn && !selectionPill.visible && !(pane.view && pane.view.selecting)
@@ -1882,7 +1919,9 @@ Item {
         width: Math.min(implicitWidth, page.sp(440), pane.width - page.sp(36))
         wrapMode: Text.WordWrap
         textFormat: Text.StyledText
-        text: acroTipBox.m ? acroTipBox.m.line : !acroTipBox.d ? "" : "<b>" + acroTipBox.d.short + "</b>&nbsp;&nbsp;"
+        text: acroTipBox.m ? acroTipBox.m.line
+          : acroTipBox.z ? pane.zoteroLine(acroTipBox.z)
+          : !acroTipBox.d ? "" : "<b>" + acroTipBox.d.short + "</b>&nbsp;&nbsp;"
           + (acroTipBox.d.defined ? pane.esc(acroTipBox.d.long) : "<i>not spelled out in this paper</i>")
         color: page.foreground
         font.family: page.fontFamily
@@ -1892,7 +1931,7 @@ Item {
       Text {
         id: acroTipMore
         textFormat: Text.PlainText
-        text: acroTipBox.m ? acroTipBox.m.more : !acroTipBox.d ? ""
+        text: acroTipBox.m ? acroTipBox.m.more : acroTipBox.z ? "marked in Zotero · read-only here, changed in Zotero" : !acroTipBox.d ? ""
           : !acroTipBox.d.defined ? (page.paper.paneAskable(pane) ? "Enter or a click asks the paper's chat, as a guess" : "")
           : acroTipBox.here ? "spelled out here"
           : "p. " + acroTipBox.d.page + " · Enter or a click goes there"
@@ -1930,6 +1969,9 @@ Item {
       : (pane.findAt + 1) + " of " + pane.findTotal
     readonly property string says: pane.read.text === false && !pane.read.ocr
         ? (pane.ocrable ? "a scan, no words to find: " + page.keyName("pdfOcr") + " reads it" : "no words in this PDF to find")
+      // One letter is not looked for (it would light the whole paper):
+      // said, rather than nothing happening (2026-12-09, the audit).
+      : findField.text.trim().length === 1 ? "one more letter: two or more are looked for · Esc"
       : findField.text.trim().length < 2 ? "words to find in this paper · Esc"
       : pane.findFor !== "" && pane.findTotal === 0 && !pane.findBusy
         ? "not in this paper" + (pane.findCased ? " (with these capitals: small letters find any)" : "")
@@ -2286,8 +2328,9 @@ Item {
     }
   }
 
-  // Option A: Floating `highlight [m] · question [q]` pill anchored directly
-  // above (or below when near top) the selected PDF text passage.
+  // Option A: Floating `highlight [m] · question [q] · comment [c] · copy`
+  // pill anchored directly above (or below when near top) the selected PDF
+  // text passage (comment and copy since 2026-12-09, the audit).
   Rectangle {
     id: selectionPill
     z: 60
@@ -2316,90 +2359,66 @@ Item {
       id: selPillRow
       anchors.centerIn: parent
       spacing: page.sp(10)
-      Item {
-        width: pillMarkRow.implicitWidth
-        height: pillMarkRow.implicitHeight
-        anchors.verticalCenter: parent.verticalCenter
-        Row {
-          id: pillMarkRow
-          spacing: page.sp(5)
+      Repeater {
+        model: pane.selWords
+        delegate: Row {
+          required property var modelData
+          required property int index
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: page.sp(10)
           Rectangle {
+            visible: index > 0
             anchors.verticalCenter: parent.verticalCenter
-            width: page.sp(7); height: width; radius: width / 2
-            color: page.palette.yellow
+            width: 1
+            height: page.sp(12)
+            color: Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.16)
           }
-          Text {
+          Item {
+            width: selWordRow.implicitWidth
+            height: selWordRow.implicitHeight
             anchors.verticalCenter: parent.verticalCenter
-            textFormat: Text.PlainText
-            text: "highlight"
-            color: pillMarkArea.containsMouse && page.handOn ? page.accent : page.foreground
-            font.family: page.fontFamily
-            font.styleName: page.fontStyle
-            font.pixelSize: page.fs(Style.font.caption)
+            Row {
+              id: selWordRow
+              spacing: page.sp(5)
+              Rectangle {
+                visible: modelData.dot !== ""
+                anchors.verticalCenter: parent.verticalCenter
+                width: page.sp(7); height: width; radius: width / 2
+                color: modelData.dot === "q" ? page.palette.blue : page.palette.yellow
+              }
+              Text {
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: modelData.word
+                color: selWordArea.containsMouse && page.handOn ? page.accent : page.foreground
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.caption)
+              }
+              KeyCaps {
+                anchors.verticalCenter: parent.verticalCenter
+                page: pane.page
+                key: modelData.act !== "" ? page.keyName(modelData.act) : Sc.show(modelData.key)
+                size: page.fs(Style.font.caption)
+              }
+            }
+            MouseArea {
+              id: selWordArea
+              anchors.fill: parent
+              anchors.margins: -page.sp(4)
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: pane.selDo(modelData.word)
+              Tip { host: pane.page; act: modelData.act; shown: parent.containsMouse
+                    text: modelData.act !== "" ? page.tip(modelData.does, modelData.act) : modelData.does + "   " + Sc.show(modelData.key) }
+            }
           }
-          KeyCaps {
-            anchors.verticalCenter: parent.verticalCenter
-            page: pane.page
-            key: page.keyName("pdfMark")
-            size: page.fs(Style.font.caption)
-          }
-        }
-        MouseArea {
-          id: pillMarkArea
-          anchors.fill: parent
-          hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
-          onClicked: pane.mark("h")
-          Tip { host: pane.page; act: "pdfMark"; shown: parent.containsMouse; text: page.tip("Highlight the selected passage", "pdfMark") }
-        }
-      }
-      Rectangle {
-        anchors.verticalCenter: parent.verticalCenter
-        width: 1
-        height: page.sp(12)
-        color: Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.16)
-      }
-      Item {
-        width: pillAskRow.implicitWidth
-        height: pillAskRow.implicitHeight
-        anchors.verticalCenter: parent.verticalCenter
-        Row {
-          id: pillAskRow
-          spacing: page.sp(5)
-          Rectangle {
-            anchors.verticalCenter: parent.verticalCenter
-            width: page.sp(7); height: width; radius: width / 2
-            color: page.palette.blue
-          }
-          Text {
-            anchors.verticalCenter: parent.verticalCenter
-            textFormat: Text.PlainText
-            text: "question"
-            color: pillAskArea.containsMouse && page.handOn ? page.accent : page.foreground
-            font.family: page.fontFamily
-            font.styleName: page.fontStyle
-            font.pixelSize: page.fs(Style.font.caption)
-          }
-          KeyCaps {
-            anchors.verticalCenter: parent.verticalCenter
-            page: pane.page
-            key: page.keyName("pdfQuestion")
-            size: page.fs(Style.font.caption)
-          }
-        }
-        MouseArea {
-          id: pillAskArea
-          anchors.fill: parent
-          hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
-          onClicked: pane.mark("q")
-          Tip { host: pane.page; act: "pdfQuestion"; shown: parent.containsMouse; text: page.tip("Mark as a question and ask in chat", "pdfQuestion") }
         }
       }
     }
   }
 
-  // A mark clicked: `chat · question · note · remove` by it, in the
+  // A mark clicked: `chat · question · comment · remove` by it, in the
   // selection pill's look, each word doing what its key does on it
   // (2026-11-25, the mouse pass). Not with words selected: their pill is
   // the one shown, and `m`/`q` would mark them.
@@ -2550,8 +2569,26 @@ Item {
     anchors.rightMargin: pane.beside ? page.sp(16) : 0
     height: Math.max(footStatus.implicitHeight, footRight.implicitHeight) + page.sp(2)
     readonly property int count: (pane.read.marks || []).length
+    // A mark picked by a click has its pill by it: the foot stays as it is
+    // (2026-12-09, the audit: dark, the size, find, the key, "in Zotero ✓"
+    // and back all went while one was picked). Picked by the keys, with no
+    // pill, the foot says their keys.
     readonly property bool fullStatus: pane.error !== "" || !pane.ready || pane.readError !== "" || pane.footSaid !== ""
-      || pane.flashMissed !== "" || !!pane.ocrProgress || pane.picked !== ""
+      || pane.flashMissed !== "" || !!pane.ocrProgress || (pane.picked !== "" && !pickPill.visible)
+    // Narrow (a split, a tab beside the note), the foot's words go one by
+    // one, the least needed first, rather than the line's end being cut
+    // (2026-12-09, the audit: the key, "read scan", back and a Zotero
+    // warning were the ones cut). What warns and the way back never go;
+    // each word that goes keeps its key. [wanted, width, rank]: the lowest
+    // rank goes first, 99 never.
+    readonly property bool sentWarns: !!pane.sentOf && ["changed", "deleted", "failed", "refused", "unsupported", "alone"].indexOf(pane.sentOf.state) >= 0 && !pane.sending
+    readonly property var words: [
+      [true, pageWord.implicitWidth, 9], [marksWord.wanted, marksWord.implicitWidth, 3],
+      [pane.keyWord !== "", keyText.implicitWidth, 7], [pane.sentWord !== "", sentText.implicitWidth, foot.sentWarns ? 99 : 6],
+      [pane.ocrable, ocrWord.implicitWidth, 8], [!!pane.jumpBack, backWord.implicitWidth, 99],
+      [true, darkWord.implicitWidth, 2], [true, fitWord.implicitWidth, 4], [true, findWord.implicitWidth, 5],
+      [pane.acro.list.length > 0, acroWord.implicitWidth, 1], [!!(pane.read && pane.read.note), noteWord.implicitWidth, 0]]
+    readonly property int keepFrom: Layout.keepFrom(foot.words, foot.width - page.sp(12), page.sp(10))
 
     Text {
       id: footStatus
@@ -2596,6 +2633,8 @@ Item {
       clip: true
 
       Text {
+        id: pageWord
+        visible: 9 >= foot.keepFrom
         textFormat: Text.PlainText
         text: "page " + (pane.current + 1) + " / " + pane.pages
         color: pageNumArea.containsMouse && page.handOn ? page.accent : page.dim
@@ -2615,7 +2654,9 @@ Item {
       }
 
       Text {
-        visible: foot.count > 0 || (pane.read.tags || []).length > 0 || pane.ocrable || !!pane.read.ocr || pane.tagSaid !== "" || pane.read.unplaced > 0
+        id: marksWord
+        readonly property bool wanted: foot.count > 0 || (pane.read.tags || []).length > 0 || pane.ocrable || !!pane.read.ocr || pane.tagSaid !== "" || pane.read.unplaced > 0
+        visible: wanted && 3 >= foot.keepFrom
         textFormat: Text.PlainText
         text: (foot.count > 0 ? "·  " + foot.count + (foot.count === 1 ? " mark" : " marks") : "")
           + ((pane.read.tags || []).length > 0 ? (foot.count > 0 ? "  ·  " : "·  ") + pane.read.tags.map(function (x) { return "#" + x }).join(" ") : "")
@@ -2630,7 +2671,7 @@ Item {
 
       Text {
         id: keyText
-        visible: pane.keyWord !== ""
+        visible: pane.keyWord !== "" && 7 >= foot.keepFrom
         textFormat: Text.PlainText
         text: pane.keyWord
         color: keyArea.containsMouse && page.handOn ? page.accent : pane.keyOf && pane.keyOf.citekey ? page.dim : page.faint
@@ -2651,7 +2692,8 @@ Item {
       }
 
       Text {
-        visible: pane.sentWord !== ""
+        id: sentText
+        visible: pane.sentWord !== "" && (foot.sentWarns || 6 >= foot.keepFrom)
         textFormat: Text.PlainText
         text: pane.sentWord
         color: sentArea.containsMouse && page.handOn ? page.accent : pane.sentOf && pane.sentOf.state === "sent" ? page.dim : page.faint
@@ -2672,7 +2714,8 @@ Item {
       }
 
       Text {
-        visible: pane.ocrable
+        id: ocrWord
+        visible: pane.ocrable && 8 >= foot.keepFrom
         textFormat: Text.PlainText
         text: "·  read scan"
         color: ocrArea.containsMouse && page.handOn ? page.accent : page.dim
@@ -2692,6 +2735,7 @@ Item {
       }
 
       Text {
+        id: backWord
         visible: !!pane.jumpBack
         textFormat: Text.PlainText
         text: "·  back"
@@ -2720,6 +2764,8 @@ Item {
       spacing: page.sp(10)
 
       Text {
+        id: darkWord
+        visible: 2 >= foot.keepFrom
         textFormat: Text.PlainText
         text: "dark"
         color: darkArea.containsMouse && page.handOn ? page.accent : pane.dark ? page.foreground : page.faint
@@ -2742,6 +2788,7 @@ Item {
       // "fit", sized up or not): 140% sized, "whole page" fitted so.
       Text {
         id: fitWord
+        visible: 4 >= foot.keepFrom
         readonly property bool sized: Math.abs(pane.zoom - 1) > 0.01
         textFormat: Text.PlainText
         text: sized ? Math.round(pane.zoom * 100) + "%" : pane.wholePage ? "whole page" : "fit"
@@ -2762,6 +2809,8 @@ Item {
       }
 
       Text {
+        id: findWord
+        visible: 5 >= foot.keepFrom
         textFormat: Text.PlainText
         text: "find"
         color: findArea.containsMouse && page.handOn ? page.accent : pane.finding ? page.foreground : page.faint
@@ -2780,7 +2829,8 @@ Item {
       }
 
       Text {
-        visible: pane.acro.list.length > 0
+        id: acroWord
+        visible: pane.acro.list.length > 0 && 1 >= foot.keepFrom
         textFormat: Text.PlainText
         text: "acronyms"
         color: acroBtnArea.containsMouse && page.handOn ? page.accent : page.faint
@@ -2799,7 +2849,8 @@ Item {
       }
 
       Text {
-        visible: !!(pane.read && pane.read.note)
+        id: noteWord
+        visible: !!(pane.read && pane.read.note) && 0 >= foot.keepFrom
         textFormat: Text.PlainText
         text: "reading note"
         color: noteBtnArea.containsMouse && page.handOn ? page.accent : page.dim

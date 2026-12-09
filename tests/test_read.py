@@ -238,6 +238,16 @@ def main() -> int:
     s = run("note", "--pdf", paper, "--id", "h1", "--text", "")
     check(next(x for x in s["marks"] if x["id"] == "h1")["note"] == "" and "the core claim" not in reading.read_text(),
           "…and an empty one takes it away")
+    # A comment of several lines, as the reader's box writes it: kept whole,
+    # a line that would read as a quote or a heading written plain.
+    count = len(s["marks"])
+    s = run("note", "--pdf", paper, "--id", "h1", "--text", "first thought\n\n> not a quote\n# not a heading\nlast")
+    got = next(x for x in s["marks"] if x["id"] == "h1")["note"]
+    check(got == "first thought\n\n\\> not a quote\n\\# not a heading\nlast",
+          f"a comment of several lines is kept whole, nothing in it read as a quote or a heading ({got!r})")
+    check(all(x["note"] == "" for x in s["marks"] if x["id"] != "h1") and len(s["marks"]) == count,
+          "…and the marks after it are still marks of their own")
+    s = run("note", "--pdf", paper, "--id", "h1", "--text", "")
 
     # The kind, switched both ways.
     s = run("kind", "--pdf", paper, "--id", "h3", "--kind", "q")
