@@ -498,6 +498,57 @@ after")
       compare(ed.text, "\na **bold**c")
     }
 
+    // An emoji is two UTF-16 halves, and a line with emphasis, a link or a
+    // citation steps its own keys (emphKey): they took one half, and the
+    // other was saved (2026-12-09, the review). As on a plain line now.
+    function test_an_emoji_is_one_character_on_a_line_with_emphasis_data() {
+      return [
+        { tag: "plain", lead: "a b " },
+        { tag: "bold", lead: "a **b** " }
+      ]
+    }
+    function test_an_emoji_is_one_character_on_a_line_with_emphasis(row) {
+      var t = "\n" + row.lead + "🎉x"
+      start(t, t.length - 1)                // after the emoji
+      keyClick(Qt.Key_Backspace)
+      compare(ed.text, "\n" + row.lead + "x")
+      start(t, t.length - 3)                // before it
+      keyClick(Qt.Key_Delete)
+      compare(ed.text, "\n" + row.lead + "x")
+      start(t, t.length - 1)
+      keyClick(Qt.Key_Left)
+      keyClick("z")
+      compare(ed.text, "\n" + row.lead + "z🎉x")
+      // Across lines selected, Shift+← takes the emoji whole too.
+      start("\n" + row.lead + "🎉\nnext", 1)
+      ed.selectSpan(ed.rows[2].start + 2, ed.rows[1].bodyEnd)
+      verify(ed.spanning)
+      keyClick(Qt.Key_Left, Qt.ShiftModifier)
+      keyClick(Qt.Key_Backspace)
+      compare(ed.text, "\n" + row.lead + "xt")
+    }
+    // What a step crosses: the arrows and Delete a whole cluster (a flag,
+    // emoji joined by ZWJ, an accent typed after its letter), Backspace a
+    // code point, as Qt's own field does.
+    function test_a_character_step() {
+      var fam = "\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc67", flag = "\ud83c\udde7\ud83c\uddf7", acc = "e\u0301", vs = "\u2764\ufe0f"
+      compare(ed.charStep("a" + fam + "b", 1, 1, true), 1 + fam.length)
+      compare(ed.charStep("a" + fam + "b", 1 + fam.length, -1, true), 1)
+      compare(ed.charStep(flag + flag, 0, 1, true), 4)
+      compare(ed.charStep(flag + flag, 8, -1, true), 4)
+      compare(ed.charStep(acc + "x", 0, 1, true), 2)
+      compare(ed.charStep(vs + "x", 0, 1, true), 2)
+      compare(ed.charStep("a🎉", 3, -1, false), 1)
+      compare(ed.charStep("a" + fam, 1 + fam.length, -1, false), 1 + fam.length - 2)
+      compare(ed.charStep("ab", 1, -1, false), 0)
+      compare(ed.charStep("ab", 2, 1, true), 2)
+      compare(ed.charStep("ab", 0, -1, true), 0)
+      // Cluster by cluster, a bold line's Delete takes the family whole.
+      start("\na **b** " + fam + "x", 1 + 8)
+      keyClick(Qt.Key_Delete)
+      compare(ed.text, "\na **b** x")
+    }
+
     function test_the_cursor_crosses_a_run_in_one_press() {
       start("\na **b** c", 1 + 1)           // after the "a"
       var seen = []
@@ -1338,6 +1389,32 @@ after")
       verify(ed.spanning)
       keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
       compare(ed.text, "\n- one\n- two\n- three")
+    }
+
+    // A letter an input method commits (a dead key's, a compose's, a
+    // Korean or Japanese one, fcitx's) comes as text into the field, not
+    // as a key: over lines selected it was put at the cursor and the lines
+    // stayed (2026-12-09, the review). It takes their place, as a key's does.
+    function test_a_committed_letter_over_lines_selected_replaces_them() {
+      start("\nalpha\nbeta\nnext", 1)
+      ed.selectSpan(ed.rows[1].start + 2, ed.rows[2].start + 2)
+      verify(ed.spanning)
+      var f = focused()
+      f.insert(f.cursorPosition, "é")
+      compare(ed.text, "\naléta\nnext")
+      verify(!ed.spanning)
+      compare(ed.cursorPosition, ed.rows[1].start + 3)
+      compare(focused().text, "aléta")
+      // The other way round: the cursor on the first line.
+      start("\na **b** alpha\nbeta\nnext", 1)
+      ed.selectSpan(ed.rows[2].start + 2, ed.rows[1].start + 10)
+      f = focused()
+      verify(ed.rowItem(1).rich)
+      f.insert(f.cursorPosition, "한")
+      compare(ed.text, "\na **b** al한ta\nnext")
+      compare(ed.rowItem(1).plain(), ed.rows[1].body, "and the line shows it")
+      keyClick(Qt.Key_Z, Qt.ControlModifier)
+      compare(ed.text, "\na **b** alpha\nbeta\nnext")
     }
 
     function test_cut_and_paste_carry_markdown() {

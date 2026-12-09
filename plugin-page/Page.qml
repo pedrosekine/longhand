@@ -10962,17 +10962,22 @@ Item {
   // as Shift- and Ctrl-click; p and w to Alt+P and Alt+W; j k to the
   // arrows; the calendar's t to Home).
   function sideFindStart(event) {
-    if (!root.typing(event)) return false
-    var ch = event.text || ""
-    if (ch.length !== 1 || !/[A-Za-z0-9\u00C0-\u024F_\-\/]/.test(ch)) return false
+    var ch = root.typedChar(event)           // a dead key's accent goes on the next letter
+    if (!root.sideLetter(ch)) return false
     root.sideTyping = true
     root.sideTyped = ch
     root.sideToMatch(0)
     return true
   }
+  // A letter or digit of a project's name, in any alphabet with capitals
+  // (Á, ж, λ; 2026-12-09), or _ - /.
+  function sideLetter(ch) {
+    return ch.length === 1 && (/[A-Za-z0-9\u00C0-\u024F_\-\/]/.test(ch) || ch.toLowerCase() !== ch.toUpperCase())
+  }
   function sideTypeKey(event) {
     var mods = !root.typing(event)
-    var ch = event.text || ""
+    var ch = root.typedChar(event)
+    if (root.deadMark !== "") return true    // a dead key: its letter is next
     var on = root.projectAt(root.projFocus)
     var at = on ? root.sideMatchTags.indexOf(on.tag) : -1
     if (event.key === Qt.Key_Escape) { root.sideTyping = false; root.archiveSeen(); return true }
@@ -10991,7 +10996,7 @@ Item {
     }
     if (event.key === Qt.Key_Backspace) {
       if (root.sideTyped === "") { root.sideTyping = false; root.archiveSeen() }
-      else { root.sideTyped = root.sideTyped.slice(0, -1); root.sideToMatch(0) }
+      else { root.sideTyped = root.lessOne(root.sideTyped); root.sideToMatch(0) }
       return true
     }
     if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
@@ -10999,7 +11004,7 @@ Item {
       if (n > 0) root.sideToMatch(((at < 0 ? 0 : at) + (event.key === Qt.Key_Down ? 1 : n - 1)) % n)
       return true
     }
-    if (!mods && ch.length === 1 && (/[\w\/\-\u00C0-\u024F]/.test(ch) || (ch === " " && root.sideTyped !== ""))) {
+    if (!mods && (root.sideLetter(ch) || (ch === " " && root.sideTyped !== ""))) {
       root.sideTyped += ch
       root.sideToMatch(0)
       return true
@@ -13944,12 +13949,37 @@ Item {
     var on = root.dashLens.indexOf(tag) >= 0
     root.setLens(on ? root.dashLens.filter(function (t) { return t !== tag }) : root.dashLens.concat([tag]), true)
   }
-  // What a key types into ⌕: a printable character with no Ctrl or Alt.
+  // What a key types into ⌕, the sidebar's find or a paper's list: what
+  // it prints (an emoji whole), with no Ctrl or Alt. These read keys, not
+  // an input method, so a dead key (´ ` ^ ~ ¨ ¸ …) is kept here and put on
+  // the next letter, as a text field would: "Álgebra" lost its Á
+  // (2026-12-09, the review).
+  property string deadMark: ""
+  readonly property var deadMarks: {
+    var m = {}
+    m[Qt.Key_Dead_Grave] = "\u0300"; m[Qt.Key_Dead_Acute] = "\u0301"; m[Qt.Key_Dead_Circumflex] = "\u0302"
+    m[Qt.Key_Dead_Tilde] = "\u0303"; m[Qt.Key_Dead_Macron] = "\u0304"; m[Qt.Key_Dead_Breve] = "\u0306"
+    m[Qt.Key_Dead_Abovedot] = "\u0307"; m[Qt.Key_Dead_Diaeresis] = "\u0308"; m[Qt.Key_Dead_Abovering] = "\u030a"
+    m[Qt.Key_Dead_Doubleacute] = "\u030b"; m[Qt.Key_Dead_Caron] = "\u030c"; m[Qt.Key_Dead_Cedilla] = "\u0327"
+    m[Qt.Key_Dead_Ogonek] = "\u0328"
+    return m
+  }
   function typedChar(e) {
+    if (Sc.lone[e.key]) return ""            // Shift on its way to the letter keeps the accent
+    var mark = root.deadMark
+    root.deadMark = ""
+    if (root.deadMarks[e.key] !== undefined && !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+      root.deadMark = root.deadMarks[e.key]
+      return ""
+    }
     if (!root.typing(e)) return ""
     var t = e.text || ""
-    return t.length === 1 && t >= " " ? t : ""
+    if (t === "" || t < " " || t === "\u007f") return ""
+    var c = mark !== "" ? (t + mark).normalize("NFC") : t
+    return c.length === t.length ? c : t
   }
+  // A string less its last character, an emoji whole.
+  function lessOne(s) { return s.replace(/(?:[\uD800-\uDBFF][\uDC00-\uDFFF]|[\s\S])$/, "") }
   // A key that types (2026-11-25): no Ctrl, Alt or Super — or Ctrl and Alt
   // together with a letter to show, which is AltGr on a Windows keyboard
   // (@, \, [, { on a German one; measured on the ThinkPad), and on a Mac
@@ -14024,7 +14054,7 @@ Item {
       root.dashQuery = root.dashQuery.replace(/\S+\s*$|\s+$/, "")
       return true
     }
-    if (e.key === Qt.Key_Backspace) { root.dashQuery = root.dashQuery.slice(0, -1); return true }
+    if (e.key === Qt.Key_Backspace) { root.dashQuery = root.lessOne(root.dashQuery); return true }
     var t = root.typedChar(e)
     if (t === "") return false
     root.dashQuery += t
@@ -14117,7 +14147,7 @@ Item {
       root.stripOpen = false
       root.stripAt = 0
       if (ch !== "") root.dashQuery += ch
-      else root.dashQuery = root.dashQuery.slice(0, -1)
+      else root.dashQuery = root.lessOne(root.dashQuery)
       return true
     }
     return true
