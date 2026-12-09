@@ -47,6 +47,10 @@ a group with nothing in it.
   puts it in the project's Zotero collection, gets its PDF and opens it,
   each step ticked as it happens. A "Just added" list at the top of the
   project's papers keeps the week's additions.
+- **Cite a paper in the sentence.** "Gero (1996) shows…": in the `@`
+  list, Shift+Enter on a paper (or a click on its "in the text" chip)
+  writes `@key`, drawn as the name with the year in brackets. Shift+F2
+  on a citation, or its peek card, switches it between the two forms.
 
 ### Fixed
 - **Writing on a new item no longer moves the page.** The first letter

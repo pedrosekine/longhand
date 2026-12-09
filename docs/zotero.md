@@ -154,8 +154,18 @@ readability (2026-12-06).
   and marks come with it. `@` offers such a paper instead of its reading
   notes, and a link to the reading notes or the PDF peeks as the paper.
   Export takes the entry's CSL from the .bib itself.
-- **Not yet**: vault PDFs in no bibliography and no Zotero have no key to
-  cite; a bare `@key` is not drawn.
+- **In the text** (2026-12-09): "Gero (1996) shows…", the name in the
+  sentence and the year in brackets, is Pandoc's bare `@gero1996design`
+  (`@key [p. 3]` adds the page: "Gero (1996, p. 3)"). In the `@` list,
+  Shift+Enter on a paper, or a click on the "in the text" chip its row
+  shows, writes it; in a `[@` list Shift+Enter turns the bracket into the
+  bare key. Shift+F2 at a citation, or the peek card's "in the text" /
+  "in brackets", switches one between the two forms (one key, no words
+  before it). A bare `@` counts as a citation only once the library is
+  read and only for a key it knows (`Cites.knowKeys`), so an e-mail
+  address or a handle is never taken for one; it is drawn "Gero (1996)"
+  like a bracketed one is drawn "(Gero 1996)". The export already reads
+  a known bare key as narrative (`\citet` on Overleaf).
 
 ## What a real library holds (seen 2026-12-06)
 
@@ -457,13 +467,7 @@ own template.
    annotations shown beside Longhand's marks~~: done ("The agent and
    Zotero's PDFs").
 6. Writing back (notes or tags into Zotero), only if it earns its place.
-7. **In-text citations** (Pedro asked to keep it for later, 2026-12-06):
-   "Gero (1996) shows…", the name in the sentence and the year in
-   brackets. Pandoc writes it as a bare `@gero1996design`; the export
-   already reads a bare `@key` as a citation when the library knows the
-   key. Still to settle: how `@` (which now writes `[@key]`) offers the
-   in-text form, perhaps Shift+Enter on a paper, and drawing a bare
-   `@key` as "Gero (1996)" in the editor without taking `@` from typing.
+7. ~~In-text citations~~: done, "In the text" under "Citing while writing".
 8. **Citation keys for PDFs that Zotero does not have** (2026-12-06): a
    paper in the vault with no Zotero item has no key, so it cannot be
    cited. A key made the same way (surname, year, first title word, from

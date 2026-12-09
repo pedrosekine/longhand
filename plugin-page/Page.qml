@@ -6362,7 +6362,7 @@ Item {
     tags.forEach(function (t) { here["#" + t] = true })
     var lines = text.split("\n")
     for (var i = 0; i < lines.length; i++) {
-      if (lines[i].indexOf("[") < 0) continue
+      if (lines[i].indexOf("@") < 0) continue
       var cs = Cites.inLine(lines[i])
       for (var c = 0; c < cs.length; c++) for (var k = 0; k < cs[c].keys.length; k++) {
         var p = root.citePaper(cs[c].keys[k].key)
@@ -6448,6 +6448,8 @@ Item {
           root.cites = got.papers || []
           root.citesState = got.state || ""
           root.citeIndex = Cites.index(root.cites)
+          // A bare @key in the text is a citation once the library has it.
+          Cites.knowKeys(function (k) { return !!root.citeIndex[k] })
           root.citesAt = Date.now()
           root.vaultIndexVersion++          // the citations drawn again, known or not
           if (root.mention) root.updateMention()   // `[@`'s list, or `@`'s papers
@@ -6527,17 +6529,32 @@ Item {
     if (Sc.hit(event, "citeDown")) { root.mentionFocus = Math.min(m.items.length - 1, root.mentionFocus + 1); return true }
     if (Sc.hit(event, "citePick")) { root.acceptCite(false); return true }
     if (Sc.hit(event, "citePage")) { root.acceptCite(true); return true }
+    if (Sc.hit(event, "citeInText")) { root.acceptCite(false, true); return true }
     return false
   }
   // The key written where `@…` was (the year-only dash kept), the bracket
   // closed when it was left open; with `page`, ", p. " after it and the
   // cursor there.
-  function acceptCite(page) {
+  function acceptCite(page, inText) {
     var m = root.mention
     var pick = m && m.items[root.mentionFocus]
     if (!pick) return
     root.mention = null
     var text = editor.text
+    // In the text (2026-12-09): a bracket opened for this key alone becomes
+    // `@key`, read "Gero (1996)"; in a bracket of several it stays in it.
+    if (inText) {
+      var open = text.charAt(m.start - 1) === "[" ? m.start - 1 : text.substring(m.start - 2, m.start) === "[-" ? m.start - 2 : -1
+      var shut = m.closed ? (text.charAt(m.end) === "]" ? m.end + 1 : -1) : m.end
+      if (open >= 0 && shut >= 0) {
+        editor.snapshot(true)
+        editor.replace(open, shut, "@" + pick.paper.key)
+        editor.setCursor(open + 1 + pick.paper.key.length, true)
+        root.used("cite", "text")
+        root.mentionUsed("@" + pick.paper.key)
+        return
+      }
+    }
     var dash = text.charAt(m.start) === "-" ? "-" : ""
     var at = m.start + dash.length + 1
     var after = text.substring(m.end)
@@ -6704,8 +6721,42 @@ Item {
     root.peek = null
     if (t && t.link) editor.editCite(t.line, t.link.at)
   }
+  // A citation switched between its two forms (2026-12-09): "(Gero 1996)",
+  // `[@key]`, and "Gero (1996)" in the text, `@key`; its page kept, as
+  // `[@key, p. 3]` and `@key [p. 3]`. Only one of a single paper with no
+  // words around it ("see") can be read in the text.
+  function citeForm(line, l) {
+    var r = editor.rows[line]
+    if (!r || !l || l.kind !== "cite") { root.showHint("no citation here"); return false }
+    var base = r.start + r.prefixLen, body = r.body, key = l.keys[0].key, put = ""
+    if (l.narrative) put = "[@" + key + (l.locator ? ", " + l.locator : "") + "]"
+    else {
+      if (l.keys.length > 1) { root.showHint("a citation of several papers stays in brackets"); return false }
+      var before = body.substring(l.at + 1, l.keys[0].mark).trim()
+      var after = body.substring(l.keys[0].end, l.end - 1).replace(/^\s*,\s*/, "").trim()
+      if (before !== "" && before !== "-") { root.showHint("“" + before + "” before it: it stays in brackets"); return false }
+      put = "@" + key + (after !== "" ? " [" + after + "]" : "")
+    }
+    editor.snapshot(true)
+    editor.replace(base + l.at, base + l.end, put)
+    editor.setCursor(base + l.at + put.length, true)
+    root.used("cite", l.narrative ? "form-brackets" : "form-text")
+    root.showHint(l.narrative ? "in brackets now" : "in the text now")
+    return true
+  }
+  function citeFormAtCursor() {
+    var l = editor.linkAtCursor()
+    if (!l || l.kind !== "cite") { root.showHint("no citation here"); return }
+    root.citeForm(root.lineIndexAt(editor.cursorPosition), l)
+  }
+  function peekCiteForm() {
+    var t = root.peek
+    root.peek = null
+    if (t && t.link) root.citeForm(t.line, t.link)
+  }
   function peekKey(event) {
     if (!root.peek) return false
+    if (Sc.hit(event, "citeForm") && root.peek.link && root.peek.link.kind === "cite") { root.peekCiteForm(); return true }
     if (Sc.hit(event, "peekBeside")) { root.peekGo(true); return true }
     if (Sc.hit(event, "peekHere")) { root.peekGo(false); return true }
     if (Sc.hit(event, "peekUp")) { root.peekScroll = Math.max(0, root.peekScroll - root.sp(40)); return true }
@@ -7235,18 +7286,20 @@ Item {
   function acceptMention(shift, page) {
     var m = root.mention
     if (!m || m.items.length === 0) return
-    if (m.cite) { root.acceptCite(!!page); return }
+    if (m.cite) { root.acceptCite(!!page, !!shift); return }
     var pr = m.items[root.mentionFocus]
     if (!pr) return
     var to = editor.cursorPosition
     root.mention = null
     if (pr.paper || pr.note) {
       editor.snapshot(true)
-      var put = pr.paper ? "[@" + pr.paper.key + (page ? ", p. " : "") + "]" : root.noteLink(pr.rel)
+      // In the text (Shift+Enter, 2026-12-09): `@key`, read "Gero (1996)".
+      var inText = pr.paper && shift
+      var put = pr.paper ? (inText ? "@" + pr.paper.key : "[@" + pr.paper.key + (page ? ", p. " : "") + "]") : root.noteLink(pr.rel)
       editor.replace(m.start, to, put)
-      if (pr.paper && page) editor.openCite = m.start
-      editor.setCursor(m.start + put.length - (pr.paper && page ? 1 : 0), true)
-      root.used("mention", pr.paper ? (page ? "cite-page" : "cite") : "note")
+      if (pr.paper && page && !inText) editor.openCite = m.start
+      editor.setCursor(m.start + put.length - (pr.paper && page && !inText ? 1 : 0), true)
+      root.used("mention", pr.paper ? (inText ? "cite-text" : page ? "cite-page" : "cite") : "note")
       root.mentionUsed(pr.paper ? "@" + pr.paper.key : pr.rel)
       return
     }
@@ -7284,7 +7337,7 @@ Item {
     if (Sc.hit(event, "mentionDown")) { root.mentionFocus = Math.min(root.mention.items.length - 1, root.mentionFocus + 1); return true }
     var focused = root.mention.items[root.mentionFocus]
     if (focused && focused.paper && Sc.hit(event, "citePage")) { root.acceptMention(false, true); return true }
-    if (Sc.hit(event, "mentionClass") && focused && !focused.paper && !focused.note) { root.acceptMention(true); return true }
+    if (Sc.hit(event, "mentionClass") && focused && !focused.note) { root.acceptMention(true); return true }
     if (Sc.hit(event, "mentionPick")) { root.acceptMention(false); return true }
     if (Sc.hit(event, "mentionClose")) { root.mention = null; return true }
     return false
@@ -7328,6 +7381,7 @@ Item {
     }
     if (Sc.hit(event, "followBeside")) { root.followBeside(); return true }
     if (Sc.hit(event, "citeEdit")) { if (!editor.editCiteAtCursor()) root.showHint("no citation here"); return true }
+    if (Sc.hit(event, "citeForm")) { root.citeFormAtCursor(); return true }
     // Emphasis, where every editor puts it. The sidebar moved to the
     // shifted pair on 2026-10-15 so that Ctrl+B could be bold.
     if (Sc.hit(event, "bold")) { editor.emphasise("**"); return true }
@@ -18079,6 +18133,9 @@ Item {
                       }
                       Text {
                         id: citeHas
+                        // Under the chip "in the text" when it shows: its room kept.
+                        opacity: inTextChip.visible ? 0 : 1
+                        width: inTextChip.visible ? inTextChip.width : implicitWidth
                         textFormat: Text.PlainText
                         // Why it is high, else what it has.
                         text: !citeRow.paper ? "" : mentionItem.why !== "" ? mentionItem.why : citeRow.paper.state === "here" ? "PDF here"
@@ -18096,10 +18153,46 @@ Item {
                       hoverEnabled: true
                       onClicked: { root.mentionFocus = mentionItem.index; root.acceptMention(false) }
                       Tip { host: root; shown: parent.containsMouse; text: mentionItem.isNote ? root.tip("Link it, " + root.noteLink(modelData.rel), "mentionPick")
-                        : mentionItem.isPaper ? root.tips([["Cite it, [@" + modelData.paper.key + "]", "citePick"], ["Cite it at a page", "citePage"]])
+                        : mentionItem.isPaper ? root.tips([["Cite it, [@" + modelData.paper.key + "]", "citePick"], ["Cite it at a page", "citePage"], ["Cite it in the text", "citeInText"]])
                         : modelData.make ? "Name it, and it is in the sidebar, @ and #"
                         : root.mention && root.mention.atLineStart
                         ? root.tips([["Write its #tag", "mentionPick"], ["New section", "mentionClass"]]) : root.tip("Write its #tag", "mentionPick") }
+                    }
+                    // In the text, for the mouse (2026-12-09): how it reads
+                    // that way, on the row under the hand or picked; a click
+                    // writes it so (Shift+Enter).
+                    Rectangle {
+                      id: inTextChip
+                      readonly property var paper: mentionItem.isPaper ? mentionItem.modelData.paper : null
+                      visible: !!paper && (root.mentionFocus === mentionItem.index || mentionArea.containsMouse || chipArea.containsMouse)
+                      anchors.right: parent.right
+                      anchors.rightMargin: root.sp(4)
+                      anchors.verticalCenter: parent.verticalCenter
+                      width: chipText.implicitWidth + root.sp(12)
+                      height: chipText.implicitHeight + root.sp(2)
+                      radius: Style.cornerRadius
+                      color: chipArea.containsMouse ? root.hoverFill : root.background
+                      border.width: 1
+                      border.color: chipArea.containsMouse ? root.accent : root.faint
+                      Text {
+                        id: chipText
+                        anchors.centerIn: parent
+                        textFormat: Text.PlainText
+                        text: inTextChip.paper ? "in the text: " + Cites.shownText(Cites.shown("@" + inTextChip.paper.key,
+                          { narrative: true, keys: [{ key: inTextChip.paper.key }], locator: "" }, function () { return inTextChip.paper })) : ""
+                        color: chipArea.containsMouse ? root.foreground : root.dim
+                        font.family: root.fontFamily
+                        font.styleName: root.fontStyle
+                        font.pixelSize: root.fs(Style.font.caption)
+                      }
+                      MouseArea {
+                        id: chipArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: { root.mentionFocus = mentionItem.index; root.acceptMention(true) }
+                        Tip { host: root; shown: parent.containsMouse; text: root.tip("Cite it in the text, @" + (inTextChip.paper ? inTextChip.paper.key : ""), "citeInText") }
+                      }
                     }
                   }
                 }
@@ -18113,13 +18206,13 @@ Item {
                 wrapMode: Text.WordWrap
                 text: mentionBox.cite
                   ? (root.mention.items.length > 0
-                     ? root.keyName("citePick") + " cites [@" + root.mention.items[Math.max(0, root.mentionFocus)].paper.key + "] · " + root.keyName("citePage") + " cites, then a page · " + root.keyName("citeClose") + " leaves it"
+                     ? root.keyName("citePick") + " cites [@" + root.mention.items[Math.max(0, root.mentionFocus)].paper.key + "] · " + root.keyName("citePage") + " cites, then a page · " + root.keyName("citeInText") + " in the text · " + root.keyName("citeClose") + " leaves it"
                      : root.mention.loading ? "reading the library…"
                      : root.citesState === "off" ? "Zotero is turned off: no papers to cite · " + root.keyName("citeClose") + " leaves it"
                      : (root.cites || []).length === 0 ? "no papers in the library yet (Zotero, Settings → Notes) · " + root.keyName("citeClose") + " leaves it"
                      : "no paper matches “" + root.mention.query + "” · " + root.keyName("citeClose") + " leaves it")
                   : root.mention && root.mention.items[root.mentionFocus] && root.mention.items[root.mentionFocus].paper
-                  ? root.keyName("mentionPick") + " cites [@" + root.mention.items[root.mentionFocus].paper.key + "] · " + root.keyName("citePage") + " cites, then a page · " + root.keyName("mentionClose") + " leaves it"
+                  ? root.keyName("mentionPick") + " cites [@" + root.mention.items[root.mentionFocus].paper.key + "] · " + root.keyName("citePage") + " cites, then a page · " + root.keyName("mentionClass") + " in the text · " + root.keyName("mentionClose") + " leaves it"
                   : root.mention && root.mention.items[root.mentionFocus] && root.mention.items[root.mentionFocus].note
                   ? root.keyName("mentionPick") + " links it, " + root.noteLink(root.mention.items[root.mentionFocus].rel) + " · " + root.keyName("mentionClose") + " leaves it"
                   : root.mentionFocus < 0

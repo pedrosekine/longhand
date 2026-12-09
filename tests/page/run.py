@@ -2371,6 +2371,33 @@ def cite_pass() -> None:
             p.call("__mouse", "click", mid["x"], mid["y"], "alt")
             check(p.wait(lambda: json.loads(p.call("citeViews", i)) == [] and p.call("peek") == "null", 2),
                   f"Alt and a click on it: written out to edit, no card ({p.call('citeViews', i)})")
+        # In the text (2026-12-09, Pedro: "go ahead with the two"): Shift+Enter
+        # on a paper in the @ list writes the bare key, drawn "Gero (1996)";
+        # Shift+F2 switches a citation between the two forms; an @ the
+        # library does not know (a handle, an address) stays as written.
+        SHIFT, F2 = 0x02000000, 0x01000031
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Method #adaptable\n\nAsk @nobody or me@gero1996design.org.\n")
+        p.open_fresh()
+        time.sleep(0.8)
+        p.call("cursor", p.call("text").index(".org.") + 5)
+        p.call("type", " As @ger")
+        mention = lambda: json.loads(p.call("mention") or "null")  # noqa: E731
+        p.wait(lambda: (mention() or [])[:1] == ["@gero1996design"])
+        shot("7-in-text-chip")
+        check(p.call("pageKey", ENTER, SHIFT) == "true", "Shift+Enter on a paper cites it in the text")
+        last = lambda: next(l for l in p.lines() if l.startswith("Ask"))  # noqa: E731
+        check(p.wait(lambda: last().endswith(" As @gero1996design")), f"…written as the bare @key ({last()!r})")
+        p.call("type", " shows")
+        i = p.lines().index(last())
+        check(p.wait(lambda: json.loads(p.call("citeViews", i)) == ["Gero (1996)"], 2),
+              f"…drawn as the name, the year in brackets; @nobody and an address not taken for one ({p.call('citeViews', i)})")
+        shot("8-in-text")
+        p.call("cursor", p.call("text").index("@gero1996design shows") + len("@gero1996design"))
+        p.call("pageKey", F2, SHIFT)
+        check(p.wait(lambda: last().endswith(" As [@gero1996design] shows")), f"Shift+F2 puts it in brackets ({last()!r})")
+        p.call("cursor", p.call("text").index("[@gero1996design] shows") + 3)
+        p.call("pageKey", F2, SHIFT)
+        check(p.wait(lambda: last().endswith(" As @gero1996design shows")), f"…and Shift+F2 again back in the text ({last()!r})")
     finally:
         p.close()
 

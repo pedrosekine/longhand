@@ -252,6 +252,9 @@ Rectangle {
           if (!paperHere && (!card.t || card.t.kind !== "paper")) out.push({ act: "peekBeside", words: "open in a tab" })
           // A citation's card: the way to edit it (it is one piece to the arrows).
           if (card.t && card.t.link && card.t.link.kind === "cite") out.push({ act: "citeEdit", words: "edit" })
+          // Its other form (2026-12-09): "(Gero 1996)" or "Gero (1996)".
+          if (card.t && card.t.link && card.t.link.kind === "cite" && card.t.link.keys.length === 1)
+            out.push({ act: "citeForm", words: card.t.link.narrative ? "in brackets" : "in the text" })
           if (inner.implicitHeight > room.height + 2) out.push({ act: "scroll", words: "scroll" })
           out.push({ act: "peekClose", words: "close" })
           return out
@@ -292,6 +295,7 @@ Rectangle {
               if (hint.modelData.act === "peekHere") card.page.peekGo(false)
               else if (hint.modelData.act === "peekBeside") card.page.peekGo(true)
               else if (hint.modelData.act === "citeEdit") card.page.peekEditCite()
+              else if (hint.modelData.act === "citeForm") card.page.peekCiteForm()
               else card.page.peek = null
             }
           }
