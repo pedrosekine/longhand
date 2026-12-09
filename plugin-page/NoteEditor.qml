@@ -1795,10 +1795,10 @@ Item {
     var b = item.box
     var pad = Math.round(ed.textSize * 0.25)
     var ly = y - item.y
-    var box = r.kind === "task" && !ed.readOnly && x >= b.x - pad && x <= b.x + b.width + pad && ly >= b.y - pad && ly <= b.y + b.height + pad
+    var box = r.kind === "task" && !!b && !ed.readOnly && x >= b.x - pad && x <= b.x + b.width + pad && ly >= b.y - pad && ly <= b.y + b.height + pad
     // A deadline's date pill takes its own click (its reschedule).
     var pl = item.pill
-    var pill = (r.deadline > 0 || r.doDay !== "") && pl.visible && !ed.readOnly && x >= pl.x - pad && x <= pl.x + pl.width + pad && ly >= pl.y - pad && ly <= pl.y + pl.height + pad
+    var pill = (r.deadline > 0 || r.doDay !== "") && !!pl && pl.visible && !ed.readOnly && x >= pl.x - pad && x <= pl.x + pl.width + pad && ly >= pl.y - pad && ly <= pl.y + pl.height + pad
     var f = item.field
     var col = item.tableDrawn ? item.tableCol(x, ly) : f.positionAt(x - f.x, ly - f.y)
     // `raw`: where the mouse is, for a link under it (a citation is one
@@ -2601,8 +2601,9 @@ Item {
         required property bool paperBelow
 
         property alias field: field
-        property alias box: box
-        property alias pill: due
+        // A task's box and a dated line's pill (null on other rows).
+        readonly property Item box: boxMark.item
+        readonly property Item pill: dueMark.item
         readonly property string author: ed.authors[row.index] || ""
         readonly property bool listy: kind === "task" || kind === "bullet" || kind === "ordered"
         // A private callout is not drawn as a quote (B · Paper, 2026-10-27):
@@ -2643,7 +2644,7 @@ Item {
         readonly property int baseGap: blank && paperAbove ? paperPad : Math.round(space * ed.textSize) + padTop
         readonly property int gapTop: foldTop + baseGap
         readonly property real indentX: outerLevel * ed.markerWidth + (quoteRow ? 0 : quoteSpace) + (level - outerLevel) * ed.markerWidth
-        readonly property real labelWidth: kind === "calloutHead" && !priv ? label.implicitWidth + Math.round(ed.textSize * 0.4) : 0
+        readonly property real labelWidth: kind === "calloutHead" && !priv && labelMark.item ? labelMark.item.implicitWidth + Math.round(ed.textSize * 0.4) : 0
         readonly property real fieldX: indentX + (listy ? ed.markerWidth : (quoteRow ? quoteSpace : 0)) + labelWidth
         readonly property real firstLine: fm.height
 
@@ -2654,8 +2655,8 @@ Item {
         // hides under a selection or a press (2026-10-19).
         readonly property bool opened: !blank || field.activeFocus && !ed.spanning && !pointer.pressed
         height: folded ? 0 : foldTop + foldBottom + room + padBottom
-                 + (sunkHead ? baseGap + paperPad : (tableDrawn ? (tableRow === 1 ? Math.round(ed.textSize * 0.5) : baseGap + cellRow.height + Math.round(ed.textSize * 0.5))
-                 : img ? baseGap + (reveal ? field.height + imgGap : 0) + picture.height
+                 + (sunkHead ? baseGap + paperPad : (tableDrawn ? (tableRow === 1 ? Math.round(ed.textSize * 0.5) : baseGap + (row.tableView ? row.tableView.cellRow.height : 0) + Math.round(ed.textSize * 0.5))
+                 : img ? baseGap + (reveal ? field.height + imgGap : 0) + (pictureMark.item ? pictureMark.item.height : 0)
                  : baseGap + (row.emptyItem && row.emptyLine > 0 ? row.emptyLine
                               : Math.max(field.height, blank ? ed.lineHeight : 0))))
         Binding { when: row.index === ed.roomRow; target: ed; property: "roomTop"; value: row.y + row.height - row.room - row.foldBottom }
@@ -2814,8 +2815,10 @@ Item {
         readonly property var tinfo: kind === "table" ? ed.tableInfo(tableStart, row.width - row.fieldX) : null
         readonly property var tcells: kind === "table" && tableRow !== 1 ? Rows.cells(raw) : []
         // How far this table is scrolled sideways, and how far it can be.
-        readonly property real tableShiftNow: tableClip.shift
-        readonly property real tableReach: tableClip.reach
+        readonly property real tableShiftNow: row.tableView ? row.tableView.shift : 0
+        readonly property real tableReach: row.tableView ? row.tableView.reach : 0
+        // The drawn table, made for a table's rows only (tableMark, below).
+        readonly property Item tableView: tableMark.item
 
         // A point on the drawn table (row coordinates) as a column of the
         // line's words: the cell it is in, the letter under it (2026-11-27).
@@ -2823,7 +2826,8 @@ Item {
         // elsewhere, so a click opened the table with the cursor in another
         // cell, and a link in a cell could not be followed.
         function tableCol(x, y) {
-          if (!row.tinfo || row.tableRow === 1) return 0
+          if (!row.tinfo || row.tableRow === 1 || !row.tableView) return 0
+          var tableClip = row.tableView, cellRow = tableClip.cellRow, cellRep = tableClip.cellRep
           var spans = Rows.cellSpans(row.raw)
           var lead = ed.rows[row.index] ? ed.rows[row.index].prefixLen : 0
           var cx = x - tableClip.x + tableClip.shift, left = 0
@@ -2844,6 +2848,8 @@ Item {
         // Where column `col` of the words is drawn in the table, in row
         // coordinates (null: not in a cell).
         function cellRect(col) {
+          if (!row.tableView) return null
+          var tableClip = row.tableView, cellRow = tableClip.cellRow, cellRep = tableClip.cellRep
           var spans = Rows.cellSpans(row.raw)
           var p = col + (ed.rows[row.index] ? ed.rows[row.index].prefixLen : 0)
           for (var c = 0; c < spans.length; c++) {
@@ -2942,145 +2948,161 @@ Item {
 
         // The drawn table, clipped to the column: a table too wide for it
         // moves sideways under the clip, every row by the same shift.
-        Item {
-          id: tableClip
-          visible: row.tableDrawn && !!row.tinfo
-          x: row.fieldX
-          width: Math.max(0, row.width - row.fieldX)
-          height: row.height
-          clip: reach > 0
-          readonly property real reach: row.tinfo ? row.tinfo.reach : 0
-          readonly property real shift: Math.min(reach, ed.tableShift(row.tableStart))
-          // Under the words' field, so its text cursor still shows; the
-          // wheel reaches it, since the field takes none. Only sideways
-          // (or Shift and the wheel) moves the table; the rest scrolls the
-          // note as ever.
-          MouseArea {
-            anchors.fill: parent
-            z: -1
-            enabled: tableClip.reach > 0
-            acceptedButtons: Qt.NoButton
-            onWheel: function (wheel) {
-              var dx = wheel.pixelDelta.x !== 0 ? wheel.pixelDelta.x : wheel.angleDelta.x / 2
-              var dy = wheel.pixelDelta.y !== 0 ? wheel.pixelDelta.y : wheel.angleDelta.y / 2
-              if (wheel.modifiers & Qt.ShiftModifier) { if (dx === 0) dx = dy; dy = 0 }
-              if (dx === 0 || Math.abs(dx) < Math.abs(dy)) { wheel.accepted = false; return }
-              ed.setTableShift(row.tableStart, Math.max(0, Math.min(tableClip.reach, tableClip.shift - dx)))
-            }
-          }
-          Row {
-            id: cellRow
-            visible: row.tableRow !== 1
-            x: -tableClip.shift
-            y: row.gapTop + Math.round(ed.textSize * 0.25)
-            spacing: ed.cellGap
-            Repeater {
-              id: cellRep
-              model: cellRow.visible && row.tinfo ? row.tinfo.widths.length : 0
-              // A field that is never typed in, for its positions: where a
-              // click lands in the cell, and where a link's hint goes.
-              TextEdit {
-                required property int index
-                objectName: "cell" + index
-                width: row.tinfo.widths[index]
-                wrapMode: TextEdit.Wrap
-                textFormat: TextEdit.RichText
-                readOnly: true
-                activeFocusOnPress: false
-                selectByMouse: false
-                // A citation reads as the paper prints it, "(Gero 1996)", in
-                // place of its letters (cellSource, cellDrawn: what a click
-                // in the cell lands on), as on a line it is drawn over them.
-                text: { var v = ed.resolveVersion, t = row.tcells[index] || ""
-                        return Emph.html(t, ed.codeFamily, { color: String(ed.linkColor), missing: String(ed.faint),
-                                  source: String(ed.dim), reveal: -1, known: function (l) { return !ed.linkKnown || ed.linkKnown(l) },
-                                  cite: String(ed.citeColor), citeKnown: function (k) { return !ed.citeKnown || ed.citeKnown(k) },
-                                  citeReading: ed.citePaper ? function (l) { return ed.citeReading(t, l) } : null }) }
-                horizontalAlignment: row.tinfo.align[index] === "right" ? TextEdit.AlignRight : row.tinfo.align[index] === "center" ? TextEdit.AlignHCenter : TextEdit.AlignLeft
-                color: ed.foreground
-                font.family: ed.fontFamily
-                font.styleName: row.tableRow === 0 ? "" : ed.fontStyle
-                font.weight: row.tableRow === 0 ? Font.DemiBold : Font.Normal
-                font.pixelSize: ed.textSize
+        // Made for a table's rows only (2026-12-09: every line of every note
+        // made a table's clip, its wheel, its hairlines and fades).
+        Loader {
+          id: tableMark
+          active: row.kind === "table"
+          sourceComponent: Item {
+            id: tableClip
+            readonly property alias cellRow: cellRow
+            readonly property alias cellRep: cellRep
+            visible: row.tableDrawn && !!row.tinfo
+            x: row.fieldX
+            width: Math.max(0, row.width - row.fieldX)
+            height: row.height
+            clip: reach > 0
+            readonly property real reach: row.tinfo ? row.tinfo.reach : 0
+            readonly property real shift: Math.min(reach, ed.tableShift(row.tableStart))
+            // Under the words' field, so its text cursor still shows; the
+            // wheel reaches it, since the field takes none. Only sideways
+            // (or Shift and the wheel) moves the table; the rest scrolls the
+            // note as ever.
+            MouseArea {
+              anchors.fill: parent
+              z: -1
+              enabled: tableClip.reach > 0
+              acceptedButtons: Qt.NoButton
+              onWheel: function (wheel) {
+                var dx = wheel.pixelDelta.x !== 0 ? wheel.pixelDelta.x : wheel.angleDelta.x / 2
+                var dy = wheel.pixelDelta.y !== 0 ? wheel.pixelDelta.y : wheel.angleDelta.y / 2
+                if (wheel.modifiers & Qt.ShiftModifier) { if (dx === 0) dx = dy; dy = 0 }
+                if (dx === 0 || Math.abs(dx) < Math.abs(dy)) { wheel.accepted = false; return }
+                ed.setTableShift(row.tableStart, Math.max(0, Math.min(tableClip.reach, tableClip.shift - dx)))
               }
             }
-          }
-          // The hairlines: under the header strong, between the rows faint.
-          Rectangle {
-            visible: row.tableRow !== 0 && row.tableRow < row.tableLen - 1
-            x: -tableClip.shift
-            y: row.tableRow === 1 ? Math.round(row.height / 2) : row.height - 1
-            width: row.tinfo ? row.tinfo.width : 0
-            height: 1
-            color: row.tableRow === 1 ? ed.dim : Qt.rgba(ed.faint.r, ed.faint.g, ed.faint.b, 0.35)
-          }
-          // More to see: the paper fades in at the edge the table goes on past.
-          Rectangle {
-            visible: tableClip.shift > 0.5
-            anchors.left: parent.left
-            width: Math.min(ed.cellGap * 2, tableClip.width / 4)
-            height: parent.height
-            gradient: Gradient {
-              orientation: Gradient.Horizontal
-              GradientStop { position: 0; color: ed.background }
-              GradientStop { position: 1; color: Qt.rgba(ed.background.r, ed.background.g, ed.background.b, 0) }
+            Row {
+              id: cellRow
+              visible: row.tableRow !== 1
+              x: -tableClip.shift
+              y: row.gapTop + Math.round(ed.textSize * 0.25)
+              spacing: ed.cellGap
+              Repeater {
+                id: cellRep
+                model: cellRow.visible && row.tinfo ? row.tinfo.widths.length : 0
+                // A field that is never typed in, for its positions: where a
+                // click lands in the cell, and where a link's hint goes.
+                TextEdit {
+                  required property int index
+                  objectName: "cell" + index
+                  width: row.tinfo.widths[index]
+                  wrapMode: TextEdit.Wrap
+                  textFormat: TextEdit.RichText
+                  readOnly: true
+                  activeFocusOnPress: false
+                  selectByMouse: false
+                  // A citation reads as the paper prints it, "(Gero 1996)", in
+                  // place of its letters (cellSource, cellDrawn: what a click
+                  // in the cell lands on), as on a line it is drawn over them.
+                  text: { var v = ed.resolveVersion, t = row.tcells[index] || ""
+                          return Emph.html(t, ed.codeFamily, { color: String(ed.linkColor), missing: String(ed.faint),
+                                    source: String(ed.dim), reveal: -1, known: function (l) { return !ed.linkKnown || ed.linkKnown(l) },
+                                    cite: String(ed.citeColor), citeKnown: function (k) { return !ed.citeKnown || ed.citeKnown(k) },
+                                    citeReading: ed.citePaper ? function (l) { return ed.citeReading(t, l) } : null }) }
+                  horizontalAlignment: row.tinfo.align[index] === "right" ? TextEdit.AlignRight : row.tinfo.align[index] === "center" ? TextEdit.AlignHCenter : TextEdit.AlignLeft
+                  color: ed.foreground
+                  font.family: ed.fontFamily
+                  font.styleName: row.tableRow === 0 ? "" : ed.fontStyle
+                  font.weight: row.tableRow === 0 ? Font.DemiBold : Font.Normal
+                  font.pixelSize: ed.textSize
+                }
+              }
             }
-          }
-          Rectangle {
-            visible: tableClip.shift < tableClip.reach - 0.5
-            anchors.right: parent.right
-            width: Math.min(ed.cellGap * 2, tableClip.width / 4)
-            height: parent.height
-            gradient: Gradient {
-              orientation: Gradient.Horizontal
-              GradientStop { position: 0; color: Qt.rgba(ed.background.r, ed.background.g, ed.background.b, 0) }
-              GradientStop { position: 1; color: ed.background }
+            // The hairlines: under the header strong, between the rows faint.
+            Rectangle {
+              visible: row.tableRow !== 0 && row.tableRow < row.tableLen - 1
+              x: -tableClip.shift
+              y: row.tableRow === 1 ? Math.round(row.height / 2) : row.height - 1
+              width: row.tinfo ? row.tinfo.width : 0
+              height: 1
+              color: row.tableRow === 1 ? ed.dim : Qt.rgba(ed.faint.r, ed.faint.g, ed.faint.b, 0.35)
+            }
+            // More to see: the paper fades in at the edge the table goes on past.
+            Rectangle {
+              visible: tableClip.shift > 0.5
+              anchors.left: parent.left
+              width: Math.min(ed.cellGap * 2, tableClip.width / 4)
+              height: parent.height
+              gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: ed.background }
+                GradientStop { position: 1; color: Qt.rgba(ed.background.r, ed.background.g, ed.background.b, 0) }
+              }
+            }
+            Rectangle {
+              visible: tableClip.shift < tableClip.reach - 0.5
+              anchors.right: parent.right
+              width: Math.min(ed.cellGap * 2, tableClip.width / 4)
+              height: parent.height
+              gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: Qt.rgba(ed.background.r, ed.background.g, ed.background.b, 0) }
+                GradientStop { position: 1; color: ed.background }
+              }
             }
           }
         }
 
-        Item {
-          id: picture
-          visible: !!row.img
-          x: row.fieldX
-          y: row.gapTop + (row.reveal ? field.height + row.imgGap : 0)
-          width: row.imgWidth
-          height: !row.img ? 0
-            : row.imgSource === "" ? missing.implicitHeight
-            : row.natural ? Math.round(row.imgWidth * row.natural.h / Math.max(1, row.natural.w))
-            : loader.item && loader.item.status === Image.Ready ? loader.item.paintedHeight
-            : Math.round(row.imgWidth * 0.4)
-          Loader {
-            id: loader
-            active: row.near && row.imgSource !== "" && row.imgSource !== "?" && (!!row.natural || ed.sizeUnknown(row.imgSource, ed.sizesVersion))
-            // No size of its own: a sized Loader would stretch the picture.
-            // A picture smaller than the column keeps its own size: Qt only
-            // ever scales a bitmap down to `sourceSize`, so `implicitWidth`
-            // is the smaller of the two.
-            sourceComponent: Image {
-              width: picture.width
-              height: row.natural ? picture.height : status === Image.Ready ? Math.round(width * implicitHeight / Math.max(1, implicitWidth)) : 0
-              asynchronous: true
-              cache: false
-              fillMode: Image.PreserveAspectFit
-              sourceSize.width: Math.round(Math.min(row.natural ? row.natural.w : 1e9, picture.width * ed.pixelRatio))
-              source: row.imgSource
-              smooth: true
-              mipmap: true
+        // A picture's line only. Each mark below (a callout's label, a
+        // box, a dot, a number, a date) is made only for the rows that
+        // draw it, and the seal only for a line made together: every line
+        // made every one of them, hidden, a 1000-line note 440 MB.
+        Loader {
+          id: pictureMark
+          active: !!row.img
+          sourceComponent: Item {
+            id: picture
+            visible: !!row.img
+            x: row.fieldX
+            y: row.gapTop + (row.reveal ? field.height + row.imgGap : 0)
+            width: row.imgWidth
+            height: !row.img ? 0
+              : row.imgSource === "" ? missing.implicitHeight
+              : row.natural ? Math.round(row.imgWidth * row.natural.h / Math.max(1, row.natural.w))
+              : loader.item && loader.item.status === Image.Ready ? loader.item.paintedHeight
+              : Math.round(row.imgWidth * 0.4)
+            Loader {
+              id: loader
+              active: row.near && row.imgSource !== "" && row.imgSource !== "?" && (!!row.natural || ed.sizeUnknown(row.imgSource, ed.sizesVersion))
+              // No size of its own: a sized Loader would stretch the picture.
+              // A picture smaller than the column keeps its own size: Qt only
+              // ever scales a bitmap down to `sourceSize`, so `implicitWidth`
+              // is the smaller of the two.
+              sourceComponent: Image {
+                width: picture.width
+                height: row.natural ? picture.height : status === Image.Ready ? Math.round(width * implicitHeight / Math.max(1, implicitWidth)) : 0
+                asynchronous: true
+                cache: false
+                fillMode: Image.PreserveAspectFit
+                sourceSize.width: Math.round(Math.min(row.natural ? row.natural.w : 1e9, picture.width * ed.pixelRatio))
+                source: row.imgSource
+                smooth: true
+                mipmap: true
 
+              }
             }
-          }
-          Text {
-            id: missing
-            visible: !!row.img && row.imgSource === ""
-            width: parent.width
-            wrapMode: Text.WordWrap
-            textFormat: Text.PlainText
-            text: row.img ? row.img.target + " · not found in the vault" : ""
-            color: ed.faint
-            font.family: ed.fontFamily
-            font.styleName: ed.fontStyle
-            font.pixelSize: Math.round(ed.textSize * 0.8)
+            Text {
+              id: missing
+              visible: !!row.img && row.imgSource === ""
+              width: parent.width
+              wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
+              text: row.img ? row.img.target + " · not found in the vault" : ""
+              color: ed.faint
+              font.family: ed.fontFamily
+              font.styleName: ed.fontStyle
+              font.pixelSize: Math.round(ed.textSize * 0.8)
+            }
           }
         }
 
@@ -3096,193 +3118,216 @@ Item {
           }
         }
 
-        Text {
-          id: label
-          visible: row.kind === "calloutHead" && !row.priv
-          x: row.indentX + ed.quoteWidth
-          y: row.gapTop + (row.firstLine - height) / 2
-          textFormat: Text.PlainText
-          text: row.callout === "private" ? "private · never sent" : row.callout
-          color: row.priv ? ed.privateColor : ed.dim
-          font.family: ed.fontFamily
-          font.styleName: ed.fontStyle
-          font.pixelSize: Math.round(ed.textSize * 0.72)
-          font.letterSpacing: 0.4
-        }
-
-        Rectangle {
-          id: box
-          objectName: "box"
-          readonly property int size: Math.round(ed.textSize * 0.72)
-          visible: row.kind === "task"
-          x: row.indentX + Math.round((ed.markerWidth - size) / 2) - Math.round(ed.textSize * 0.15)
-          y: row.gapTop + Math.round((row.firstLine - size) / 2)
-          width: size
-          height: size
-          radius: Math.max(2, Math.round(ed.cornerRadius / 2))
-          // The person's box is this square; the agent's and the shared one
-          // draw their own shape inside it, and the square gives way.
-          // Under the pointer (the lines' own area says which box that is:
-          // `boxHover`) a box's edge turns the accent; its fill never does.
-          // A ticked box stays the tick's colour, with the accent edge round
-          // it. Before (2026-11-24) the box asked its own area, which hears
-          // a click but no longer the hover: a box ticked by a click stayed
-          // filled with the accent after the pointer had gone, while one
-          // ticked with Ctrl+L was green.
-          readonly property bool lit: ed.boxHover === row.index && ed.handOn
-          readonly property color edge: box.lit ? ed.accent : ed.boxColor
-          readonly property int stroke: Math.max(1, Math.round(ed.textSize * 0.08))
-          // Cancelled is closed but not done (2026-11-15): grey, with a
-          // dash, so it is never read as ticked.
-          readonly property color shut: row.cancelled ? ed.cancelColor : ed.checkColor
-          color: row.checked && row.author === "" ? box.shut : "transparent"
-          border.width: row.author !== "" || (row.checked && !box.lit) ? 0 : box.stroke
-          border.color: box.edge
-
-          // The agent's: a diamond, outlined while open, filled when done.
-          Rectangle {
-            visible: row.author === "agent"
-            anchors.centerIn: parent
-            width: Math.round(box.size * 0.74)
-            height: width
-            rotation: 45
-            radius: Math.max(1, Math.round(ed.cornerRadius / 2))
-            color: row.checked ? box.shut : "transparent"
-            border.width: row.checked && !box.lit ? 0 : box.stroke
-            border.color: box.edge
-          }
-
-          // Made together: the seal, quiet while open, the tick's colour
-          // when done.
-          LogoMark {
-            visible: row.author === "together"
-            anchors.centerIn: parent
-            width: Math.round(box.size * 1.12)
-            height: width
-            outline: !row.checked
-            strokePx: box.stroke
-            color: row.checked ? box.shut : box.edge
-          }
-
-          Text {
-            objectName: "tick"
-            anchors.centerIn: parent
-            visible: row.checked
+        Loader {
+          id: labelMark
+          active: row.kind === "calloutHead" && !row.priv
+          sourceComponent: Text {
+            id: label
+            visible: row.kind === "calloutHead" && !row.priv
+            x: row.indentX + ed.quoteWidth
+            y: row.gapTop + (row.firstLine - height) / 2
             textFormat: Text.PlainText
-            text: row.cancelled ? "–" : "✓"
-            color: ed.background
+            text: row.callout === "private" ? "private · never sent" : row.callout
+            color: row.priv ? ed.privateColor : ed.dim
             font.family: ed.fontFamily
-            // Smaller in the agent's diamond and the seal, which hold less
-            // than the square.
-            font.pixelSize: Math.round(box.size * (row.author === "" ? 0.85 : 0.62))
-            font.styleName: "Bold"           // the face's own cut; font.bold beside it, Qt emboldens it again
-          }
-
-          MouseArea {
-            id: boxArea
-            anchors.fill: parent
-            anchors.margins: -Math.round(ed.textSize * 0.25)
-            enabled: box.visible && !ed.readOnly
-            cursorShape: Qt.PointingHandCursor
-            // The click only: the hover is the lines' area's (`pointer`).
-            Component.onDestruction: if (ed.boxHover === row.index) ed.boxHover = -1
-            onClicked: ed.clickCheckbox(row.index)
-            Loader { anchors.fill: parent; active: !!ed.boxTip && box.lit; sourceComponent: ed.boxTip }
-          }
-          Loader {
-            active: !!ed.boxBadge && row.index === ed.focusedRow
-            sourceComponent: ed.boxBadge
-            anchors.bottom: parent.top
-            anchors.bottomMargin: Math.round(ed.textSize * 0.2)
-            anchors.horizontalCenter: parent.horizontalCenter
+            font.styleName: ed.fontStyle
+            font.pixelSize: Math.round(ed.textSize * 0.72)
+            font.letterSpacing: 0.4
           }
         }
 
-        Rectangle {
-          id: dot
-          readonly property int size: Math.max(4, Math.round(ed.textSize * 0.26))
-          visible: row.kind === "bullet"
-          x: row.indentX + Math.round((ed.markerWidth - size) / 2) - Math.round(ed.textSize * 0.15)
-          y: row.gapTop + Math.round((row.firstLine - size) / 2)
-          width: size
-          height: size
-          radius: size / 2
-          // The person's dot; the agent's and the shared one draw their own.
-          color: row.author === "" ? ed.bulletColor : "transparent"
+        Loader {
+          id: boxMark
+          active: row.kind === "task"
+          sourceComponent: Rectangle {
+            id: box
+            objectName: "box"
+            readonly property int size: Math.round(ed.textSize * 0.72)
+            visible: row.kind === "task"
+            x: row.indentX + Math.round((ed.markerWidth - size) / 2) - Math.round(ed.textSize * 0.15)
+            y: row.gapTop + Math.round((row.firstLine - size) / 2)
+            width: size
+            height: size
+            radius: Math.max(2, Math.round(ed.cornerRadius / 2))
+            // The person's box is this square; the agent's and the shared one
+            // draw their own shape inside it, and the square gives way.
+            // Under the pointer (the lines' own area says which box that is:
+            // `boxHover`) a box's edge turns the accent; its fill never does.
+            // A ticked box stays the tick's colour, with the accent edge round
+            // it. Before (2026-11-24) the box asked its own area, which hears
+            // a click but no longer the hover: a box ticked by a click stayed
+            // filled with the accent after the pointer had gone, while one
+            // ticked with Ctrl+L was green.
+            readonly property bool lit: ed.boxHover === row.index && ed.handOn
+            readonly property color edge: box.lit ? ed.accent : ed.boxColor
+            readonly property int stroke: Math.max(1, Math.round(ed.textSize * 0.08))
+            // Cancelled is closed but not done (2026-11-15): grey, with a
+            // dash, so it is never read as ticked.
+            readonly property color shut: row.cancelled ? ed.cancelColor : ed.checkColor
+            color: row.checked && row.author === "" ? box.shut : "transparent"
+            border.width: row.author !== "" || (row.checked && !box.lit) ? 0 : box.stroke
+            border.color: box.edge
 
-          Rectangle {
-            visible: row.author === "agent"
-            anchors.centerIn: parent
-            width: Math.round(dot.size * 0.9)
-            height: width
-            rotation: 45
-            color: ed.bulletColor
-          }
+            // The agent's: a diamond, outlined while open, filled when done.
+            Rectangle {
+              visible: row.author === "agent"
+              anchors.centerIn: parent
+              width: Math.round(box.size * 0.74)
+              height: width
+              rotation: 45
+              radius: Math.max(1, Math.round(ed.cornerRadius / 2))
+              color: row.checked ? box.shut : "transparent"
+              border.width: row.checked && !box.lit ? 0 : box.stroke
+              border.color: box.edge
+            }
 
-          LogoMark {
-            visible: row.author === "together"
-            anchors.centerIn: parent
-            width: Math.round(dot.size * 1.9)
-            height: width
-            color: ed.bulletColor
+            // Made together: the seal, quiet while open, the tick's colour
+            // when done.
+            Loader {
+              active: row.author === "together"
+              anchors.centerIn: parent
+              sourceComponent: LogoMark {
+                width: Math.round(box.size * 1.12)
+                height: width
+                outline: !row.checked
+                strokePx: box.stroke
+                color: row.checked ? box.shut : box.edge
+              }
+            }
+
+            Text {
+              objectName: "tick"
+              anchors.centerIn: parent
+              visible: row.checked
+              textFormat: Text.PlainText
+              text: row.cancelled ? "–" : "✓"
+              color: ed.background
+              font.family: ed.fontFamily
+              // Smaller in the agent's diamond and the seal, which hold less
+              // than the square.
+              font.pixelSize: Math.round(box.size * (row.author === "" ? 0.85 : 0.62))
+              font.styleName: "Bold"           // the face's own cut; font.bold beside it, Qt emboldens it again
+            }
+
+            MouseArea {
+              id: boxArea
+              anchors.fill: parent
+              anchors.margins: -Math.round(ed.textSize * 0.25)
+              enabled: box.visible && !ed.readOnly
+              cursorShape: Qt.PointingHandCursor
+              // The click only: the hover is the lines' area's (`pointer`).
+              Component.onDestruction: if (ed.boxHover === row.index) ed.boxHover = -1
+              onClicked: ed.clickCheckbox(row.index)
+              Loader { anchors.fill: parent; active: !!ed.boxTip && box.lit; sourceComponent: ed.boxTip }
+            }
+            Loader {
+              active: !!ed.boxBadge && row.index === ed.focusedRow
+              sourceComponent: ed.boxBadge
+              anchors.bottom: parent.top
+              anchors.bottomMargin: Math.round(ed.textSize * 0.2)
+              anchors.horizontalCenter: parent.horizontalCenter
+            }
           }
         }
 
-        Text {
-          visible: row.kind === "ordered"
-          x: row.indentX
-          width: ed.markerWidth - Math.round(ed.textSize * 0.35)
-          y: row.gapTop
-          horizontalAlignment: Text.AlignRight
-          textFormat: Text.PlainText
-          text: row.ordinal
-          color: ed.bulletColor
-          font: field.font
+        Loader {
+          id: dotMark
+          active: row.kind === "bullet"
+          sourceComponent: Rectangle {
+            id: dot
+            readonly property int size: Math.max(4, Math.round(ed.textSize * 0.26))
+            visible: row.kind === "bullet"
+            x: row.indentX + Math.round((ed.markerWidth - size) / 2) - Math.round(ed.textSize * 0.15)
+            y: row.gapTop + Math.round((row.firstLine - size) / 2)
+            width: size
+            height: size
+            radius: size / 2
+            // The person's dot; the agent's and the shared one draw their own.
+            color: row.author === "" ? ed.bulletColor : "transparent"
+
+            Rectangle {
+              visible: row.author === "agent"
+              anchors.centerIn: parent
+              width: Math.round(dot.size * 0.9)
+              height: width
+              rotation: 45
+              color: ed.bulletColor
+            }
+
+            Loader {
+              active: row.author === "together"
+              anchors.centerIn: parent
+              sourceComponent: LogoMark {
+                width: Math.round(dot.size * 1.9)
+                height: width
+                color: ed.bulletColor
+              }
+            }
+          }
+        }
+
+        Loader {
+          active: row.kind === "ordered"
+          sourceComponent: Text {
+            visible: row.kind === "ordered"
+            x: row.indentX
+            width: ed.markerWidth - Math.round(ed.textSize * 0.35)
+            y: row.gapTop
+            horizontalAlignment: Text.AlignRight
+            textFormat: Text.PlainText
+            text: row.ordinal
+            color: ed.bulletColor
+            font: field.font
+          }
         }
 
         // A bound line's date, at the line's end: a pill while it names a
         // deadline, plain once the deadline is gone. Late and still open:
         // the urgent colour. A date being written: the pill to be, accent.
-        Rectangle {
-          id: due
-          readonly property bool late: !row.checked && row.dueAt > 0 && row.dueAt < ed.now
-          visible: row.dueLabel !== "" || row.pending
-          anchors.right: parent.right
-          y: row.gapTop + Math.round((row.firstLine - height) / 2)
-          width: dueText.implicitWidth + (row.deadline > 0 || row.pending || row.binding ? Math.round(ed.textSize * 0.9) : 0)
-          height: dueText.implicitHeight + Math.round(ed.textSize * 0.2)
-          radius: ed.cornerRadius
-          color: "transparent"
-          // A day to work on it (⏳) with no deadline answers the mouse
-          // too (2026-11-27): it reads as a date, and a click on it now asks
-          // "do on?", as a deadline's asks for its new day.
-          readonly property bool clickable: row.deadline > 0 || row.doDay !== ""
-          readonly property bool lit: ed.pillHover === row.index && clickable && ed.handOn
-          border.width: row.deadline > 0 || row.pending || row.binding ? 1 : 0
-          // A date meant but not read: the pill says so, quietly.
-          border.color: row.pending && row.cueBad ? ed.faint : row.pending || row.binding || lit ? ed.accent : late ? ed.urgent : ed.faint
-          Text {
-            id: dueText
-            anchors.centerIn: parent
-            textFormat: Text.PlainText
-            text: row.pending ? row.cueLabel : row.dueLabel
-            color: row.pending && row.cueBad ? ed.dim : row.pending || row.binding || due.lit ? ed.accent : due.late ? ed.urgent : ed.dim
-            font.family: ed.fontFamily
-            font.styleName: ed.fontStyle
-            font.pixelSize: Math.round(ed.textSize * 0.78)
+        Loader {
+          id: dueMark
+          active: row.dueLabel !== "" || row.pending
+          sourceComponent: Rectangle {
+            id: due
+            readonly property bool late: !row.checked && row.dueAt > 0 && row.dueAt < ed.now
+            visible: row.dueLabel !== "" || row.pending
+            x: row.width - width
+            y: row.gapTop + Math.round((row.firstLine - height) / 2)
+            width: dueText.implicitWidth + (row.deadline > 0 || row.pending || row.binding ? Math.round(ed.textSize * 0.9) : 0)
+            height: dueText.implicitHeight + Math.round(ed.textSize * 0.2)
+            radius: ed.cornerRadius
+            color: "transparent"
+            // A day to work on it (⏳) with no deadline answers the mouse
+            // too (2026-11-27): it reads as a date, and a click on it now asks
+            // "do on?", as a deadline's asks for its new day.
+            readonly property bool clickable: row.deadline > 0 || row.doDay !== ""
+            readonly property bool lit: ed.pillHover === row.index && clickable && ed.handOn
+            border.width: row.deadline > 0 || row.pending || row.binding ? 1 : 0
+            // A date meant but not read: the pill says so, quietly.
+            border.color: row.pending && row.cueBad ? ed.faint : row.pending || row.binding || lit ? ed.accent : late ? ed.urgent : ed.faint
+            Text {
+              id: dueText
+              anchors.centerIn: parent
+              textFormat: Text.PlainText
+              text: row.pending ? row.cueLabel : row.dueLabel
+              color: row.pending && row.cueBad ? ed.dim : row.pending || row.binding || due.lit ? ed.accent : due.late ? ed.urgent : ed.dim
+              font.family: ed.fontFamily
+              font.styleName: ed.fontStyle
+              font.pixelSize: Math.round(ed.textSize * 0.78)
+            }
+            // A deadline's pill is its reschedule, as Ctrl+D on the line
+            // (2026-11-25, the mouse pass).
+            MouseArea {
+              id: dueArea
+              anchors.fill: parent
+              anchors.margins: -Math.round(ed.textSize * 0.2)
+              enabled: due.clickable && !row.pending && !ed.readOnly
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: ed.datePillClicked(row.index)
+            }
+            Loader { anchors.fill: parent; active: !!ed.pillTip && due.lit; sourceComponent: ed.pillTip }
           }
-          // A deadline's pill is its reschedule, as Ctrl+D on the line
-          // (2026-11-25, the mouse pass).
-          MouseArea {
-            id: dueArea
-            anchors.fill: parent
-            anchors.margins: -Math.round(ed.textSize * 0.2)
-            enabled: due.clickable && !row.pending && !ed.readOnly
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: ed.datePillClicked(row.index)
-          }
-          Loader { anchors.fill: parent; active: !!ed.pillTip && due.lit; sourceComponent: ed.pillTip }
         }
 
         // Under the words: search matches (faint, the current one
@@ -3350,7 +3395,7 @@ Item {
           readOnly: ed.readOnly
           x: row.fieldX
           y: row.gapTop
-          width: Math.max(0, row.width - row.fieldX - (due.visible ? due.width + Math.round(ed.textSize * 0.6) : 0))
+          width: Math.max(0, row.width - row.fieldX - (row.pill && row.pill.visible ? row.pill.width + Math.round(ed.textSize * 0.6) : 0))
           // Set by `row.show()`, never bound: the row decides whether this
           // line is drawn plain or rich, and `shown` is what it last gave.
           property string shown: ""
