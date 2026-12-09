@@ -11488,9 +11488,10 @@ Item {
   }
   // Downloads, for the papers waiting: one at a time, every few seconds,
   // for zoteroWaitMinutes.
+  property string zoteroWaitLast: ""      // the paper looked for last: the next one's turn now
   function zoteroWaitAll() {
     if (zoteroWaitProc.running || zoteroGetProc.running) return
-    var now = Date.now() / 1000
+    var now = Date.now() / 1000, waiting = []
     for (var k in root.zoteroGets) {
       var g = root.zoteroGets[k]
       if (g.state !== "waiting") continue
@@ -11498,11 +11499,16 @@ Item {
         root.setZoteroGet(k, { state: "failed", say: "no PDF of it came to Downloads; Enter tries again" })
         continue
       }
-      zoteroWaitProc.item = k
-      zoteroWaitProc.command = [svc.readBin, "zotero-wait", "--item", k, "--since", String(g.since)]
-      zoteroWaitProc.running = true
-      return
+      waiting.push(k)
     }
+    if (waiting.length === 0) return
+    // Each waiting paper in its turn (2026-12-09 review: the first one
+    // waiting was the only one looked for, the others until it timed out).
+    var item = waiting[(waiting.indexOf(root.zoteroWaitLast) + 1) % waiting.length]
+    root.zoteroWaitLast = item
+    zoteroWaitProc.item = item
+    zoteroWaitProc.command = [svc.readBin, "zotero-wait", "--item", item, "--since", String(root.zoteroGets[item].since)]
+    zoteroWaitProc.running = true
   }
   function stopZoteroWait(p) {
     var g = root.zoteroGetOf(p)

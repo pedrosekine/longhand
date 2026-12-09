@@ -355,8 +355,20 @@ def main() -> int:
     (dl / "old.pdf").write_bytes(web["wrong.pdf"])
     mine = dl / "fulltext (3).pdf"
     pdf(mine, [["Downloaded by hand at last", "doi:10.1/down.2021", *filler]])
+    # Still downloading (2026-12-09 review): Firefox's empty PDF beside its
+    # .part, or half a PDF just written, is not read, nor asked about.
+    whole = mine.read_bytes()
+    mine.write_bytes(b"")
+    (dl / (mine.name + ".part")).write_bytes(whole[:len(whole) // 2])
+    check(run("zotero-wait", "--item", "ITEMDOWN", "--since", str(since)) == {}, "…still downloading (a .part beside it): not yet")
+    (dl / (mine.name + ".part")).unlink()
+    mine.write_bytes(whole[:len(whole) // 2])
+    check(run("zotero-wait", "--item", "ITEMDOWN", "--since", str(since)) == {}, "…half of it written: not yet")
+    mine.write_bytes(whole)
     found = run("zotero-wait", "--item", "ITEMDOWN", "--since", str(since))
     check(found == {"file": str(mine), "match": "yes"}, f"…the paper downloaded: found by its words, not another ({found})")
+    seen = json.loads((tmp / "state" / "longhand" / "zotero-wait.json").read_text())
+    check(str(dl / "old.pdf") in seen.get("ITEMDOWN", {}), f"…the other paper's PDF not read again while it is unchanged ({seen})")
     got = run("zotero-get", "--item", "ITEMDOWN", "--file", found["file"], "--move")
     check(got["state"] == "here" and not mine.exists() and (dl / "old.pdf").exists(),
           f"…put into Zotero and moved out of Downloads, nothing else touched ({got['state']})")

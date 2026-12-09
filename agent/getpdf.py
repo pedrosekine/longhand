@@ -746,21 +746,78 @@ def downloads() -> Path:
     return Path.home() / "Downloads"
 
 
+PARTS = (".part", ".crdownload", ".download", ".partial")   # a browser's file while it still downloads
+SETTLED = 5          # seconds unchanged after which a PDF with no end mark is taken as whole
+
+
+def whole(p: Path, st: os.stat_result) -> bool:
+    """Whether a PDF in Downloads is all there: not still being written
+    (2026-12-09 review: half a download read as "unsure", and the person
+    asked about it). Firefox keeps an empty `x.pdf` beside `x.pdf.part`
+    while it downloads; a PDF ends with its `%%EOF` mark, else it is taken
+    once it has not changed for a few seconds."""
+    if st.st_size == 0 or any(p.with_name(p.name + s).exists() for s in PARTS):
+        return False
+    try:
+        with open(p, "rb") as f:
+            f.seek(max(0, st.st_size - 4096))
+            if b"%%EOF" in f.read():
+                return True
+    except OSError:
+        return False
+    return time.time() - st.st_mtime > SETTLED
+
+
+def _seen_file() -> Path:
+    return zot.cache_file().with_name("zotero-wait.json")
+
+
 def waiting(cfg: dict, item_key: str, since: float, folder: Path | None = None) -> dict:
     """A PDF downloaded since `since` that is this paper: {file, match}
-    ("yes" / "unsure"), or {} while none is."""
+    ("yes" / "unsure"), or {} while none is. Asked every few seconds while
+    the person downloads: Zotero is asked nothing, and no PDF read, until
+    a new whole PDF is there, and one found to be another paper's is not
+    read again while it is unchanged."""
     folder = folder or downloads()
-    _, item = _item(cfg, item_key)
     try:
-        new = sorted((p for p in folder.iterdir() if p.suffix.lower() == ".pdf" and p.is_file() and p.stat().st_mtime >= since),
-                     key=lambda p: p.stat().st_mtime, reverse=True)
+        new = []
+        for p in folder.iterdir():
+            if p.suffix.lower() != ".pdf":
+                continue
+            st = p.stat()
+            if st.st_mtime >= since and os.path.isfile(p) and whole(p, st):
+                new.append((st.st_mtime, p, f"{st.st_size}:{st.st_mtime_ns}"))
     except OSError:
         return {}
+    if not new:
+        return {}
+    new.sort(key=lambda x: x[0], reverse=True)
+    # {item: {a PDF found to be another paper's: its size and time then}}
+    try:
+        seen = json.loads(_seen_file().read_text())
+        seen = seen if isinstance(seen, dict) else {}
+    except (OSError, ValueError):
+        seen = {}
+    here = {str(p): sig for _, p, sig in new}
+    others = {k: v for k, v in (seen.get(item_key) or {}).items() if here.get(k) == v}
+    todo = [(p, sig) for _, p, sig in new[:10] if others.get(str(p)) != sig]
+    if not todo:
+        return {}
+    _, item = _item(cfg, item_key)
     unsure = ""
-    for p in new[:10]:
+    for p, sig in todo:
         said = matches(first_pages(p), item)
         if said == "yes":
             return {"file": str(p), "match": "yes"}
         if said == "unsure" and not unsure:
             unsure = str(p)
+        if said == "no":
+            others[str(p)] = sig
+    try:
+        # Only the papers asked about this past day are kept.
+        day = time.time() - 86400
+        keep = {k: v for k, v in seen.items() if k != item_key and isinstance(v, dict) and v.get("_at", 0) > day}
+        zot.write_json(_seen_file(), {**keep, item_key: {**others, "_at": time.time()}})
+    except OSError:
+        pass
     return {"file": unsure, "match": "unsure"} if unsure else {}
