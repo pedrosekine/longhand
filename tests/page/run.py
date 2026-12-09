@@ -1526,6 +1526,21 @@ def updates_pass() -> None:
             check(u()["headline"] == (laid["title"] or f"Longhand {mine['base']}")
                   and u()["notes"][:1] == [(first["lead"] + ". " + first["text"] if first["lead"] else first["text"]).replace("`", "")],
                   f"…its CHANGELOG.md section: its headline, its first item ({u()['headline']!r}, {u()['notes'][:1]})")
+        # A key that takes the keys elsewhere closes the card first: Ctrl+2
+        # and Ctrl+, moved them behind it (2026-12-09).
+        # Ctrl+2 there flips the note and the dashboard, as without the card.
+        check(p.call("whatsNewKey", 0x32, 0x04000000) == "true" and p.wait(lambda: not u()["card"], 2) and u()["here"] == "center"
+              and p.call("dashOpen") == "true",
+              f"Ctrl+2 in the card: closed, then what Ctrl+2 does ({u()['card']}, {u()['here']!r})")
+        p.call("closePanes")
+        p.call("whatsNew", "installed")
+        check(p.wait(lambda: u()["cardShown"], 3) and p.call("whatsNewKey", 0x2C, 0x04000000) == "true"
+              and p.wait(lambda: not u()["card"] and u()["settings"], 2),
+              f"…Ctrl+,: closed, Settings open ({u()['card']}, {u()['settings']})")
+        p.call("settings")
+        p.wait(lambda: not u()["settings"], 2)
+        p.call("whatsNew", "installed")
+        p.wait(lambda: u()["cardShown"], 3)
         p.call("whatsNewKey", 0x52, 0x04000000)                                # Ctrl+R: look now
         check(p.wait(lambda: u()["looked"] and u()["status"]["latest"] == "v9.1.0", 8), f"Ctrl+R asks now ({u()['status']['latest']})")
         check(u()["notice"], "…and v9.1.0, newer than the one put away, has its line again")
@@ -1606,6 +1621,7 @@ def updates_pass() -> None:
         p.call("whatsNew", "release")
         check(p.wait(lambda: u()["cardShown"] and u()["standing"].startswith("It did not start: an update is on its way"), 3),
               f"an update that did not start: the card says why ({u()['standing']!r})")
+        check(not u()["steps"], "…and no steps: nothing was done, none ticked (a tick by \"saved\" said otherwise)")
         p.call("whatsNewKey", 0x01000000, 0)
         check(p.wait(lambda: not u()["card"], 2) and u()["startError"] == "", "…closed, it is not said again")
 

@@ -1092,6 +1092,13 @@ rebuilt) he picked the card and Settings.
   1.5 s while it waits. A step that stops is marked, with why, the log
   (L) and Try again. The line under the date or Settings' Update now open
   the card for it.
+  One that did not start (`--from-app` said why) shows no steps, only
+  why: a tick by "saved" and a stop at "Getting" said something was done
+  (2026-12-09).
+- **Its keys**: the card keeps them, and a key that takes them elsewhere
+  or opens something over the middle (Ctrl+1/2/3, Ctrl+, Ctrl+/, the
+  switcher…) closes it first, then does what it does: they moved the
+  keys behind the card, still over them (2026-12-09).
 - **After it**: "You're on v0.7.0", its headline and highlights, Back to
   writing. From Settings or About it is "What's new" in the version
   installed; ← and → step to the versions before and after it.

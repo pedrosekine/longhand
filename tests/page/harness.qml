@@ -1559,6 +1559,7 @@ ShellRoot {
       var u = page.updates
       return JSON.stringify({ status: u.status, version: u.version, newer: u.newer, notice: u.notice, looked: u.looked,
                               looking: u.looking, updating: u.updating, failed: u.failed, startError: u.startError,
+                              steps: !!(page.whatsNewItem && page.whatsNewItem.stepsShown), here: page.here, settings: page.settingsOpen,
                               line: page.updateLineItem.visible, lineMode: page.updateLineItem.mode,
                               card: page.whatsNewOpen, mode: page.whatsNewMode, cardShown: !!(page.whatsNewItem && page.whatsNewItem.visible),
                               headline: page.whatsNewItem ? page.whatsNewItem.headline : "", standing: page.whatsNewItem ? page.whatsNewItem.standing : "",

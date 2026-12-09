@@ -4100,6 +4100,15 @@ Item {
   }
   function whatsNewKey(event) {
     if (Sc.hit(event, "whatsNew")) { root.closeWhatsNew(); return true }
+    // A key that takes the keys elsewhere, or opens something over the
+    // middle, closes the card first: Ctrl+1, Ctrl+2 and Ctrl+, moved them
+    // behind it, the card still over them (2026-12-09). Zoom, save and the
+    // like act with it open.
+    var pressed = Sc.fromEvent(event)
+    var away = ["keys", "settings", "pane1", "sideSpace", "pane2", "dashGo", "pane3", "roomSwap", "sidebar", "dayChat", "tabNext",
+                "tabPrev", "linkBack", "linkForward", "day", "paneLeft", "paneRight", "paneFlip", "today", "switcher", "findAll", "projectKey"]
+    for (var a = 0; a < away.length && pressed !== ""; a++)
+      if (Sc.keysOf(away[a]).indexOf(pressed) >= 0) { root.closeWhatsNew(); root.anywhereKey(event); return true }
     if (root.anywhereKey(event)) return true
     var seq = Sc.fromEvent(event)
     if (seq === "Esc") { root.closeWhatsNew(); return true }

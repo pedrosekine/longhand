@@ -30,6 +30,7 @@ Rectangle {
   readonly property bool failed: up.failed || up.startError !== ""
   readonly property bool working: up.updating || card.failed
   property alias keysRef: keysCatch
+  readonly property bool stepsShown: stepsCol.visible
 
   visible: page.whatsNewOpen
   z: 90
@@ -242,9 +243,11 @@ Rectangle {
     Item { id: headGap; width: 1; height: page.sp(8) }
 
     // ------------------------------------------------ the steps, while it updates
+    // Not when it did not start: nothing was done, and a tick by "saved"
+    // and a stop at "Getting" said otherwise (2026-12-09).
     Column {
       id: stepsCol
-      visible: card.working
+      visible: card.working && up.startError === ""
       width: parent.width
       spacing: page.sp(14)
       bottomPadding: page.sp(10)
