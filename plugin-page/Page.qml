@@ -4919,12 +4919,16 @@ Item {
       // the look is on); what is new in this one, once (Updates.qml).
       updater.due()
       agent.reload()
+      // A write still on its way (one the system refused, tried again):
+      // the day goes in once it lands, never over its words (openPending).
+      var stem = goto && svc.configured && goto.stem !== svc.todayStamp() ? goto.stem : svc.configured ? svc.todayStamp() : ""
+      if (svc.saving && stem !== "" && stem !== svc.noteDate) { root.pendingStamp = stem; root.pendingFile = null }
       if (goto && svc.configured && goto.stem !== svc.todayStamp()) {
-        svc.openDate(goto.stem)
+        if (!svc.saving) svc.openDate(goto.stem)
       } else {
         root.openPassPending = true
-        svc.openToday()
-        if (svc.ready) root.openPass()
+        if (!svc.saving || svc.noteDate === stem) svc.openToday()
+        if (svc.ready && root.pendingStamp === "") root.openPass()
       }
     }
     if (goto) {
@@ -15660,6 +15664,8 @@ Item {
                 if (root.pendingOpen !== "") Qt.callLater(root.takePendingOpen) }
     // A write that never said it landed, written again (Service.unstick).
     onStall: root.showHint("a save did not land: writing it again")
+    // A write the system refused, said once; it is tried again until it lands.
+    onWriteFailed: function (why) { root.showHint("could not save (" + why + "): your words stay here, and it is tried again") }
     onToolWarningChanged: if (toolWarning !== "") root.showHint(toolWarning)
     onExternalChange: function (before) { root.takeOutside(before); root.reconcilePending = true; root.startCheck(); root.reconcile(); root.notesChanged(); root.datedSeen = root.datedLines(editor.text); root.refreshDated() }
     onGoneOutside: root.showHint(svc.readOnly ? "this note was deleted or moved outside the page"

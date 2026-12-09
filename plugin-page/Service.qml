@@ -98,6 +98,19 @@ Item {
   property int stalls: 0
   onSavingChanged: if (saving) landWatch.restart(); else landWatch.stop()
   Timer { id: landWatch; interval: root.landWait; onTriggered: root.unstick() }
+  // A write the system refused (a file made read-only, a disk full, on
+  // Windows a file a virus scanner or the indexer holds): why, until a
+  // write lands. Until 2026-12-09 one refusal set `error`, which hid the
+  // editor and turned every later save away for good; a day opened then
+  // loaded over the words that were never written, and the same note
+  // opened again laid the older disk text over them. Now it is a stall:
+  // `saving` stays true, so nothing is loaded over the words and the page
+  // waits for them as for any write on its way, and the newest text is
+  // written again after `retryWait`, twice as long each time it is refused
+  // again (up to half a minute), until one lands. The page says so once.
+  property string writeError: ""
+  property int retryWait: 1000
+  Timer { id: retryTimer; interval: root.retryWait; onTriggered: root.reread(root.notePath) }
 
   signal loaded()
   // The note changed on disk while open: `before` is the body the page
@@ -109,6 +122,7 @@ Item {
   signal goneOutside()
   signal savedNow()
   signal stall()
+  signal writeFailed(string why)
 
   // Where the runner lives and where it writes. The page only reads these.
   readonly property string runner: (config && config.runner) || (Quickshell.env("HOME") + "/.local/bin/longhand-agent")
@@ -117,6 +131,17 @@ Item {
   readonly property string statePath: agentDir !== "" && noteDate !== "" ? agentDir + "/daily/" + noteDate + ".json" : ""
 
   property string lastWritten: ""
+  // What the file holds as far as the page knows: the text last read, or
+  // last written and landed. A read asked for when the file changed on
+  // disk is told from our own write's echo by it.
+  property string known: ""
+  property string inFlight: ""     // the text of the write on its way
+  // The file changed on disk while a write was on its way: Quickshell's
+  // write cancels a read under way, and its read waits for nothing while
+  // a write is live, so the change was never taken in and the next save
+  // wrote over it. Now it is read once that write lands, before the next.
+  property bool changedDuring: false
+  property bool rereading: false   // a read of the open note asked for by reread(), not back yet
   // The file as it was when it went away outside: while the page's text is
   // still that, nothing writes it back (leaving it flushes); a word typed does.
   property string goneText: ""
@@ -200,9 +225,10 @@ Item {
     var p = pathFor(stamp)
     root.today = todayStamp()
     if (p === notePath && ready) {
-      if (!saving && !pending) noteFile.reload()
+      if (!saving && !pending) root.reread(p)
       return
     }
+    if (root.refusedHere(p)) return
     root.writeQueued()
     root.ready = false
     root.error = ""
@@ -212,6 +238,9 @@ Item {
     root.notePath = p
     root.lastWritten = ""
     root.goneText = ""
+    root.known = ""
+    root.changedDuring = false
+    root.rereading = false
     if (noteFile.path === p) noteFile.reload()
     else noteFile.path = p
   }
@@ -226,9 +255,10 @@ Item {
     root.today = todayStamp()
     root.readOnly = !!readOnly
     if (p === notePath && ready) {
-      if (!saving && !pending) noteFile.reload()
+      if (!saving && !pending) root.reread(p)
       return
     }
+    if (root.refusedHere(p)) return
     root.writeQueued()
     root.ready = false
     root.error = ""
@@ -237,12 +267,24 @@ Item {
     root.notePath = p
     root.lastWritten = ""
     root.goneText = ""
+    root.known = ""
+    root.changedDuring = false
+    root.rereading = false
     if (noteFile.path === p) noteFile.reload()
     else noteFile.path = p
   }
 
   function openToday() {
     if (configured) root.openDate(todayStamp())
+  }
+
+  // Words the system refused to write are this note's alone: another
+  // file is not loaded over them. The page holds the day asked for until
+  // the write lands (Page.openNote); this is for any other way in.
+  function refusedHere(p) {
+    if (root.writeError === "" || !root.ready || p === root.notePath) return false
+    console.warn("longhand.page: " + root.notePath + " is not written yet (" + root.writeError + "); not opening " + p)
+    return true
   }
 
   // Called by the page with the editor's text (the body). No-ops when nothing
@@ -259,7 +301,14 @@ Item {
     root.lastWritten = content
     root.text = content
     root.body = bodyText
-    if (root.saving) { root.queued = true; root.queuedText = content; return }
+    // Behind a write on its way, or a read of a change on disk: that read
+    // comes first, so what changed there is taken in, not written over.
+    if (root.saving || root.rereading) {
+      root.queued = true
+      root.queuedText = content
+      if (!root.saving) landWatch.restart()
+      return
+    }
     root.write(content)
   }
 
@@ -268,6 +317,7 @@ Item {
   function writeQueued() {
     if (!root.queued) return
     root.queued = false
+    root.inFlight = root.queuedText
     noteFile.setText(root.queuedText)
   }
 
@@ -282,6 +332,7 @@ Item {
   // holds exactly this — and then says nothing at all: that is landed too.
   function write(content) {
     if (noteFile.text() === content) {
+      root.known = content
       root.saving = false
       root.stalled = false
       root.pending = false
@@ -289,21 +340,60 @@ Item {
       return
     }
     root.saving = true
+    root.inFlight = content
     landWatch.restart()
     noteFile.setText(content)
+  }
+
+  // Read the open note again, from here, outside any FileView handler:
+  // when it changed on disk, after a write it changed during, and before a
+  // refused write is tried again. What comes back is told from our own
+  // writing by `known` (noteFile's onLoaded).
+  function reread(p) {
+    if (p !== root.notePath || !root.ready) return
+    root.rereading = true
+    noteFile.reload()
+  }
+
+  // A refused write, tried again with the newest text. Quickshell, after
+  // a refusal, holds that text as the file's and would take the same text
+  // again for no change, so the file is read first (retryTimer → reread).
+  function writeAgain() {
+    if (!root.saving || root.writeError === "" || !root.ready || root.readOnly) return
+    root.queued = false
+    root.inFlight = root.lastWritten
+    landWatch.restart()
+    noteFile.setText(root.lastWritten)
+  }
+
+  function clearRefusal() {
+    root.writeError = ""
+    root.stalled = false
+    retryTimer.stop()
   }
 
   // A write that never said it landed: let go of it and write the newest
   // text again, from here, outside any FileView handler. `lastWritten` is
   // always the newest text handed in (a queued one included).
   function unstick() {
-    if (!root.saving) return
+    // A read asked for before a save never came back: the save goes.
+    if (!root.saving) { if (root.rereading && root.queued) { root.rereading = false; root.writeLatest() } return }
+    root.rereading = false
     // Another file still loading: its text is not known yet, so wait.
     if (!root.ready) { landWatch.restart(); return }
     console.warn("longhand.page: a write to " + root.notePath + " never said it landed; writing again")
     root.stalls += 1
     root.stalled = true
     root.stall()
+    // The file changed on disk meanwhile: read it before writing again.
+    if (root.changedDuring && !root.readOnly && root.error === "") {
+      root.changedDuring = false
+      root.queued = true
+      root.queuedText = root.lastWritten
+      landWatch.restart()
+      root.reread(root.notePath)
+      return
+    }
     root.saving = false
     root.queued = false
     if (root.readOnly || root.error !== "") return
@@ -317,6 +407,7 @@ Item {
   function seed(p, content) {
     if (noteFile.path !== p || !root.saving) return
     if (root.queued) { root.queued = false; content = root.queuedText }
+    root.inFlight = content
     landWatch.restart()
     noteFile.setText(content)
   }
@@ -404,25 +495,75 @@ Item {
     // was written there. Our own writes read back as `lastWritten` and are
     // ignored below.
     watchChanges: true
-    onFileChanged: if (!root.saving) reload()
+    onFileChanged: if (root.saving) root.changedDuring = true; else root.reread(root.notePath)
     onLoaded: {
       var t = text()
-      // A load that lands while our own write is in flight, or that reads
-      // back exactly what we wrote, carries no news.
-      if (root.ready && (root.saving || t === root.lastWritten)) return
+      var asked = root.rereading && root.ready
+      root.rereading = false
+      var wasSaving = false
+      if (asked) {
+        // Read again by reread(): the newest text is there (a refused write
+        // landed after all, or the echo of our own) …
+        if (t === root.lastWritten) {
+          root.known = t
+          if (!root.saving) return
+          root.queued = false
+          root.clearRefusal()
+          root.saving = false
+          root.pending = false
+          root.savedNow()
+          return
+        }
+        // … or nothing changed there: what waits is written now.
+        if (t === root.known) {
+          if (root.writeError !== "") later.call(root.writeAgain)
+          else if (root.queued) later.call(root.writeLatest)
+          return
+        }
+        // Changed outside. What waited to be written is in the page's text
+        // still, and is laid beside what came (Outside.js), measured from
+        // what the file held before.
+        wasSaving = root.saving
+        root.queued = false
+        root.clearRefusal()
+        root.saving = false
+        root.splitHeader(root.known)
+      } else if (root.ready && (root.saving || t === root.lastWritten)) {
+        // A load that lands while our own write is in flight, or that reads
+        // back exactly what we wrote, carries no news.
+        return
+      }
       var external = root.ready
       var before = root.body
       root.exists = true
       root.goneText = ""
       root.lastWritten = t
+      root.known = t
       root.text = t
       root.splitHeader(t)
       root.ready = true
       root.pending = false
       if (external) root.externalChange(before)
       else root.loaded()
+      if (wasSaving) root.savedNow()
     }
     onLoadFailed: function (err) {
+      // A read asked for before writing again or before a queued save: no
+      // file there, or none readable, the words are written all the same.
+      if (root.rereading && root.ready) {
+        root.rereading = false
+        if (root.writeError !== "") { later.call(root.writeAgain); return }
+        if (root.queued) { later.call(root.writeLatest); return }
+      }
+      root.rereading = false
+      // Still gone, and asked for again (the same day opened, the page
+      // opened over it): not seeded from the template now either, nor its
+      // words taken from the page (2026-12-09: the template came back and
+      // the words held were wiped from the editor, undo and all).
+      if (err === FileViewError.FileNotFound && root.ready && !root.exists && root.goneText !== "") {
+        root.pending = false
+        return
+      }
       // Gone while open (deleted or moved outside): not seeded again from
       // the template, nor emptied — its words stay in the page, and the next
       // one typed writes them back (2026-11-28: today's note deleted in
@@ -463,21 +604,50 @@ Item {
       root.error = "Cannot read " + root.notePath + ": " + FileViewError.toString(err)
       root.ready = false
     }
+    // Quickshell says `saved` for an atomic write whose last step, the
+    // rename over the old file, failed (fileview.cpp: "Atomic commit
+    // failed" sets no error; a disk full as the temp file is flushed is
+    // one way there). Not checked here: telling that from a change made
+    // outside the moment after would cost a read after every save. The
+    // watcher's read of the file, which follows nearly every save, is
+    // where such a write would show: as the older text, taken for a change
+    // made outside.
     onSaved: {
       root.exists = true
-      root.stalled = false
+      root.known = root.inFlight
+      root.clearRefusal()
+      // Changed on disk while this was on its way: read before anything
+      // more is written (`changedDuring`).
+      var again = root.changedDuring
+      root.changedDuring = false
       // Not from in here: Quickshell says `saved` while the write that
       // landed still counts as its live one, and a `setText` now would
       // finish it again, say `saved` again, and lose the new write's own.
-      if (root.queued) { later.call(root.writeLatest); return }
+      if (root.queued) { later.call(again ? root.reread : root.writeLatest, root.notePath); return }
       root.saving = false
       root.pending = false
       root.savedNow()
+      if (again) later.call(root.reread, root.notePath)
     }
     onSaveFailed: function (err) {
-      root.queued = false
-      root.saving = false
-      root.error = "Cannot write " + root.notePath + ": " + FileViewError.toString(err)
+      var why = FileViewError.toString(err)
+      // A write to a file no longer open (finished as another was opened):
+      // its words are not in the page any more to write again.
+      if (!root.ready || noteFile.path !== root.notePath) {
+        console.warn("longhand.page: could not write " + noteFile.path + ": " + why)
+        root.writeFailed(why)
+        return
+      }
+      console.warn("longhand.page: could not write " + root.notePath + ": " + why + "; trying again")
+      var first = root.writeError === ""
+      root.writeError = why
+      root.stalled = true
+      root.stalls += 1
+      root.changedDuring = false
+      landWatch.stop()
+      retryTimer.interval = first ? root.retryWait : Math.min(retryTimer.interval * 2, 30000)
+      retryTimer.restart()
+      if (first) root.writeFailed(why)
     }
   }
 }
