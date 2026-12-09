@@ -168,6 +168,12 @@ Item {
         Cites.knowKeys(null)
       }
       compare(Cites.inLine("As @gero1996design argues").length, 0, "until the library is read, no bare key is one")
+      // What Emph keeps of a line is read again when the keys change.
+      compare(Emph.linksIn("As @gero1996design argues").length, 0)
+      Cites.knowKeys(function (k) { return k === "gero1996design" })
+      compare(Emph.linksIn("As @gero1996design argues").length, 1, "the library read: a citation")
+      Cites.knowKeys(null)
+      compare(Emph.linksIn("As @gero1996design argues").length, 0, "and gone with it")
     }
 
     function test_the_page_it_names() {

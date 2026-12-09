@@ -45,7 +45,9 @@ var AFTER = /^ ?\[([^\[\]@\n]*)\](?![(\[])/
 // Which keys the library has, for a bare @key (the page sets it as the
 // library is read; until then none is one).
 var KNOWN = null
-function knowKeys(fn) { KNOWN = fn || null }
+// Moves with KNOWN, so what was read with the old keys is read again (Emph's memo).
+var VERSION = 0
+function knowKeys(fn) { KNOWN = fn || null; VERSION++ }
 
 // One bracket holding at least one @key: never `[[`, never a markdown
 // link's text (`](`), never an image's (`![`).
