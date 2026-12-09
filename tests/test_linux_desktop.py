@@ -118,6 +118,10 @@ def main() -> int:
     check(ld.exec_word("/opt/venv/bin/longhand") == "/opt/venv/bin/longhand", "a plain path is written as it is")
     check(ld.exec_word("/home/a b/longhand") == '"/home/a b/longhand"', "a path with a space is quoted")
     check(ld.exec_word('/x/"q"$') == '"/x/\\\\"q\\\\"\\\\$"', "…a quote and a $ escaped, and the escapes escaped again")
+    check(ld.exec_word("/home/100%/longhand") == '"/home/100%%/longhand"', "…a % doubled (alone it is a field code, %U)")
+    odd = ld.entry_text(pathlib.Path("/home/a b/100%x/longhand"), "--tray", autostart=True).splitlines()
+    check('Exec="/home/a b/100%%x/longhand" --tray' in odd and "TryExec=/home/a b/100%x/longhand" in odd,
+          f"an entry for a path with a space and a %: Exec quoted, TryExec the path as it is ({odd[:7]})")
 
     scripts = fake_venv(tmp)
     longhand = scripts / "longhand"

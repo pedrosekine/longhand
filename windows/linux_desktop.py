@@ -139,11 +139,21 @@ def exec_word(word: str) -> str:
     """One word of an entry's Exec, as the Desktop Entry spec reads it back:
     plain when it can be, else in double quotes with `"`, `` ` ``, `$` and
     `\\` escaped; and every backslash doubled again, since the value is a
-    string first."""
+    string first. A `%` is a field code there (`%U`, `%f`): a path's own is
+    `%%` (until 2026-12-09 it was left single, and the menu dropped or
+    mangled the entry)."""
     if word and set(word) <= SAFE:
         return word
     quoted = '"' + "".join("\\" + c if c in '"`$\\' else c for c in word) + '"'
-    return quoted.replace("\\", "\\\\")
+    return quoted.replace("\\", "\\\\").replace("%", "%%")
+
+
+def string_value(text: str) -> str:
+    """A path as an entry's plain string (TryExec): as it is, never quoted
+    (TryExec is not Exec; GNOME looked for a file named with the quotes in
+    it and hid the entry when the path had a space, until 2026-12-09), a
+    backslash doubled, as in every string value."""
+    return text.replace("\\", "\\\\")
 
 
 def entry_text(longhand: Path, *args: str, autostart: bool = False) -> str:
@@ -155,7 +165,7 @@ def entry_text(longhand: Path, *args: str, autostart: bool = False) -> str:
         if line.startswith("Exec="):
             line = "Exec=" + " ".join([exec_word(str(longhand)), *args])
         elif line.startswith("TryExec="):
-            line = "TryExec=" + exec_word(str(longhand))
+            line = "TryExec=" + string_value(str(longhand))
         elif autostart and line.startswith(("Keywords=", "Categories=", "GenericName=")):
             continue
         lines.append(line)
