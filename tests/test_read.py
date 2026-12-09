@@ -238,6 +238,16 @@ def main() -> int:
     s = run("note", "--pdf", paper, "--id", "h1", "--text", "")
     check(next(x for x in s["marks"] if x["id"] == "h1")["note"] == "" and "the core claim" not in reading.read_text(),
           "…and an empty one takes it away")
+    # A comment of several lines, as the reader's box writes it: kept whole,
+    # a line that would read as a quote or a heading written plain.
+    count = len(s["marks"])
+    s = run("note", "--pdf", paper, "--id", "h1", "--text", "first thought\n\n> not a quote\n# not a heading\nlast")
+    got = next(x for x in s["marks"] if x["id"] == "h1")["note"]
+    check(got == "first thought\n\n\\> not a quote\n\\# not a heading\nlast",
+          f"a comment of several lines is kept whole, nothing in it read as a quote or a heading ({got!r})")
+    check(all(x["note"] == "" for x in s["marks"] if x["id"] != "h1") and len(s["marks"]) == count,
+          "…and the marks after it are still marks of their own")
+    s = run("note", "--pdf", paper, "--id", "h1", "--text", "")
 
     # The kind, switched both ways.
     s = run("kind", "--pdf", paper, "--id", "h3", "--kind", "q")
@@ -367,6 +377,20 @@ def main() -> int:
     check(f["found"] == 2 and f["boxes"] and f["boxes"][0]["page"] == 1, f"find: quoted words shown where they are ({f})")
     f = run("find", "--pdf", paper, "--page", "1", "--text", "words that are nowhere at all")
     check(f["found"] == 0 and f["boxes"] == [], "…and nothing when they are nowhere")
+
+    # A double click selects a word, a triple click its line (2026-12-09 audit).
+    w = run("word", "--pdf", paper, "--page", "1", "--x", "76", "--y", "82")["word"]
+    check(w and w["t"] == "Retrieval" and w["x0"] < w["from"][0] < w["to"][0] < w["x1"],
+          f"word: the one under a double click, and where to select it from and to ({w})")
+    w = run("word", "--pdf", paper, "--page", "1", "--x", "76", "--y", "96")["word"]
+    whole = run("word", "--pdf", paper, "--page", "1", "--x", "76", "--y", "96", "--line")["word"]
+    check(w and w["t"] == "retrieves" and whole and w["x1"] < whole["x1"],
+          f"…without the comma after it ({w and w['t']})")
+    check(whole and whole["t"] == "retrieves, each recall makes the next" and whole["to"][0] > w["to"][0],
+          f"…and with --line, its whole line ({whole and whole['t']})")
+    check(run("word", "--pdf", paper, "--page", "1", "--x", "500", "--y", "600")["word"] is None
+          and run("word", "--pdf", paper, "--page", "9", "--x", "76", "--y", "82")["word"] is None,
+          "…and none in a margin or past the last page")
 
     # Ctrl+F (2026-11-17): every place, loosely, with the words round each.
     before = reading.read_text()

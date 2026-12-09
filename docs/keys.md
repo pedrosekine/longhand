@@ -258,7 +258,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Open the day here | `Enter` | in the calendar |
 | Down into the lists under it: the day's deadlines, the papers read that day, the projects | `Tab` | in the calendar |
 | Straight to the projects | `Shift+Tab` | in the calendar |
-| Close the sidebar (back where you were; letters being typed stop first) | `Esc` | in the calendar, in the sidebar's lists |
+| Close the sidebar (back where you were; letters being typed stop first, and a Zotero paper's PDF being got on its card is stopped first) | `Esc` | in the calendar, in the sidebar's lists |
 
 ## Deadlines, projects and sections in the sidebar
 
@@ -280,7 +280,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Inside a project, a Zotero paper: show it in Zotero | `Alt+O` | in the sidebar's lists |
 | Inside a project, a Zotero paper with no PDF here: open the article's page in the browser (its DOI), and take its PDF from Downloads | `Alt+B` | in the sidebar's lists |
 | Inside a project: get every PDF of To get into Zotero at once (those that need your browser wait for Enter) | `Alt+A` | in the sidebar's lists |
-| Inside a project: add the paper whose DOI or link you copied to its Zotero collection, and get its PDF | `Alt+N` | in the sidebar's lists |
+| Inside a project: add the paper whose DOI or link you copied to its Zotero collection, and get its PDF (on its card, once one is in: another) | `Alt+N` | in the sidebar's lists |
 | Inside a project, a Zotero paper: search Google Scholar for its title, and take its PDF from Downloads | `Alt+G` | in the sidebar's lists |
 | Inside a project, a Zotero paper: copy its title | `Alt+T` | in the sidebar's lists |
 | Inside a project, a Zotero paper: copy its DOI | `Alt+D` | in the sidebar's lists |
@@ -328,9 +328,10 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Highlight the words selected; on a mark clicked, make it a highlight | `f` · `m` | in a PDF |
 | Mark the words selected as a question; on a mark clicked, make it one | `q` | in a PDF |
 | Comment: on the words selected (kept as a highlight), else on the mark clicked or the last one made; kept in the reading note, never sent to the agent to answer | `c` | in a PDF |
-| Remove the mark clicked, and its note | `x` · `Del` · `Backspace` | in a PDF |
-| Bring back the mark just removed, with its note and name | `u` · `Ctrl+Z` | in a PDF |
+| Remove the mark clicked, and its comment | `x` · `Del` · `Backspace` | in a PDF |
+| Bring back the mark just removed, with its comment and name | `u` · `Ctrl+Z` | in a PDF |
 | The paper's acronyms: each underlined on the pages, and a list to find one by its letters or words | `a` | in a PDF |
+| Its contents, as the PDF lists them: a list to go to a heading from (as it is typed, it narrows) | `t` | in a PDF |
 | On what is under the pointer (or the mark clicked): an acronym, to where the paper spells it out (back: the back key); a question, its answer in the paper's chat; else (a highlight, a question not asked) the paper's chat with it attached | `Enter` | in a PDF |
 | Let go of the mark clicked (a click on the page away from it does too) or the words selected; then close it, back to the note (beside the note: back to the note, the paper kept as its tab) | `Esc` | in a PDF |
 

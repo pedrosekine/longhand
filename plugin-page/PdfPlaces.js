@@ -82,3 +82,26 @@ function get(places, path, pages) {
   if (p.whole === true) out.whole = true
   return out
 }
+
+// A PDF's contents, as its outline lists them (`T`, 2026-12-09): a
+// PdfBookmarkModel read depth first into rows { title, level, page (from
+// 0), y (points from the page's top) }, cut at `most` rows. Headings with
+// no title are left out; their children are kept.
+function outline(model, most) {
+  var out = []
+  var limit = most > 0 ? most : 2000
+  var TITLE = 256, PAGE = 258, LOCATION = 259     // Qt.UserRole + 0, 2, 3 (QPdfBookmarkModel.Role)
+  function walk(parent, depth) {
+    var n = model.rowCount(parent)
+    for (var i = 0; i < n && out.length < limit; i++) {
+      var ix = model.index(i, 0, parent)
+      var title = String(model.data(ix, TITLE) || "").replace(/\s+/g, " ").trim()
+      var loc = model.data(ix, LOCATION)
+      var y = loc && isFinite(loc.y) ? Math.max(0, loc.y) : 0
+      if (title !== "") out.push({ title: title, level: depth, page: Math.max(0, Number(model.data(ix, PAGE)) || 0), y: y })
+      walk(ix, depth + 1)
+    }
+  }
+  walk(model.index(-1, -1), 0)
+  return out
+}

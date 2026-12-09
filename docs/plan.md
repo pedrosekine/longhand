@@ -1189,6 +1189,18 @@ gaps here are theirs.
     private box not dragged. Needs: a week that is in fact heavy, to tell
     whether the keys are not enough.
 
+31. **A paper added by its title** (2026-12-09, the widget audit: the
+    add-paper card takes a DOI, an arXiv id or a link, never a title).
+    Needs a search service (Crossref's `/works?query.bibliographic=`),
+    and so far only the DOI goes to doi.org, on purpose
+    (`docs/zotero.md`, "Adding a paper"). Five found, picked with ↑↓;
+    Settings would say that the words typed go to Crossref. The rest of
+    the audit (the PDF reader's foot, comments, tips, find, double click,
+    contents; the peek; the Zotero and add-paper cards; the timer's undo;
+    the deadlines popup's keys) ~~was open~~: built 2026-12-09
+    (`docs/files.md`, "The reader's widgets, audited"; `docs/zotero.md`;
+    `docs/navigation.md`, "The popups, once more").
+
 Later, by the student's own word (2026-09-17: "explicitly later"):
 **study mode** (14.8; the Anki hook of GitHub issue #7 belongs here — it
 was closed with the pomodoro issues on 2026-10-17, reopen it when this

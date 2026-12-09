@@ -485,7 +485,7 @@ to it as well: `Ctrl+E` for inline code beside `` Ctrl+` `` (Notion), `Ctrl+Alt+
 dashboard from anywhere; in the dashboard `j`/`k` move, Space
 or `e` ticks (Todoist), and the note's own `Ctrl+L` and `Ctrl+D` tick and ask
 "do on?" there too. `Ctrl+L` ticks a deadline wherever one is listed: the
-sidebar's list for a day, and the bar's deadline popup beside its `d`; `Home` in the calendar is today. On a keyboard with dead keys
+sidebar's list for a day, and the bar's deadline popup beside its `e` and Space; `Home` in the calendar is today. On a keyboard with dead keys
 (US-International, most European layouts) `` Ctrl+` `` is the backtick, as it
 should be.
 

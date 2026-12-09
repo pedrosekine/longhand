@@ -182,8 +182,9 @@ BorderSurface {
     // a project, wherever the keys are under the calendar or in it.
     if (page.sideTyping && page.sideTypeKey(event)) return true
     // Esc closes the sidebar from any of its lists, not one list at a time
-    // (2026-12-05): ← and Backspace go back inside it (listBack).
-    if (page.sideList !== "" && Sc.hit(event, "calBack")) { page.toggleSidebar(); return true }
+    // (2026-12-05): ← and Backspace go back inside it (listBack). While a
+    // Zotero paper's PDF is being got on its card, Esc stops that first.
+    if (page.sideList !== "" && Sc.hit(event, "calBack")) { if (!page.stopZoteroGet()) page.toggleSidebar(); return true }
     if (Sc.hit(event, "sideReach")) { page.sideReachStart(); return true }
     if (page.sideFindStart(event)) return true
     // Del on a project, ← on the open fold of the archived.

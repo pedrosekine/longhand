@@ -489,6 +489,39 @@ def plain(words: list[dict]) -> str:
     return re.sub(r"(\w)[-\u00ad] (?=\w)", r"\1-", text)
 
 
+def word_at(pages: list[list[dict]], page: int, x: float, y: float, line: bool = False) -> dict | None:
+    """The word under a point on a page (points, from its top left), as a
+    double click selects it (2026-12-09 audit), or its whole line, as a
+    triple click does: { t, x0, y0, x1, y1, from, to }, where `from` and
+    `to` are the places to select from and to, half way down the first and
+    the last word. The punctuation round a word is left out, as an
+    editor's double click leaves it, its width shared out evenly among
+    the letters. None when no word is there."""
+    if not 0 <= page < len(pages):
+        return None
+    words = pages[page]
+    slack = 1.5
+    hit = next((w for w in words if w["x0"] - slack <= x <= w["x1"] + slack and w["y0"] - slack <= y <= w["y1"] + slack), None)
+    if hit is None:
+        return None
+    if line:
+        row = [w for w in words if w["l"] == hit["l"]]
+        first, last = row[0], row[-1]
+        return {"t": " ".join(w["t"] for w in row), "x0": min(w["x0"] for w in row), "y0": min(w["y0"] for w in row),
+                "x1": max(w["x1"] for w in row), "y1": max(w["y1"] for w in row),
+                "from": [first["x0"] + 0.5, (first["y0"] + first["y1"]) / 2], "to": [last["x1"] - 0.5, (last["y0"] + last["y1"]) / 2]}
+    t = hit["t"]
+    lead = len(t) - len(t.lstrip("\"'\u201c\u2018([{\u00ab\u00bf\u00a1"))
+    trail = len(t) - len(t.rstrip("\"'\u201d\u2019)]}\u00bb.,;:!?\u2026"))
+    if lead + trail >= len(t):
+        lead = trail = 0
+    each = (hit["x1"] - hit["x0"]) / max(1, len(t))
+    x0, x1 = hit["x0"] + lead * each, hit["x1"] - trail * each
+    mid = (hit["y0"] + hit["y1"]) / 2
+    return {"t": t[lead:len(t) - trail], "x0": x0, "y0": hit["y0"], "x1": x1, "y1": hit["y1"],
+            "from": [x0 + min(0.5, each / 4), mid], "to": [x1 - min(0.5, each / 4), mid]}
+
+
 def search(pages: list[list[dict]], text: str, limit: int = SEARCH_LIMIT) -> dict:
     """Every place `text` is in the paper, page by page (Ctrl+F in a PDF,
     2026-11-17), matched as a mark's words are, loosely: letters and digits
@@ -1622,6 +1655,10 @@ def cmd_note(cfg, rel, path, a) -> Note:
     while not LINK_RE.match(note.lines[link]):
         link += 1
     new = [""] + a.text.strip().split("\n") if a.text.strip() else []
+    # A comment of several lines (written in the reader's box since
+    # 2026-12-09): a line of it that would read as a quote or a heading
+    # would end it there, so it is written as Markdown's plain `\>`, `\#`.
+    new = ["\\" + ln if ln.startswith(">") or re.match(r"#{1,6}(\s|$)", ln) else ln for ln in new]
     note.lines[link + 1:m["end"]] = new
     note.save()
     return note
@@ -2152,7 +2189,7 @@ def main() -> int:
     pp = sub.add_parser("papers")
     pp.add_argument("--tag", required=True)
     pp.add_argument("--dir", default="", help="the project's folder in the vault: its PDFs too, marked or not")
-    for name in ("state", "mark", "remove", "kind", "note", "tag", "find", "search", "ocr", "move", "acronyms"):
+    for name in ("state", "mark", "remove", "kind", "note", "tag", "find", "search", "word", "ocr", "move", "acronyms"):
         p = sub.add_parser(name)
         p.add_argument("--pdf", required=True)
         if name == "move":
@@ -2162,6 +2199,11 @@ def main() -> int:
             p.add_argument("--text", required=True)
         if name == "search":
             p.add_argument("--text", required=True)
+        if name == "word":
+            p.add_argument("--page", type=int, required=True, help="from 1")
+            p.add_argument("--x", type=float, required=True, help="points from the page's left")
+            p.add_argument("--y", type=float, required=True, help="points from the page's top")
+            p.add_argument("--line", action="store_true", help="the whole line, not the word")
         if name == "mark":
             p.add_argument("--page", type=int, required=True)
             p.add_argument("--text", required=True)
@@ -2255,6 +2297,11 @@ def main() -> int:
     if a.cmd == "search":
         # Read only, as `find`: nothing settled or written.
         print(json.dumps({"pdf": rel, "search": a.text, **search(words_of(path), a.text)}, ensure_ascii=False))
+        return 0
+    if a.cmd == "word":
+        # Read only, as `find`: the word under a double click, or its line.
+        print(json.dumps({"pdf": rel, "page": a.page, "word": word_at(words_of(path), a.page - 1, a.x, a.y, a.line)},
+                         ensure_ascii=False))
         return 0
     if a.cmd != "find":
         settle(cfg, rel, path)

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as QC
 import qs.Commons
 import qs.Ui
 import "Shortcuts.js" as Sc
@@ -42,7 +43,9 @@ Rectangle {
   width: Math.min(page.sp(620), parent.width - page.sp(32))
   x: Math.round((parent.width - width) / 2)
   y: Math.max(page.sp(8), Math.min(page.sp(64), Math.round(parent.height * 0.09)))
-  height: col.implicitHeight + page.sp(40)
+  // No taller than the room under it: the rest scrolls inside (2026-12-09,
+  // the audit: a long title and its steps ran past the window's foot).
+  height: Math.min(col.implicitHeight + page.sp(40), Math.max(page.sp(160), (parent ? parent.height : 0) - y - page.sp(16)))
   radius: page.overlayRadius
   color: page.background
   border.width: 1
@@ -101,171 +104,192 @@ Rectangle {
     : card.phase === "adding" || card.phase === "getting" ? ""
     : "Show it in the list"
 
-  Column {
-    id: col
-    x: page.sp(22)
-    y: page.sp(20)
-    width: card.width - page.sp(44)
-    spacing: page.sp(8)
-    Text {
-      width: parent.width
-      textFormat: Text.PlainText
-      elide: Text.ElideRight
-      text: "ADD A PAPER TO #" + card.tag.toUpperCase()
-      color: page.dim
-      font.family: page.fontFamily
-      font.styleName: page.fontStyle
-      font.letterSpacing: page.fs(Style.font.caption) * 0.06
-      font.pixelSize: page.fs(Style.font.caption)
-    }
-    TextField {
-      FieldMenu { page: card.page; field: parent }
-      id: field
-      width: parent.width
-      text: page.addText
-      readOnly: card.phase === "adding" || card.phase === "getting"
-      placeholderText: "paste a DOI, an arXiv id or the article's link"
-      font.family: page.fontFamily
-      font.styleName: page.fontStyle
-      font.pixelSize: page.fs(Style.font.body)
-      foreground: page.foreground
-      onTextEdited: page.addPaperTyped(text)
-      Keys.priority: Keys.BeforeItem
-      Keys.onPressed: function (event) { if (page.addPaperKey(event)) event.accepted = true }
-    }
-    Text {
-      width: parent.width
-      visible: text !== ""
-      textFormat: Text.PlainText
-      wrapMode: Text.WordWrap
-      text: card.phase === "" && field.text.trim() === ""
-        ? "Copy a paper's DOI or its link in the browser, then paste it here (" + Sc.show("Ctrl+V") + "). Copied before pressing " + page.keyName("listAddPaper") + "? It is filled in for you."
-        : card.phase === "looking" ? "Looking it up…"
-        : card.phase === "failed" ? page.addSay
-        : ""
-      color: card.phase === "failed" ? page.urgent : page.dim
-      font.family: page.fontFamily
-      font.styleName: page.fontStyle
-      font.pixelSize: page.fs(Style.font.bodySmall)
-    }
-    // What it found.
-    Item { width: 1; height: page.sp(4); visible: card.shown }
-    Text {
-      width: parent.width
-      visible: card.shown
-      textFormat: Text.PlainText
-      wrapMode: Text.WordWrap
-      maximumLineCount: 3
-      elide: Text.ElideRight
-      text: String(card.found.title || "(no title)")
-      color: page.foreground
-      font.family: page.fontFamily
-      font.styleName: page.fontStyle
-      font.pixelSize: page.fs(Style.font.title)
-    }
-    Text {
-      width: parent.width
-      visible: card.shown && card.head !== ""
-      textFormat: Text.PlainText
-      elide: Text.ElideRight
-      text: card.head
-      color: page.dim
-      font.family: page.fontFamily
-      font.styleName: page.fontStyle
-      font.pixelSize: page.fs(Style.font.bodySmall)
-    }
-    Item { width: 1; height: page.sp(4); visible: card.facts.length > 0 && card.steps.length === 0 }
-    Repeater {
-      model: card.steps.length === 0 ? card.facts : []
-      delegate: Row {
-        required property var modelData
-        width: col.width
-        spacing: page.sp(12)
-        Text {
-          width: page.sp(84)
-          textFormat: Text.PlainText
-          text: modelData.label
-          color: page.dim
-          font.family: page.fontFamily
-          font.styleName: page.fontStyle
-          font.pixelSize: page.fs(Style.font.bodySmall)
-        }
-        Text {
-          width: col.width - page.sp(96)
-          textFormat: Text.PlainText
-          wrapMode: Text.WordWrap
-          text: modelData.value
-          color: page.foreground
-          font.family: page.fontFamily
-          font.styleName: page.fontStyle
-          font.pixelSize: page.fs(Style.font.bodySmall)
-        }
-      }
-    }
-    // Its steps, once Enter was pressed.
+  // One in, or one Zotero had: another can follow (Alt+N, as it opened).
+  readonly property bool another: card.phase === "done" || card.phase === "needs"
+    || card.phase === "found" && card.state === "there"
+
+  Flickable {
+    id: scroller
+    anchors.fill: parent
+    acceptedButtons: Qt.NoButton
+    QC.ScrollBar.vertical: ScrollMark { page: card.page }
+    contentWidth: width
+    contentHeight: col.implicitHeight + page.sp(40)
+    boundsBehavior: Flickable.StopAtBounds
+    clip: true
     Column {
-      width: parent.width
-      visible: card.steps.length > 0
-      topPadding: page.sp(6)
-      spacing: page.sp(6)
+      id: col
+      x: page.sp(22)
+      y: page.sp(20)
+      width: card.width - page.sp(44)
+      spacing: page.sp(8)
+      Text {
+        width: parent.width
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        text: "ADD A PAPER TO #" + card.tag.toUpperCase()
+        color: page.dim
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.letterSpacing: page.fs(Style.font.caption) * 0.06
+        font.pixelSize: page.fs(Style.font.caption)
+      }
+      TextField {
+        FieldMenu { page: card.page; field: parent }
+        id: field
+        width: parent.width
+        text: page.addText
+        readOnly: card.phase === "adding" || card.phase === "getting"
+        placeholderText: "paste a DOI, an arXiv id or the article's link"
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.body)
+        foreground: page.foreground
+        onTextEdited: page.addPaperTyped(text)
+        Keys.priority: Keys.BeforeItem
+        Keys.onPressed: function (event) { if (page.addPaperKey(event)) event.accepted = true }
+      }
+      Text {
+        width: parent.width
+        visible: text !== ""
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        text: card.phase === "" && field.text.trim() === ""
+          ? "Copy a paper's DOI or its link in the browser, then paste it here (" + Sc.show("Ctrl+V") + "). Copied before pressing " + page.keyName("listAddPaper") + "? It is filled in for you."
+          : card.phase === "looking" ? "Looking it up…"
+          : card.phase === "failed" ? page.addSay
+          : ""
+        color: card.phase === "failed" ? page.urgent : page.dim
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.bodySmall)
+      }
+      // What it found.
+      Item { width: 1; height: page.sp(4); visible: card.shown }
+      Text {
+        width: parent.width
+        visible: card.shown
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        maximumLineCount: 3
+        elide: Text.ElideRight
+        text: String(card.found.title || "(no title)")
+        color: page.foreground
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.title)
+      }
+      Text {
+        width: parent.width
+        visible: card.shown && card.head !== ""
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        text: card.head
+        color: page.dim
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.bodySmall)
+      }
+      Item { width: 1; height: page.sp(4); visible: card.facts.length > 0 && card.steps.length === 0 }
       Repeater {
-        model: card.steps
+        model: card.steps.length === 0 ? card.facts : []
         delegate: Row {
           required property var modelData
           width: col.width
-          spacing: page.sp(10)
+          spacing: page.sp(12)
           Text {
-            width: page.sp(16)
+            width: page.sp(84)
             textFormat: Text.PlainText
-            text: modelData.mark
-            color: modelData.mark === "○" ? page.faint : modelData.mark === "!" ? page.urgent : page.accent
+            text: modelData.label
+            color: page.dim
             font.family: page.fontFamily
+            font.styleName: page.fontStyle
             font.pixelSize: page.fs(Style.font.bodySmall)
           }
           Text {
-            width: col.width - page.sp(26)
+            width: col.width - page.sp(96)
             textFormat: Text.PlainText
             wrapMode: Text.WordWrap
-            text: modelData.words + (modelData.now && modelData.k !== "ask" ? "…" : "")
-            color: modelData.k === "ask" && modelData.now ? page.urgent : modelData.now ? page.foreground : modelData.mark === "○" ? page.faint : page.dim
+            text: modelData.value
+            color: page.foreground
             font.family: page.fontFamily
             font.styleName: page.fontStyle
-            font.weight: modelData.k === "ask" && modelData.now ? Font.DemiBold : Font.Normal
             font.pixelSize: page.fs(Style.font.bodySmall)
           }
         }
       }
-    }
-    // Longhand could not get its PDF: what to do, said.
-    Text {
-      width: parent.width
-      visible: card.phase === "needs" && page.addSay !== ""
-      textFormat: Text.PlainText
-      wrapMode: Text.WordWrap
-      text: page.addSay
-      color: page.accent
-      font.family: page.fontFamily
-      font.styleName: page.fontStyle
-      font.pixelSize: page.fs(Style.font.bodySmall)
-    }
-    Item { width: 1; height: page.sp(6) }
-    Flow {
-      width: parent.width
-      spacing: page.sp(10)
-      PageButton {
-        page: card.page
-        visible: card.enterSaid !== ""
-        text: card.enterSaid
-        key: "Enter"
-        primary: true
-        onClicked: page.addPaperGo()
+      // Its steps, once Enter was pressed.
+      Column {
+        width: parent.width
+        visible: card.steps.length > 0
+        topPadding: page.sp(6)
+        spacing: page.sp(6)
+        Repeater {
+          model: card.steps
+          delegate: Row {
+            required property var modelData
+            width: col.width
+            spacing: page.sp(10)
+            Text {
+              width: page.sp(16)
+              textFormat: Text.PlainText
+              text: modelData.mark
+              color: modelData.mark === "○" ? page.faint : modelData.mark === "!" ? page.urgent : page.accent
+              font.family: page.fontFamily
+              font.pixelSize: page.fs(Style.font.bodySmall)
+            }
+            Text {
+              width: col.width - page.sp(26)
+              textFormat: Text.PlainText
+              wrapMode: Text.WordWrap
+              text: modelData.words + (modelData.now && modelData.k !== "ask" ? "…" : "")
+              color: modelData.k === "ask" && modelData.now ? page.urgent : modelData.now ? page.foreground : modelData.mark === "○" ? page.faint : page.dim
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.weight: modelData.k === "ask" && modelData.now ? Font.DemiBold : Font.Normal
+              font.pixelSize: page.fs(Style.font.bodySmall)
+            }
+          }
+        }
       }
-      PageButton {
-        page: card.page
-        text: card.phase === "adding" || card.phase === "getting" ? "Close, it goes on" : "Close"
-        key: "Esc"
-        quiet: true
-        onClicked: page.closeAddPaper()
+      // Longhand could not get its PDF: what to do, said.
+      Text {
+        width: parent.width
+        visible: card.phase === "needs" && page.addSay !== ""
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        text: page.addSay
+        color: page.accent
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.bodySmall)
+      }
+      Item { width: 1; height: page.sp(6) }
+      Flow {
+        width: parent.width
+        spacing: page.sp(10)
+        PageButton {
+          page: card.page
+          visible: card.enterSaid !== ""
+          text: card.enterSaid
+          key: "Enter"
+          primary: true
+          onClicked: page.addPaperGo()
+        }
+        PageButton {
+          page: card.page
+          visible: card.another
+          text: "Add another"
+          key: { card.page.keysVersion; return card.page.keyName("listAddPaper") }
+          onClicked: page.addAnother()
+        }
+        PageButton {
+          page: card.page
+          text: card.phase === "adding" || card.phase === "getting" ? "Close, it goes on" : "Close"
+          key: "Esc"
+          quiet: true
+          onClicked: page.closeAddPaper()
+        }
       }
     }
   }

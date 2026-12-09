@@ -149,6 +149,12 @@ Item {
       compare(paper.at, -1)
       paper.keyPressed(top.key(Qt.Key_1))
       compare(paper.filter, "all")
+      // End to the last mark; Home to the very first row, the paper as a
+      // whole (it went to the first mark, past it).
+      paper.keyPressed(top.key(Qt.Key_End))
+      compare(paper.at, 2)
+      paper.keyPressed(top.key(Qt.Key_Home))
+      compare(paper.at, -1)
     }
 
     function test_attach_and_ask_waiting() {

@@ -24,10 +24,13 @@ import qs.Ui
 //   3 cancel                Enter = cancel it: its line becomes `[-]`, the
 //                           deadline is kept as history (nothing is deleted
 //                           outside the note, docs/tasks.md)
-// Up/Down pick a row, Left/Right a column, `d` `g` `x` are shortcuts for
-// done, grade, cancel (Ctrl+L is done too, the note's tick); `o` opens the
-// page at the note line as well. Ctrl+Z takes back the last change made
-// here (a tick, a grade, a hide, a cancel), as on the dashboard.
+// Up/Down pick a row, Left/Right a column, `e` `g` `s` `x` are shortcuts
+// for done, grade, hide, cancel (Space and Ctrl+L are done too, the note's
+// tick); `o` opens the page at the note line as well, `m` the dashboard.
+// Ctrl+Z takes back the last change made here (a tick, a grade, a hide, a
+// cancel), as on the dashboard. `d` was done here and is due on the
+// dashboard's cards, so it went (2026-12-09 audit); `s` hides, as the
+// dashboard's S sets aside.
 //
 // While it is open, the rows stay where they were when it opened: a tick
 // leaves its row in place (it used to sort to the bottom, and the cursor,
@@ -209,7 +212,13 @@ Panel {
   // show (a row gone when hidden or cancelled, an undo, a key with nothing
   // to do).
   property string said: ""
-  function say(text) { root.said = text; saidTimer.restart() }
+  // Whether what is said can be taken back with a click on it.
+  property bool saidTakesBack: false
+  function say(text, takesBack) {
+    root.said = text
+    root.saidTakesBack = takesBack === true
+    saidTimer.restart()
+  }
   Timer { id: saidTimer; interval: 4000; onTriggered: root.said = "" }
 
   // Ctrl+Z: what was changed here, newest last, each with what it was
@@ -240,12 +249,12 @@ Panel {
   function hideItem(item) {
     root.changed(item, "hid", { status: "hidden" })
     svc.hide(item.id)
-    root.say("hid “" + item.title + "” · " + root.cmd + "+Z brings it back")
+    root.say("hid “" + item.title + "” · " + root.cmd + "+Z brings it back", true)
   }
   function cancelItem(item) {
     root.changed(item, "cancelled", { status: "cancelled" })
     svc.cancel(item.id)
-    root.say("cancelled “" + item.title + "” · " + root.cmd + "+Z brings it back")
+    root.say("cancelled “" + item.title + "” · " + root.cmd + "+Z brings it back", true)
   }
 
   // The tick, as the page's (2026-10-18): a short, soft sound when a
@@ -291,6 +300,12 @@ Panel {
     if (!root.hasLine(item)) return
     Quickshell.execDetached(["omarchy-shell", "shell", "summon", "longhand.page", JSON.stringify({ goto: item.link })])
     root.close()
+  }
+
+  function hideSelected() {
+    if (!root.placed()) return
+    var item = root.selectedItem()
+    if (item) root.hideItem(item)
   }
 
   function removeSelected() {
@@ -689,8 +704,13 @@ Panel {
     foreground: svc.nextItem && svc.isUrgent(svc.nextItem.due)
       ? (bar ? bar.urgent : Commons.Color.urgent)
       : (bar ? bar.barForeground : Commons.Color.foreground)
-    tooltipText: svc.tooltipText
-    onPressed: root.toggle()
+    tooltipText: svc.tooltipText + "\nleft: the list · right: the dashboard"
+    // The right button goes to the dashboard, as the page's own icon does
+    // (2026-12-09 audit).
+    onPressed: function (b) {
+      if (b === Qt.RightButton) root.openDashboard()
+      else root.toggle()
+    }
   }
 
   KeyboardPanel {
@@ -717,7 +737,7 @@ Panel {
       onDeleteRequested: root.removeSelected()
       onTabRequested: function (direction) { root.switchPanel(direction) }
       // Ctrl+L ticks, as it does in the note, the dashboard and the
-      // sidebar's list; `e` as on the dashboard, and `d` stays beside it. The catcher reads keys by
+      // sidebar's list; `e` as on the dashboard. The catcher reads keys by
       // their text, so the Ctrl key is read here, beside it, by its code.
       // Every key passes here first (both this and the catcher's own
       // handler run); the hand's marks go away with it.
@@ -734,8 +754,10 @@ Panel {
         }
       }
       onTextKey: function (t) {
-        if (t === "d" || t === "D" || t === "e" || t === "E") root.toggleSelected()
+        if (t === "e" || t === "E") root.toggleSelected()
         else if (t === "g" || t === "G") root.gradeSelected()
+        else if (t === "s" || t === "S") root.hideSelected()
+        else if ((t === "m" || t === "M") && root.hiddenCount > 0) root.openDashboard()
         else if (t === "o" || t === "O") { if (root.placed()) root.openLine(root.selectedItem()) }
         else if (t === "w" || t === "W") root.showWaiting = !root.showWaiting
       }
@@ -844,7 +866,7 @@ Panel {
           visible: root.hiddenCount > 0
           width: parent.width
           textFormat: Text.PlainText
-          text: "+" + root.hiddenCount + " more · on the dashboard"
+          text: "+" + root.hiddenCount + " more · on the dashboard   m"
           color: moreMouse.containsMouse && root.handOn ? root.foreground : root.dim
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption
@@ -867,6 +889,16 @@ Panel {
           color: root.foreground
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption
+          font.underline: root.saidTakesBack && saidMouse.containsMouse && root.handOn
+          // A click on "… brings it back" does (2026-12-09 audit).
+          MouseArea {
+            id: saidMouse
+            anchors.fill: parent
+            enabled: root.saidTakesBack
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.undo()
+          }
         }
 
         Text {
@@ -878,7 +910,7 @@ Panel {
             ? "Enter saves the grade · Esc cancels"
             : root.shown.length === 0
               ? "w waiting · Tab the timer · Esc"
-              : "↑↓ ←→ move · Enter its line · Space or " + root.cmd + "+L done · g grade · x cancel · " + root.cmd + "+Z undo · Tab the timer" + (root.waiting.length > 0 ? " · w waiting" : "")
+              : "↑↓ ←→ move · Enter its line · Space or " + root.cmd + "+L done · g grade · s hide · x cancel · " + root.cmd + "+Z undo · Tab the timer" + (root.waiting.length > 0 ? " · w waiting" : "")
           color: root.faint
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption

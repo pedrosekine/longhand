@@ -776,6 +776,37 @@ block, `table` rows.
   beside the path. Files are never renamed. Turns said before keep the
   name they were said with.
 
+- **The reader's widgets, audited** (2026-12-09):
+  - **The foot keeps its words by need.** In a narrow pane the words a
+    reader needs least go first: the "a" for acronyms, dark, fit, find,
+    then the marks' count. The page number and a warning stay
+    (`Layout.keepFrom`). A mark picked by a click has its pill, so the
+    foot stays as it was; it used to give way to the mark's keys.
+  - **Comment, not note.** What is written on a mark is a comment
+    everywhere it is named. Its field is a box of up to six lines: Enter
+    keeps it, Shift+Enter starts a line. A comment of several lines is
+    written under its mark (a line starting with `>` or `#` gets a `\` so
+    it stays text). The selection's pill offers highlight, question,
+    comment and copy (`Ctrl+C`), each with its key.
+  - **Zotero's marks say what they are at the mark.** The pointer on one
+    shows its tip there, as a Longhand mark's does: its comment or its
+    words, "marked in Zotero", read-only here. Before, it was a line in the
+    header.
+  - **Find and go to page say what they did not do.** One letter typed in
+    find is "one more letter: two or more are looked for". A page that
+    does not exist keeps the field open, "no page 40: pages 1 to 12".
+  - **A double click selects a word, a triple click its line.** Qt's
+    selection knows no words, so `longhand-read word` finds the one under
+    the click (or its line) among the words it already reads, and the page
+    selects from its start to its end, as a drag would. Punctuation round
+    a word is left out. Not on a mark: a click there picks it.
+  - **`T`, the contents.** The PDF's outline, as its own bookmarks list it,
+    indented by depth, narrowing as words are typed; Enter goes to the
+    heading and the back key returns. It is read the first time it is
+    asked for (`Places.outline` over a `PdfBookmarkModel` made for the
+    moment). A PDF with no outline says "this PDF lists no contents of its
+    own".
+
 **Not yet:** a two-column paper fitted one column at a time; a reading view
 (its text reflowed in the page's own face).
 

@@ -559,6 +559,20 @@ nothing. The rule since:
   deadlines' does. They follow the shell's grammar (Enter and Space act,
   `x` cancels, Tab goes to the other popup), since on Omarchy the popups
   are the shell's, not the page's. They are not in the keys sheet.
+- **The popups, once more** (2026-12-09, the widget audit):
+  - the deadlines popup ticks with `e`, Space or `Ctrl+L`. It had `d` too,
+    which is "due" on the dashboard's cards, so `d` went. `s` hides, as the
+    dashboard's `S` sets aside, and `m` opens the dashboard when "+N more"
+    shows (the line names it). "… brings it back" is a click as well as
+    `Ctrl+Z`, and the right button on its bar icon opens the dashboard, as
+    the page's own icon does;
+  - the timer's time field, at idle, shows a blinking caret while it takes
+    minutes, and Space starts what is typed or the usual length, as Enter
+    does. A reset or a skip is said for eight seconds, "Reset · u takes it
+    back". `u` or `Ctrl+Z` (or a click on the line) brings the session
+    back, as `pomo undo` does from a terminal: within two minutes, and
+    until the timer does anything else. A skip that counted a session
+    takes that back too.
 
 ### Omarchy and Windows
 
