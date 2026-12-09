@@ -27,6 +27,25 @@ a group with nothing in it.
 ## Unreleased
 
 ### New
+- **A note in a tab reads as a note.** Its links and citations are drawn
+  as links and followed when clicked, its front matter and block ids are
+  gone, and its words can be selected and copied.
+- **A sidebar as wide as you like.** Drag its right edge; the width is
+  kept for this screen, and a double click on the edge gives back the one
+  it starts at.
+- **Find your way in the keys sheet.** Where there is room its groups
+  stand at its left to jump to, and `Tab` / `Shift+Tab` go to the next
+  group and the one before. "3 moved" and "2 unbound" in its title find
+  those rows when clicked, and "reset all" (or `Ctrl+Shift+R`) gives every
+  key of the page back its own, asked first; `Ctrl+Z` undoes it.
+- **The switcher remembers.** Opened empty it lists, under your projects,
+  the notes and papers you opened last. `@` lists the note's headings to
+  jump to one. `Ctrl+Shift+O` offers your last search again, selected, and
+  "+N more" says when there were more than it shows. The theme, a new
+  project and what's new are in it too.
+- **A door to the switcher.** A faint ⌕ at the right of the note's header
+  opens it, and its tip names the key; it gives way first when the header
+  is narrow.
 - **Your reading in Zotero.** What you mark on a PDF Zotero keeps is
   written into Zotero a moment later: one note on the paper with your
   highlights, questions and comments, kept up to date, and your project
@@ -118,6 +137,20 @@ a group with nothing in it.
 - **`Enter` finds a moved notes folder.** When the page says your notes
   folder is not there, `Enter` opens Choose notes folder….
 
+### Keys
+- **Rename or delete a theme of your own.** In Settings' themes, `F2`
+  names it anew and `Del` deletes it, asked first; its folder goes to
+  `themes-deleted`, beside your themes, never removed.
+- **Every block at once in the export.** `A` puts every block in (with
+  all in, all out), `R` goes back to the blocks as they were found, and
+  `O`, or a click on where it goes, opens the folder.
+- **On a Mac, `Cmd+W` closes the tab first.** With tabs open beside the
+  note it closes the one shown; with none it puts the page away.
+- **On a Mac, a project is `Ctrl+Opt` and its digit.** `Ctrl+1`…`9` are
+  Mission Control's desktops.
+- **Reset a key you found, on a Mac.** With words typed in the keys sheet,
+  `Cmd+⌫` gives the row back its own key and `Cmd+Shift+⌫` clears it.
+
 ### Fixed
 - **Find, better.** It finds "Über" when you type "uber", and a citation
   by what it shows ("Gero 1996"). `Esc` closes find even after you
@@ -133,6 +166,34 @@ a group with nothing in it.
   2 px tall after a note whose first line began in bold. `↑` in the right
   click's menu reaches its last entry. Holding Ctrl no longer offers to
   chat about a private block, or with no model chosen.
+- **The export says what it does.** It is "Export" wherever it is named
+  (PDF, Word or Overleaf where there is room), its look is "plain" as in
+  Settings, and its top line wraps on a narrow sheet.
+- **`Alt+Enter` everywhere a list has it.** A `?` hit in the switcher
+  opens in a tab at its line, as Enter lands on it here, and the files'
+  filter box opens the row picked in a tab.
+- **A save that did not land stays said.** With tabs open, "not saved
+  yet" stays at the right of the tabs until the write lands, rather than
+  passing where the tabs left no room.
+- **Many tabs scroll.** Past the bar's width the tabs scroll, the one
+  shown kept in view; at rest the bar names the key to the next tab.
+- **Quieter edges.** The sidebar's lists keep their height wherever the
+  keys are; a click in its find box keeps your letters, and ← or → no
+  longer drops them; the date hidden under the tabs is no longer a place
+  to click; one at a time, the chat's "the chat" goes to the middle, as
+  its tip says.
+- **Digit keys work on every layout.** A digit held with Ctrl, Alt or
+  Super is read from where the key sits: on Windows `Ctrl+Alt+1` and
+  `Ctrl+Alt+3` work with a German or French keyboard outside a box (in
+  one, AltGr still types its character), and a French `Alt+6` reaches the
+  sixth project again.
+- **Settings boxes wait for Enter.** Walking the settings with ↑↓ passes
+  the name, language and calendar boxes without typing into them or
+  saving; Enter (or a click, or a paste) goes in, Enter keeps, Esc goes
+  back as it was.
+- **Trying a theme needs a rest.** The mouse crossing the themes no longer
+  changes the page under it; resting on one a moment tries it, and "make
+  your own" names the theme it copies.
 - **Writing on a new item no longer moves the page.** The first letter
   on a new bullet, checkbox, numbered line, quote or heading used to push
   every line below it down a little; an empty item is now as tall as a

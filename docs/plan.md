@@ -650,6 +650,10 @@ gaps here are theirs.
     byline; a section's last picks come back this session; going to the
     note lets the sheet go, and a deadline's PDF goes back to the
     dashboard.
+    **The review** (2026-12-09): `A` every block in (all in: all out),
+    `R` the blocks as found, `O` (or a click on where it goes) the
+    folder; "Export" wherever it is named, its look "plain" as in
+    Settings; the top line wraps on a narrow sheet.
     Waiting inside it: remembering per project what was left out (the
     diary repeats ten times), once the sheet is in use.
 14. **A `/` menu in the note** (2026-11-04, asked with item 13): `/` at a
@@ -859,6 +863,12 @@ gaps here are theirs.
     - **The switcher (`Ctrl+O`)** is built for projects only: Enter its
       notes, Shift+Enter its page. Notes, tasks and actions (the "find
       anything" of keys-proposal.md) and the `/` menu are still a task.
+      (*2026-12-09, the review:* empty, it lists the notes and papers
+      opened last under the projects, kept in `page.json`; `@` lists the
+      note's headings to jump to; `Ctrl+Shift+O` offers the last `?`
+      words again, selected; "+N more" when rows were cut; the theme, a
+      new project and what's new are among its views, and Word, docx and
+      Overleaf find the export. A `?` hit's `Alt+Enter` keeps its line.)
     - **The order is by use:** the projects reached most in the last four
       weeks first (`projects-used.json` in the state folder), ties as the
       runner lists them (soonest session). It moves when the sidebar

@@ -113,7 +113,7 @@ var groups = [
   { id: "files", title: "Files in the sidebar" },
   { id: "pdf", title: "A PDF" },
   { id: "paper", title: "A paper's marks and chat" },
-  { id: "export", title: "Export as a PDF" },
+  { id: "export", title: "Export as PDF, Word or Overleaf" },
   { id: "margin", title: "The margin" },
   { id: "settings", title: "Settings" },
   { id: "setup", title: "The first run" },
@@ -204,7 +204,7 @@ var actions = [
   { id: "privateBlock", group: "page", places: ["note"], does: "Make the block private, or the blocks selected (again: not private)", keys: ["Ctrl+P"] },
   // A section of the note as a PDF to hand in (2026-11-04, ExportSheet.qml):
   // E for export, with Shift as Ctrl+Shift+P is the note's larger Ctrl+P.
-  { id: "exportPdf", group: "page", places: ["note"], does: "Export as a PDF: the section you are in, or the blocks selected", keys: ["Ctrl+Shift+E"] },
+  { id: "exportPdf", group: "page", places: ["note"], does: "Export: the section you are in, or the blocks selected, as PDF, Word or Overleaf", keys: ["Ctrl+Shift+E"] },
   // One project's part of the day (2026-11-11, Focus.js): F for focus;
   // Esc gives the whole day back too.
   { id: "focusSection", group: "page", places: ["note"], does: "Only this project's part of the day: the section you are in (again: the whole day)", keys: ["Ctrl+Shift+F"] },
@@ -393,6 +393,9 @@ var actions = [
   { id: "settingsSectionBack", group: "settings", places: ["settings"], does: "The section before", keys: ["Shift+Tab"] },
   { id: "themeFlip", group: "settings", places: ["theme", "themeEdit"], does: "The sample note in the theme's other mode, light or dark (in its colours: that mode's colours)", keys: ["Tab"] },
   { id: "themeMake", group: "settings", places: ["theme"], does: "Change your own theme's colours, here; on another theme, make your own from it first", keys: ["Ctrl+E"] },
+  // Your own themes named anew or put away (2026-12-09, the review).
+  { id: "themeRename", group: "settings", places: ["theme"], does: "On a theme of your own: name it anew", keys: ["F2"] },
+  { id: "themeDelete", group: "settings", places: ["theme"], does: "On a theme of your own: delete it, asked first (its folder goes to themes-deleted, beside your themes)", keys: ["Del", "Backspace"] },
   // Your own theme's colours (2026-12-09): ↑↓ pick one, Enter opens its
   // sliders (↑↓ between them, ←→ move one, Shift by ten), Esc back.
   { id: "themeEditHex", group: "settings", places: ["themeEdit"], does: "Type the colour's hex (#a1b2c3), or paste one", keys: ["#"] },
@@ -472,7 +475,7 @@ var actions = [
   { id: "dayToCard", group: "dash", places: ["chat"], does: "In today's chat, one task attached: its card, what you wrote sent there", keys: ["Ctrl+Enter"] },
   // Its section found among its course's, the PDF named after it; the
   // deadline stays open — handing it in is the person's (plan.md item 13).
-  { id: "dashExport", group: "dash", places: ["dash"], does: "Export its section as a PDF, named after it (it stays open)", keys: ["Ctrl+Shift+E"] },
+  { id: "dashExport", group: "dash", places: ["dash"], does: "Export its section, named after it (it stays open)", keys: ["Ctrl+Shift+E"] },
   { id: "dashUndo", group: "dash", places: ["dash", "card", "lists"], does: "Take back the last change made here (it says which); in the sidebar, a deadline ticked or a project archived", keys: ["Ctrl+Z"] },
   { id: "dashBack", group: "dash", places: ["dash"], does: "Clear the search; then back to the note", keys: ["Esc"] },
   // The course strip above the list (2026-11-03): ↑ from the first row
@@ -624,12 +627,16 @@ var actions = [
   { id: "exportPageDown", group: "export", places: ["export"], does: "A screenful of blocks down", keys: ["PgDn"] },
   { id: "exportPageUp", group: "export", places: ["export"], does: "A screenful of blocks up", keys: ["PgUp"] },
   { id: "exportPick", group: "export", places: ["export"], does: "Put the block in, or leave it out", keys: ["Space"] },
+  // Every block at once, and back to what was found (2026-12-09, the review).
+  { id: "exportAll", group: "export", places: ["export"], does: "Every block in; with every one in, all out", keys: ["A"] },
+  { id: "exportReset", group: "export", places: ["export"], does: "The blocks as they were found for this section", keys: ["R"] },
   { id: "exportPrevSection", group: "export", places: ["export"], does: "From a deadline: the section found before (its likelier one)", keys: ["Left"] },
   { id: "exportNextSection", group: "export", places: ["export"], does: "From a deadline: the next section found", keys: ["Right"] },
-  { id: "exportLook", group: "export", places: ["export"], does: "The look: minimal or your " + (onWindows ? "Windows colours" : onMac ? "macOS colours" : "Omarchy theme"), keys: ["L"] },
+  { id: "exportLook", group: "export", places: ["export"], does: "The look: plain or your " + (onWindows ? "Windows colours" : onMac ? "macOS colours" : "Omarchy theme"), keys: ["L"] },
   { id: "exportFormat", group: "export", places: ["export"], does: "The file: a PDF to hand in, Word (its citations set, for whoever edits in Word), or a .zip for Overleaf (main.tex citing with \\cite, references.bib)", keys: ["W"] },
   { id: "exportTitle", group: "export", places: ["export"], does: "Edit the title (Tab: on to your name; Enter: back to the blocks; Esc: as it was)", keys: ["Tab"] },
   { id: "exportWrite", group: "export", places: ["export"], does: "Write the PDF and open it", keys: ["Enter"] },
+  { id: "exportFolder", group: "export", places: ["export"], does: "Open the folder it is written to", keys: ["O"] },
   { id: "exportClose", group: "export", places: ["export"], does: "Close it, back to the note (or the dashboard it came from)", keys: ["Esc"] },
 
   { id: "marginUp", group: "margin", places: ["margin", "chat"], does: "Previous proposal (from an empty box: into the proposals, or the other chats' lines)", keys: ["Up"] },
@@ -838,8 +845,10 @@ function show(seq) {
 // A Mac's Cmd+W: the window put away, as every Mac app closes one, with
 // Longhand still in the menu bar (and on the overlay, the overlay). Only
 // there: elsewhere the window is closed as the system closes windows.
+// With a tab open beside the note it closes that tab first, as a
+// browser's Cmd+W does (2026-12-09, Page.closeWindowKey).
 if (onMac)
-  actions.push({ id: "closeWindow", group: "page", places: ["any"], does: "Put the page away (Longhand stays in the menu bar)", keys: ["Ctrl+W"], macOnly: true })
+  actions.push({ id: "closeWindow", group: "page", places: ["any"], does: "Close the tab beside the note; with none open, put the page away (Longhand stays in the menu bar)", keys: ["Ctrl+W"], macOnly: true })
 
 // ------------------------------------------------------------ state
 
@@ -889,10 +898,12 @@ var macDefaults = {
   noteEnd: ["Ctrl+Down", "Ctrl+End"],
   // Option with a letter, a digit or a symbol types on a Mac (`types`):
   // Opt+3 is # on a British keyboard, Opt+5…9 [ ] | { } on a German one.
-  // The page's Alt keys that are characters move off it (2026-11-29): a
-  // project is the Control key and its digit, as Mission Control numbers
-  // its desktops; the rest take Cmd beside Opt, which types nothing.
-  projectKey: ["Super+1", "Super+2", "Super+3", "Super+4", "Super+5", "Super+6", "Super+7", "Super+8", "Super+9"],
+  // The page's Alt keys that are characters move off it (2026-11-29); the
+  // rest take Cmd beside Opt, which types nothing. A project is Control
+  // and Option with its digit (2026-12-09, the review): Control and the
+  // digit alone, its key until then, is Mission Control's switch to that
+  // desktop once a Mac has several, and Cmd+Opt's digits are the panes'.
+  projectKey: ["Alt+Super+1", "Alt+Super+2", "Alt+Super+3", "Alt+Super+4", "Alt+Super+5", "Alt+Super+6", "Alt+Super+7", "Alt+Super+8", "Alt+Super+9"],
   paneFlip: ["Ctrl+Alt+Z"],
   listZotero: ["Ctrl+Alt+O"],
   listCite: ["Ctrl+Alt+C"],
@@ -939,6 +950,10 @@ var macOwn = {
   "Super+Left": "moves to the Space on the left",
   "Super+Right": "moves to the Space on the right",
   "Super+Up": "shows Mission Control",
+  // Mission Control's "Switch to Desktop 1…9", once a Mac has several.
+  "Super+1": "switches to desktop 1", "Super+2": "switches to desktop 2", "Super+3": "switches to desktop 3",
+  "Super+4": "switches to desktop 4", "Super+5": "switches to desktop 5", "Super+6": "switches to desktop 6",
+  "Super+7": "switches to desktop 7", "Super+8": "switches to desktop 8", "Super+9": "switches to desktop 9",
   "Super+Down": "shows the app's windows",
   // Not here: Cmd+Shift+3, 4, 5 (the screenshots). macOS takes them before
   // any app, so the sheet is never pressed them, and a Shift with a digit
@@ -1020,9 +1035,9 @@ function hit(event, id) {
   if (s === "") return false
   var ks = keysOf(id)
   if (ks.indexOf(s) < 0) {
-    // A French keyboard's digit row (digitRow): its digit, when what it
-    // types is no key of any action.
-    var d = digitReading(s)
+    // A digit key in a chord (chordDigit): its digit, when what it types
+    // is no key of an action of every place.
+    var d = chordDigit(event, s)
     if (d === "" || ks.indexOf(d) < 0 || boundAnywhere(s)) return false
   }
   byKey[id] = (byKey[id] || 0) + 1
@@ -1040,17 +1055,43 @@ function digitReading(s) {
   if (digitRow[last] === undefined || !parts.some(function (m) { return m === "Ctrl" || m === "Alt" || m === "Super" })) return ""
   return canonical(parts.concat([digitRow[last]]).join("+"))
 }
+// A key an action of every place has (Ctrl+- zooms out) is never read as
+// a digit. One kept for some places only (Alt+- rates an answer in the
+// agent's pane) is read there first, and is a digit everywhere else
+// (2026-12-09, the review: Alt+- had taken Alt+6 from a French keyboard).
 function boundAnywhere(s) {
-  for (var id in byId) if (keysOf(id).indexOf(s) >= 0) return true
+  for (var id in byId) if (byId[id].places.indexOf("any") >= 0 && keysOf(id).indexOf(s) >= 0) return true
   return false
 }
+// The digit of a digit key held with Ctrl, Alt or Super, whatever it
+// types (2026-12-09, the review). Read from where the key sits, its scan
+// code (2–11 on Windows, 10–19 on Linux), so it is right on every layout:
+// on Windows a layout's AltGr is Ctrl+Alt, and Ctrl+Alt+3 came as
+// Ctrl+Alt+³ on a German keyboard and Ctrl+Alt+# on a French one. A Mac
+// gives no scan code; there the French digit row is read (digitRow). No
+// digit with Shift, and none in a box where the key types: there AltGr+3
+// is how a French keyboard writes #, and Ctrl+Alt cannot be told from it
+// (docs/navigation.md, AltGr). The page says what a box is (useBox).
+var inBox = function () { return true }
+function useBox(f) { inBox = f }
+function chordDigit(event, s) {
+  var code = event.nativeScanCode || 0
+  if (onMac || code === 0) return digitReading(s)
+  var base = onWindows ? 2 : 10
+  if (code < base || code > base + 9 || (event.modifiers & SHIFT)) return ""
+  var parts = String(s).split("+")
+  if (/^[0-9]$/.test(parts.pop())) return ""
+  if (!parts.some(function (m) { return m === "Ctrl" || m === "Alt" || m === "Super" })) return ""
+  if (types(event) && inBox()) return ""
+  return canonical(parts.concat([String((code - base + 1) % 10)]).join("+"))
+}
 // The digit a key event stands for (0–9; -1 for none): a digit key, or a
-// French keyboard's digit row in a chord (digitRow).
+// digit key in a chord whatever it types (chordDigit).
 function digitOf(event) {
   var s = fromEvent(event)
   var last = s.split("+").pop()
   if (/^[0-9]$/.test(last)) return parseInt(last, 10)
-  var d = digitReading(s)
+  var d = chordDigit(event, s)
   return d === "" ? -1 : parseInt(d.split("+").pop(), 10)
 }
 
@@ -1190,7 +1231,7 @@ function check(id, seq) {
   var seqs = [seq]
   if (id === "projectKey") {
     var fam = digitFamily(seq)
-    if (!fam) return { ok: false, reason: "project keys end in a digit 1–9 (" + (onMac ? "Ctrl+1…9, Cmd+Opt+1…9" : "Alt+1…9, Ctrl+Alt+1…9") + ")", taken: [] }
+    if (!fam) return { ok: false, reason: "project keys end in a digit 1–9 (" + (onMac ? "Ctrl+Opt+1…9" : "Alt+1…9, Ctrl+Alt+1…9") + ")", taken: [] }
     seqs = fam
   }
   var taken = []

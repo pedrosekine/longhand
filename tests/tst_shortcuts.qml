@@ -167,15 +167,49 @@ TestCase {
     verify(Sc.hit(ev(Qt.Key_Ampersand, Qt.ControlModifier), "pane1"))
     verify(Sc.hit(ev(Qt.Key_Eacute, Qt.ControlModifier), "pane2"))
     verify(Sc.hit(ev(Qt.Key_QuoteDbl, Qt.ControlModifier), "pane3"))
-    var proj = Qt.platform.os === "osx" ? Qt.MetaModifier : Qt.AltModifier
+    var proj = Qt.platform.os === "osx" ? Qt.MetaModifier | Qt.AltModifier : Qt.AltModifier
     verify(Sc.hit(ev(Qt.Key_Ccedilla, proj), "projectKey"))
     compare(Sc.digitOf(ev(Qt.Key_Ccedilla, proj)), 9)
     compare(Sc.digitOf(ev(Qt.Key_7, proj)), 7)
     compare(Sc.digitOf(ev(Qt.Key_A, proj)), -1)
     // Ctrl+- zooms out, as it says; a bare & stays a &.
     verify(Sc.hit(ev(Qt.Key_Minus, Qt.ControlModifier), "zoomOut"))
-    if (Qt.platform.os !== "osx") verify(!Sc.hit(ev(Qt.Key_Minus, Qt.AltModifier), "projectKey"))   // Alt+- is dayNotHelpful
     verify(!Sc.hit(ev(Qt.Key_Ampersand), "dashCourse"))
+  }
+
+  // The digit key under the finger, from its scan code (2026-12-09, the
+  // review): Windows's AltGr gave Ctrl+Alt+3 a German ³ or a French #, and
+  // a French Alt+- (the 6 key) lost Alt+6 to the agent pane's rating.
+  function test_digit_keys_where_they_sit() {
+    if (Qt.platform.os === "osx") return   // a Mac gives no scan code
+    var win = Qt.platform.os === "windows"
+    function at(key, mods, digit, text) {   // the key where `digit` sits
+      return { key: key, modifiers: mods, text: text || "", nativeScanCode: digit === "-" ? (win ? 12 : 20) : (win ? 1 : 9) + (digit === 0 ? 10 : digit) }
+    }
+    var altGr = Qt.ControlModifier | Qt.AltModifier
+    // Outside a box: the chord is its digit, whatever the layout typed.
+    Sc.useBox(function () { return false })
+    verify(Sc.hit(at(0xb3, altGr, 3, "³"), "roomSwap"))   // German
+    verify(Sc.hit(at(Qt.Key_NumberSign, altGr, 3, "#"), "roomSwap"))   // French
+    verify(Sc.hit(at(Qt.Key_Ampersand, altGr, 1), "sideSpace"))
+    verify(Sc.hit(at(Qt.Key_Minus, Qt.AltModifier, 6), "projectKey"))   // French Alt+6
+    compare(Sc.digitOf(at(Qt.Key_Minus, Qt.AltModifier, 6)), 6)
+    verify(Sc.hit(at(Qt.Key_Minus, Qt.AltModifier, 6), "dayNotHelpful"))   // read first in the pane
+    // An English Alt+- is the minus key, no digit; Ctrl+- still zooms out.
+    verify(!Sc.hit(at(Qt.Key_Minus, Qt.AltModifier, "-"), "projectKey"))
+    compare(Sc.digitOf(at(Qt.Key_Minus, Qt.AltModifier, "-")), -1)
+    Sc.load({ pane2: ["Ctrl+6"] })
+    verify(!Sc.hit(at(Qt.Key_Minus, Qt.ControlModifier, 6), "pane2"))
+    verify(Sc.hit(at(Qt.Key_Minus, Qt.ControlModifier, 6), "zoomOut"))
+    Sc.load({})
+    // Shift, or no Ctrl, Alt or Super: no digit.
+    verify(!Sc.hit(at(Qt.Key_Exclam, Qt.ControlModifier | Qt.ShiftModifier, 1), "pane1"))
+    verify(!Sc.hit(at(Qt.Key_Ampersand, 0, 1, "&"), "pane1"))
+    // In a box AltGr types: # stays a # on a French keyboard.
+    Sc.useBox(function () { return true })
+    verify(!Sc.hit(at(Qt.Key_NumberSign, altGr, 3, "#"), "roomSwap"))
+    verify(Sc.hit(at(Qt.Key_Ampersand, Qt.ControlModifier, 1), "pane1"))
+    Sc.useBox(function () { return true })
   }
 
   // No two actions that can be pressed in the same place share a key.
@@ -340,8 +374,9 @@ TestCase {
       verify(!Sc.check("bold", "Alt+B").ok)
       verify(Sc.check("bold", "Alt+B").reason.indexOf("would be typed") >= 0)
       verify(Sc.check("listPage", "Alt+P").ok)            // a list: nothing is typed there
-      compare(Sc.projectKeyLabel(3), "Ctrl+3")
-      verify(Sc.hit(ev(Qt.Key_3, Qt.MetaModifier), "projectKey"))
+      compare(Sc.projectKeyLabel(3), "Ctrl+Opt+3")
+      verify(Sc.hit(ev(Qt.Key_3, Qt.MetaModifier | Qt.AltModifier), "projectKey"))
+      verify(!Sc.hit(ev(Qt.Key_3, Qt.MetaModifier), "projectKey"))   // Mission Control's desktop 3
       verify(!Sc.hit(ev(Qt.Key_3, Qt.AltModifier), "projectKey"))
     } else compare(Sc.projectKeyLabel(3), "Alt+3")
     Sc.assign("projectKey", "Ctrl+Alt+5")
@@ -361,7 +396,7 @@ TestCase {
     compare(Sc.typedKey("ctrl+opt+="), "Alt+Super+=")
     compare(Sc.typedKey("ctrl+cmd+f"), "Ctrl+Super+F")
     verify(Sc.rows("ctrl+cmd+f").some(function (r) { return r.id === "pin" }))
-    verify(Sc.rows("ctrl+3").some(function (r) { return r.id === "projectKey" }))
+    verify(Sc.rows("ctrl+opt+3").some(function (r) { return r.id === "projectKey" }))
   }
 
   function test_moving_a_key() {
@@ -480,8 +515,9 @@ TestCase {
   // Reaching a project from the keyboard (plan.md item 19, 2026-11-17).
   function test_reaching_a_project() {
     verify(Sc.hit(ev(Qt.Key_O, Qt.ControlModifier), "switcher"))
-    // Alt+digit; on a Mac the Control key and the digit (Opt+7 types |).
-    var projMod = Qt.platform.os === "osx" ? Qt.MetaModifier : Qt.AltModifier
+    // Alt+digit; on a Mac Control and Option with the digit (Opt+7 types |,
+    // Control+7 is Mission Control's seventh desktop).
+    var projMod = Qt.platform.os === "osx" ? Qt.MetaModifier | Qt.AltModifier : Qt.AltModifier
     verify(Sc.hit(ev(Qt.Key_7, projMod), "projectKey"))
     verify(!Sc.hit(ev(Qt.Key_0, projMod), "projectKey"))
     verify(Sc.hit(ev(Qt.Key_Backtab, Qt.ShiftModifier), "calProjects"))
@@ -505,10 +541,10 @@ TestCase {
     var prow = Sc.rows("first second project").filter(function (r) { return r.id === "projectKey" })[0]
     var onMac = Qt.platform.os === "osx"
     compare(prow.keys.join(","), onMac ? "Cmd+Opt+1…9" : "Ctrl+Alt+1…9")
-    compare(prow.own.join(","), onMac ? "Ctrl+1…9" : "Alt+1…9")
+    compare(prow.own.join(","), onMac ? "Ctrl+Opt+1…9" : "Alt+1…9")
     verify(Sc.rows(onMac ? "cmd+opt+7" : "ctrl+alt+7").some(function (r) { return r.id === "projectKey" }))
     Sc.reset("projectKey")
-    compare(Sc.rows("first second project").filter(function (r) { return r.id === "projectKey" })[0].keys.join(","), onMac ? "Ctrl+1…9" : "Alt+1…9")
+    compare(Sc.rows("first second project").filter(function (r) { return r.id === "projectKey" })[0].keys.join(","), onMac ? "Ctrl+Opt+1…9" : "Alt+1…9")
   }
 
   function test_clear_count_and_search() {

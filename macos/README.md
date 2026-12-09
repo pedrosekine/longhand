@@ -93,10 +93,10 @@ its own, so on a Mac the page's own actions have the Mac's keys instead (`macDef
 | Back / on again | `Ctrl+[` · `Ctrl+Alt+←`, `Ctrl+]` · `Ctrl+Alt+→` | `Cmd+[`, `Cmd+]` | Safari's and Finder's |
 | The block's start / end (with Shift, selecting) | `Ctrl+↑/↓` | `Cmd+Opt+↑/↓` | `Cmd+↑/↓` is the note's start and end |
 | The note's start / end | `Ctrl+Home/End` | `Cmd+↑/↓` · `Cmd+Home/End` | as in every Mac text |
-| Put the page away | — | `Cmd+W` | as a Mac app closes its window |
-| Close a tab beside the note | `Ctrl+W` | `Cmd+Shift+W` | `Cmd+W` puts the page away |
+| Put the page away | — | `Cmd+W` | as a Mac app closes its window; with a tab open beside the note, it closes that tab first, as a browser's |
+| Close a tab beside the note | `Ctrl+W` | `Cmd+W` · `Cmd+Shift+W` | `Cmd+W` closes the tab shown, then puts the page away |
 | The next tab / the one before | `Ctrl+Tab` / `Ctrl+Shift+Tab` | `Ctrl+Tab` / `Ctrl+Shift+Tab` (the Control key) | `Cmd+Tab` switches apps |
-| The sidebar's first… ninth project | `Alt+1…9` | `Ctrl+1…9` | `Opt+digit` types (`#`, `[`, `]`, `|`, `{`, `}` on many layouts) |
+| The sidebar's first… ninth project | `Alt+1…9` | `Ctrl+Opt+1…9` | `Opt+digit` types (`#`, `[`, `]`, `|`, `{`, `}` on many layouts), `Ctrl+digit` is Mission Control's desktops |
 | The agent's pane: reading ↔ discussing | `Alt+Z` | `Cmd+Opt+Z` | `Opt+Z` types Ω |
 | The day before / after | `Alt+[` / `Alt+]` | `Cmd+Opt+[` / `Cmd+Opt+]` | `Opt+[` types “ |
 | The agent's answer helpful / not | `Alt+=` / `Alt+-` | `Cmd+Opt+=` / `Cmd+Opt+-` | `Opt+=` types ≠ |

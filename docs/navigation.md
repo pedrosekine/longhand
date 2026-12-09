@@ -184,7 +184,11 @@ longer only what the note leaves:
   says so. (The carousel of 2026-12-06 stood here for a day; see below.)
 - **Kept per screen width** (`pane-widths.json` in the state folder), and
   beside a paper apart from beside a note, so the laptop and the big screen
-  each keep their own.
+  each keep their own. The sidebar's right edge is dragged the same way
+  since 2026-12-09 (`sidebar` there; a project's sections still widen it
+  to 320 where there is room), a double click giving its widths back.
+- **One at a time, the split's word** goes to the middle when clicked, as
+  its tip says (2026-12-09): Alt+Z there only says the way.
 - **Seen in the header:** the mode drawn and its word, an open book and
   *reading* or two speech bubbles and *discussing* (2026-12-02; until then a
   small window with the chat's share filled, which looked like the agent's
@@ -270,7 +274,11 @@ always:
   the editor, and what the note's tab had (a note, a day, a paper) takes
   its tab where it was. No step in Back's history (both stay open); Enter
   in that tab swaps them back. One editor, so the first tab is where
-  writing happens, and any tab can become it.
+  writing happens, and any tab can become it. To read, a note's tab draws
+  it as it reads (2026-12-09, `Links.readable`): no front matter or
+  `^ids`, its links and citations drawn as links, followed when clicked
+  (a note to its tab or here, a heading of its own, a citation's paper),
+  its words selected with the mouse and copied with Ctrl+C.
 - **The carousel is gone**: a narrow window is one at a time (above).
   Not built: a two-finger swipe between tabs; tabs sliding in.
 
@@ -573,11 +581,17 @@ These differences remain:
   be pressed on Windows with such a layout:
   - `Ctrl+\` and `Ctrl+|`, the side panes' toggles. `Ctrl+1` and `Ctrl+3`
     open a side pane and go there, and `Esc` closes it.
-  - `Ctrl+Alt+2`, the dashboard. Windows types `²` for it. `Ctrl+2` from
-    the note flips to the dashboard.
+  - `Ctrl+Alt+2`, the dashboard, in a box that takes typing (the note,
+    a chat). Windows types `²` for it there. `Ctrl+2` from the note flips
+    to the dashboard.
 
   Either can be moved in the keys sheet. On Omarchy, AltGr is a key of
-  its own, and both work.
+  its own, and both work. Since 2026-12-09 a digit key held with Ctrl,
+  Alt or Super is read from where it sits (its scan code), not from what
+  the layout types for it: outside a box `Ctrl+Alt+1`…`3` work on a
+  German or French keyboard, and a French `Alt+-` is `Alt+6` everywhere
+  but the agent's pane, where it rates the answer. In a box the
+  character still types (a French `#` is AltGr and the 3 key).
 - **The deadlines popup** is `Super+Alt+U` and `Win+Alt+U` since
   2026-11-25. Windows 11 keeps `Win+Alt+D` for its clock and never hands
   it over, so `D` was dead on every fresh Windows install. `U` is free on

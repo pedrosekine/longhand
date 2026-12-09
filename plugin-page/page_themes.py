@@ -37,8 +37,17 @@ Run: page_themes.py list    the list as JSON, each entry with its files and
                             null taking the key out), the rest of the file
                             as it was, comments and all; prints {"file"}
                             (2026-12-09: Settings' own colour editor)
-Nothing here needs Qt; `make` writes only a new folder, `set` only a file
-in a folder of your own themes.
+     page_themes.py rename ID NAME
+                            one of your own themes named anew: the `name`
+                            line of each of its files; its folder, and so
+                            what Settings keeps, stays; prints {"id", "name"}
+     page_themes.py delete ID
+                            one of your own themes out of the list: its
+                            folder moved to ~/.config/longhand/themes-
+                            deleted, never removed; prints {"moved"}
+                            (both 2026-12-09, the review: F2 and Del on it)
+Nothing here needs Qt; `make` writes only a new folder, `set`, `rename`
+and `delete` only in a folder of your own themes.
 """
 from __future__ import annotations
 
@@ -352,6 +361,60 @@ def set_colours(tid: str, mode: str, colours: dict, env: dict | None = None) -> 
     return {"file": str(f)}
 
 
+def own_folder(tid: str, env: dict | None = None) -> Path:
+    """One of your own themes' folder, as own_file checks it."""
+    env = dict(os.environ) if env is None else env
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", tid or "") or tid == FOLLOW:
+        raise ValueError(f"not one of your themes: {tid!r}")
+    folder = _config(env) / "longhand" / "themes" / tid
+    if not folder.is_dir():
+        raise ValueError(f"not one of your themes: {tid!r}")
+    return folder
+
+
+def rename(tid: str, name: str, env: dict | None = None) -> dict:
+    """The theme's `name = "…"` in each of its files, put after the
+    comments at the top where a file has none; the rest as it was."""
+    folder = own_folder(tid, env)
+    name = _line(name)
+    if not name:
+        raise ValueError("a theme needs a name")
+    line = f"name = {json.dumps(name, ensure_ascii=False)}"
+    files = [folder / f for f in ("light.toml", "dark.toml", "colors.toml") if (folder / f).is_file()]
+    if not files:
+        raise ValueError(f"{tid} has no colours")
+    for f in files:
+        text = f.read_text(encoding="utf-8", errors="replace")
+        if NAME.search(text):
+            new = NAME.sub(lambda m: line, text, count=1)
+        else:
+            lines = text.split("\n")
+            at = 0
+            while at < len(lines) and lines[at].lstrip().startswith("#"):
+                at += 1
+            lines[at:at] = ["", line] if at > 0 else [line, ""]
+            new = "\n".join(lines)
+        if new != text:
+            with open(f, "w", encoding="utf-8") as out:   # in place: the page watches it
+                out.write(new)
+    return {"id": tid, "name": name}
+
+
+def delete(tid: str, env: dict | None = None) -> dict:
+    """The folder moved beside your themes, to themes-deleted/ (ID, ID-2,
+    …), out of the list and back by moving it again."""
+    env = dict(os.environ) if env is None else env
+    folder = own_folder(tid, env)
+    away = _config(env) / "longhand" / "themes-deleted"
+    away.mkdir(parents=True, exist_ok=True)
+    to, n = away / tid, 1
+    while to.exists():
+        n += 1
+        to = away / f"{tid}-{n}"
+    folder.rename(to)
+    return {"moved": str(to)}
+
+
 def main(argv: list[str]) -> int:
     if argv[:1] == ["list"]:
         print(json.dumps(listing()))
@@ -359,6 +422,13 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["make"] and len(argv) == 4:
         try:
             print(json.dumps(make(argv[1], argv[2], json.loads(argv[3]))))
+        except (ValueError, OSError) as e:
+            print(json.dumps({"error": str(e)}))
+            return 1
+        return 0
+    if argv[:1] == ["rename"] and len(argv) == 3 or argv[:1] == ["delete"] and len(argv) == 2:
+        try:
+            print(json.dumps(rename(argv[1], argv[2]) if argv[0] == "rename" else delete(argv[1])))
         except (ValueError, OSError) as e:
             print(json.dumps({"error": str(e)}))
             return 1

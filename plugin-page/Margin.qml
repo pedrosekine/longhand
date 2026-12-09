@@ -75,6 +75,12 @@ BorderSurface {
     if (Sc.hit(event, "menu") && page.chatSelection && page.chatSelection.visible && page.chatSelection.selectedText !== "") { page.menuKey(); return true }
     if (Sc.hit(event, "chatPrevQuestion")) { margin.jumpQuestion(-1); return true }
     if (Sc.hit(event, "chatNextQuestion")) { margin.jumpQuestion(1); return true }
+    return false
+  }
+  // The last answer's rating, read before the page's keys: on a French
+  // keyboard Alt+- is the digit 6's key, and Alt+6 is a project
+  // (Shortcuts.js, boundAnywhere).
+  function rateKeys(event) {
     if (!margin.talk && Sc.hit(event, "dayHelpful")) { page.rateMarginLast("up"); return true }
     if (!margin.talk && Sc.hit(event, "dayNotHelpful")) { page.rateMarginLast("down"); return true }
     return false
@@ -179,6 +185,7 @@ BorderSurface {
     Keys.onPressed: function (event) {
       page.keysSeen(event)
       if (page.copyChatSelection(event, null)) { event.accepted = true; return }
+      if (margin.rateKeys(event)) { event.accepted = true; return }
       if (page.anywhereKey(event)) { event.accepted = true; return }
       if (margin.paneKeys(event)) { event.accepted = true; return }
       if (margin.talk) { if (page.talkKey(event)) event.accepted = true; return }
@@ -1007,6 +1014,7 @@ BorderSurface {
         if (page.marginMentionKey(event)) { event.accepted = true; return }
         if (page.answerSelected(event)) { event.accepted = true; return }
         if (page.replyKey("margin", event)) { event.accepted = true; return }
+        if (margin.rateKeys(event)) { event.accepted = true; return }
         if (page.anywhereKey(event)) { event.accepted = true; return }
         if (margin.paneKeys(event)) { event.accepted = true; return }
         if (margin.talk) {
