@@ -4463,7 +4463,11 @@ Item {
     }
     root.dashKeys = mk
   }
-  Component.onCompleted: { Sc.useDesktop(root.linuxDesktop); root.syncDash(); root.loadOmarchyThemes() }
+  Component.onCompleted: {
+    Sc.useDesktop(root.linuxDesktop); root.syncDash(); root.loadOmarchyThemes()
+    // A box that takes typing has the keys (Shortcuts.js, chordDigit).
+    Sc.useBox(function () { var f = root.Window.activeFocusItem; return !!f && f.cursorPosition !== undefined && !f.readOnly })
+  }
   onDashNarrowedChanged: if (!root.dashNarrowed) Qt.callLater(root.syncDash)
   onTaskRowsChanged: {
     root.syncDash()

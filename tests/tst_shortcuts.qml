@@ -174,8 +174,42 @@ TestCase {
     compare(Sc.digitOf(ev(Qt.Key_A, proj)), -1)
     // Ctrl+- zooms out, as it says; a bare & stays a &.
     verify(Sc.hit(ev(Qt.Key_Minus, Qt.ControlModifier), "zoomOut"))
-    if (Qt.platform.os !== "osx") verify(!Sc.hit(ev(Qt.Key_Minus, Qt.AltModifier), "projectKey"))   // Alt+- is dayNotHelpful
     verify(!Sc.hit(ev(Qt.Key_Ampersand), "dashCourse"))
+  }
+
+  // The digit key under the finger, from its scan code (2026-12-09, the
+  // review): Windows's AltGr gave Ctrl+Alt+3 a German ³ or a French #, and
+  // a French Alt+- (the 6 key) lost Alt+6 to the agent pane's rating.
+  function test_digit_keys_where_they_sit() {
+    if (Qt.platform.os === "osx") return   // a Mac gives no scan code
+    var win = Qt.platform.os === "windows"
+    function at(key, mods, digit, text) {   // the key where `digit` sits
+      return { key: key, modifiers: mods, text: text || "", nativeScanCode: digit === "-" ? (win ? 12 : 20) : (win ? 1 : 9) + (digit === 0 ? 10 : digit) }
+    }
+    var altGr = Qt.ControlModifier | Qt.AltModifier
+    // Outside a box: the chord is its digit, whatever the layout typed.
+    Sc.useBox(function () { return false })
+    verify(Sc.hit(at(0xb3, altGr, 3, "³"), "roomSwap"))   // German
+    verify(Sc.hit(at(Qt.Key_NumberSign, altGr, 3, "#"), "roomSwap"))   // French
+    verify(Sc.hit(at(Qt.Key_Ampersand, altGr, 1), "sideSpace"))
+    verify(Sc.hit(at(Qt.Key_Minus, Qt.AltModifier, 6), "projectKey"))   // French Alt+6
+    compare(Sc.digitOf(at(Qt.Key_Minus, Qt.AltModifier, 6)), 6)
+    verify(Sc.hit(at(Qt.Key_Minus, Qt.AltModifier, 6), "dayNotHelpful"))   // read first in the pane
+    // An English Alt+- is the minus key, no digit; Ctrl+- still zooms out.
+    verify(!Sc.hit(at(Qt.Key_Minus, Qt.AltModifier, "-"), "projectKey"))
+    compare(Sc.digitOf(at(Qt.Key_Minus, Qt.AltModifier, "-")), -1)
+    Sc.load({ pane2: ["Ctrl+6"] })
+    verify(!Sc.hit(at(Qt.Key_Minus, Qt.ControlModifier, 6), "pane2"))
+    verify(Sc.hit(at(Qt.Key_Minus, Qt.ControlModifier, 6), "zoomOut"))
+    Sc.load({})
+    // Shift, or no Ctrl, Alt or Super: no digit.
+    verify(!Sc.hit(at(Qt.Key_Exclam, Qt.ControlModifier | Qt.ShiftModifier, 1), "pane1"))
+    verify(!Sc.hit(at(Qt.Key_Ampersand, 0, 1, "&"), "pane1"))
+    // In a box AltGr types: # stays a # on a French keyboard.
+    Sc.useBox(function () { return true })
+    verify(!Sc.hit(at(Qt.Key_NumberSign, altGr, 3, "#"), "roomSwap"))
+    verify(Sc.hit(at(Qt.Key_Ampersand, Qt.ControlModifier, 1), "pane1"))
+    Sc.useBox(function () { return true })
   }
 
   // No two actions that can be pressed in the same place share a key.

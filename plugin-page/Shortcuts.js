@@ -999,9 +999,9 @@ function hit(event, id) {
   if (s === "") return false
   var ks = keysOf(id)
   if (ks.indexOf(s) < 0) {
-    // A French keyboard's digit row (digitRow): its digit, when what it
-    // types is no key of any action.
-    var d = digitReading(s)
+    // A digit key in a chord (chordDigit): its digit, when what it types
+    // is no key of an action of every place.
+    var d = chordDigit(event, s)
     if (d === "" || ks.indexOf(d) < 0 || boundAnywhere(s)) return false
   }
   byKey[id] = (byKey[id] || 0) + 1
@@ -1019,17 +1019,43 @@ function digitReading(s) {
   if (digitRow[last] === undefined || !parts.some(function (m) { return m === "Ctrl" || m === "Alt" || m === "Super" })) return ""
   return canonical(parts.concat([digitRow[last]]).join("+"))
 }
+// A key an action of every place has (Ctrl+- zooms out) is never read as
+// a digit. One kept for some places only (Alt+- rates an answer in the
+// agent's pane) is read there first, and is a digit everywhere else
+// (2026-12-09, the review: Alt+- had taken Alt+6 from a French keyboard).
 function boundAnywhere(s) {
-  for (var id in byId) if (keysOf(id).indexOf(s) >= 0) return true
+  for (var id in byId) if (byId[id].places.indexOf("any") >= 0 && keysOf(id).indexOf(s) >= 0) return true
   return false
 }
+// The digit of a digit key held with Ctrl, Alt or Super, whatever it
+// types (2026-12-09, the review). Read from where the key sits, its scan
+// code (2–11 on Windows, 10–19 on Linux), so it is right on every layout:
+// on Windows a layout's AltGr is Ctrl+Alt, and Ctrl+Alt+3 came as
+// Ctrl+Alt+³ on a German keyboard and Ctrl+Alt+# on a French one. A Mac
+// gives no scan code; there the French digit row is read (digitRow). No
+// digit with Shift, and none in a box where the key types: there AltGr+3
+// is how a French keyboard writes #, and Ctrl+Alt cannot be told from it
+// (docs/navigation.md, AltGr). The page says what a box is (useBox).
+var inBox = function () { return true }
+function useBox(f) { inBox = f }
+function chordDigit(event, s) {
+  var code = event.nativeScanCode || 0
+  if (onMac || code === 0) return digitReading(s)
+  var base = onWindows ? 2 : 10
+  if (code < base || code > base + 9 || (event.modifiers & SHIFT)) return ""
+  var parts = String(s).split("+")
+  if (/^[0-9]$/.test(parts.pop())) return ""
+  if (!parts.some(function (m) { return m === "Ctrl" || m === "Alt" || m === "Super" })) return ""
+  if (types(event) && inBox()) return ""
+  return canonical(parts.concat([String((code - base + 1) % 10)]).join("+"))
+}
 // The digit a key event stands for (0–9; -1 for none): a digit key, or a
-// French keyboard's digit row in a chord (digitRow).
+// digit key in a chord whatever it types (chordDigit).
 function digitOf(event) {
   var s = fromEvent(event)
   var last = s.split("+").pop()
   if (/^[0-9]$/.test(last)) return parseInt(last, 10)
-  var d = digitReading(s)
+  var d = chordDigit(event, s)
   return d === "" ? -1 : parseInt(d.split("+").pop(), 10)
 }
 

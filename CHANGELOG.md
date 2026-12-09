@@ -86,6 +86,11 @@ a group with nothing in it.
   `Cmd+⌫` gives the row back its own key and `Cmd+Shift+⌫` clears it.
 
 ### Fixed
+- **Digit keys work on every layout.** A digit held with Ctrl, Alt or
+  Super is read from where the key sits: on Windows `Ctrl+Alt+1` and
+  `Ctrl+Alt+3` work with a German or French keyboard outside a box (in
+  one, AltGr still types its character), and a French `Alt+6` reaches the
+  sixth project again.
 - **Settings boxes wait for Enter.** Walking the settings with ↑↓ passes
   the name, language and calendar boxes without typing into them or
   saving; Enter (or a click, or a paste) goes in, Enter keeps, Esc goes

@@ -556,11 +556,17 @@ These differences remain:
   be pressed on Windows with such a layout:
   - `Ctrl+\` and `Ctrl+|`, the side panes' toggles. `Ctrl+1` and `Ctrl+3`
     open a side pane and go there, and `Esc` closes it.
-  - `Ctrl+Alt+2`, the dashboard. Windows types `²` for it. `Ctrl+2` from
-    the note flips to the dashboard.
+  - `Ctrl+Alt+2`, the dashboard, in a box that takes typing (the note,
+    a chat). Windows types `²` for it there. `Ctrl+2` from the note flips
+    to the dashboard.
 
   Either can be moved in the keys sheet. On Omarchy, AltGr is a key of
-  its own, and both work.
+  its own, and both work. Since 2026-12-09 a digit key held with Ctrl,
+  Alt or Super is read from where it sits (its scan code), not from what
+  the layout types for it: outside a box `Ctrl+Alt+1`…`3` work on a
+  German or French keyboard, and a French `Alt+-` is `Alt+6` everywhere
+  but the agent's pane, where it rates the answer. In a box the
+  character still types (a French `#` is AltGr and the 3 key).
 - **The deadlines popup** is `Super+Alt+U` and `Win+Alt+U` since
   2026-11-25. Windows 11 keeps `Win+Alt+D` for its clock and never hands
   it over, so `D` was dead on every fresh Windows install. `U` is free on
