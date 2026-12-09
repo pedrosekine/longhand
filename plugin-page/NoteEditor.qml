@@ -1178,10 +1178,14 @@ Item {
   // link's hidden source left out — and the column of the body each drawn
   // character is (2026-11-27, for find: "read chapter" found nothing in
   // `read **chapter 3**`, and part of a link's hidden address was marked
-  // as a sliver nobody could read).
+  // as a sliver nobody could read). A citation drawn as its paper, or a
+  // note link drawn as one, reads as what it shows, "Gero 1996", and then
+  // its key, apart (2026-12-09: find missed what the page showed): each of
+  // those characters stands for the whole of it, from `at` to `to`.
   function drawnWords(i) {
     var r = ed.rows[i]
     var hide = ed.hiddenIn(i).slice()
+    var labels = []
     var prose = r.kind !== "code" && r.kind !== "front" && r.kind !== "image"
     if (prose && /[\[@]/.test(r.body)) {
       var item = ed.rowItem(i)
@@ -1189,18 +1193,31 @@ Item {
       var ls = Emph.linksIn(r.body)
       for (var k = 0; k < ls.length; k++) {
         if (ls[k].at === reveal) continue
+        var shown = item ? item.shownOf(ls[k]) : ""
+        if (shown !== "") {
+          labels.push({ a: ls[k].at, b: ls[k].end, text: shown + "\u0000" + r.body.substring(ls[k].at, ls[k].end) + "\u0000" })
+          continue
+        }
         if (ls[k].kind === "cite") for (var ck = 0; ck < ls[k].keys.length; ck++) hide.push({ a: ls[k].keys[ck].mark, b: ls[k].keys[ck].at })
         else hide.push({ a: ls[k].at, b: ls[k].inner[0] }, { a: ls[k].inner[1], b: ls[k].end })
       }
     }
-    if (hide.length === 0) return null       // drawn as written
-    var text = "", at = []
+    if (hide.length === 0 && labels.length === 0) return null       // drawn as written
+    var text = "", at = [], to = []
     for (var c = 0; c < r.body.length; c++) {
+      var lab = null
+      for (var l = 0; l < labels.length && !lab; l++) if (labels[l].a === c) lab = labels[l]
+      if (lab) {
+        for (var lc = 0; lc < lab.text.length; lc++) { at.push(lab.a); to.push(lab.b) }
+        text += lab.text
+        c = lab.b - 1
+        continue
+      }
       var gone = false
       for (var h = 0; h < hide.length && !gone; h++) gone = c >= hide[h].a && c < hide[h].b
-      if (!gone) { text += r.body.charAt(c); at.push(c) }
+      if (!gone) { text += r.body.charAt(c); at.push(c); to.push(c + 1) }
     }
-    return { text: text, at: at }
+    return { text: text, at: at, to: to }
   }
 
   // Its arrows (Emph.arrowsIn), each one character to the cursor.

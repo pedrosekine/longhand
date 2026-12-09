@@ -31,6 +31,7 @@ import "Links.js" as Links
 import "Cites.js" as Cites
 import "Mention.js" as Mention
 import "Outside.js" as Outside
+import "Find.js" as Find
 import "ProjectView.js" as PV
 import "Theme.js" as Theme
 
@@ -3967,6 +3968,7 @@ Item {
   property var mention: null           // { start, query, items } while an `@` is being written
   property int mentionFocus: 0
   property bool searchOpen: false
+  property bool replaceOpen: false     // find's second box, what a match becomes (Ctrl+Alt+F)
   // The keys sheet (Ctrl+/). `keysVersion` moves whenever a key does, so
   // every hint that names one is redrawn.
   property bool keysOpen: false
@@ -5486,7 +5488,7 @@ Item {
   }
 
   function boxes() {
-    var list = [searchField, whenField, nameField]
+    var list = [searchField, replaceField, whenField, nameField]
     if (sidebar) list.push(sidebar.projectFieldRef)
     if (margin) list.push(margin.chatFieldRef)
     if (dayPane) list.push(dayPane.dayFieldRef)
@@ -7838,7 +7840,10 @@ Item {
     if (Sc.hit(event, "cueAccept") && root.acceptCue()) return true
     if (Sc.hit(event, "menu")) { root.menuKey(); return true }
     if (Sc.hit(event, "close")) {
-      if (editor.focusTag !== "") root.unfocus()
+      // Find still open after a click into the note (to write at a match):
+      // Esc closes find first, the cursor left where the click put it.
+      if (root.searchOpen) root.closeSearch("here")
+      else if (editor.focusTag !== "") root.unfocus()
       else if (!root.alongside) root.dismiss()
       // The window stays (it is tiled beside your work), so Esc there
       // closes the sidebar left open by what was opened from it
@@ -7859,6 +7864,7 @@ Item {
     if (Sc.hit(event, "dayPrev")) { root.stepDay(-1); return true }
     if (Sc.hit(event, "dayNext")) { root.stepDay(1); return true }
     if (Sc.hit(event, "find")) { root.openSearch(); return true }
+    if (Sc.hit(event, "replace")) { if (editor.readOnly) root.showHint("read only: nothing here is replaced"); else root.openReplace(); return true }
     if (Sc.hit(event, "followLink")) {
       var l = editor.linkAtCursor()
       if (!l) { root.showHint("no link here"); return true }
@@ -15825,39 +15831,100 @@ Item {
   }
 
   property int matchesFolded: 0     // matches in lines folded away (Focus.js), not stepped to
+  property int firstFolded: -1      // where the first of them is, for "in folded lines" to go to
+  property int matchFrom: -1        // after a replace: the next match is the one from here on
 
-  // Every case-insensitive occurrence in the words as drawn: emphasis
-  // markers and a link's hidden address are not in them, so "read chapter"
-  // finds `read **chapter 3**` (editor.drawnWords). The current match starts
-  // as the first one at or after where the search began. With one project's
-  // lines shown, those folded away are counted, not stepped to: a match
-  // there was scrolled to as a fold's seam, with nothing to see (2026-11-27).
+  // Every occurrence in the words as drawn: emphasis markers and a link's
+  // hidden address are not in them, so "read chapter" finds `read
+  // **chapter 3**` (editor.drawnWords), and a citation is found by what it
+  // shows, "Gero 1996", as well as by its key. Case and accents aside
+  // (Find.js): "uber" finds "Über". The current match starts as the first
+  // one at or after where the search began. With one project's lines
+  // shown, those folded away are counted, not stepped to: a match there
+  // was scrolled to as a fold's seam, with nothing to see (2026-11-27).
   function runSearch() {
-    var q = searchField.text.toLowerCase()
+    var q = searchField.text
     var out = []
-    var folded = 0
-    if (q !== "") {
+    var folded = 0, firstFolded = -1
+    if (Find.folded(q) !== "") {
       var rows = editor.rows
       for (var i = 0; i < rows.length; i++) {
         var r = rows[i]
         if (r.blank) continue
-        var d = editor.drawnWords(i)
-        var body = (d ? d.text : r.body).toLowerCase()
+        var hits = Find.inWords(editor.drawnWords(i) || { text: r.body }, q)
         var base = r.start + r.prefixLen
-        for (var at = body.indexOf(q); at >= 0; at = body.indexOf(q, at + q.length)) {
-          if (!editor.isShown(i)) { folded++; continue }
-          out.push(d ? { start: base + d.at[at], end: base + d.at[at + q.length - 1] + 1 }
-                     : { start: base + at, end: base + at + q.length })
+        for (var h = 0; h < hits.length; h++) {
+          if (!editor.isShown(i)) { folded++; if (firstFolded < 0) firstFolded = base + hits[h].a; continue }
+          out.push({ start: base + hits[h].a, end: base + hits[h].b })
         }
       }
     }
+    var from = root.matchFrom >= 0 ? root.matchFrom : root.searchFrom
     var idx = -1
-    for (var k = 0; k < out.length; k++) if (out[k].start >= root.searchFrom) { idx = k; break }
+    for (var k = 0; k < out.length; k++) if (out[k].start >= from) { idx = k; break }
     if (idx < 0 && out.length > 0) idx = 0
     root.matches = out
     root.matchesFolded = folded
+    root.firstFolded = firstFolded
     root.matchIndex = idx
     root.revealMatch()
+  }
+
+  // "3 in folded lines", clicked: the whole day again, on the first of them.
+  function showFolded() {
+    var at = root.firstFolded
+    if (at < 0) return
+    root.unfocus()
+    root.matchFrom = at
+    root.runSearch()
+  }
+
+  // Find and replace (2026-12-09): a second box under find's, what each
+  // match becomes. Only a match whose text is the words looked for is
+  // replaced (Find.plain): one across a bold word's markers or behind a
+  // citation's label is stepped over and said, so a replace never breaks
+  // the formatting or a link. Each replace is one step to undo, all of
+  // them at once too.
+  function openReplace() {
+    if (!root.searchOpen) root.openSearch()
+    root.replaceOpen = true
+    replaceField.forceActiveFocus()
+    replaceField.selectAll()
+  }
+  function replaceOne() {
+    if (editor.readOnly) { root.showHint("read only: nothing here is replaced"); return }
+    var m = root.matches[root.matchIndex]
+    if (!m) return
+    var q = searchField.text, w = replaceField.text
+    if (!Find.plain(editor.text, m.start, m.end, q)) {
+      root.showHint("this one crosses formatting or a link: change it in the note")
+      root.stepMatch(1)
+      return
+    }
+    root.used("find", "replace")
+    editor.snapshot(true)
+    editor.replace(m.start, m.end, w)
+    root.matchFrom = m.start + w.length
+    root.runSearch()
+  }
+  function replaceAll() {
+    if (editor.readOnly) { root.showHint("read only: nothing here is replaced"); return }
+    var q = searchField.text, w = replaceField.text
+    var edits = [], left = 0
+    for (var k = 0; k < root.matches.length; k++) {
+      var m = root.matches[k]
+      if (Find.plain(editor.text, m.start, m.end, q)) edits.push({ a: m.start, b: m.end, s: w })
+      else left++
+    }
+    var folded = root.matchesFolded
+    if (edits.length === 0) { root.showHint(root.matches.length === 0 ? "no match" : "each one crosses formatting or a link: change them in the note"); return }
+    root.used("find", "replace-all")
+    editor.snapshot(true)
+    editor.applyEdits(edits)
+    root.matchFrom = -1
+    root.runSearch()
+    root.showHint(edits.length + " replaced" + (left > 0 ? " · " + left + " left, across formatting or a link" : "")
+      + (folded > 0 ? " · " + folded + " in folded lines left" : "") + " · " + root.keyName("undo") + " takes it back")
   }
 
   function stepMatch(d) {
@@ -15880,12 +15947,18 @@ Item {
   // `how`: "select" lands on the match selected (Ctrl+Enter), "stay" with
   // the cursor at it (Esc, as browsers and editors leave you), "back" where
   // the search began (Shift+Esc). Without a match every way goes back.
+  // "here" leaves the cursor alone: Esc from the note, after a click into
+  // it while find was open.
   function closeSearch(how) {
     var m = root.matches[root.matchIndex]
     root.searchOpen = false
+    root.replaceOpen = false
     root.matches = []
     root.matchesFolded = 0
+    root.firstFolded = -1
+    root.matchFrom = -1
     root.matchIndex = -1
+    if (how === "here") return
     if (how === "select" && m) editor.select(m.start, m.end)
     else if (how === "stay" && m) editor.setCursor(m.start, true)
     else editor.setCursor(root.searchFrom, true)
@@ -17028,20 +17101,20 @@ Item {
           anchors.topMargin: root.searchOpen ? root.sp(16) : 0
           anchors.left: parent.left
           anchors.right: parent.right
-          height: root.searchOpen ? searchField.implicitHeight : 0
+          height: root.searchOpen ? searchField.implicitHeight + (root.replaceOpen ? root.sp(6) + replaceField.implicitHeight : 0) : 0
 
           TextField {
             FieldMenu { page: root; field: parent }
             id: searchField
             anchors.left: parent.left
-            anchors.right: searchCount.left
+            anchors.right: findTools.left
             anchors.rightMargin: root.sp(12)
             placeholderText: svc.filePath !== "" ? "find in this file" : svc.isToday ? "find in today's note" : "find in this day's note"
             font.family: root.fontFamily
             font.styleName: root.fontStyle
             font.pixelSize: root.fs(Style.font.body)
             foreground: root.foreground
-            onTextChanged: if (root.searchOpen) root.runSearch()
+            onTextChanged: if (root.searchOpen) { root.matchFrom = -1; root.runSearch() }
             Keys.onPressed: function (event) {
               if (root.anywhereKey(event)) { event.accepted = true; return }
               if (Sc.hit(event, "findGo")) root.closeSearch("select")
@@ -17050,23 +17123,129 @@ Item {
               else if (Sc.hit(event, "findClose")) root.closeSearch("stay")
               else if (Sc.hit(event, "findBack")) root.closeSearch("back")
               else if (Sc.hit(event, "find")) searchField.selectAll()
+              else if (Sc.hit(event, "replace")) root.openReplace()
+              else if (event.key === Qt.Key_Tab && root.replaceOpen) replaceField.forceActiveFocus()
               else return
               event.accepted = true
             }
           }
 
-          Text {
-            id: searchCount
+          // The count, and the mouse's ways to do what the keys do: the
+          // match before, the next, close (2026-12-09). Each names its key
+          // when the hand is on it.
+          Row {
+            id: findTools
             anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            textFormat: Text.PlainText
-            text: searchField.text === "" ? root.keyName("findNext") + " next · " + root.keyName("findPrev") + " back · " + root.keyName("findGo") + " go"
-              : (root.matches.length === 0 ? "no match" : (root.matchIndex + 1) + " / " + root.matches.length)
-                + (root.matchesFolded > 0 ? " · " + root.matchesFolded + " in folded lines" : "")
-            color: root.dim
+            anchors.verticalCenter: searchField.verticalCenter
+            spacing: root.sp(4)
+            Text {
+              id: searchCount
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: searchField.text === "" ? root.keyName("findNext") + " next · " + root.keyName("findPrev") + " back · " + root.keyName("findGo") + " go"
+                : (root.matches.length === 0 ? "no match" : (root.matchIndex + 1) + " / " + root.matches.length)
+              color: root.dim
+              font.family: root.fontFamily
+              font.styleName: root.fontStyle
+              font.pixelSize: root.fs(Style.font.bodySmall)
+            }
+            // Matches in the lines folded away: a click shows the whole day,
+            // on the first of them.
+            Text {
+              anchors.verticalCenter: parent.verticalCenter
+              visible: searchField.text !== "" && root.matchesFolded > 0
+              textFormat: Text.PlainText
+              text: "· " + root.matchesFolded + " in folded lines"
+              color: foldedArea.containsMouse && root.handOn ? root.accent : root.dim
+              font.family: root.fontFamily
+              font.styleName: root.fontStyle
+              font.pixelSize: root.fs(Style.font.bodySmall)
+              MouseArea {
+                id: foldedArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.showFolded()
+                Tip { host: root; shown: parent.containsMouse; text: root.tip("Show the whole day, on the first of them", "focusSection") }
+              }
+            }
+            Item { width: root.sp(4); height: 1 }
+            PageButton {
+              page: root; quiet: true; small: true
+              anchors.verticalCenter: parent.verticalCenter
+              visible: root.matches.length > 1
+              text: "↑"
+              tip: root.tip("Previous match", "findPrev")
+              onClicked: root.stepMatch(-1)
+            }
+            PageButton {
+              page: root; quiet: true; small: true
+              anchors.verticalCenter: parent.verticalCenter
+              visible: root.matches.length > 1
+              text: "↓"
+              tip: root.tip("Next match", "findNext")
+              onClicked: root.stepMatch(1)
+            }
+            PageButton {
+              page: root; quiet: true; small: true
+              anchors.verticalCenter: parent.verticalCenter
+              text: "×"
+              tip: root.tip("Close find, on the match", "findClose")
+              onClicked: { root.closeSearch("stay"); root.focusCenter() }
+            }
+          }
+
+          // What a match becomes (Ctrl+Alt+F): Enter replaces this one and
+          // goes on, Ctrl+Alt+Enter every one, each one step to undo.
+          TextField {
+            FieldMenu { page: root; field: parent }
+            id: replaceField
+            visible: root.replaceOpen
+            anchors.top: searchField.bottom
+            anchors.topMargin: root.sp(6)
+            anchors.left: parent.left
+            anchors.right: replaceTools.left
+            anchors.rightMargin: root.sp(12)
+            placeholderText: "replace with"
             font.family: root.fontFamily
             font.styleName: root.fontStyle
-            font.pixelSize: root.fs(Style.font.bodySmall)
+            font.pixelSize: root.fs(Style.font.body)
+            foreground: root.foreground
+            Keys.onPressed: function (event) {
+              if (root.anywhereKey(event)) { event.accepted = true; return }
+              if (Sc.hit(event, "replaceAll")) root.replaceAll()
+              else if (Sc.hit(event, "replaceOne")) root.replaceOne()
+              else if (Sc.hit(event, "replace")) { root.replaceOpen = false; searchField.forceActiveFocus() }
+              else if (Sc.hit(event, "findClose")) root.closeSearch("stay")
+              else if (Sc.hit(event, "findBack")) root.closeSearch("back")
+              else if (Sc.hit(event, "findPrev")) root.stepMatch(-1)
+              else if (Sc.hit(event, "findNext")) root.stepMatch(1)
+              else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) searchField.forceActiveFocus()
+              else if (Sc.hit(event, "find")) { searchField.forceActiveFocus(); searchField.selectAll() }
+              else return
+              event.accepted = true
+            }
+          }
+          Row {
+            id: replaceTools
+            visible: root.replaceOpen
+            anchors.right: parent.right
+            anchors.verticalCenter: replaceField.verticalCenter
+            spacing: root.sp(4)
+            PageButton {
+              page: root; quiet: true; small: true
+              anchors.verticalCenter: parent.verticalCenter
+              text: "replace"
+              tip: root.tip("Replace this match, and on to the next", "replaceOne")
+              onClicked: root.replaceOne()
+            }
+            PageButton {
+              page: root; quiet: true; small: true
+              anchors.verticalCenter: parent.verticalCenter
+              text: "all"
+              tip: root.tip("Replace every match", "replaceAll")
+              onClicked: root.replaceAll()
+            }
           }
         }
 
