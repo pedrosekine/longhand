@@ -7050,9 +7050,11 @@ Item {
   // What a link leads to, for a card or the sheet beside; null when it is
   // nothing to show (a web address, this note's heading, a missing note:
   // following it says why).
-  function linkTarget(l, col) {
+  // `col` and `line`: where a click landed, the key it hit (2026-12-09: a
+  // click on @b in `[@a; @b]` peeked @a, the cursor never inside a citation).
+  function linkTarget(l, col, line) {
     if (l.kind === "cite") {
-      var r = editor.rows[root.lineIndexAt(editor.cursorPosition)]
+      var r = editor.rows[line !== undefined ? line : root.lineIndexAt(editor.cursorPosition)]
       var c = col !== undefined ? col : r ? editor.cursorPosition - r.start - r.prefixLen : -1
       var k = Cites.keyAt(l, c)
       if (root.cites === null) { root.loadCites(); root.showHint("reading the library…"); return { wait: true } }
@@ -7098,7 +7100,7 @@ Item {
       root.peek = null
       // Ctrl+click, as in a browser: straight to a tab, a note's as a
       // paper's (2026-12-07); a web address or a heading here followed.
-      var ct = root.linkTarget(l)
+      var ct = root.linkTarget(l, l.col, how.pos !== undefined ? root.lineIndexAt(how.pos) : undefined)
       if (ct && ct.wait) return
       if (ct && ct.rel && !root.shownHere(ct.rel)) { ct.link = l; root.used("tab", "ctrl-click"); root.openBeside(ct); return }
       root.followLink(l)
@@ -7106,7 +7108,7 @@ Item {
     }
     // The card already open on it: again opens it here.
     if (root.peek && root.peek.line === line && root.sameLink(root.peek.link, l)) { root.peekGo(false); return }
-    var t = root.linkTarget(l)
+    var t = root.linkTarget(l, l.col)
     if (t && t.wait) return
     if (!t) { root.peek = null; root.followLink(l); return }
     t.link = l
