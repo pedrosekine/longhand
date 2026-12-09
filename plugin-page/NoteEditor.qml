@@ -2943,6 +2943,12 @@ Item {
             : row.richText ? Emph.html(row.body, ed.codeFamily, null) : row.body
           if (row.richText && row.leadPct > 0) want = "<p style=\"line-height:" + row.leadPct + "%;margin:0\">" + want + "</p>"
           if (field.shown === want && row.plain() === row.body) return
+          // Not while an input method composes in the field: Korean and
+          // Japanese commit a letter and go on composing the next, and the
+          // line drawn again then took what was being composed with it
+          // (2026-12-09, the review). Drawn once the composing ends.
+          row.showLater = field.inputMethodComposing
+          if (row.showLater) return
           var col = field.cursorPosition
           row.rendering = true
           field.textFormat = row.richText ? TextEdit.RichText : TextEdit.PlainText
@@ -2953,6 +2959,7 @@ Item {
           row.rendering = false
           if (row.citeViews.length > 0) citeLater.call(row.fitCites)
         }
+        property bool showLater: false
         // The row's own: the editor's outlives a row taken away, and called
         // then, a function of a row gone kills the host (Later.qml).
         Later { id: citeLater }
@@ -3458,6 +3465,7 @@ Item {
             var p = row.plain()
             if (p !== row.body) ed.typed(row.index, p, cursorPosition)
           }
+          onInputMethodComposingChanged: if (!inputMethodComposing && row.showLater) row.show()   // put off while composing (show)
           // Not while the row is being drawn again (`rendering`): the field's
           // cursor moves as its text is replaced, and read back then it took
           // the note's cursor with it. Alt+click on a link landed wherever
