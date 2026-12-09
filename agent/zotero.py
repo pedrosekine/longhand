@@ -610,7 +610,8 @@ def annotations(cfg: dict, key: str) -> list[dict]:
     order: {key, type (highlight, underline, note, text, image, ink), page
     (from 0), rects ([x1, y1, x2, y2] in the page's PDF points, from its
     bottom), text, comment, color, label (the page's printed number)}."""
-    if not KEY.match(key or ""):
+    # Zotero turned off: never asked, nor its last answer shown.
+    if not KEY.match(key or "") or not enabled(cfg):
         return []
     try:
         rows, _ = get_all(cfg, f"items/{key}/children", {"itemType": "annotation"})
@@ -629,7 +630,8 @@ def annotations(cfg: dict, key: str) -> list[dict]:
         except ValueError:
             pos = {}
         rects = [[float(v) for v in r[:4]] for r in pos.get("rects") or [] if isinstance(r, list) and len(r) >= 4]
-        if not isinstance(pos.get("pageIndex"), int):
+        # A page from 0 (a negative one read another page's height from the end).
+        if not isinstance(pos.get("pageIndex"), int) or isinstance(pos["pageIndex"], bool) or pos["pageIndex"] < 0:
             continue
         out.append({"key": str(it.get("key") or d.get("key")), "type": str(d.get("annotationType") or ""),
                     "page": pos["pageIndex"], "rects": rects, "text": str(d.get("annotationText") or "").strip(),
@@ -650,7 +652,12 @@ def annotations(cfg: dict, key: str) -> list[dict]:
 # ------------------------------------------------------- the collections
 
 def norm(s: str) -> str:
-    return ascii_word(s)
+    """Letters and digits only, lowercase, accents let go: in any script.
+    ASCII only (as a citation key's words are) turned a Cyrillic, Greek,
+    Arabic or Japanese title into nothing, or into its few Latin letters,
+    and two papers into one (2026-12-09 review)."""
+    s = unicodedata.normalize("NFKD", s)
+    return "".join(c for c in s if c.isalnum() and not unicodedata.combining(c)).casefold()
 
 
 def coll_path(lib: dict, key: str) -> str:

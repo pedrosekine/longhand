@@ -6442,12 +6442,15 @@ def paper_talk(paths: Paths, rel: str, cfg: dict | None = None) -> tuple[str, di
             raise Fail(f"Zotero has no PDF of {rel} on this computer")
         st = paper_state(file)
         if not st.get("text"):
-            raise Fail("this PDF has no words in it (scanned): read it first (r in the PDF)")
+            # `r` reads a scan only in the vault (PdfPane: not a PDF outside it).
+            raise Fail("this PDF has no words in it (scanned), and Longhand reads a scan only in the vault: "
+                       "put a copy there and read it with r")
         st["file"] = file
         # Its projects, as Zotero files it, when no reading note tags it yet.
-        st["tags"] = st.get("tags") or list((st.get("zotero") or {}).get("projects") or [])
+        z = st.get("zotero") or {}           # None when Zotero no longer knows the PDF's key
+        st["tags"] = st.get("tags") or list(z.get("projects") or [])
         seen = hashlib.sha1(json.dumps([[m["id"], m["kind"], m["text"], m["note"]] for m in st["marks"]]
-                                       + [[a["key"], a["text"], a["note"]] for a in st["zotero"].get("annotations") or []]).encode()).hexdigest()[:16]
+                                       + [[a["key"], a["text"], a["note"]] for a in z.get("annotations") or []]).encode()).hexdigest()[:16]
         return rel, st, seen
     root = paths.vault.resolve()
     p = (root / rel).resolve()

@@ -178,6 +178,10 @@ def main() -> int:
     r = agent("note", "--file", "zotero:ATTHHHHH", "--message", "x", ok=False)
     check(r.returncode != 0 and "no PDF" in r.stderr and len(calls()) == n,
           f"a Zotero paper whose PDF is not on this computer: refused, no model asked ({r.stderr.strip()})")
+    pdf(data / "storage" / "ATTSCANN" / "scan.pdf", [[]])
+    r = agent("note", "--file", "zotero:ATTSCANN", "--message", "x", ok=False)
+    check(r.returncode != 0 and "only in the vault" in r.stderr and "(r in the PDF)" not in r.stderr and len(calls()) == n,
+          f"a scanned Zotero PDF: said that a scan is read only in the vault, not sent to a key that does nothing there ({r.stderr.strip()})")
     stray = tmp / "elsewhere" / "stray.pdf"
     pdf(stray, [["Not Zotero's, not the vault's."]])
     r = agent("note", "--file", stray.as_posix(), "--message", "x", ok=False)

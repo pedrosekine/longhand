@@ -52,6 +52,13 @@ def units() -> None:
           f"…both put back when it left them out ({kept!r})")
     kept = projects.keep_identity("# Studio\n\nnotes\n", "# Studio Work\n\n- Tag: `#art`\nnotes", "studio")
     check(kept == "# Studio\n\n- Tag: `#studio`\nnotes", f"…a file with no Tag line goes by its name: not re-tagged either ({kept!r})")
+    # The person's lines put back as they were, not with one more blank line each time (2026-12-09 review).
+    old = "# A\n\n- Tag: `#a`\n\n- Zotero: X\n- Docs: projects/a\n\nSome notes\n"
+    kept = old
+    for _ in range(3):
+        kept = projects.keep_identity(old, kept, "a")
+    check(kept.count("\n") == old.count("\n") and "- Zotero: X" in kept and "- Docs: projects/a" in kept,
+          f"…its Zotero and Docs lines kept, the file not growing a blank line a rewrite ({kept!r})")
 
     days = [{"date": (TODAY + dt.timedelta(days=i)).isoformat()} for i in range(14)]
     ledger = {"next": 1, "items": []}

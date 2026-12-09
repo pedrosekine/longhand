@@ -394,6 +394,14 @@ def main() -> int:
         t.join()
     check(len(zotero.pinned(side)) == 16, f"sixteen writers pinning at once: every key kept ({len(zotero.pinned(side))})")
 
+    # A title in another script is a title, not nothing: two told apart (2026-12-09 review).
+    a = zotero.same({"key": "A", "title": "Анализ X", "year": "2020"})
+    b = zotero.same({"key": "B", "title": "Обзор X", "year": "2020"})
+    check(a != b and zotero.same({"key": "C", "title": "設計の研究", "year": "2020"}) != zotero.same({"key": "D", "title": "設計の方法", "year": "2020"}),
+          f"Cyrillic and Japanese titles: two papers, not one ({a}, {b})")
+    check(zotero.same({"key": "E", "title": "Café design", "year": "2020"}) == "t:cafedesign:2020", "…a Latin title as before, its accents let go")
+    check(zotero.annotations({"zotero": {"enabled": False}}, "ATTAAAAA") == [], "Zotero turned off: its annotations not asked for")
+
     srv.shutdown()
     print(f"\n{failures} failure(s)" if failures else "\nall ok")
     return 1 if failures else 0
