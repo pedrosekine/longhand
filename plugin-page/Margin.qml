@@ -36,6 +36,19 @@ BorderSurface {
     marginFlick.atFoot = true
     marginFlick.contentY = Math.max(0, marginFlick.contentHeight - marginFlick.height)
   }
+  // The message a failed turn was to answer, when that turn is the chat's
+  // last (Turn.asked): "" otherwise. `get` reads a turn from the list's
+  // item (null for a card).
+  function failedAsk(list, i, get) {
+    var t = list && list[i] ? get(list[i]) : null
+    if (!t || !t.error || t.elsewhere) return ""
+    for (var k = i + 1; k < list.length; k++) if (get(list[k])) return ""
+    for (var j = i - 1; j >= 0; j--) {
+      var p = get(list[j])
+      if (p) return p.role !== "agent" && !p.elsewhere ? String(p.text || "") : ""
+    }
+    return ""
+  }
   // Another block or task: its chat opens at its foot.
   Connections {
     target: margin.page
@@ -638,7 +651,9 @@ BorderSurface {
         id: talkRep
         model: margin.talk ? page.talkStream : []
         Column {
+          id: talkRow
           required property var modelData
+          required property int index
           readonly property bool asked: modelData.role !== "agent" && !modelData.elsewhere
           width: marginColumn.width
           spacing: page.sp(2)
@@ -648,6 +663,8 @@ BorderSurface {
             width: parent.width
             t: modelData
             pane: "margin"
+            // The last turn failed: the message before it, to try again.
+            asked: margin.failedAsk(page.talkStream, talkRow.index, function (x) { return x })
             flick: marginFlick
             onLinkActivated: function (link) { page.openCitation(link) }
           }
@@ -790,6 +807,7 @@ BorderSurface {
             width: parent.width
             t: row.turn
             pane: "margin"
+            asked: margin.failedAsk(page.marginStream, row.index, function (x) { return x.turn || null })
             flick: marginFlick
             onLinkActivated: function (link) { page.openCitation(link) }
           }
@@ -991,7 +1009,12 @@ BorderSurface {
       replyQuote: page.marginReplying ? page.marginReplying.quote : ""
       replyN: page.replyNumber("margin")
       onCancelReply: { page.cancelReply("margin"); chatField.forceActiveFocus() }
-      placeholderText: margin.busy ? page.keyName("marginBack") + " stops" : margin.talk && !page.talkCanSend ? ""
+      // No model: said before anything is typed, and Enter is the way to
+      // one; its chat still being read, said too, not a blank box
+      // (2026-12-09).
+      placeholderText: margin.busy ? page.keyName("marginBack") + " stops"
+        : page.agentOffNow ? "no model chosen yet · " + page.keyName("chatSend") + ": choose one in Settings"
+        : margin.talk && !page.talkCanSend ? "reading its chat…"
         : page.marginReplying ? "your reply…"
         : page.marginReplies.length > 0 ? "write, or reply to another passage…"
         : page.marginCanPoint ? "@ points at a task, a note, a paper…" : "…"
@@ -1001,6 +1024,14 @@ BorderSurface {
       chipKeys: page.marginRefs.map(page.refKey)
       onMentionGone: function (key) { page.marginRefs = page.marginRefs.filter(function (r) { return page.refKey(r) !== key }) }
       onCursorPositionChanged: later.call(page.updateMarginMention)
+      // The arrow: what Enter does here.
+      onSendClicked: {
+        if (page.marginReplying) page.attachReply("margin")
+        else if (page.agentOffNow) page.openSettingsAt("model")
+        else if (margin.talk) { page.sendTalk(); if (chatField.text === "") margin.toFoot() }
+        else { page.sendChat(); if (chatField.text === "") margin.toFoot() }
+        if (!page.settingsOpen) chatField.forceActiveFocus()
+      }
       onKeyPressed: function (event) {
         page.keysSeen(event)
         if (page.copyChatSelection(event, chatField)) { event.accepted = true; return }
@@ -1009,6 +1040,9 @@ BorderSurface {
         if (page.replyKey("margin", event)) { event.accepted = true; return }
         if (page.anywhereKey(event)) { event.accepted = true; return }
         if (margin.paneKeys(event)) { event.accepted = true; return }
+        if (page.agentOffNow && Sc.hit(event, "chatSend")) { page.openSettingsAt("model"); event.accepted = true; return }
+        if (Sc.hit(event, "chatLatest")) { margin.toFoot(); event.accepted = true; return }
+        if (Sc.hit(event, "chatCopyLast")) { page.copyLastAnswer(margin.talk ? page.talkStream : page.marginStream); event.accepted = true; return }
         if (margin.talk) {
           if (margin.inCard && Sc.hit(event, "cardFields")) { page.cardKeys(); event.accepted = true; return }
           if (Sc.hit(event, "chatSend")) { page.sendTalk(); if (text === "") margin.toFoot() }

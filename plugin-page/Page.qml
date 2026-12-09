@@ -3043,6 +3043,47 @@ Item {
     }
     return back
   }
+  // A turn that could not be answered (2026-12-09): its message sent again
+  // as it was ("try again"), or put back in the box to change first. The
+  // words only: what it pointed at went with the first sending.
+  function askedBack(pane, text) {
+    var field = pane === "day" ? dayPane.dayFieldRef : margin.chatFieldRef
+    if (!field || String(text || "").trim() === "") return
+    if (String(field.text).trim() === String(text).trim()) { field.forceActiveFocus(); return }
+    root.giveBackSent(pane === "day" ? "day" : "margin", { raw: String(text) })
+    field.forceActiveFocus()
+    root.showHint("back in the box · " + root.keyName("chatSend") + " sends it")
+    root.used("failed-turn", "back")
+  }
+  function retryAsked(pane, text) {
+    var field = pane === "day" ? dayPane.dayFieldRef : margin.chatFieldRef
+    var t = String(text || "")
+    if (!field || t.trim() === "") return
+    var had = String(field.text)
+    // Words of the person's own in the box: never sent in passing, never
+    // lost; the message goes in above them, to be sent with them or not.
+    if (had.trim() !== "" && had.trim() !== t.trim()) { root.askedBack(pane, t); return }
+    field.text = t
+    root.used("failed-turn", "retry")
+    if (pane === "day") { if (root.sendDay(field.text)) { field.text = ""; dayPane.toFoot() } }
+    else if (root.talkOpen) root.sendTalk()
+    else root.sendChat()
+    field.forceActiveFocus()
+  }
+  // The last answer of a chat onto the clipboard, as it was written
+  // (markdown), from the box's key (chatCopyLast) or a turn's "copy".
+  function copyLastAnswer(turns) {
+    var ts = turns || []
+    for (var i = ts.length - 1; i >= 0; i--) {
+      var t = ts[i] && ts[i].turn ? ts[i].turn : ts[i]
+      if (t && t.role === "agent" && !t.error && String(t.text || "").trim() !== "") {
+        root.copyPlain(String(t.text), "the last answer")
+        root.used("copy-answer", "key")
+        return
+      }
+    }
+    root.showHint("no answer here to copy yet")
+  }
   // "thinking" is seen for a moment at least, however soon a run ends: a
   // message that failed in a second once looked as if it never went.
   property string thinkHeld: ""
@@ -3689,14 +3730,14 @@ Item {
                             act("dashExport", "Export its section as a PDF", root.exportFocused, !!d.project),
                             act("dashDrop", "Cancel it", root.dropFocused)])
     } else if ((k === "proposal" || k === "told") && row.item.kind === "file") {
-      list = [act("dashDone", k === "told" ? "Let it stand" : "File it", root.tickFocused),
+      list = [act("dashDone", k === "told" ? "Keep it" : "File it", root.tickFocused),
               act("dashOpen", "Open it", root.activateTask),
               act("dashDrop", k === "told" ? "Put it back" : "Decline", root.dropFocused)]
     } else if (k === "proposal" || k === "question") {
       list = [act("dashDone", k === "question" ? "Accept the recommended answer" : "Accept", root.tickFocused),
               act("dashOpen", "Chat about it", root.activateTask), act("dashDrop", "Decline", root.dropFocused)]
     } else if (k === "told") {
-      list = [act("dashDone", "Let it stand", root.tickFocused), act("dashOpen", "Chat about it", root.activateTask),
+      list = [act("dashDone", "Keep it", root.tickFocused), act("dashOpen", "Chat about it", root.activateTask),
               act("dashDrop", "Undo it", root.dropFocused)]
     } else if (k === "raised") {
       list = [act("dashOpen", "Dismiss it", root.activateTask)]
@@ -3841,7 +3882,11 @@ Item {
     // A paper's chat: its marks, then Esc there closes, two at most.
     if (root.paper.room && Sc.hit(event, "marginBack")) { root.paper.showList(); return true }
     if (Sc.hit(event, "marginBack")) { root.closeDay(); return true }
+    // No model: Enter is the way to one, as the box says (2026-12-09).
+    if (root.agentOffNow && Sc.hit(event, "chatSend")) { root.openSettingsAt("model"); return true }
     if (Sc.hit(event, "chatSend")) { if (root.sendDay(dayPane.dayFieldRef.text)) { dayPane.dayFieldRef.text = ""; dayPane.toFoot() } return true }
+    if (Sc.hit(event, "chatLatest")) { dayPane.toFoot(); return true }
+    if (Sc.hit(event, "chatCopyLast")) { root.copyLastAnswer(root.dayTurns); return true }
     // Backspace at the box's start lets go of the last chip shown (chipKey),
     // then in a paper's room the last mark attached above it.
     if (root.chipKey("day", event, dayPane.dayFieldRef, root.dayChipsShown.length,
@@ -4619,6 +4664,7 @@ Item {
     // anywhere are read as the keys sheet reads them: Hyprland's, Windows'
     // or macOS's.
     root.welcome = true
+    root.welcomeDay = svc.todayStamp()
     root.savePageState()
     root.hypr(["state"])
   }
@@ -4632,18 +4678,27 @@ Item {
   // nothing, and go with the first key, so they never stand in the way of
   // the hand (docs/hints.md: help for the hand that is moving). Never in
   // the note's text, so never written to the file.
+  // By the day, not by the note (2026-12-09): today's note already there
+  // (Obsidian's, a template's) never showed them, and the first key put
+  // them away for good. Now they stand all through the first day Longhand
+  // opens, over an empty note or under a written one, and go only when
+  // put away on purpose (their own line, or welcomeAway) or with the day.
   property bool welcome: false
-  readonly property bool welcomeShown: root.welcome && !svc.needsSetup && svc.ready && svc.isToday && root.dayNote
-    && !svc.readOnly && !root.pdfShown && editor.text.trim() === ""
+  property string welcomeDay: ""      // the first day, as yyyy-MM-dd
+  readonly property bool welcomeShown: root.welcome && root.welcomeDay === root.todayStamp && !svc.needsSetup && svc.ready
+    && svc.isToday && root.dayNote && !svc.readOnly && !root.pdfShown
   readonly property string welcomeWrite: "Write anything. It is saved as you type."
+  // The four marks a line can start with, in as few words as they take.
+  readonly property string welcomeMarks: "# a heading · [] a to-do, every one gathered in the dashboard ("
+    + root.keyName("pane2") + ") · @ a project · [@ a paper from your library"
   // With a model: how to ask, that the agent knows Longhand itself
   // (agent/manual.md goes with a block that asks how), and what asking
   // sends. Without one: that it is off, and where it is turned on.
-  readonly property string welcomeAsk: !svc.agentModel ? "The agent is off; Settings → the model turns it on."
+  readonly property string welcomeAsk: !svc.agentModel ? "The agent is off; Settings → The agent → Model turns it on."
     : root.keyName("ask") + " asks the agent about a line; a question or a to-do gets its answer beside the note. "
       + "Ask it how anything in Longhand works."
   readonly property string welcomePrivate: !svc.agentModel ? ""
-    : "Asking, and opening the page, sends today's note (not its private parts); what it learns about you is in Settings → what it knows."
+    : "Asking, and opening the page, sends today's note (not its private parts); what it learns about you is in Settings → The agent → What it knows."
   // The keyboard's own help (KeyBadge.qml), once, where it waits to be read.
   readonly property string welcomeHold: "Hold " + (root.onMac ? "Cmd" : "Ctrl") + " to see the keys on everything; "
     + root.keyName("keys") + " lists them all."
@@ -4902,7 +4957,8 @@ Item {
                                       dashLens: root.dashLens, dashOrder: root.dashOrder, dashFolds: root.dashFolds, dashViews: 1,
                                       railBeside: root.railBeside ? true : undefined,
                                       railFolded: root.railFolded ? true : undefined,
-                                      welcome: root.welcome ? true : undefined }) + "\n")
+                                      welcome: root.welcome ? true : undefined,
+                                      welcomeDay: root.welcome ? root.welcomeDay : undefined }) + "\n")
   }
 
   // The global keys: the page itself and where you are in it, wherever the
@@ -7853,6 +7909,7 @@ Item {
     if (Sc.hit(event, "exportPdf")) { root.openExport(); return true }
     if (Sc.hit(event, "ask")) { root.sendCurrent(); return true }
     if (Sc.hit(event, "openReply")) { if (root.replyWaiting) root.openUnread(); else root.showHint("no reply waiting in this note"); return true }
+    if (root.welcomeShown && Sc.hit(event, "welcomeAway")) { root.welcomeSeen(); return true }
     // Selecting to the same edges is the editor's (selectToBlockEdge).
     if (Sc.hit(event, "blockStart")) { root.walkBlocks(-1); return true }
     if (Sc.hit(event, "blockEnd")) { root.walkBlocks(1); return true }
@@ -8159,6 +8216,19 @@ Item {
   function leaveSettings() {
     if (root.settingsOpen && root.keysOpen) root.toggleKeys()
     if (root.settingsOpen) root.toggleSettings()
+  }
+  // Settings opened on one setting (`kind`, settingsMeta's), its section
+  // shown: a pointer that names a place in Settings takes you there
+  // (2026-12-09: "Settings → the model" opened on General).
+  function openSettingsAt(kind) {
+    if (!root.settingsOpen) root.toggleSettings()
+    else if (root.keysOpen) root.toggleKeys()
+    root.settingsToMain()
+    if (root.settingsFilter !== "") settingsSheet.findFieldRef.text = ""
+    root.settingsFinding = false
+    root.settingsFocus = root.settingsAt(kind)
+    root.used("settings-at", kind)
+    Qt.callLater(root.focusSettingsSheet)
   }
 
   // Settings as a list (2026-10-28, docs/keys-proposal.md): ↑↓ walk every
@@ -16702,7 +16772,9 @@ Item {
         // a page that used them opens on the week, once (`dashViews`).
         var known = st.dashViews === 1 ? root.dashOrders.concat(["date", "ask"]) : root.dashOrders
         if (known.indexOf(st.dashOrder) >= 0) root.dashOrder = st.dashOrder
-        if (st.welcome === true) root.welcome = true     // never put out by a read: only by typing
+        // Never put out by a read: only put away. A welcome kept before it
+        // had a day (2026-12-09) is today's.
+        if (st.welcome === true) { root.welcome = true; root.welcomeDay = typeof st.welcomeDay === "string" ? st.welcomeDay : svc.todayStamp() }
         root.railBeside = st.railBeside === true
         root.railFolded = st.railFolded === true
         // A month gone by takes its band's fold with it.
@@ -17619,7 +17691,6 @@ Item {
               if (root.applying) { root.restoreAuthors(text); root.restoreThreads(text); return }
               root.carryAuthors(text)
               root.carryThreads(text)
-              root.welcomeSeen()
               svc.markPending(text)
               saveTimer.restart()
               if (root.quiet) return
@@ -17631,15 +17702,18 @@ Item {
             }
           }
 
-          // The first note's welcome (welcomeShown, above): over the empty
-          // note's first line and below it, faint, taking no click.
+          // The first day's welcome (welcomeShown, above): over the empty
+          // note's first line and below it, or under the last line written,
+          // faint, taking no click but its last line's.
           Column {
             id: welcomeNote
             visible: root.welcomeShown
+            z: 1
+            readonly property bool blank: editor.text.trim() === ""
             // Just past the caret, which blinks where the first letter
             // typed will go: on it, it cut into the W (2026-11-29).
             x: root.gutter + root.sp(4)
-            y: editor.y
+            y: blank ? editor.y : editor.y + editor.height + root.sp(28)
             width: editor.width - root.sp(4)
             spacing: root.sp(10)
             Text {
@@ -17650,10 +17724,10 @@ Item {
               color: root.faint
               font.family: root.fontFamily
               font.styleName: root.fontStyle
-              font.pixelSize: root.textSize
+              font.pixelSize: welcomeNote.blank ? root.textSize : root.fs(Style.font.bodySmall)
             }
             Repeater {
-              model: [root.welcomeAsk, root.welcomePrivate, root.welcomeHold, root.welcomeKeys].filter(function (t) { return t !== "" })
+              model: [root.welcomeMarks, root.welcomeAsk, root.welcomePrivate, root.welcomeHold, root.welcomeKeys].filter(function (t) { return t !== "" })
               Text {
                 required property string modelData
                 width: welcomeNote.width
@@ -17664,6 +17738,24 @@ Item {
                 font.family: root.fontFamily
                 font.styleName: root.fontStyle
                 font.pixelSize: root.fs(Style.font.bodySmall)
+              }
+            }
+            // Put away on purpose, never by a key in passing.
+            Text {
+              textFormat: Text.PlainText
+              text: "put these away  " + root.keyName("welcomeAway")
+              color: welcomeAwayArea.containsMouse && root.handOn ? root.accent : root.faint
+              font.family: root.fontFamily
+              font.styleName: root.fontStyle
+              font.pixelSize: root.fs(Style.font.caption)
+              font.underline: welcomeAwayArea.containsMouse && root.handOn
+              MouseArea {
+                id: welcomeAwayArea
+                anchors.fill: parent
+                anchors.margins: -root.sp(4)
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: { root.welcomeSeen(); editor.focusNote() }
               }
             }
           }

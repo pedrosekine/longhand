@@ -27,6 +27,12 @@ FocusScope {
   property bool busy: false
   signal stop()
   readonly property Item stopButton: stopSquare
+  // Its send, for the mouse (2026-12-09): an arrow where the square
+  // stops, only while there is something to send and the hand is on the
+  // mouse (docs/hints.md); its hint names Enter and Shift+Enter. The pane
+  // does what its Enter does.
+  signal sendClicked()
+  readonly property bool sendable: !box.busy && !area.readOnly && box.text.trim() !== ""
   // The pane's own keys, before the box's: a handler that takes one sets
   // `event.accepted`.
   signal keyPressed(var event)
@@ -189,7 +195,10 @@ FocusScope {
       // once sent, in its bubble.
       font.pixelSize: page.chatSize
       leftPadding: Style.spacing.controlPaddingX + Border.left(box.borderSpec)
-      rightPadding: Math.max(Style.spacing.controlPaddingX, fieldBar.lane) + Border.right(box.borderSpec) + (box.busy ? stopArea.width + page.sp(6) : 0)   // clear of the scroll bar (2026-12-02)
+      // Clear of the scroll bar (2026-12-02), and of the square or the
+      // arrow once there is one (the arrow's room kept while words are
+      // written, so they never move as the hand comes and goes).
+      rightPadding: Math.max(Style.spacing.controlPaddingX, fieldBar.lane) + Border.right(box.borderSpec) + (box.busy || box.sendable ? stopArea.width + page.sp(6) : 0)
       topPadding: Style.spacing.inputPaddingY + Border.top(box.borderSpec) + (box.replying ? replyBar.height + page.sp(6) : 0)
       bottomPadding: Style.spacing.inputPaddingY + Border.bottom(box.borderSpec)
       Keys.onPressed: function (event) {
@@ -335,5 +344,26 @@ FocusScope {
       color: stopArea.containsMouse && page.handOn ? page.accent : page.dim
     }
     Tip { host: box.page; shown: stopArea.containsMouse; text: box.page.tip("Stop it: what you wrote goes back in the box", "marginBack") }
+  }
+  MouseArea {
+    id: sendArea
+    visible: box.sendable && box.page.handOn
+    width: stopArea.width
+    height: width
+    anchors.right: stopArea.right
+    anchors.bottom: stopArea.bottom
+    hoverEnabled: true
+    cursorShape: Qt.PointingHandCursor
+    onClicked: box.sendClicked()
+    Text {
+      anchors.centerIn: parent
+      textFormat: Text.PlainText
+      text: "↑"
+      color: sendArea.containsMouse ? page.accent : page.dim
+      font.family: page.fontFamily
+      font.pixelSize: Math.round(lineMetrics.height * 0.8)
+    }
+    Tip { host: box.page; act: "chatSend"; shown: sendArea.containsMouse
+          text: box.page.tips([[box.replying ? "Attach the reply" : "Send it", "chatSend"], ["A new line   Shift+Enter", ""]]) }
   }
 }

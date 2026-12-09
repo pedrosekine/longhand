@@ -18,7 +18,21 @@ Column {
   property string pane: "day"          // whose box an answer to its words goes above: "day" or "margin"
   property Flickable flick: null       // scrolled to this turn when a quote of it is followed
   property int railRoom: 0             // beside a paper's answer: the rail of its quotes (ChatTurn)
+  // On a turn that could not be answered: the message it was to answer,
+  // to send again or put back in the box (2026-12-09); "" offers neither.
+  property string asked: ""
   signal linkActivated(string link)
+  // Under the hand: an answer's "copy" shows (2026-12-09).
+  HoverHandler { id: turnHover }
+  readonly property bool handHere: turnHover.hovered && page.handOn
+  // Its code, the fenced blocks' insides, for "copy code".
+  readonly property string code: {
+    if (mine || !t.text) return ""
+    var out = [], re = /```[^\n]*\n([\s\S]*?)```/g, m
+    while ((m = re.exec(String(t.text))) !== null) out.push(m[1].replace(/\n$/, ""))
+    return out.join("\n\n")
+  }
+  property bool errorWhole: false       // the failure's own words, all of them
 
   readonly property bool mine: t.role !== "agent"
   readonly property bool away: !!t.elsewhere
@@ -102,16 +116,66 @@ Column {
   }
   // A failure's own words, small under the plain ones (2026-11-29): what
   // the model or its program said, for when the plain words are not enough.
+  // Cut at 200 letters, a click shows the rest (2026-12-09).
   Text {
+    id: errorSaid
+    readonly property string whole: String(turn.t.error || "").replace(/\s+/g, " ")
+    readonly property bool cut: whole.length > 200
     visible: !!turn.t.error && !/^(the model said|answer held back|Claude Code refused)/.test(page.sayPlanError(turn.t.error))
     width: parent.width
     wrapMode: Text.Wrap
     textFormat: Text.PlainText
-    text: visible ? "it said: " + String(turn.t.error).replace(/\s+/g, " ").slice(0, 200) : ""
-    color: page.faint
+    text: visible ? "it said: " + (turn.errorWhole || !cut ? whole : whole.slice(0, 200) + " …") : ""
+    color: cut && errorArea.containsMouse && page.handOn ? page.dim : page.faint
     font.family: page.fontFamily
     font.styleName: page.fontStyle
     font.pixelSize: page.fs(Style.font.caption)
+    MouseArea {
+      id: errorArea
+      anchors.fill: parent
+      enabled: errorSaid.cut
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: turn.errorWhole = !turn.errorWhole
+      Tip { host: turn.page; shown: parent.containsMouse; text: turn.errorWhole ? "Shorter again" : "All it said" }
+    }
+  }
+  // What to do with a turn that could not be answered: its message sent
+  // again, or back in the box to change first; and what it said, copied
+  // whole, for a bug report or a search.
+  Row {
+    visible: !!turn.t.error && !turn.away
+    spacing: page.sp(14)
+    Repeater {
+      model: !turn.t.error ? [] : (turn.asked !== "" ? [{ say: "try again", act: "retry" }, { say: "back in the box", act: "back" }] : [])
+        .concat([{ say: "copy what it said", act: "copy" }])
+      Text {
+        required property var modelData
+        textFormat: Text.PlainText
+        text: modelData.say
+        color: failArea.containsMouse && page.handOn ? page.accent : page.dim
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.caption)
+        font.underline: failArea.containsMouse && page.handOn
+        MouseArea {
+          id: failArea
+          anchors.fill: parent
+          anchors.margins: -page.sp(4)
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: {
+            if (modelData.act === "retry") page.retryAsked(turn.pane, turn.asked)
+            else if (modelData.act === "back") page.askedBack(turn.pane, turn.asked)
+            else page.copyPlain(String(turn.t.error), "what it said")
+          }
+          Tip { host: turn.page; shown: parent.containsMouse
+                text: modelData.act === "retry" ? "Send the same message again"
+                  : modelData.act === "back" ? "Put the message back in the box, to change it first"
+                  : "Copy the failure's own words, all of them" }
+        }
+      }
+    }
   }
   // An answer to several replies (2026-11-18, design A2): what it says
   // first, then each part under a small bubble of the reply it answers —
@@ -333,9 +397,12 @@ Column {
   // What it looked up to answer (slice 5: searched, read, a course's
   // document, privacy withhold counts), what it filed, and a quiet "saw" link
   // to open the exact payload file read-only inside Longhand.
+  readonly property string answerText: turn.t.role === "agent" && !turn.away && !turn.t.error ? String(turn.t.text || "").trim() : ""
   Flow {
     readonly property string fetchedText: turn.t.role === "agent" && !turn.away ? page.sayFetched(turn.t) : ""
     readonly property string payloadPath: turn.t.role === "agent" && !turn.away && typeof turn.t.payload === "string" ? turn.t.payload : ""
+    // Only where the line is anyway (its "what it saw"): an answer without
+    // one is copied by its key, or selected.
     visible: fetchedText !== "" || payloadPath !== ""
     width: parent.width
     spacing: 0
@@ -350,11 +417,14 @@ Column {
       font.styleName: page.fontStyle
       font.pixelSize: page.fs(Style.font.caption)
     }
+    // "what it saw" (2026-12-09: "saw", faint, was easy to miss, and it
+    // is how the person checks what was sent): a step brighter than the
+    // words before it, and plain about what it is.
     Text {
       visible: parent.payloadPath !== ""
       textFormat: Text.PlainText
-      text: "saw"
-      color: sawArea.containsMouse && page.handOn ? page.accent : page.faint
+      text: "what it saw"
+      color: sawArea.containsMouse && page.handOn ? page.accent : page.dim
       font.family: page.fontFamily
       font.styleName: page.fontStyle
       font.pixelSize: page.fs(Style.font.caption)
@@ -365,7 +435,35 @@ Column {
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: page.openFile(parent.parent.payloadPath, true)
-        Tip { host: turn.page; shown: parent.containsMouse; text: "What the agent saw: open this turn's logged context (read-only)" }
+        Tip { host: turn.page; shown: parent.containsMouse; text: "Exactly what was sent to the model for this answer, as logged (read-only)" }
+      }
+    }
+    // Copy the answer, or its code, as written: under the hand only, its
+    // room kept so nothing moves as the hand comes and goes.
+    Repeater {
+      model: turn.answerText !== "" ? [{ say: "copy", what: turn.answerText, said: "the answer" }]
+        .concat(turn.code !== "" ? [{ say: "copy code", what: turn.code, said: "its code" }] : []) : []
+      Text {
+        required property var modelData
+        textFormat: Text.PlainText
+        leftPadding: page.sp(12)
+        text: modelData.say
+        opacity: turn.handHere ? 1 : 0
+        color: copyArea.containsMouse && page.handOn ? page.accent : page.faint
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.caption)
+        font.underline: copyArea.containsMouse && page.handOn
+        MouseArea {
+          id: copyArea
+          anchors.fill: parent
+          enabled: turn.handHere
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: { page.copyPlain(modelData.what, modelData.said); page.used("copy-answer", modelData.say === "copy" ? "click" : "code") }
+          Tip { host: turn.page; act: "chatCopyLast"; shown: parent.containsMouse
+                text: modelData.say === "copy" ? page.tip("Copy the answer, as written (markdown); the last one", "chatCopyLast") : "Copy the code in it" }
+        }
       }
     }
   }

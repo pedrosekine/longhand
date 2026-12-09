@@ -197,6 +197,8 @@ var actions = [
   { id: "dayTaskDown", group: "page", places: ["daytasks"], does: "The day's tasks: the one below", keys: ["Down"] },
   { id: "dayTaskGo", group: "page", places: ["daytasks"], does: "The day's tasks: go to its line, on whatever day it was written", keys: ["Enter"] },
   { id: "dayTaskBack", group: "page", places: ["daytasks"], does: "The day's tasks: back to the note, the list left open (any other key is the note's too)", keys: ["Esc"] },
+  // The first day's welcome stands until put away on purpose (2026-12-09).
+  { id: "welcomeAway", group: "page", places: ["note"], does: "On the first day: put the welcome's words under the note away, for good", keys: ["Ctrl+Shift+Backspace"] },
 
   { id: "bold", group: "write", places: ["note"], does: "Bold", keys: ["Ctrl+B"] },
   { id: "italic", group: "write", places: ["note"], does: "Italic", keys: ["Ctrl+I"] },
@@ -275,6 +277,10 @@ var actions = [
   // A long answer read from the box (2026-11-28): PgUp went to the box.
   { id: "chatPageUp", group: "agent", places: ["chat"], does: "In the agent's pane: a screen of the conversation up", keys: ["PgUp"] },
   { id: "chatPageDown", group: "agent", places: ["chat"], does: "In the agent's pane: a screen of the conversation down", keys: ["PgDn"] },
+  // Scrolled up to read when an answer came (2026-12-09): its "↓ latest".
+  { id: "chatLatest", group: "agent", places: ["chat"], does: "In the agent's pane: down to the latest turn", keys: ["Alt+End"] },
+  // An answer whole, as written (markdown), without selecting it (2026-12-09).
+  { id: "chatCopyLast", group: "agent", places: ["chat"], does: "In the agent's pane: copy its last answer, as written (markdown)", keys: ["Ctrl+Alt+C"] },
 
   { id: "switchUp", group: "switcher", places: ["switcher"], does: "The match above", keys: ["Up", "Shift+Tab"] },
   { id: "switchDown", group: "switcher", places: ["switcher"], does: "The match below", keys: ["Down", "Tab"] },
