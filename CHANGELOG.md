@@ -76,6 +76,26 @@ a group with nothing in it.
   and `Alt+R` in the note opens a reply that is waiting. The check-in,
   autonomy and folders sheets' keys are in the keys sheet, and can be
   moved.
+- **A PDF's contents.** `T` in a PDF lists its headings, as the PDF's
+  own outline gives them, narrowing as you type; Enter goes there. A PDF
+  with no outline says so.
+- **A double click selects a word.** In a PDF, a double click selects the
+  word under it, without its punctuation, and a triple click its line.
+- **Reset and skip can be taken back.** The timer says what a reset or a
+  skip did, and `u` (or a click) brings the session back, within two
+  minutes; `pomo undo` does the same from a terminal.
+- **Add another paper.** Once a paper is added, `Alt+N` empties the
+  add-paper card for the next one.
+
+### Keys
+- **`e` ticks in the deadlines popup, not `d`.** `d` is "due" on the
+  dashboard's cards. Space and `Ctrl+L` tick there too, `s` hides, as the
+  dashboard sets aside, and `m` opens the dashboard when "+N more" shows.
+  A right click on the deadlines' bar icon opens the dashboard.
+- **`Esc` stops a PDF being fetched** for Zotero, and the card's Stop
+  does too, until Zotero has been asked or something added.
+- **Space at the timer's idle time** starts the usual length, or what you
+  typed, as Enter does.
 
 ### Fixed
 - **Writing on a new item no longer moves the page.** The first letter
@@ -184,6 +204,24 @@ a group with nothing in it.
   Space ticks the box as its line is now. An archive asked about in the
   sidebar is let go when you leave, so a later Enter no longer archives
   the project. A task's card opens on the id just written on its line.
+- **The PDF's foot fits a narrow pane.** It drops the words you need
+  least first, and stays as it was while a mark is picked.
+- **Comments in a PDF.** What you write on a mark is called a comment
+  everywhere, in a box of up to six lines. The selection's pill offers
+  comment and copy beside highlight and question.
+- **Zotero's marks show their tip at the mark,** as Longhand's do, not in
+  the header.
+- **Find and go to page say why.** One letter in find asks for one more,
+  and a page that does not exist says the pages there are.
+- **Home in a paper's marks** goes to the paper as a whole, the first row.
+- **The peek scrolls with the wheel** and stops at its end, and for a
+  paper only in Zotero it says "show in Zotero", not "open here".
+- **The Zotero and add-paper cards fit the window** and scroll, and their
+  hints show.
+- **The timer's time field** shows a blinking caret while it takes
+  minutes.
+- **"… brings it back" in the deadlines popup** is a click as well as
+  `Ctrl+Z`.
 
 ## v0.8.0 — 2026-12-07
 

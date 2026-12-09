@@ -432,6 +432,26 @@ https://claude.ai/artifact/68CAvXDBRDDWkB1MVuLhuq).
   (Zotero's dialog), `add`, then {state: added, filed, there, nothing,
   failed, refused; item, title, label, collection}.
 
+The cards, audited (2026-12-09):
+
+- **They fit the window.** The Zotero card and the add-paper card are as
+  tall as the window allows and scroll past that. The facts' hover hints
+  show (they were written but never drawn).
+- **A slow fetch can be called off.** While a PDF is being looked for, the
+  card's one button is Stop (`Esc`), and Esc in the project's lists does
+  the same. Once Zotero has been asked, or something added or opened, it
+  is no longer stopped: that would leave half of it done. Closing the
+  add-paper card while it still looks a paper up ends the look.
+- **Add another.** Once a paper is added, or found to be there already,
+  `Alt+N` (or "Add another") empties the field for the next.
+- A click outside the add-paper card already closed it.
+- **Not built: finding a paper by its title.** It would need a search
+  service (Crossref's, by title and first author), and so far only the
+  DOI goes to doi.org, on purpose. Sketch: `addpaper.look` given words
+  that are not an address asks Crossref's `/works?query.bibliographic=`
+  for five, and the card lists them to pick with ↑↓; Settings would say
+  that the words typed go to Crossref.
+
 ## What to tidy in Zotero (2026-12-08)
 
 Zotero is the person's database, so Longhand says what a paper's record
@@ -530,3 +550,5 @@ own template.
 6. ~~Writing back (notes or tags into Zotero)~~: done, "Your reading in Zotero".
 7. ~~In-text citations~~: done, "In the text" under "Citing while writing".
 8. ~~Citation keys for PDFs that Zotero does not have~~: done, "PDFs Zotero does not have".
+9. A paper added by its title: not built, sketched under "Adding a
+   paper" (plan.md, item 30).
