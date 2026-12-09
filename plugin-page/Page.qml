@@ -15443,6 +15443,9 @@ Item {
   function openNote(stamp) {
     if (stamp !== "" && (stamp !== svc.noteDate || root.pdfRel !== "")) { root.remember(); root.middleMoves() }
     if (stamp !== "") { if (pdfPane) pdfPane.keep(); root.pdfRel = "" }
+    // Back to the note in the sheet: a day or file still waiting for a
+    // save to land is not opened after all.
+    if (stamp !== "" && stamp === svc.noteDate) { root.pendingStamp = ""; root.pendingFile = null }
     if (stamp === "" || stamp === svc.noteDate) return
     if (root.searchOpen) root.closeSearch("back")
     root.leftLine(root.lastLine)
@@ -15469,6 +15472,7 @@ Item {
     if (rel !== "" && (rel !== svc.filePath || root.pdfRel !== "")) { root.remember(); root.middleMoves() }
     if (pdfPane) pdfPane.keep()
     root.pdfRel = ""
+    if (rel !== "" && rel === svc.filePath && svc.ready) { root.pendingStamp = ""; root.pendingFile = null }
     if (rel === "" || (rel === svc.filePath && svc.ready)) { root.showNote(); return }
     if (root.searchOpen) root.closeSearch("back")
     root.leftLine(root.lastLine)
@@ -15481,6 +15485,26 @@ Item {
     if (svc.saving) { root.pendingFile = { rel: rel, readOnly: !!readOnly }; root.pendingStamp = ""; root.showNote(); return }
     svc.openFile(rel, readOnly)
     root.showNote()
+  }
+
+  // The day or file asked for while a save was on its way, once it has
+  // landed. Words typed while it waited are written first, to the note
+  // they were typed in, and waited for in turn (2026-12-09: they were in
+  // saveTimer's 300 ms when the next note loaded over them). Not from
+  // inside savedNow, which Quickshell's `saved` runs.
+  function openPending() {
+    if (root.pendingStamp === "" && !root.pendingFile) return
+    root.flush()
+    if (svc.saving) return
+    if (root.pendingStamp !== "") {
+      var s = root.pendingStamp
+      root.pendingStamp = ""
+      svc.openDate(s)
+    } else {
+      var f = root.pendingFile
+      root.pendingFile = null
+      svc.openFile(f.rel, f.readOnly)
+    }
   }
 
   // ------------------------------------------------------------ search
@@ -15681,15 +15705,7 @@ Item {
       if (root.tasksAfterSave || root.dashOpen) { root.tasksAfterSave = false; root.refreshTasks() }
       if (root.exportAfterSave) { root.exportAfterSave = false; root.listExport() }
       root.runCheck()
-      if (root.pendingStamp !== "") {
-        var s = root.pendingStamp
-        root.pendingStamp = ""
-        svc.openDate(s)
-      } else if (root.pendingFile) {
-        var f = root.pendingFile
-        root.pendingFile = null
-        svc.openFile(f.rel, f.readOnly)
-      }
+      if (root.pendingStamp !== "" || root.pendingFile) Qt.callLater(root.openPending)
       root.launchQueued()
     }
   }
