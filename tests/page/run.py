@@ -85,7 +85,7 @@ MAC_KEY = {
     (_F11, 0): (0x46, _C | _M),                                                 # full screen: Ctrl+Cmd+F
     (0x60, _C): (0x45, _C),                                                     # inline code: Cmd+E
     # Option types on a Mac (2026-11-29): its Alt keys with a character
-    # moved to Control's digits (a project) and Cmd+Opt (the rest).
+    # moved to Control and Option's digits (a project) and Cmd+Opt (the rest).
     # A project: Ctrl+Opt+1…9 since 2026-12-09 (Control's digits alone are
     # Mission Control's desktops).
     **{(d, _A): (d, _M | _A) for d in range(0x31, 0x3a)},
