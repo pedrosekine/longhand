@@ -419,6 +419,7 @@ jobs:
           if ($result.ok -ne $false -or $result.to -ne 'v0.0.2-ci') { throw "how it ended: $($result | ConvertTo-Json -Compress)" }
           if (Test-Path $env:LONGHAND_LOCK) { throw 'update.lock was not let go' }
           if ($said -notmatch 'Longhand v0\.0\.2-ci started again') { throw 'Longhand was not started again' }
+          exit 0   # the step's exit is otherwise install.ps1's 1, asked for above
       - name: A fresh install, update and uninstall
         if: steps.host.outputs.here == 'true' && matrix.part == 'install'
         shell: pwsh
