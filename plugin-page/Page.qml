@@ -11651,8 +11651,9 @@ Item {
       root.addPhase = "adding"
       root.addSteps = []
       root.zoteroAdding = String(root.addLook.found && root.addLook.found.title || root.addLooked).slice(0, 60)
-      var cmd = [svc.readBin, "zotero-add", "--progress", "--tag", root.projectTag, "--text", root.addLooked,
-                 "--csl", JSON.stringify(root.addLook.csl || {})]
+      // The record the look found is kept by longhand-read itself: not
+      // handed back here, where a long one passed Windows' 32 KB command line.
+      var cmd = [svc.readBin, "zotero-add", "--progress", "--tag", root.projectTag, "--text", root.addLooked]
       // The look's result line comes before its process has ended
       // (2026-12-09, Windows page test): an Enter then would start nothing,
       // the card stuck on "Adding". It starts once the look has ended.

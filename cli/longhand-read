@@ -1986,7 +1986,8 @@ def main() -> int:
     adp.add_argument("--text", required=True, help="a DOI, an arXiv id, or an address of the article")
     adp.add_argument("--progress", action="store_true", help="each step as it starts, a JSON line each, before the result")
     adp.add_argument("--look", action="store_true", help="only say what it found and what adding would do: writes nothing")
-    adp.add_argument("--csl", default="", help="the record --look printed (its csl), so it is not looked up again")
+    adp.add_argument("--csl", default="", help="the record --look printed (its csl), so it is not looked up again "
+                     "(without it, the one --look found for the same text this past hour)")
     wp = sub.add_parser("zotero-wait", help="a PDF of this paper downloaded since a time, in Downloads")
     wp.add_argument("--item", required=True)
     wp.add_argument("--since", type=float, required=True, help="seconds since the epoch")

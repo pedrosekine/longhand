@@ -161,6 +161,19 @@ def main() -> int:
     kd = next((t["data"] for t in world.tops if t["key"] == kept.get("item")), {})
     check(kept.get("state") == "added" and kd.get("title") == "Only in the record the sheet kept" and kept.get("collection") == "Adaptable Design",
           f"--csl: adds the record --look found, without asking doi.org again ({kept})")
+    # The look's record kept by longhand-read for the add (not passed back on
+    # the command line), and kept without Crossref's reference list (2026-12-09 review).
+    world.dois["10.4444/looked"] = {"type": "article-journal", "title": "Looked at first", "DOI": "10.4444/looked",
+                                    "reference": [{"key": f"r{i}", "unstructured": "x" * 200} for i in range(400)],
+                                    "link": [{"URL": "u"}], "indexed": {"date-parts": [[2024]]}}
+    lk = run("zotero-add", "--tag", "adaptable", "--text", "10.4444/looked", "--look")[-1]
+    world.dois["10.4444/looked"] = {"type": "article-journal", "title": "Changed after the look", "DOI": "10.4444/looked"}
+    ad = run("zotero-add", "--tag", "adaptable", "--text", "10.4444/looked")[-1]
+    ld = next((t["data"] for t in world.tops if t["key"] == ad.get("item")), {})
+    check("reference" not in lk["csl"] and "link" not in lk["csl"] and len(json.dumps(lk["csl"])) < 2000,
+          f"the record found, without the paper's own reference list ({len(json.dumps(lk['csl']))} bytes)")
+    check(ad.get("state") == "added" and ld.get("title") == "Looked at first",
+          f"…and added as the look found it, without --csl ({ad}, {ld.get('title')})")
     papers = run("papers", "--tag", "adaptable")[-1]["papers"]
     fz = next((p["zotero"] for p in papers if (p.get("zotero") or {}).get("item") == "ITEMELSE"), {})
     pz = next((p["zotero"] for p in papers if (p.get("zotero") or {}).get("item") == got["item"]), {})
