@@ -120,7 +120,7 @@ AGENT_OFF = re.compile(r"^agent:\s*false\s*$", re.M)
 def agent_off(front: str) -> bool:
     """Whether a note's frontmatter (or the head of the note) says `agent:
     false`: the one test of a note marked private (the runner asks it here
-    too; names.py keeps one of its own)."""
+    too, and names.py)."""
     return AGENT_OFF.search(front or "") is not None
 
 

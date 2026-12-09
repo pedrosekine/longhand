@@ -617,19 +617,24 @@ def place_commands(say, path_note: bool = True) -> bool:
     if len(unmade) == len(COMMANDS):
         return True
     folder.mkdir(parents=True, exist_ok=True)
-    placed = []
+    placed, kept = [], []
     for name in COMMANDS:
         if name in unmade:
             continue
         src, dst = scripts / name, folder / name
         if dst.is_symlink() and dst.resolve() == src.resolve():
             continue                            # there already: nothing to say on a second install
-        if dst.is_symlink() or dst.exists():
+        if dst.exists() and not dst.is_symlink():
+            kept.append(name)                   # a program of the person's own: never replaced
+            continue
+        if dst.is_symlink():
             dst.unlink()
         dst.symlink_to(src)
         placed.append(name)
     if placed:
         say(f"commands → {folder} ({', '.join(placed)})")
+    if kept:
+        say(f"commands: {', '.join(kept)} in {folder} {'is' if len(kept) == 1 else 'are'} not Longhand's (left as {'it is' if len(kept) == 1 else 'they are'})")
     path = os.environ.get("LONGHAND_PATH_BEFORE") or os.environ.get("PATH", "")
     path_entries = [os.path.normpath(os.path.expanduser(p)) for p in path.split(":") if p]
     if path_note and os.path.normpath(str(folder)) not in path_entries:

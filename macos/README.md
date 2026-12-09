@@ -224,7 +224,7 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
   What it says goes to `~/Library/Logs/Longhand/longhand.log`, as at login.
   A Longhand already running is told over its socket instead, and `longhand
   quit` never starts one, so there is one Longhand however it is started:
-  the one holding a lock beside the socket (`/tmp/longhand-<uid>-<hash>.lock`,
+  the one holding a lock beside the socket (`~/Library/Caches/Longhand/longhand-<hash>.lock`,
   `longhand_host.the_one`), taken before anything else. One started while
   another is still starting (the login item and the page the install opens,
   in the same second: two Longhands on 2026-11-29) waits for it to answer,
@@ -251,7 +251,7 @@ macOS keyboard layout (`TISCopyCurrentKeyboardLayoutInputSource` +
   Settings → Privacy & Security → Files and Folders)" and the dashboard's
   other proposals stay.
 - **Notifications**: `pomo` hands them to the running Longhand over its
-  Unix domain socket (`/tmp/longhand-<uid>-<hash>.sock`, the same one a
+  Unix domain socket (`~/Library/Caches/Longhand/longhand-<hash>.sock`, the same one a
   second `longhand` uses), which posts them through macOS's notification
   centre (`macos/usernotify.py`): Longhand's name and icon, and a click
   opens today's note. One of a kind replaces the one before (one

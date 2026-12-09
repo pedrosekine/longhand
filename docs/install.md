@@ -872,7 +872,8 @@ went on unreachable (no `longhand quit`, no timer notifications), with its
 own menu bar items. The check was asked before the act, on every host.
 
 - **A lock before the question** (`longhand_host.the_one`): a `QLockFile`
-  beside the socket (`/tmp/longhand-<uid>-<hash>.lock` on macOS, in
+  beside the socket (`~/Library/Caches/Longhand/longhand-<hash>.lock` on
+  macOS, in /tmp until 2026-12-09; in
   `$XDG_RUNTIME_DIR` on Linux, the person's temporary folder on Windows,
   where the name is a pipe's), so per person and per config, a sandbox's
   its own. Taken before Qt on macOS and Linux (after the app on Windows,
