@@ -1547,8 +1547,12 @@ ShellRoot {
                               step: page.updates.status && page.updates.status.progress ? page.updates.status.progress.step : "",
                               inShell: page.inShell, updateMode: page.updateMode, isReady: u.isReady, preparing: u.preparing, prepareError: u.prepareError,
                               lineWords: page.updateLineItem.words,
-                              actWords: page.whatsNewItem ? page.whatsNewItem.acts.map(function (a) { return a.words }) : [] })
+                              actWords: page.whatsNewItem ? page.whatsNewItem.acts.map(function (a) { return a.words }) : [],
+                              url: page.whatsNewUrl(),
+                              fits: !page.whatsNewItem || !page.whatsNewItem.parent
+                                || page.whatsNewItem.y + page.whatsNewItem.height <= page.whatsNewItem.parent.height + 0.5 })
     }
+    function updatesBegun(said: string): void { page.updates.begun(JSON.parse(said)) }
     function updatesRefresh(): void { page.updates.refresh() }
     function updatesWorking(on: bool): void { page.updates.updating = on }
     function updatesDue(): void { page.updates.due() }

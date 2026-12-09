@@ -141,10 +141,13 @@ Item {
   readonly property bool noteSaving: page.noteSaving
   function saveNow() { page.flush() }
 
-  // Leaving: the page puts away what it holds, the last save lands, then out.
+  // Leaving: the page puts away what it holds, the last save lands (a
+  // theme's colours being edited too: Settings' colour editor writes them
+  // a moment after each change), then out.
   function leave() {
     page.windowOpen = false
     page.close()
+    page.closeThemeEdit()
     leaving.tries = 0
     leaving.restart()
   }
@@ -153,7 +156,7 @@ Item {
     property int tries: 0
     interval: 150
     onTriggered: {
-      if (page.noteSaving && ++tries < 20) restart()
+      if ((page.noteSaving || page.themeEditSaving) && ++tries < 20) restart()
       else Qt.quit()
     }
   }

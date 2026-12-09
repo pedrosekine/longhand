@@ -396,7 +396,7 @@ Item {
     if (root.placeGone(place)) {
       if (!retried) { root.goAgain = d; root.vaultIndex = null; root.needIndex(); return }
       if (d < 0) root.backStack = from.slice(0, -1); else root.foreStack = from.slice(0, -1)
-      root.showHint("“" + Links.baseOf(place.pdf || place.file) + "” is no longer in the vault: passed over")
+      root.showHint("“" + Links.baseOf(place.beside ? place.beside.rel : place.pdf || place.file) + "” is no longer in the vault: passed over")
       if (from.length > 1) root.goBack(d, true)
       return
     }
@@ -929,6 +929,7 @@ Item {
   property var privatePaint: []         // [{ y, h }]: the private blocks, in editor coordinates
   function openPdf(rel) {
     if (rel === "") return
+    if (root.toTab(rel)) return
     // The paper already in the middle (back to it from the dashboard, a
     // link to it): no step, and the agent's pane is left as it is.
     if (rel !== root.pdfRel) { root.remember(); root.middleMoves() }
@@ -999,7 +1000,7 @@ Item {
   // What the middle is decides it only once it is known (the paper read,
   // the note loaded): until then the pane is left as it was.
   readonly property string paneFits: root.pdfShown
-    ? (!root.paper.shown ? "day" : !pdfPane || pdfPane.read.pdf !== root.pdfRel ? "" : root.paper.paneAskable(pdfPane) ? "room" : "day")
+    ? (!pdfPane || pdfPane.read.pdf !== root.pdfRel ? "" : !root.paper.shown ? "day" : root.paper.paneAskable(pdfPane) ? "room" : "day")
     : root.dayNote ? "day" : !svc.ready || root.noteRel === "" ? "" : "day"      // a note has no chat of its own (2026-12-01)
   property bool paneFollows: false      // the middle moved with the pane open: it follows once paneFits is known
   // A paper's or note's chat with words in its box, the middle moved
@@ -1111,16 +1112,32 @@ Item {
   }
   // The citations the section makes (cites.py), as the sheet's foot says
   // them: "· 3 citations, 2 papers, APA Style 7th edition · not found: x".
+  // Counted from the blocks in (each row's `cites`, `citesUnknown`), so
+  // they follow as blocks go in and out.
   readonly property string exportCitesSaid: {
     var c = root.exportData && root.exportData.cites
-    if (!c || !c.count && !(c.unknown && c.unknown.length)) return ""
-    var s = "   ·   " + c.count + (c.count === 1 ? " citation" : " citations")
-      + (c.papers ? ", " + c.papers + (c.papers === 1 ? " paper" : " papers") : "") + ", "
+    if (!c || !c.style) return ""
+    var keys = [], papers = [], unknown = [], of = c.paperOf || {}
+    root.exportRows.forEach(function (r) {
+      if (!root.exportPicked(r)) return
+      var got = r.cites || [], gone = r.citesUnknown || []
+      got.forEach(function (k) {
+        if (keys.indexOf(k) < 0) keys.push(k)
+        if (papers.indexOf(of[k] || k) < 0) papers.push(of[k] || k)
+      })
+      gone.forEach(function (k) { if (unknown.indexOf(k) < 0) unknown.push(k) })
+    })
+    if (!keys.length && !unknown.length) return ""
+    var s = "   ·   " + keys.length + (keys.length === 1 ? " citation" : " citations")
+      + (papers.length ? ", " + papers.length + (papers.length === 1 ? " paper" : " papers") : "") + ", "
       // Overleaf's LaTeX sets them in a BibTeX style, the nearest to it.
       + (root.exportTo === "overleaf" && c.bst ? c.bst + " (BibTeX, nearest to " + c.style + ")" : c.style)
-    if (c.unknown && c.unknown.length) s += "   ·   not found: " + c.unknown.join(", ")
+    if (unknown.length) s += "   ·   not found: " + unknown.join(", ")
     return s
   }
+  // The writing runner's last `status:` line (a first export's engines
+  // coming, "getting Typst · 4 of 17 MB…"); "" until it says one.
+  property string exportPhase: ""
   property bool exportListing: false
   property bool exportWriting: false
   readonly property bool exportBusy: root.exportListing || root.exportWriting
@@ -1897,7 +1914,7 @@ Item {
   property var projectFolds: ({ shelf: false, files: false, open: false, earlier: false, get: false, refs: false, tidy: false, added: true })
   readonly property var projectRows: PV.rows(root.sections, root.projectPapers, root.projectOpen ? root.projectDocs() : [],
     { shelf: root.projectFolds.shelf, files: root.projectFolds.files, open: root.projectFolds.open, get: root.projectFolds.get, refs: root.projectFolds.refs, tidy: root.projectFolds.tidy, added: root.projectFolds.added,
-      earlier: root.projectFolds.earlier, iso: root.sectionIso, name: root.projectName,
+      earlier: root.projectFolds.earlier, iso: root.sectionIso, name: root.projectName, zotero: root.projectHasZotero,
       today: Qt.formatDate(new Date(root.sideNow), "yyyy-MM-dd") })
   readonly property var projectRow: PV.find(root.projectRows, root.projectRowKey)
   readonly property var projectPaperCounts: PV.paperCounts(root.projectPapers)
@@ -1932,8 +1949,9 @@ Item {
     root.projectPaperFocus = -1
     if (r && (r.kind === "section" || r.kind === "box")) root.sectionFocus = r.index
   }
+  property bool projectHasZotero: false
   function refreshProjectPapers() {
-    if (!root.projectOpen || root.projectTag === "") { root.projectPapers = []; return }
+    if (!root.projectOpen || root.projectTag === "") { root.projectPapers = []; root.projectHasZotero = false; return }
     if (projectPapersProc.running) { projectPapersAgain.restart(); return }
     projectPapersProc.tag = root.projectTag
     // With the project's folder, its PDFs too, marked or not (2026-11-16).
@@ -1951,7 +1969,11 @@ Item {
         if (projectPapersProc.tag !== root.projectTag) return
         // All of them: ProjectView sorts papers from the folder's own
         // documents, and leaves out a note whose PDF is gone.
-        try { root.projectPapers = JSON.parse(projectPapersOut.text).papers || [] } catch (e) { /* kept as they were */ }
+        try {
+          var gotPapers = JSON.parse(projectPapersOut.text)
+          root.projectPapers = gotPapers.papers || []
+          root.projectHasZotero = !!gotPapers.hasZotero       // its Zotero collection, empty or not
+        } catch (e) { /* kept as they were */ }
         // Its PDFs not looked at yet are given their keys (agent/pdfkeys.py).
         root.lookupPdfKeys(root.projectPapers.filter(function (r) { return r.pdf && r.key && (r.key.state === "new" || r.key.state === "due") })
                                               .map(function (r) { return r.pdf }))
@@ -2002,10 +2024,14 @@ Item {
         var got = null
         try { got = JSON.parse(zoteroSendOut.text) } catch (e) { got = null }
         if (got) root.zoteroSent(got)
-        Qt.callLater(root.nextZoteroSend)
+        zoteroSendNext.restart()
       }
     }
+    // Its output may end before it does: the next is started once it has
+    // (2026-12-09 review: the queue stalled when `running` was still true).
+    onRunningChanged: if (!running) zoteroSendNext.restart()
   }
+  Timer { id: zoteroSendNext; interval: 0; onTriggered: root.nextZoteroSend() }
 
   // Citation keys for the vault's own PDFs (2026-12-09, Pedro: "go ahead
   // with the two"; agent/pdfkeys.py): a PDF in no Zotero library and no
@@ -2058,10 +2084,12 @@ Item {
           if (got.papers.some(function (p) { return p.citekey })) root.loadCites(true)
           if (root.projectOpen) root.refreshProjectPapers()
         }
-        Qt.callLater(root.nextPdfKeys)
+        pdfKeysNext.restart()
       }
     }
+    onRunningChanged: if (!running) pdfKeysNext.restart()      // as zoteroSendProc's
   }
+  Timer { id: pdfKeysNext; interval: 0; onTriggered: root.nextPdfKeys() }
   property var pendingSection: null  // a heading to land on once its note is open
   property var tasks: []
   onTasksChanged: {
@@ -4166,7 +4194,7 @@ Item {
     root.used("whats-new", root.whatsNewMode)
     // The installed version's words are its own; seen, they are not shown again.
     if (root.whatsNewMode === "installed" && updater.status && updater.status.whatsNew) updater.seen(updater.status.whatsNew.version)
-    Qt.callLater(whatsNewCard.keysRef.forceActiveFocus)
+    Qt.callLater(function () { if (root.whatsNewCard) root.whatsNewCard.keysRef.forceActiveFocus() })   // the sheet may be gone by then (Later.qml)
   }
   function toggleWhatsNew() {
     if (root.whatsNewOpen) root.closeWhatsNew()
@@ -4176,6 +4204,7 @@ Item {
     if (!root.whatsNewOpen) return
     root.whatsNewOpen = false
     root.whatsNewLooking = false
+    updater.startError = ""               // said once: closed, it is not the card's next time
     if (!root.focusPane(root.whatsNewFrom)) root.focusCenter()
   }
   // The menu's Check for Updates… and Settings' look now: the card, saying what it found.
@@ -4203,9 +4232,15 @@ Item {
     root.whatsNewAll = false
     root.whatsNewUpdated = false
   }
+  // GitHub's page for the version the card shows: an earlier one's own, not the newest's.
+  function whatsNewUrl() {
+    var shown = whatsNewCard ? whatsNewCard.shown : null
+    if (shown && shown.url) return String(shown.url)
+    return updater.newer && updater.status.url ? String(updater.status.url) : "https://github.com/pedrosekine/longhand/releases"
+  }
   function whatsNewDo(act) {
     if (act === "whatsNewUpdate") root.startUpdate()
-    else if (act === "whatsNewRelease") Qt.openUrlExternally(updater.newer && updater.status.url ? updater.status.url : "https://github.com/pedrosekine/longhand/releases")
+    else if (act === "whatsNewRelease") Qt.openUrlExternally(root.whatsNewUrl())
     else if (act === "whatsNewHide") { updater.dismiss(); root.closeWhatsNew() }
     else if (act === "whatsNewLook") root.lookForUpdate()
     else if (act === "whatsNewAll") {
@@ -5034,7 +5069,7 @@ Item {
     // one unseen.
     if (root.cardOpen) {
       var pressed = Sc.fromEvent(event)
-      var away = ["whatsNew", "pane1", "sideSpace", "pane2", "dashGo", "pane3", "roomSwap", "sidebar", "dayChat", "linkBack", "linkForward", "day",
+      var away = ["whatsNew", "pane1", "sideSpace", "pane2", "dashGo", "pane3", "roomSwap", "sidebar", "dayChat", "tabNext", "tabPrev", "linkBack", "linkForward", "day",
                   "paneLeft", "paneRight", "paneFlip", "today", "switcher", "findAll", "projectKey"]
       for (var a = 0; a < away.length && pressed !== ""; a++) {
         if (Sc.keysOf(away[a]).indexOf(pressed) < 0) continue
@@ -5088,6 +5123,11 @@ Item {
       var fp = sidebar.filesPaneRef
       var r = fp.shown[fp.pick]
       return r && !r.none && vault !== "" ? vault + "/" + r.rel.replace(/\/$/, "") : ""
+    }
+    // The sheet beside the note, its tab's: what is read there.
+    if (root.here === "beside" && root.beside) {
+      var br = root.beside.rel
+      return Links.isAbs(br) ? br : vault !== "" ? vault + "/" + br : ""
     }
     if (root.cardOpen) {
       if (root.cardDoc && root.cardDoc.rel) return vault !== "" ? vault + "/" + root.cardDoc.rel : root.cardDoc.rel
@@ -5705,8 +5745,9 @@ Item {
          light: !root.omarchyDark, dark: root.omarchyDark, files: {}, keys: {} }].concat(root.omarchyThemes)
   readonly property string themeDefault: root.themesHere ? "longhand" : "omarchy"
   // Whether Omarchy's theme now is a dark one: Longhand's own theme, and
-  // any with both, are drawn in the same mode as it.
-  readonly property bool omarchyDark: root.themesOmarchy && pal.luminance(Commons.Color.menu.background) < 0.5
+  // any with both, are drawn in the same mode as it. Dark below 0.1791,
+  // where black and white read alike (page_themes.CROSSOVER), not 0.5.
+  readonly property bool omarchyDark: root.themesOmarchy && pal.luminance(Commons.Color.menu.background) < 0.1791
   readonly property bool systemDark: root.themesHere ? !!Commons.Color.dark : root.omarchyDark
   // The colors.toml the page is drawn from on Omarchy for theme `id`: ""
   // to follow Omarchy (and for one not in the list).
@@ -5803,7 +5844,7 @@ Item {
     root.themeFlip = false
     root.themeFocus = Math.max(0, root.themeAt(root.themeKept))
     root.used("theme")
-    Qt.callLater(themeSheet.themeKeysRef.forceActiveFocus)
+    Qt.callLater(function () { if (root.themeSheet) root.themeSheet.themeKeysRef.forceActiveFocus() })   // the sheet may be gone by then (Later.qml)
   }
   function tryTheme(i) {
     if (i < 0 || i >= root.themeList.length) return
@@ -5891,6 +5932,8 @@ Item {
   property var themeEditUndo: []         // [{id, dark, key, was}], the last on top
   property bool themeEditFresh: true     // the next change starts a new step of undo
   property var themeEditPending: ({})    // {"<id>|<mode>": {key: hex or null}}: not yet written
+  // Colours still to be written: the host waits for them as it quits (windows/Main.qml, leaving).
+  readonly property bool themeEditSaving: themeEditProc.running || themeEditSaveTimer.running || Object.keys(root.themeEditPending).length > 0
   property int themeRev: 0               // a theme's file written: the list's marks are read again
   property alias themeEditPal: editPal
   ThemeColors {
@@ -5932,7 +5975,7 @@ Item {
     root.themeEditing = false
     themeEditSaveTimer.stop()
     root.themeEditFlush()
-    if (themeSheet) Qt.callLater(themeSheet.themeKeysRef.forceActiveFocus)
+    if (themeSheet) Qt.callLater(function () { if (root.themeSheet) root.themeSheet.themeKeysRef.forceActiveFocus() })   // the sheet may be gone by then (Later.qml)
   }
   function themeEditFocus() {
     if (!themeSheet) return
@@ -6023,13 +6066,16 @@ Item {
   }
   function themeEditSetPart(part, value) {
     var h = root.themeEditHsl.slice()
-    h[part] = part === 0 ? ((value % 360) + 360) % 360 : Math.max(0, Math.min(100, value))
+    // The hue held at its ends as the others are (dragged to the right
+    // end it is 360°, red as 0° is, and the knob stays where the hand is).
+    h[part] = Math.max(0, Math.min(part === 0 ? 360 : 100, value))
     root.themeEditSetHsl(h)
   }
-  // Typed in its hex box: taken as soon as it is a colour.
-  function themeEditTyped(text) {
+  // Typed in its hex box: taken as soon as it is six digits; three
+  // (#36c) only on Enter (`done`), being the start of six as often.
+  function themeEditTyped(text, done) {
     var hex = Theme.cleanHex(text)
-    if (hex === "") return false
+    if (hex === "" || (!done && String(text).trim().replace(/^#/, "").length !== 6)) return false
     root.themeEditHsl = Theme.hsl(hex)
     root.themeEditSet(root.themeEditRoles[root.themeEditRow].key, hex)
     return true
@@ -6132,6 +6178,9 @@ Item {
       return true
     }
     if (Sc.hit(event, "themeEditClear")) {
+      // The paper stays: the page tells a theme's light from its dark by
+      // it, and a theme of one colors.toml without one left the list.
+      if (root.themeEditRoles[root.themeEditRow].key === "background") { root.showHint("the paper stays: change it instead"); return true }
       root.themeEditFresh = true
       root.themeEditSet(root.themeEditRoles[root.themeEditRow].key, "")
       root.themeEditFresh = true
@@ -6154,12 +6203,23 @@ Item {
     if (Sc.hit(event, "keysHere")) { root.toggleKeys(); return true }
     return false
   }
-  // In the hex box: Enter takes it and closes the colour, Esc closes it as
-  // it was last taken, ↑ goes back to the sliders.
+  // In the hex box: Enter takes it and closes the colour (what is not a
+  // colour is said, and stays to be put right), Esc closes it as it was
+  // last taken, ↑ goes back to the sliders. The page's own keys first, as
+  // in every box.
   function themeEditFieldKey(event, text) {
+    if (root.anywhereKey(event)) return true
     var seq = Sc.fromEvent(event)
     if (Sc.hit(event, "themeEditUndo")) { root.themeEditUndoLast(); return true }
-    if (seq === "Enter") { root.themeEditTyped(text); root.themeEditCloseRow(); return true }
+    if (seq === "Enter") {
+      if (!root.themeEditTyped(text, true) && String(text).trim() !== "") {
+        root.showHint("not a colour: " + String(text).trim() + " (six hex digits, #a1b2c3)")
+        if (themeSheet) themeSheet.themeFieldRef.selectAll()
+        return true
+      }
+      root.themeEditCloseRow()
+      return true
+    }
     if (seq === "Esc") { root.themeEditCloseRow(); return true }
     if (seq === "Up") { root.themeEditToPart(2); return true }
     if (seq === "Tab" && root.themeEditBoth) { root.themeEditFlip(); return true }
@@ -6366,6 +6426,8 @@ Item {
     root.applying = true
     editor.load(t)
     root.applying = false
+    // A bare @key is a citation only once the library is read (Cites.knowKeys).
+    if (t.indexOf("@") >= 0) root.loadCites()
     // Line indices belong to the text they were taken from.
     root.lastLine = -1
     if (keepCursor) editor.setCursor(Math.min(at, editor.length), editor.holdsFocus())
@@ -6829,22 +6891,33 @@ Item {
     }
     return { here: here, tags: tags, used: used, folder: Links.folderOf(root.noteRel), now: Date.now() }
   }
+  // The candidates made from each source (their names folded, Mention.js)
+  // once per version of it, not on every keystroke: a vault's every note
+  // was folded again for each letter typed after `@`. Mutated, not
+  // reassigned: a cache tells no binding.
+  property var mentionMade: ({})
+  function mentionCands(kind, src, make) {
+    var c = root.mentionMade[kind]
+    if (!c || c.src !== src) { c = { src: src, list: src.map(make) }; root.mentionMade[kind] = c }
+    return c.list
+  }
   function mentionRanked(query, max, kind) {
     if (root.cites === null || Date.now() - root.citesAt > 60000) root.loadCites()
     root.freshIndex()   // a note made since the names were read is found
-    var cands = kind ? [] : root.allProjects.map(Mention.project)
-    ;(root.cites || []).forEach(function (p) { cands.push(Mention.paper(p)) })
-    var paths = root.vaultIndex && !kind ? root.vaultIndex.paths : []
+    var cands = (kind ? [] : root.mentionCands("projects", root.allProjects, Mention.project))
+      .concat(root.cites ? root.mentionCands("papers", root.cites, Mention.paper) : [])
+    var notes = root.vaultIndex && !kind
+      ? root.mentionCands("notes", root.vaultIndex.paths, function (rel) { return /\.md$/i.test(rel) ? Mention.note(rel) : null }) : []
     var agent = svc.agentRoot
     // A paper's reading notes are offered as the paper (2026-12-06, Pedro:
     // "I am mentioning notes, not the paper"): picking it cites it.
     var read = {}
     ;(root.cites || []).forEach(function (p) { if (p.note) read[p.note] = true })
-    for (var i = 0; i < paths.length; i++) {
-      var rel = paths[i]
-      if (!/\.md$/i.test(rel) || rel === root.noteRel || read[rel]) continue
-      if (agent !== "" && (rel === agent || rel.indexOf(agent + "/") === 0)) continue
-      cands.push(Mention.note(rel))
+    for (var i = 0; i < notes.length; i++) {
+      var n = notes[i]
+      if (!n || n.rel === root.noteRel || read[n.rel]) continue
+      if (agent !== "" && (n.rel === agent || n.rel.indexOf(agent + "/") === 0)) continue
+      cands.push(n)
     }
     return Mention.rank(cands, query, root.mentionContext(), max).map(function (r) {
       var c = r.item
@@ -7179,7 +7252,13 @@ Item {
       var before = body.substring(l.at + 1, l.keys[0].mark).trim()
       var after = body.substring(l.keys[0].end, l.end - 1).replace(/^\s*,\s*/, "").trim()
       if (before !== "" && before !== "-") { root.showHint("“" + before + "” before it: it stays in brackets"); return false }
+      // In the text a key is a citation only if the library has it: an
+      // unknown one would become a word, and stay one.
+      if (root.cites === null) { root.loadCites(); root.showHint("reading the library…"); return false }
+      if (!root.citeIndex[key]) { root.showHint("no paper has " + key + ": it stays in brackets"); return false }
       put = "@" + key + (after !== "" ? " [" + after + "]" : "")
+      // Against a word ("foo[@key]") it would be an address: a space first.
+      if (new RegExp("[" + Cites.WORD + "@\\\\\\[\\-]").test(body.charAt(l.at - 1))) put = " " + put
     }
     editor.snapshot(true)
     editor.replace(base + l.at, base + l.end, put)
@@ -7497,7 +7576,9 @@ Item {
       : { kind: kind, rel: t.rel, name: t.name, page: t.page || 0, heading: t.heading || "" }
     if (have) root.besides = root.besides.map(function (x) { return x.rel === b.rel ? b : x })
     else root.besides = root.besides.concat([b])
-    root.besideText = ""
+    // The same note shown again keeps its words: its file is not read
+    // again (the same path), so they would stay "…".
+    if (!root.beside || root.beside.rel !== b.rel) root.besideText = ""
     root.beside = b
     root.used("beside", kind)
     // As tabs the note's tab hides it: the keys go to it, so it shows.
@@ -7518,6 +7599,9 @@ Item {
   function cycleTab(d) {
     var list = root.tabsList
     if (list.length < 2) { root.showHint("one tab open · " + root.keyName("paneRight") + " moves between panes"); return }
+    // The tabs are the note's: over the dashboard, a PDF or a sheet they
+    // are hidden, and the keys would go into a sheet not shown.
+    if (!root.besideOn) { root.showHint("the tabs show with the note"); return }
     var cur = root.here === "beside" && root.beside ? root.beside.rel
       : root.here === "center" ? "middle"
       : root.chatSide === "beside" && root.beside ? root.beside.rel : "middle"
@@ -7547,11 +7631,21 @@ Item {
     var i = -1
     for (var k = 0; k < root.besides.length; k++) if (root.besides[k].rel === b.rel) i = k
     var rest = root.besides.filter(function (x) { return x.rel !== b.rel })
+    root.letGoTab(b.rel)
     root.besides = rest
     var next = rest.length === 0 ? null : rest[Math.min(Math.max(i, 0), rest.length - 1)]
     root.besideText = ""
     root.beside = next
     return next
+  }
+  // A paper's tab closed with its chat in the pane: the pane back to the
+  // day's, so it follows the tabs again (held to a tab gone, chatFollowTab
+  // took it for a chat chosen by hand and stopped following).
+  function letGoTab(rel) {
+    if (root.paneHeld === "" || root.paneHeld !== rel) return
+    if (root.paper.besideOn) root.paper.stash()
+    root.paneHeld = ""
+    if (root.noteRoom) root.paneTo(false)
   }
   // A tab closed is a step in Back's history (2026-12-07, the review: Esc
   // closed a tab and nothing brought it back): Back opens it again, at its
@@ -7561,6 +7655,7 @@ Item {
       var other = root.besides.filter(function (x) { return x.rel === rel })[0]
       if (!other) return
       root.noteClosed(other)
+      root.letGoTab(rel)
       root.besides = root.besides.filter(function (x) { return x.rel !== rel })
       root.used("beside", "close")
       return
@@ -7632,6 +7727,20 @@ Item {
     root.tabHints++
     Qt.callLater(function () { root.showHint(root.keyName("openTab") + " or Ctrl+click opens it in a tab, the note kept") })
   }
+  // A path opened here that is already open in a tab (Pedro, 2026-12-09:
+  // "switch to the tab"): that tab shown, the keys in it, not a second copy
+  // in the note's place. Not on the way Back (it puts the note's place back
+  // as it was), nor over a PDF in the middle, where the tabs do not show.
+  function toTab(rel) {
+    if (!rel || root.travelling || root.pdfRel !== "") return false
+    var b = root.besides.filter(function (x) { return x.rel === rel })[0]
+    if (!b) return false
+    root.used("tab", "again")
+    root.showNote()
+    root.showBeside(rel, true)
+    root.showHint(b.name + " is open in a tab")
+    return true
+  }
   function openInTab(rel, heading, pageNo) {
     var t = root.tabOf(rel, heading, pageNo)
     if (!t) { root.showHint("this opens here only · " + root.keyName("listOpen")); return false }
@@ -7650,6 +7759,7 @@ Item {
   // landing, as a link's, at `heading`).
   function openRelHere(rel, heading) {
     if (/\.pdf$/i.test(rel)) { root.openPdf(rel); return }
+    if (root.toTab(rel)) return
     var stem = root.dayOfRel(rel)
     root.pendingLink = { heading: heading || "", block: "" }
     if (stem !== "") { if (stem === svc.noteDate && root.pdfRel === "") root.landOnLink(); else root.openNote(stem) }
@@ -7667,9 +7777,15 @@ Item {
       : !root.dashOpen && root.noteRel !== "" ? root.tabOf(root.noteRel) : null
     var entry = !was ? null : { kind: was.kind === "paper" ? "pdf" : "note", rel: was.rel, name: was.name, page: was.page || 0, heading: "" }
     root.keepBesidePage()
+    // The note's words as written, not as last saved (the save waits a
+    // moment; a day not written in yet has no file): saved now, and shown
+    // in its tab from the editor while its file is read.
+    var words = entry && entry.kind === "note" ? root.firstLines(svc.joinHeader(editor.text), 100000) : ""
+    if (entry && entry.kind === "note") root.flush()
     if (entry && !root.besides.some(function (x) { return x.rel === entry.rel })) {
       root.besides = root.besides.map(function (x) { return x.rel === b.rel ? entry : x })
-      root.besideText = ""
+      root.besideText = words
+      root.besideOwn = words !== "" ? entry.rel : ""
       root.beside = entry
     } else root.dropBeside()
     root.used("tab", "write")
@@ -7684,8 +7800,14 @@ Item {
     id: besideFile
     path: root.beside && root.beside.kind === "note" && svc.configured ? svc.config.vault + "/" + root.beside.rel : ""
     printErrors: false
-    onLoaded: root.besideText = root.firstLines(text(), 100000)
+    onLoaded: {
+      // Given from the editor (besideWrite): the file may not hold them yet.
+      var own = root.besideOwn !== "" && !!root.beside && root.besideOwn === root.beside.rel && root.besideText !== ""
+      root.besideOwn = ""
+      if (!own) root.besideText = root.firstLines(text(), 100000)
+    }
   }
+  property string besideOwn: ""
 
   // The way back, said (3A): where Back goes, by name, for the header's
   // chip and its list.
@@ -8015,7 +8137,7 @@ Item {
       root.keysFocus = root.firstKeyInGroup(startGroup)
       root.keysHyprLoading = root.hyprKeys === null
       root.hypr(["state"])
-      Qt.callLater(keysSheet.keysFieldRef.forceActiveFocus)
+      Qt.callLater(function () { if (root.keysSheet) root.keysSheet.keysFieldRef.forceActiveFocus() })   // the sheet may be gone by then (Later.qml)
     } else {
       root.keysNote = ""
       root.keysHyprLoading = false
@@ -8427,14 +8549,14 @@ Item {
   property int fontFocus: 0
   readonly property string chosenFont: String(root.settingsData.font || svc.pageFont || "")
   readonly property string chosenCodeFont: String(root.settingsData.codeFont || svc.pageCodeFont || "")
+  // The faces installed, a row a family: asked of Qt and grouped once, as
+  // the list opens, not again at each letter typed to find one.
+  property var fontFams: []
   // One row a family, "System" first (Faces.js).
   readonly property var fontList: {
     if (root.fontPicking === "") return []
-    var all = Qt.fontFamilies().filter(function (f) {
-      return f && f.charAt(0) !== "." && !/emoji|symbols?\b|icons?\b|awesome|dingbat|webdings|wingdings|math|braille/i.test(f)
-    })
     var code = root.fontPicking === "codeFont"
-    return Faces.rows(all, {
+    return Faces.rowsOf(root.fontFams, {
       query: root.fontQuery,
       inUse: root.fontInUse(root.fontPicking),
       // The code font's own is the system's monospace, unless config.json names one.
@@ -8453,6 +8575,9 @@ Item {
   readonly property string fontShown: root.fontInUse("font") === Faces.SYSTEM ? "System · " + root.systemFaceName : root.fontFamily
   readonly property string codeFontShown: root.fontInUse("codeFont") === Faces.SYSTEM ? "System · " + root.systemCodeFaceName : root.codeFamily
   function openFontPick(kind) {
+    root.fontFams = Faces.families(Qt.fontFamilies().filter(function (f) {
+      return f && f.charAt(0) !== "." && !/emoji|symbols?\b|icons?\b|awesome|dingbat|webdings|wingdings|math|braille/i.test(f)
+    }))
     root.fontPicking = kind
     root.fontQuery = ""
     settingsSheet.fontFieldRef.text = ""
@@ -8462,6 +8587,7 @@ Item {
   }
   function closeFontPick() {
     root.fontPicking = ""
+    root.fontFams = []
     Qt.callLater(root.focusSettingsSheet)
   }
   function setFont(kind, family) {
@@ -8471,10 +8597,15 @@ Item {
     root.saveSettings(cur)
     root.used(kind, family === "" ? "default" : family === Faces.SYSTEM ? "system" : "chosen")
     root.fontPicking = ""
+    root.fontFams = []
     root.scheduleRepaint()
     Qt.callLater(root.focusSettingsSheet)
   }
   function fontKey(event) {
+    // From its find box (FontPick.qml), the page's own keys first, as in
+    // every box; Settings' keys (settingsKey) have asked them already.
+    var fromBox = !!(settingsSheet && settingsSheet.fontFieldRef && settingsSheet.fontFieldRef.activeFocus)
+    if (fromBox && root.anywhereKey(event)) return true
     var seq = Sc.fromEvent(event)
     var n = root.fontList.length
     if (seq === "Esc") { root.closeFontPick(); return true }
@@ -8838,7 +8969,7 @@ Item {
     root.checkinFocus = Math.max(0, root.checkinAnswers.indexOf(0))
     root.used("checkin", fromDash ? "dash" : "settings")
     root.loadCheckin()
-    Qt.callLater(checkinSheet.checkinKeysRef.forceActiveFocus)
+    Qt.callLater(function () { if (root.checkinSheet) root.checkinSheet.checkinKeysRef.forceActiveFocus() })   // the sheet may be gone by then (Later.qml)
   }
   function closeCheckin() {
     root.checkinAsking = false
@@ -8968,7 +9099,7 @@ Item {
     root.settingsView = "autonomy"
     root.used("autonomy")
     root.loadAutonomy()
-    Qt.callLater(autonomySheet.autonomyKeysRef.forceActiveFocus)
+    Qt.callLater(function () { if (root.autonomySheet) root.autonomySheet.autonomyKeysRef.forceActiveFocus() })   // the sheet may be gone by then (Later.qml)
   }
 
   function sayLevel(level) { return level === "do" ? "do it and tell me" : level === "never" ? "never" : "ask me" }
@@ -9076,7 +9207,7 @@ Item {
     root.loadSearchFolders()
     root.loadHorizon()
     if (root.searchFocus < 0 && !root.horizonData) root.searchFocus = 0
-    Qt.callLater(searchSheet.searchKeysRef.forceActiveFocus)
+    Qt.callLater(function () { if (root.searchSheet) root.searchSheet.searchKeysRef.forceActiveFocus() })   // the sheet may be gone by then (Later.qml)
   }
 
   function saySearchFolders() {
@@ -9363,7 +9494,7 @@ Item {
     if (root.notebookFocus < 0 || root.notebookFocus >= root.notebookList.length
         || root.notebookList[root.notebookFocus].kind === "head")
       root.notebookFocus = root.nextNotebookRow(-1, 1)
-    Qt.callLater(notebookSheet.notebookKeysRef.forceActiveFocus)
+    Qt.callLater(function () { if (root.notebookSheet) root.notebookSheet.notebookKeysRef.forceActiveFocus() })   // the sheet may be gone by then (Later.qml)
   }
 
   function closeNotebook() {
@@ -9392,7 +9523,7 @@ Item {
     root.notebookNote = ""
     root.notebookCorrecting = true
     notebookSheet.notebookFieldRef.text = row.text
-    Qt.callLater(function () { notebookSheet.notebookFieldRef.forceActiveFocus(); notebookSheet.notebookFieldRef.selectAll() })
+    Qt.callLater(function () { var s = root.notebookSheet; if (s) { s.notebookFieldRef.forceActiveFocus(); s.notebookFieldRef.selectAll() } })
   }
 
   // One at a time, in the order asked: a second forget or correction while
@@ -10557,7 +10688,8 @@ Item {
       else if (root.projFocus === root.projects.length) root.showHint("archive a project: Del on its row")
       return true
     }
-    if (event.key === Qt.Key_Left && root.archiveOpen && root.foldRow >= 0 && root.projFocus >= root.foldRow) {
+    // ← alone: Ctrl+← goes on to the calendar, a month back.
+    if (Sc.fromEvent(event) === "Left" && root.archiveOpen && root.foldRow >= 0 && root.projFocus >= root.foldRow) {
       root.archiveOpen = false
       root.projFocus = root.foldRow
       return true
@@ -11482,9 +11614,10 @@ Item {
   }
   // Downloads, for the papers waiting: one at a time, every few seconds,
   // for zoteroWaitMinutes.
+  property string zoteroWaitLast: ""      // the paper looked for last: the next one's turn now
   function zoteroWaitAll() {
     if (zoteroWaitProc.running || zoteroGetProc.running) return
-    var now = Date.now() / 1000
+    var now = Date.now() / 1000, waiting = []
     for (var k in root.zoteroGets) {
       var g = root.zoteroGets[k]
       if (g.state !== "waiting") continue
@@ -11492,11 +11625,16 @@ Item {
         root.setZoteroGet(k, { state: "failed", say: "no PDF of it came to Downloads; Enter tries again" })
         continue
       }
-      zoteroWaitProc.item = k
-      zoteroWaitProc.command = [svc.readBin, "zotero-wait", "--item", k, "--since", String(g.since)]
-      zoteroWaitProc.running = true
-      return
+      waiting.push(k)
     }
+    if (waiting.length === 0) return
+    // Each waiting paper in its turn (2026-12-09 review: the first one
+    // waiting was the only one looked for, the others until it timed out).
+    var item = waiting[(waiting.indexOf(root.zoteroWaitLast) + 1) % waiting.length]
+    root.zoteroWaitLast = item
+    zoteroWaitProc.item = item
+    zoteroWaitProc.command = [svc.readBin, "zotero-wait", "--item", item, "--since", String(root.zoteroGets[item].since)]
+    zoteroWaitProc.running = true
   }
   function stopZoteroWait(p) {
     var g = root.zoteroGetOf(p)
@@ -11562,6 +11700,7 @@ Item {
   // are, and opened. Esc closes the card; the work goes on in the hint.
   property bool addOpen: false
   property string addFrom: "center"
+  property string addTag: ""             // the project the card was opened in (zoteroAddPaper)
   // "" (nothing looked up), "looking", "found", "failed", "adding",
   // "getting" (its PDF), "needs" (only the person can get it), "done".
   property string addPhase: ""
@@ -11586,6 +11725,9 @@ Item {
     if (root.switcherOpen) root.switcherDone()
     root.used("project-paper", "zotero-add")
     root.addOpen = true
+    // The project it adds to, as it was opened: one still being added
+    // goes on to its own, whichever project the card opens in again.
+    if (!zoteroAddProc.running && root.addPhase !== "getting") root.addTag = root.projectTag
     Qt.callLater(function () { if (root.addCard) { root.addCard.fieldRef.forceActiveFocus(); root.addCard.fieldRef.selectAll() } })
     // Still adding the last one: the card shows how that goes.
     if (zoteroAddProc.running || root.addPhase === "getting") return
@@ -11601,10 +11743,13 @@ Item {
     root.addText = root.addPaperLike(t) ? t : ""
     if (root.addText !== "") root.addPaperFind()
   }
-  function closeAddPaper() {
+  // `quietly`: the page went on elsewhere (another project, the
+  // dashboard, settings; AddPaperCard.qml), the keys left where they went.
+  function closeAddPaper(quietly) {
     if (!root.addOpen) return
     root.addOpen = false
     addPaperLook.stop()
+    if (quietly) return
     if (!root.pdfShown && !root.focusPane(root.addFrom)) root.focusCenter()
   }
   // Typed or pasted into the field: looked up once it reads as a paper's.
@@ -11639,8 +11784,9 @@ Item {
       root.addPhase = "adding"
       root.addSteps = []
       root.zoteroAdding = String(root.addLook.found && root.addLook.found.title || root.addLooked).slice(0, 60)
-      var cmd = [svc.readBin, "zotero-add", "--progress", "--tag", root.projectTag, "--text", root.addLooked,
-                 "--csl", JSON.stringify(root.addLook.csl || {})]
+      // The record the look found is kept by longhand-read itself: not
+      // handed back here, where a long one passed Windows' 32 KB command line.
+      var cmd = [svc.readBin, "zotero-add", "--progress", "--tag", root.projectTag, "--text", root.addLooked]
       // The look's result line comes before its process has ended
       // (2026-12-09, Windows page test): an Enter then would start nothing,
       // the card stuck on "Adding". It starts once the look has ended.
@@ -11783,8 +11929,11 @@ Item {
       root.setZoteroGet(r.item, { state: "browser", r: r, say: r.state === "no" ? "the PDF at its address is another paper's" : r.say })
     else if (r.state === "unsure") root.setZoteroGet(r.item, { state: "unsure", file: r.file, say: r.say })
     else root.setZoteroGet(r.item, r)
-    if (r.state === "here") root.refreshProjectPapers()     // on the Shelf as it comes
+    // On the Shelf as they come, a few at a time: each PDF Zotero takes
+    // moves its library on, and each list read again read all of it.
+    if (r.state === "here" && !zoteroAllShelf.running) zoteroAllShelf.start()
   }
+  Timer { id: zoteroAllShelf; interval: 4000; onTriggered: root.refreshProjectPapers() }
   function zoteroAllEnded(s) {
     // Rows still "getting" (the run cut short): said, Enter tries again.
     var g = Object.assign({}, root.zoteroGets), left = 0
@@ -15312,6 +15461,7 @@ Item {
   // it (middleMoves).
   function openFile(rel, readOnly) {
     if (/\.pdf$/i.test(rel)) { root.openPdf(rel); return }
+    if (root.toTab(rel)) return
     if (rel !== "" && (rel !== svc.filePath || root.pdfRel !== "")) { root.remember(); root.middleMoves() }
     if (pdfPane) pdfPane.keep()
     root.pdfRel = ""
@@ -15737,8 +15887,18 @@ Item {
     property int code: 0
     property int gen: 0
     property var again: null     // a write asked for while the last one stopped
+    property string said: ""     // its stderr, without the `status:` lines
     stdout: StdioCollector { id: exportOut }
-    stderr: StdioCollector { id: exportErr }
+    // `status:` lines as they come (engines.py's download, a step a
+    // megabyte): the sheet's foot says them; the rest is what went wrong.
+    stderr: SplitParser {
+      onRead: function (line) {
+        var ph = Queue.phase(line)
+        if (ph !== "") { root.exportPhase = ph; return }
+        exportProc.said = (exportProc.said ? exportProc.said + "\n" : "") + line
+      }
+    }
+    onRunningChanged: if (running) { exportProc.said = ""; root.exportPhase = "" }
     onExited: function (code, status) {
       exportProc.code = code
       var g = exportProc.gen
@@ -15754,7 +15914,7 @@ Item {
         return
       }
       Qt.callLater(function () {
-        if (g === root.exportGen) root.exportWritten(exportProc.code, exportOut.text, exportErr.text)
+        if (g === root.exportGen) root.exportWritten(exportProc.code, exportOut.text, exportProc.said)
       })
     }
   }
@@ -18889,6 +19049,23 @@ Item {
       height: root.tabsH
       z: 44
       color: root.sunk
+      // Many tabs share the bar's width, each name shorter, never past it.
+      clip: true
+      // The tabs by id, changed only when one opens or closes: a tab shown
+      // or its page kept makes a new tabsList, and its own model would
+      // build every tab again.
+      property var tabIds: []
+      function syncTabs() {
+        var ids = root.tabsList.map(function (t) { return t.id })
+        if (ids.join("\n") !== tabsBar.tabIds.join("\n")) tabsBar.tabIds = ids
+      }
+      Connections { target: root; function onTabsListChanged() { tabsBar.syncTabs() } }
+      Component.onCompleted: tabsBar.syncTabs()
+      readonly property int wordMax: {
+        var n = Math.max(1, tabsBar.tabIds.length)
+        var room = tabsBar.width - root.sp(12) - root.sp(30) - n * (root.sp(24) + root.sp(4)) - (n - 1) * root.sp(22)
+        return Math.max(root.sp(40), Math.min(root.sp(n > 3 ? 150 : 260), Math.floor(room / n)))
+      }
       Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: root.border }
       Row {
         id: tabsRow
@@ -18896,12 +19073,13 @@ Item {
         height: parent.height
         spacing: root.sp(4)
         Repeater {
-          model: root.tabsList
+          model: tabsBar.tabIds
           Rectangle {
             id: tabBox
-            required property var modelData
-            readonly property bool on: root.tabShown(modelData)
-            readonly property bool sheetTab: !!modelData.sheet
+            required property string modelData
+            readonly property var tab: root.tabsList.filter(function (t) { return t.id === tabBox.modelData })[0] || { id: tabBox.modelData, name: "" }
+            readonly property bool on: root.tabShown(tab)
+            readonly property bool sheetTab: !!tab.sheet
             height: tabsRow.height
             width: tabWord.width + root.sp(24) + (sheetTab ? tabClose.width + root.sp(6) : 0)
             color: on ? (sheetTab && root.beside && root.beside.kind === "pdf" ? root.sunk : root.sheetColor) : "transparent"
@@ -18912,8 +19090,8 @@ Item {
               anchors.verticalCenter: parent.verticalCenter
               textFormat: Text.PlainText
               elide: Text.ElideRight
-              width: Math.min(implicitWidth, root.sp(root.tabsList.length > 3 ? 150 : 260))
-              text: parent.modelData.name
+              width: Math.min(implicitWidth, tabsBar.wordMax)
+              text: tabBox.tab.name
               color: tabArea.containsMouse && !tabCloseArea.containsMouse && root.handOn ? root.accent : parent.on ? root.foreground : root.dim
               font.family: root.fontFamily
               font.styleName: root.fontStyle
@@ -18926,7 +19104,7 @@ Item {
               cursorShape: Qt.PointingHandCursor
               acceptedButtons: Qt.LeftButton | Qt.MiddleButton
               onClicked: function (mouse) {
-                var m = parent.modelData
+                var m = tabBox.tab
                 // A middle click closes a paper's tab, as a browser's does.
                 if (mouse.button === Qt.MiddleButton) { if (m.sheet) root.closeBeside(m.id); return }
                 if (m.sheet) root.showBeside(m.id, true); else root.focusCenter()
@@ -18938,7 +19116,9 @@ Item {
               id: tabClose
               objectName: "tabClose"
               visible: parent.sheetTab
-              opacity: parent.on || tabArea.containsMouse ? 1 : 0
+              // Under the hand on its own × too: that one takes the hover
+              // from the tab's, and the × went as it was reached.
+              opacity: parent.on || tabArea.containsMouse || tabCloseArea.containsMouse ? 1 : 0
               anchors.right: parent.right
               anchors.rightMargin: root.sp(10)
               anchors.verticalCenter: parent.verticalCenter
@@ -18953,7 +19133,7 @@ Item {
                 anchors.margins: -root.sp(4)
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: root.closeBeside(tabBox.modelData.id)
+                onClicked: root.closeBeside(tabBox.modelData)
               }
               Tip { host: root; shown: tabCloseArea.containsMouse; text: root.tip("Close this tab (Back opens it again)", "besideClose") }
             }

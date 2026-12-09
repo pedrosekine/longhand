@@ -140,7 +140,7 @@ class Page:
     def toward(self, c, target):
         if self.min_contrast(c) >= target:
             return c
-        end = (0, 0, 0) if lum(self.bg) > 0.5 else (1, 1, 1)
+        end = (0, 0, 0) if self.min_contrast((0, 0, 0)) >= self.min_contrast((1, 1, 1)) else (1, 1, 1)
         lo, hi = 0.0, 1.0
         for _ in range(16):
             mid = (lo + hi) / 2
@@ -190,8 +190,17 @@ def pinned():
         ('readable(["dark_foreground", "muted"], root.faintTarget)', "faint: the theme's greys that read"),
         ("root.contrast(c, background) < 1.35", "the sunk paper: a shade darker, or made"),
         ("Qt.darker(background, root.luminance(background) > 0.5 ? 1.07 : 1.25)", "…made by darkening"),
+        ("var end = root.minContrast(black) >= root.minContrast(white) ? black : white",
+         "a colour hardened toward whichever of black and white reads better"),
     ]:
         check(words in tc, f"ThemeColors.qml still says it so: {what}")
+    # A mid-light paper (#b5ad9e, luminance 0.42): past WCAG's crossover
+    # (0.18) it is light, and a faint accent is taken to black, not to
+    # white, which can never read on it (2.2:1 at most).
+    p = Page({"background": "#b5ad9e", "foreground": "#222222"})
+    hard = p.toward(rgb("#c0c0ff"), 4.5)
+    check(p.min_contrast(hard) >= 4.5 and lum(hard) < lum(p.bg),
+          f"a colour on a mid-light paper is hardened toward black, to 4.5:1 ({hexed(hard)}, {p.min_contrast(hard):.2f})")
     for words, what in [("markColor: Util.alpha(pal.yellow, 0.3)", "a search match: yellow at 30%"),
                         ("currentMarkColor: Util.alpha(pal.orange, 0.55)", "the current one: orange at 55%"),
                         ("selectionColor: pal.selection", "the selection: the theme's, opaque"),
@@ -314,6 +323,31 @@ def module(tmp):
     g = themes.find("gruvbox", env)
     check(g["own"] and g["name"] == "Gruvbox, mine" and not g["light"],
           "one named as a shipped theme stands in its place")
+    # Its paper given back to the page in Settings' editor (or taken out by
+    # hand): still in the list, light or dark by its ink (2026-12-09: it
+    # went from the list, and could not be got back from the page).
+    (own / "colors.toml").write_text('accent = "#7aa2f7"\nforeground = "#c0caf5"\n')
+    mine = themes.find("my-omarchy", env)
+    check(mine and mine["dark"] and not mine["light"], "a colors.toml with no paper: still listed, dark by its light ink")
+    (own / "colors.toml").write_text('accent = "#7aa2f7"\n')
+    check(themes.find("my-omarchy", env) is not None, "…and with neither paper nor ink, still listed (dark)")
+    (own / "colors.toml").write_text('background = "#b5ad9e"\nforeground = "#222222"\n')
+    mine = themes.find("my-omarchy", env)
+    check(mine["light"] and not mine["dark"], "a mid-light paper (#b5ad9e) is a light one (WCAG's crossover, not 0.5)")
+    # Read again only when a folder or a file in it changes (the colour
+    # editor asks for the list many times a second).
+    reads = []
+    real_read = themes._read
+    themes._read = lambda p: reads.append(p) or real_read(p)
+    try:
+        themes.catalogue(env)
+        themes.catalogue(env)
+        check(reads == [], f"the list asked again, nothing changed: not read again ({len(reads)} reads)")
+        (own / "colors.toml").write_text('name = "Renamed"\nbackground = "#101010"\nforeground = "#eeeeee"\n')
+        mine = themes.find("my-omarchy", env)
+        check(reads and mine["name"] == "Renamed" and mine["dark"], "…a file changed in place: read again")
+    finally:
+        themes._read = real_read
 
     real = home / ".local" / "state" / "omarchy" / "current" / "theme" / "colors.toml"
     check(themes.omarchy_file(env) is None, "no Omarchy colors.toml: none found")

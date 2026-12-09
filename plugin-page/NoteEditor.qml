@@ -279,6 +279,42 @@ Item {
   property var linkLabel: null
   property bool linkHover: false
 
+  // A citation as it reads, as rich text: a key no paper has, faint.
+  function citeReading(body, l) {
+    return Cites.shown(body, l, ed.citePaper).map(function (x) {
+      var t = x.text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      return x.faint ? "<span style=\"color:" + String(ed.faint) + "\">" + t + "</span>" : t
+    }).join("")
+  }
+  // A drawn table cell's citations, read in place of their letters
+  // (Emph.citeHtml, citeReading): [{ at, end, len }], `len` what is drawn.
+  // A place in what is drawn as a column of the cell's words, and back.
+  function cellCites(t) {
+    if (!ed.citePaper || t.indexOf("@") < 0) return []
+    return Emph.linksIn(t).filter(function (l) { return l.kind === "cite" }).map(function (l) {
+      return { at: l.at, end: l.end, len: Cites.shownText(Cites.shown(t, l, ed.citePaper)).length }
+    })
+  }
+  function cellSource(t, k) {
+    var cs = ed.cellCites(t), shift = 0
+    for (var i = 0; i < cs.length; i++) {
+      var at = cs[i].at + shift
+      if (k <= at) break
+      if (k < at + cs[i].len) return k - at < cs[i].len / 2 ? cs[i].at : cs[i].end
+      shift += cs[i].len - (cs[i].end - cs[i].at)
+    }
+    return k - shift
+  }
+  function cellDrawn(t, col) {
+    var cs = ed.cellCites(t), shift = 0
+    for (var i = 0; i < cs.length; i++) {
+      if (col <= cs[i].at) break
+      if (col < cs[i].end) return cs[i].at + shift
+      shift += cs[i].len - (cs[i].end - cs[i].at)
+    }
+    return col + shift
+  }
+
   // The link under a hit, unless it is drawn as written (being edited).
   function linkAtHit(h) {
     var item = ed.rowItem(h.i)
@@ -996,8 +1032,8 @@ Item {
   // Bring the model in line with the text, touching only the rows that
   // changed, so the field being typed in is never rebuilt under the cursor.
   function syncRows() {
-    var next = Rows.derive(ed.text)
     var prev = ed.rows
+    var next = Rows.derive(ed.text, prev)
     var a = 0
     while (a < prev.length && a < next.length && prev[a].raw === next[a].raw) a++
     var b = 0
@@ -1037,6 +1073,8 @@ Item {
     for (var i = 0; i < next.length; i++) {
       var mid = i >= a && i < a + newMid
       var cur = mid ? rowModel.get(i) : prev[i < a ? i : i - newMid + oldMid]
+      // The same row, or the same moved along (Rows.edited).
+      if (!mid && (cur === next[i] || (next.changed && next.changed.indexOf(i) < 0))) continue
       var touched = false
       for (var r = 0; r < ed.roles.length; r++) {
         var role = ed.roles[r]
@@ -1126,7 +1164,9 @@ Item {
     if (!a) return false
     var base = r.start + r.prefixLen
     ed.openCite = base + a.at
-    ed.setCursor(base + a.end - 1, true)
+    // A bare `@key` has no bracket to stand before: the cursor goes after
+    // its key, which it reveals while open (revealLink), not into it.
+    ed.setCursor(base + a.end - (r.body.charAt(a.end - 1) === "]" ? 1 : 0), true)
     return true
   }
   function editCiteAtCursor() {
@@ -2616,7 +2656,8 @@ Item {
         height: folded ? 0 : foldTop + foldBottom + room + padBottom
                  + (sunkHead ? baseGap + paperPad : (tableDrawn ? (tableRow === 1 ? Math.round(ed.textSize * 0.5) : baseGap + cellRow.height + Math.round(ed.textSize * 0.5))
                  : img ? baseGap + (reveal ? field.height + imgGap : 0) + picture.height
-                 : baseGap + Math.max(field.height, blank ? ed.lineHeight : row.emptyLine)))
+                 : baseGap + (row.emptyItem && row.emptyLine > 0 ? row.emptyLine
+                              : Math.max(field.height, blank ? ed.lineHeight : 0))))
         Binding { when: row.index === ed.roomRow; target: ed; property: "roomTop"; value: row.y + row.height - row.room - row.foldBottom }
         // A line with its mark and no words yet (a new bullet, checkbox,
         // number, quote or heading) is as tall as it will be written
@@ -2624,7 +2665,10 @@ Item {
         // face's own height, without its line-height, so the first letter
         // typed on a new item pushed every line below it down, and taking
         // it back pulled them up. One written line in this row's face and
-        // leading, measured only while the row is empty.
+        // leading, measured only while the row is empty. It is the row's
+        // height, not a floor under the field's: a heading's leading (1.2)
+        // is tighter than its face's own line, so its empty paragraph is
+        // the taller one, and the first letter pulled the lines below up.
         readonly property bool emptyItem: !blank && richText && leadPct > 0 && body === ""
         Loader {
           id: oneLine
@@ -2690,8 +2734,13 @@ Item {
         readonly property var links: { var v = ed.resolveVersion; return kind !== "code" && kind !== "front" && kind !== "image" && /[\[@]/.test(body) ? Emph.linksIn(body) : [] }
         readonly property int revealLink: {
           if (links.length === 0 || ed.focusedRow !== index || !ed.rows[index]) return -1
-          var l = Links.at(links, ed.cursorPosition - ed.rows[index].start - ed.rows[index].prefixLen)
-          return l ? l.at : -1
+          var col = ed.cursorPosition - ed.rows[index].start - ed.rows[index].prefixLen
+          var l = Links.at(links, col)
+          if (l) return l.at
+          // The citation opened to be edited (editCite) shows as written with
+          // the cursor at its end too: a bare `@key`'s place to type.
+          var oc = ed.openCite >= 0 ? ed.openCiteIn(index) : null
+          return oc && col === oc.end ? oc.at : -1
         }
         onRevealLinkChanged: row.show()
         Connections {
@@ -2741,11 +2790,7 @@ Item {
               continue
             }
             if (!ed.citePaper) continue
-            var html = Cites.shown(row.body, l, ed.citePaper).map(function (x) {
-              var t = x.text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-              return x.faint ? "<span style=\"color:" + String(ed.faint) + "\">" + t + "</span>" : t
-            }).join("")
-            out.push({ at: l.at, html: html })
+            out.push({ at: l.at, html: ed.citeReading(row.body, l) })
           }
           return out
         }
@@ -2789,7 +2834,7 @@ Item {
               var sp = spans[c]
               if (!sp) return row.body.length
               var cell = cellRep.itemAt(c)
-              var k = cell ? cell.positionAt(cx - cell.x, y - cellRow.y) : 0
+              var k = cell ? ed.cellSource(row.tcells[c] || "", cell.positionAt(cx - cell.x, y - cellRow.y)) : 0
               return Math.max(0, Math.min(row.body.length, sp.a + Math.max(0, Math.min(sp.b - sp.a, k)) - lead))
             }
             left += w + ed.cellGap
@@ -2805,7 +2850,7 @@ Item {
             if (p < spans[c].a || p > spans[c].b) continue
             var cell = cellRep.itemAt(c)
             if (!cell) return null
-            var r = cell.positionToRectangle(p - spans[c].a)
+            var r = cell.positionToRectangle(ed.cellDrawn(row.tcells[c] || "", p - spans[c].a))
             return Qt.rect(tableClip.x + cellRow.x + cell.x + r.x, cellRow.y + cell.y + r.y, r.width, r.height)
           }
           return null
@@ -2840,8 +2885,11 @@ Item {
           row.drawn = row.richText ? row.fieldText() : ""
           if (field.cursorPosition !== col) field.cursorPosition = Math.max(0, Math.min(col, field.length))
           row.rendering = false
-          if (row.citeViews.length > 0) later.call(row.fitCites)
+          if (row.citeViews.length > 0) citeLater.call(row.fitCites)
         }
+        // The row's own: the editor's outlives a row taken away, and called
+        // then, a function of a row gone kills the host (Later.qml).
+        Later { id: citeLater }
 
         onBodyChanged: { row.fitting = 0; row.show() }
         Component.onCompleted: row.show()
@@ -2933,15 +2981,21 @@ Item {
               // click lands in the cell, and where a link's hint goes.
               TextEdit {
                 required property int index
+                objectName: "cell" + index
                 width: row.tinfo.widths[index]
                 wrapMode: TextEdit.Wrap
                 textFormat: TextEdit.RichText
                 readOnly: true
                 activeFocusOnPress: false
                 selectByMouse: false
-                text: Emph.html(row.tcells[index] || "", ed.codeFamily, { color: String(ed.linkColor), missing: String(ed.faint),
+                // A citation reads as the paper prints it, "(Gero 1996)", in
+                // place of its letters (cellSource, cellDrawn: what a click
+                // in the cell lands on), as on a line it is drawn over them.
+                text: { var v = ed.resolveVersion, t = row.tcells[index] || ""
+                        return Emph.html(t, ed.codeFamily, { color: String(ed.linkColor), missing: String(ed.faint),
                                   source: String(ed.dim), reveal: -1, known: function (l) { return !ed.linkKnown || ed.linkKnown(l) },
-                                  cite: String(ed.citeColor), citeKnown: function (k) { return !ed.citeKnown || ed.citeKnown(k) } })
+                                  cite: String(ed.citeColor), citeKnown: function (k) { return !ed.citeKnown || ed.citeKnown(k) },
+                                  citeReading: ed.citePaper ? function (l) { return ed.citeReading(t, l) } : null }) }
                 horizontalAlignment: row.tinfo.align[index] === "right" ? TextEdit.AlignRight : row.tinfo.align[index] === "center" ? TextEdit.AlignHCenter : TextEdit.AlignLeft
                 color: ed.foreground
                 font.family: ed.fontFamily
@@ -3234,8 +3288,11 @@ Item {
         // Under the words: search matches (faint, the current one
         // stronger) and a selection across lines. A piece that wraps is
         // drawn as its first line, the whole lines between, and its last.
+        // With no match and no selection it reads no rows, so a keystroke
+        // (a new `ed.rows`) does not ask every line again.
         Repeater {
-          model: ed.paintIn(row.index, ed.marks, ed.currentMark, ed.selAnchor, ed.selCursor, ed.rows)
+          model: ((ed.marks && ed.marks.length > 0) || (ed.selAnchor >= 0 && ed.selCursor >= 0 && ed.selAnchor !== ed.selCursor)
+                  ? ed.paintIn(row.index, ed.marks, ed.currentMark, ed.selAnchor, ed.selCursor, ed.rows) : [])
             .concat(row.pending && !row.cueBad ? [{ a: row.cueAt, b: row.cueEnd >= 0 ? row.cueEnd : row.body.length, kind: "cue" }] : [])
           Item {
             id: mark

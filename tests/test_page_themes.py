@@ -147,6 +147,30 @@ with tempfile.TemporaryDirectory() as tmp:
     check(refused == 4 and (stock / "tokyo-night" / "colors.toml").read_text().count("#000000") == 0 and f.read_text() == after,
           "…and refused for a theme not yours, a mode it has not, or what is not a colour, nothing written")
 
+    # A value typed by hand that is not a colour is replaced whole, the
+    # file still TOML (2026-12-09: `accent = "blue"` became `"#aabbcc"lue"`).
+    import tomllib
+    (bare / "colors.toml").write_text('background = "#ffffff"\naccent = "blue"   # mine\nred = 0xff0000\n')
+    page_themes.set_colours("bare", "light", {"accent": "#aabbcc", "red": "#aa0000"}, env)
+    text = (bare / "colors.toml").read_text()
+    check(tomllib.loads(text)["accent"] == "#aabbcc" and tomllib.loads(text)["red"] == "#aa0000" and "# mine" in text,
+          f"set over a value that is no colour: replaced whole, its comment kept, still TOML ({text.splitlines()[1]!r})")
+    # Its paper given back to the page (Del on "Paper" in the editor): the
+    # one colors.toml theme stays in the list, by its ink.
+    page_themes.set_colours("bare", "light", {"background": None, "foreground": "#000000"}, env)
+    listed = {t["id"]: t for t in page_themes.catalogue(env)}
+    check("bare" in listed and listed["bare"]["light"], "a colors.toml with no paper: still listed, light by its dark ink")
+    # A mid-light paper is a light one (WCAG's crossover, about 0.18, not 0.5).
+    colors(home / ".config" / "longhand" / "themes" / "sand" / "colors.toml", "#b5ad9e", "#222222")
+    check(page_themes.mode_of({"background": "#b5ad9e"}) == "light"
+          and {t["id"]: t for t in page_themes.catalogue(env)}["sand"]["light"], "a mid-light paper (#b5ad9e) is light")
+    # A name with quotes, a backslash or a line break: still one TOML string.
+    odd = page_themes.make("odd", 'Say "hi" \\ there\nnow', {"dark": {"background": "#000000", 'x"\ny': "#111111"}}, env)
+    raw = pathlib.Path(odd["files"]["dark"]).read_text()
+    check(tomllib.loads(raw)["name"] == odd["name"] == 'Say "hi" \\ there now (mine)' and 'x"' not in raw,
+          f"make: a name with quotes or a line break written as a TOML string, a key that is no key left out ({odd['name']!r})")
+    check({t["id"]: t for t in page_themes.catalogue(env)}["odd-mine"]["name"] == odd["name"], "…and read back whole")
+
     # install-plugins carries Longhand's own theme beside the page.
     spec = importlib.util.spec_from_loader("install_plugins", loader=None)
     src = (ROOT / "tools" / "install-plugins").read_text()

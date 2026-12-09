@@ -13,6 +13,7 @@ import importlib
 import os
 import pathlib
 import sys
+import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -100,6 +101,36 @@ def main() -> int:
     spin(0.5)
     check(early_s.there and hidden_early.isPersistentGraphics(),
           "a page put away and called back at once keeps everything")
+
+    print("3b. shown and hidden again before a frame: given back again all the same")
+    shown.hide()
+    check(spin(2.0, lambda: not shown_s.there), "given back once more")
+    shown.show()
+    shown.hide()   # no frame in between
+    check(spin(2.0, lambda: not shown.isPersistentGraphics() and not shown_s.there),
+          "…and after the delay, given back again (not kept for good)")
+    shown.show()
+    check(spin(1.0, lambda: shown_s.there) and shown.isPersistentGraphics(), "…and made anew when shown")
+
+    print("3c. with a log: the first frame after a show is timed, once")
+    log = pathlib.Path(tempfile.mkdtemp(prefix="idle-graphics-")) / "log.txt"
+    os.environ["LONGHAND_IDLE_GRAPHICS_LOG"] = str(log)
+    importlib.reload(idle_graphics)
+    timed = QQuickWindow()
+    timed.setTitle("timed")
+    timed_s = made(timed)
+    timed.hide()
+    logged = idle_graphics.install(app)  # noqa: F841  (held)
+    spin(0.1)
+    timed.show()
+    spin(1.0, lambda: log.exists() and "first frame" in log.read_text())
+    for _ in range(3):
+        timed.update()
+        spin(0.1)
+    text = log.read_text() if log.exists() else ""
+    check(text.count("timed: first frame") == 1, f"one line for the show ({text.strip().splitlines()})")
+    del os.environ["LONGHAND_IDLE_GRAPHICS_LOG"]
+    check(timed_s.there, "…the window drawn")
 
     print("4. a delay of 0: never given back")
     os.environ["LONGHAND_IDLE_GRAPHICS_S"] = "0"

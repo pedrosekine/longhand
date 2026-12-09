@@ -39,9 +39,13 @@ class Noted(World):
     def __init__(self, data, web):
         super().__init__(data, web)
         self.notes: dict[str, dict] = {}
+        self.read_code = 0          # an answer to a single item's read (403: the API off; 500)
+        self.tag_code = 0           # an answer to the paper's tags written, once
 
     def library(self, path, q):
         key = path.rsplit("/", 1)[1] if path.startswith("/api/users/0/items/") and path.count("/") == 5 else ""
+        if key and self.read_code:
+            return self.read_code, b"no", {}
         if key in self.notes:
             n = self.notes[key]
             return 200, json.dumps({"key": key, "version": n["version"], "data": {**n["data"], "version": n["version"]}}).encode(), {}
@@ -57,6 +61,9 @@ class Noted(World):
                 self.written.append(path)
                 return 200, json.dumps({"success": {"0": key}, "successful": {}, "failed": {}}).encode(), {}
             key = path.rsplit("/", 1)[1]
+            if method == "PATCH" and key not in self.notes and self.tag_code:
+                code, self.tag_code = self.tag_code, 0
+                return code, b"", {}
             if method == "PATCH" and key in self.notes:
                 n = self.notes[key]
                 if heads.get("If-Unmodified-Since-Version") != str(n["version"]):
@@ -162,6 +169,59 @@ def main() -> int:
     check(de["state"] == "deleted" and not world.notes, f"a note deleted in Zotero is not made again ({de})")
     re_ = run("zotero-send", "--pdf", p, "--force")[-1]
     check(re_["state"] == "sent" and len(world.notes) == 1, f"…unless asked ({re_})")
+
+    # The local API turned off, or Zotero busy: a failed try, never "deleted" (2026-12-09 review).
+    led_path = vault / ".longhand" / "zotero-notes.json"
+    n_notes = len(world.notes)
+    run("mark", "--pdf", p, "--page", "1", "--text", "Procedures are adapted", "--day", "2026-12-09")
+    for code in (403, 500):
+        world.read_code = code
+        off = run("zotero-send", "--pdf", p)[-1]
+        check(off["state"] == "failed" and len(world.notes) == n_notes, f"Zotero answering {code} to the note: failed, not deleted ({off})")
+    world.read_code = 0
+    check(run("zotero-send", "--pdf", p)[-1]["state"] == "sent", "…and written once Zotero answers again")
+
+    # The note made, the tags not: the next try neither makes a second note
+    # nor takes it for one the person changed.
+    led = json.loads(led_path.read_text())
+    led["notes"].pop("ATTREAD1")
+    led_path.write_text(json.dumps(led))
+    world.notes.clear()
+    world.tag_code = 500
+    run("tag", "--pdf", p, "--tag", "adaptable")
+    half = run("zotero-send", "--pdf", p)[-1]
+    kept_note = json.loads(led_path.read_text())["notes"]["ATTREAD1"].get("note")
+    check(half["state"] == "failed" and len(world.notes) == 1 and kept_note in world.notes,
+          f"the tags refused after the note was made: failed, the note's key kept ({half}, {kept_note})")
+    whole = run("zotero-send", "--pdf", p)[-1]
+    tags = world.tops[0]["data"]["tags"]
+    check(whole["state"] == "sent" and len(world.notes) == 1 and whole["note"] == kept_note
+          and any(t["tag"] == "#adaptable" for t in tags), f"…then sent: the same note, the tags on ({whole}, {len(world.notes)} notes)")
+
+    # A PDF on its own in Zotero: no paper to hang a note under, said, not tried on each open.
+    alone = data / "storage" / "ATTALONE" / "alone.pdf"
+    alone.parent.mkdir(parents=True)
+    alone.write_bytes(pdf.read_bytes())
+    world.tops.append({"key": "ATTALONE", "version": 1, "meta": {}, "data": {"key": "ATTALONE", "itemType": "attachment",
+                       "linkMode": "imported_file", "contentType": "application/pdf", "filename": "alone.pdf", "md5": "0" * 32}})
+    world.atts.append(att("ATTALONE", "", "alone.pdf", md5="0" * 32))
+    world.atts[-1]["data"].pop("parentItem")
+    world.version += 1
+    run("mark", "--pdf", str(alone), "--page", "1", "--text", "Procedures are adapted to the task.", "--day", "2026-12-09")
+    n_written = len(world.written)
+    al = run("zotero-send", "--pdf", str(alone))[-1]
+    check(al["state"] == "alone" and len(world.written) == n_written, f"a PDF on its own in Zotero: said, nothing written ({al})")
+    check(run("state", "--pdf", str(alone))[-1]["zotero"]["sent"]["state"] == "alone", "…and its state stays so: not tried on every open")
+
+    # Zotero's Deny: kept, so its dialog is not put up on every open and mark.
+    (tmp / "state" / "longhand" / "zotero-key.json").unlink()
+    world.deny = True
+    run("mark", "--pdf", p, "--page", "1", "--text", "Filler words about design", "--day", "2026-12-09")
+    asked = world.authorized
+    dn = run("zotero-send", "--pdf", p)[-1]
+    check(dn["state"] == "refused" and world.authorized == asked + 1, f"Zotero's Deny: said as refused ({dn})")
+    check(run("state", "--pdf", p)[-1]["zotero"]["sent"]["state"] == "refused", "…and kept: the page does not ask again by itself")
+    world.deny = False
 
     # Zotero closed.
     cfg["zotero"]["url"] = "http://127.0.0.1:9/api"

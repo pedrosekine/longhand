@@ -63,6 +63,28 @@ def rules(tmp: pathlib.Path) -> None:
     check(names.label(org.get("norm:onr12658:2013", {})) == "Austrian Standards International 2013",
           f"a body as author by its whole name, a key with colons read whole ({org})")
 
+    # The parser's edges (2026-12-09 review): an indented entry ends the one
+    # before; short-title and access-date are not title and date; braces
+    # written \{ \} and a \\ before the closing brace; a person whose name
+    # starts and ends with a brace.
+    odd = names.records(
+        "@article{a1,\n  title = {Real Title},\n  short-title = {Short},\n  date = {2001},\n"
+        "  access-date = {2020-01-02},\n  author = {Smith, John},\n}\n"
+        "  @article{b2,\n  title = {Second},\n  author = {Doe, Jane},\n  year = 2005,\n}\n"
+        "@book{c3,\n  title = {Brace \\{ test \\} done},\n  author = {Kay, Al},\n  year = {1999},\n}\n"
+        "@book{d4,\n  title = {Ends in \\\\},\n  author = {Lee, B},\n  year = {1998},\n}\n"
+        "@book{e5,\n  title = {Ozk},\n  author = {{\\\"{O}}zkan, {Ali} and {World Health Organization}},\n  year = {1997},\n}\n")
+    f = {key: fields for key, _, fields in odd}
+    check(f["a1"]["title"] == "Real Title" and f["a1"]["date"] == "2001" and f["a1"]["author"] == "Smith, John",
+          f"an indented entry ends the one before; short-title and access-date stay their own ({f['a1']})")
+    check(f["b2"]["year"] == "2005" and f["c3"]["year"] == "1999" and f["c3"]["title"] == "Brace \\{ test \\} done"
+          and f["d4"]["year"] == "1998" and f["d4"]["title"] == "Ends in \\\\",
+          f"…\\{{ and \\}} are braces written, and \\\\ before the closing brace ends the value ({f['c3']}, {f['d4']})")
+    check(names.csl("book", f["e5"])["author"] == [{"family": "Özkan", "given": "Ali"},
+                                                     {"literal": "World Health Organization"}]
+          and names.entries("@book{e5, author = {{\\\"{O}}zkan, {Ali}}, year = {1997}}")["e5"]["authors"] == "Özkan",
+          f"…{{\\\"{{O}}}}zkan, {{Ali}} is a person, {{World Health Organization}} a body ({names.csl('book', f['e5'])['author']})")
+
     vault = tmp / "nearest"
     for rel, key, who in (("projects/a/refs.bib", "kim2021", "Kim, A"), ("projects/b/refs.bib", "kim2021", "Kimura, B"),
                           ("projects/b/archive/old.bib", "old2000", "Old, C"), ("projects/b/.hidden/h.bib", "hid2000", "Hid, D")):

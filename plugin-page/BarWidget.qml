@@ -21,8 +21,22 @@ BarWidget {
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
-  Service { id: svc }
-  AgentState { id: agent; config: svc.config }
+  // Only config.json is needed here (the agent's folder, the day's name,
+  // `prewarm`): read as it is, not through a whole Service, whose timer,
+  // note files and preflight Python ran inside omarchy-shell for a glyph.
+  property var noteConfig: ({})
+  FileView {
+    path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/longhand/config.json"
+    watchChanges: true
+    printErrors: false
+    onLoaded: {
+      try { root.noteConfig = JSON.parse(text()) || ({}) }
+      catch (e) { root.noteConfig = ({}) }
+    }
+    onLoadFailed: root.noteConfig = ({})
+    onFileChanged: reload()
+  }
+  AgentState { id: agent; config: root.noteConfig }
 
   // What the agent proposes or asks, waiting (docs/agent.md): a quiet count
   // beside the glyph — never a notification, never a sound.
@@ -86,7 +100,7 @@ BarWidget {
     interval: 20000
     running: true
     onTriggered: {
-      if (svc.config && svc.config.prewarm === false) return
+      if (root.noteConfig && root.noteConfig.prewarm === false) return
       Quickshell.execDetached([root.windowCmd, "warm"])
     }
   }

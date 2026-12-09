@@ -60,6 +60,15 @@ class Server(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         Server.asked.append(self.path)
         data = Server.files.get(self.path)
+        if self.path == "/cut.zip":
+            # A connection cut mid-file: a chunk said and never sent whole,
+            # which http.client raises as IncompleteRead (no OSError).
+            self.send_response(200)
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            self.wfile.write(b"1000\r\n" + b"x" * 100)
+            self.close_connection = True
+            return
         if data is None:
             self.send_response(404)
             self.end_headers()
@@ -147,13 +156,22 @@ def fetching() -> None:
             check(len(Server.asked) == before, "a second export fetches nothing")
             check(not [p for p in pathlib.Path(t).iterdir() if p.name.startswith(".")], "no half-made folder is left")
 
+            # A file where the engine's folder goes: replaced, not a crash.
+            os.environ["LONGHAND_ENGINES"] = t + "/file"
+            engines.folder("typst").parent.mkdir(parents=True)
+            engines.folder("typst").write_text("not a folder")
+            got = engines.fetch("typst")
+            check(got.read_bytes() == prog["typst"], "a file where its folder goes is replaced by the engine")
+            os.environ["LONGHAND_ENGINES"] = t
+
             # An archive that has no such program, and a release not there.
             Server.files["/empty.zip"] = zip_of({"README": b"x"})
             data = Server.files["/empty.zip"]
             engines.ASSETS["pandoc"][here] = (url + "/empty.zip", hashlib.sha256(data).hexdigest(), len(data))
             os.environ["LONGHAND_ENGINES"] = t + "/other"
             for what, asset in (("no program in it", engines.ASSETS["pandoc"][here]),
-                                ("a download that fails", (url + "/gone.zip", "0" * 64, 10))):
+                                ("a download that fails", (url + "/gone.zip", "0" * 64, 10)),
+                                ("a download cut off (IncompleteRead, no OSError)", (url + "/cut.zip", "0" * 64, 100000))):
                 engines.ASSETS["pandoc"][here] = asset
                 try:
                     engines.fetch("pandoc")
@@ -175,6 +193,34 @@ def fetching() -> None:
             if was:
                 os.environ["LONGHAND_ENGINES"] = was
             srv.shutdown()
+
+
+def path_pandoc() -> None:
+    """Word takes PATH's pandoc only when it reads all a note holds (3.1.12
+    on, `mark`); an older one is used only when Longhand's cannot be had."""
+    if os.name == "nt":
+        print("skip PATH's pandoc: the stand-ins are shell scripts")
+        return
+    was = {k: os.environ.get(k) for k in ("PATH", "LONGHAND_ENGINES")}
+    with tempfile.TemporaryDirectory() as t:
+        os.environ["LONGHAND_ENGINES"] = t + "/engines"
+        try:
+            for v, word in (("3.1.11", False), ("3.10.1", True), ("2.9.2", None)):
+                d = pathlib.Path(t) / v
+                d.mkdir()
+                (d / "pandoc").write_text(f"#!/bin/sh\necho 'pandoc {v}'\necho 'Features: +server'\n")
+                (d / "pandoc").chmod(0o755)
+                os.environ["PATH"] = str(d)
+                want = str(d / "pandoc")
+                check(engines.pandoc_for_word() == (want if word else None)
+                      and engines.pandoc_on_path() == (want if word is not None else None),
+                      f"PATH's pandoc {v}: " + ("Word's" if word else "Longhand's own fetched first, this one if it cannot be"
+                                                if word is False else "too old for citations, never used"))
+        finally:
+            for k, v in was.items():
+                os.environ.pop(k, None)
+                if v is not None:
+                    os.environ[k] = v
 
 
 def real() -> None:
@@ -199,6 +245,7 @@ def main() -> int:
     engine_home()
     pinned()
     fetching()
+    path_pandoc()
     real()
     print("PASS" if failures == 0 else f"{failures} FAILED")
     return 1 if failures else 0

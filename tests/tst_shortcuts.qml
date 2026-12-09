@@ -120,7 +120,10 @@ TestCase {
     verify(Sc.hit(ev(Qt.Key_L, Qt.ControlModifier), "listDone"))
     // A bare letter in the sidebar finds a project: P and W are Alt's only.
     verify(!Sc.hit(ev(Qt.Key_P), "listPage"))
-    verify(Sc.hit(ev(Qt.Key_P, Qt.AltModifier), "listPage"))
+    // On a Mac Option types a letter: Cmd+Opt there, the page with Shift
+    // too (Cmd+Opt+P is the window's pin).
+    if (Qt.platform.os === "osx") verify(Sc.hit(ev(Qt.Key_P, Qt.ControlModifier | Qt.AltModifier | Qt.ShiftModifier), "listPage"))
+    else verify(Sc.hit(ev(Qt.Key_P, Qt.AltModifier), "listPage"))
     verify(!Sc.hit(ev(Qt.Key_W), "listWeek"))
     // `?` in every list that is not typed in.
     var lists = ["dash", "lists", "files", "calendar", "pdf", "paper", "export", "margin", "settings", "notebook", "autonomy", "folders", "checkin"]
@@ -327,8 +330,11 @@ TestCase {
     verify(Sc.hit(ev(Qt.Key_NumberSign, Qt.ShiftModifier), "sideReach"))
     verify(Sc.hit(ev(Qt.Key_Return, Qt.ControlModifier), "listTag"))
     verify(Sc.hit(ev(Qt.Key_Return, Qt.ShiftModifier), "listClass"))
-    verify(Sc.hit(ev(Qt.Key_P, Qt.AltModifier), "listPage"))
-    verify(Sc.hit(ev(Qt.Key_W, Qt.AltModifier), "listWeek"))
+    var opt = Qt.platform.os === "osx" ? Qt.ControlModifier | Qt.AltModifier : Qt.AltModifier
+    verify(Sc.hit(ev(Qt.Key_P, opt | (Qt.platform.os === "osx" ? Qt.ShiftModifier : 0)), "listPage"))
+    verify(Sc.hit(ev(Qt.Key_W, opt), "listWeek"))
+    verify(Sc.hit(ev(Qt.Key_A, opt), "listGetAll"))
+    verify(Sc.hit(ev(Qt.Key_N, opt), "listAddPaper"))
     verify(!Sc.hit(ev(Qt.Key_T, 0), "listTag"))
     verify(!Sc.hit(ev(Qt.Key_S, 0), "listClass"))
     verify(!Sc.hit(ev(Qt.Key_J, 0), "listDown"))

@@ -843,6 +843,11 @@ var macDefaults = {
   listScholar: ["Ctrl+Alt+G"],
   listCopyTitle: ["Ctrl+Alt+T"],
   listCopyDoi: ["Ctrl+Alt+I"],
+  // Cmd+Opt+P is the window's pin there: the project's page takes Shift too.
+  listPage: ["Ctrl+Alt+Shift+P"],
+  listWeek: ["Ctrl+Alt+W"],
+  listGetAll: ["Ctrl+Alt+A"],
+  listAddPaper: ["Ctrl+Alt+N"],
   dayPrev: ["Ctrl+Alt+[", "Ctrl+PgUp"],
   dayNext: ["Ctrl+Alt+]", "Ctrl+PgDn"],
   dayHelpful: ["Ctrl+Alt+="],

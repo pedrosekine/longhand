@@ -144,9 +144,18 @@ Item {
       onStreamFinished: {
         var r = null
         try { r = JSON.parse(String(text).trim().split("\n").pop()) } catch (e) {}
-        if (r && r.started) up.updating = true
-        else up.startError = r && r.error ? r.error : "the update did not start"
+        up.begun(r)
       }
     }
+  }
+  // What `--from-app` said: started, or why not.
+  function begun(r) {
+    if (r && r.started) {
+      // A run before's step and end are not this one's (upkeep took their
+      // files away): until the next read, the steps start over rather
+      // than flash back from where that one stopped.
+      if (up.status) up.status = Object.assign({}, up.status, { progress: null, lastUpdate: null })
+      up.updating = true
+    } else up.startError = r && r.error ? r.error : "the update did not start"
   }
 }

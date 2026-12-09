@@ -83,16 +83,16 @@ Item {
       textFormat: Text.PlainText
       text: page.exportLook === "omarchy" ? "look: your " + page.themeName : "look: minimal"
       // A Word file takes no look (Word draws it), nor does Overleaf's LaTeX.
-      color: sheet.locked || page.exportTo !== "pdf" ? page.faint : lookArea.containsMouse && page.handOn ? page.accent : page.foreground
+      color: !lookArea.enabled ? page.faint : lookArea.containsMouse && page.handOn ? page.accent : page.foreground
       font.family: page.fontFamily
       font.styleName: page.fontStyle
       font.pixelSize: page.fs(Style.font.caption)
-      font.underline: !sheet.locked && lookArea.containsMouse && page.handOn
+      font.underline: lookArea.enabled && lookArea.containsMouse && page.handOn
       MouseArea {
         id: lookArea
         anchors.fill: parent
         anchors.margins: -page.sp(4)
-        enabled: !sheet.locked
+        enabled: !sheet.locked && page.exportTo === "pdf"
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: { page.exportSetLook(page.exportLook === "omarchy" ? "minimal" : "omarchy"); keys.forceActiveFocus() }
@@ -315,7 +315,7 @@ Item {
       textFormat: Text.PlainText
       wrapMode: Text.WordWrap
       text: sheet.from && sheet.from.before.length > 0
-        ? "this section was made into a PDF before, as “" + sheet.from.before.join("”, “") + "”" : ""
+        ? "this section was exported before, as “" + sheet.from.before.join("”, “") + "”" : ""
       color: page.accent
       font.family: page.fontFamily
       font.styleName: page.fontStyle
@@ -375,7 +375,11 @@ Item {
           readonly property bool isHead: modelData.kind === "heading"
           readonly property bool isCode: modelData.kind === "code"
           readonly property int level: modelData.level || 0
-          readonly property var lost: modelData.lost || []
+          // What the file will not have: a picture not found, an embedded
+          // note; for Overleaf also a picture LaTeX cannot place (.svg…).
+          readonly property var unplaced: page.exportTo !== "overleaf" ? []
+            : (modelData.pictures || []).filter(function (n) { return !/\.(png|jpe?g|pdf)$/i.test(n) })
+          readonly property var lost: (modelData.lost || []).concat(unplaced)
           onLitChanged: page.selected(row, "center", lit)
           width: list.width
           height: body.height + page.sp(12)
@@ -442,7 +446,7 @@ Item {
             textFormat: Text.PlainText
             elide: Text.ElideMiddle
             text: !row.isIn ? (row.modelData.why || "left out")
-              : row.lost.length > 0 ? "not in the PDF: " + row.lost.join(", ")
+              : row.lost.length > 0 ? "not in " + page.exportKind.the + ": " + row.lost.join(", ")
               : row.modelData.words > 0 ? row.modelData.words + (row.modelData.words === 1 ? " word" : " words") : ""
             color: row.isIn && row.lost.length > 0 ? page.urgent : page.faint
             font.family: page.fontFamily
@@ -461,7 +465,9 @@ Item {
             act: "exportPick"
             shown: hover.hovered && !sheet.locked
             text: page.tip(row.lost.length > 0 ? (row.lost.some(function (n) { return !/\.(png|jpe?g|gif|webp|svg|pdf)$/i.test(n) })
-                                                  ? "An embedded note is not drawn in the PDF" : "The picture was not found")
+                                                  ? "An embedded note is not drawn in " + page.exportKind.the
+                                                  : row.unplaced.length < row.lost.length ? "The picture was not found"
+                                                  : "Overleaf's LaTeX can't place this kind of picture: left out, its caption kept")
                            : row.isIn ? "Leave it out" : "Put it in", "exportPick")
           }
         }
@@ -516,7 +522,10 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText
         elide: Text.ElideMiddle
-        text: page.exportWriting ? (page.exportFetchSaid !== "" ? page.exportFetchSaid
+        // A first export's engines as they come ("getting Typst · 4 of 17
+        // MB…", the runner's status), then the file written.
+        text: page.exportWriting ? (page.exportPhase !== "" && page.exportPhase !== "writing" ? page.exportPhase
+                                    : page.exportFetchSaid !== "" && page.exportPhase === "" ? page.exportFetchSaid
                                     : "writing " + page.exportKind.the + "…")
           : !sheet.info ? ""
           : page.exportWords + (page.exportWords === 1 ? " word" : " words")

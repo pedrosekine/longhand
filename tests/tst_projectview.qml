@@ -155,6 +155,8 @@ TestCase {
     compare(add.act, "listAddPaper")
     verify(r.indexOf(add) < r.indexOf(fold))
     verify(!PV.rows(sections, papers, [], at).some(function (x) { return x.key === "page:add" }))
+    // …and where its Zotero collection is still empty (longhand-read's hasZotero).
+    verify(PV.rows(sections, [], [], at2({ zotero: true })).some(function (x) { return x.key === "page:add" }))
   }
 
   function test_what_to_tidy_in_zotero_folds_apart() {

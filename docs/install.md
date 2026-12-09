@@ -303,8 +303,10 @@ After the two questions, the newcomer knows what to do next:
   and `longhand uninstall --yes` runs, and the job checks what is gone and
   what is left. Arch, with no `omarchy-shell` in the container
   (`LONGHAND_SKIP_SHELL_CHECK=1`, a `shell.json` made), as a step after the
-  suite; Windows and macOS as a part of their own beside the suite and the
-  page (`install`). The macOS one gets only uv first, as a newcomer does.
+  suite; Windows as a part of its own beside the suite and the page
+  (`install`); macOS as the first steps of the suite's job (since
+  2026-12-09: two macOS jobs per run, not three, so they stop queueing into
+  cancellation). The macOS one gets only uv first, as a newcomer does.
 - Tests: `tests/test_install.py` on Linux, end to end in a home of the
   test's own: a copy of the repo as it is made a checkout with its own
   remote, a fresh install, the page keeping the keys, each refusal of

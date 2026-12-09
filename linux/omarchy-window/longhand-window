@@ -20,7 +20,10 @@ if [[ -n ${LONGHAND_PAGE_DIR:-} ]]; then page_dir=$LONGHAND_PAGE_DIR
 elif [[ -f $installed/Page.qml ]]; then page_dir=$installed
 else page_dir=$(cd "$here/../../plugin-page" && pwd); fi
 shell_dir=${OMARCHY_PATH:-/usr/share/omarchy}/shell
-root=${LONGHAND_WINDOW_ROOT:-${XDG_RUNTIME_DIR:-/tmp}/longhand-window}
+# Per user: without XDG_RUNTIME_DIR, /tmp is shared, so the uid is in the name.
+if [[ -n ${XDG_RUNTIME_DIR:-} ]]; then default_root=$XDG_RUNTIME_DIR/longhand-window
+else default_root=/tmp/longhand-window-$(id -u); fi
+root=${LONGHAND_WINDOW_ROOT:-$default_root}
 
 action=${1:-summon}
 payload=${2:-'{}'}
@@ -78,8 +81,12 @@ if ask 2>/dev/null; then exit 0; fi
 [[ $action == close || $action == state ]] && exit 0
 
 # Serialize cold startup so rapid double-invocations never spawn two processes.
+# Bounded: a start that stalls must not block every later call forever.
 exec 9>"$root/.start.lock"
-flock 9
+if ! flock -w 15 9; then
+  echo "longhand-window: another start is still running ($root/.start.lock)" >&2
+  exit 1
+fi
 if ask 2>/dev/null; then exit 0; fi
 
 # Started as omarchy-launch-shell starts omarchy-shell, so the page is the same
@@ -92,10 +99,13 @@ if ask 2>/dev/null; then exit 0; fi
 malloc_conf=${MALLOC_CONF:-narenas:2,tcache_max:4096,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0,thp:never}
 QS_APP_ID=longhand MALLOC_CONF="$malloc_conf" \
   QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 QS_DISABLE_CRASH_HANDLER=1 \
-  quickshell -n -d -p "$root" >/dev/null 2>&1 || true
+  quickshell -n -d -p "$root" >/dev/null 2>&1 9>&- || true
+# The daemon must not inherit the lock (9>&- above): it would hold it for as
+# long as it runs. Release it as soon as the page answers.
 for _ in $(seq 1 100); do
-  if ask 2>/dev/null; then exit 0; fi
+  if ask 2>/dev/null; then exec 9>&-; exit 0; fi
   sleep 0.1
 done
+exec 9>&-
 echo "longhand-window: the page did not start (quickshell -p $root)" >&2
 exit 1

@@ -77,7 +77,52 @@ a group with nothing in it.
 - **Writing on a new item no longer moves the page.** The first letter
   on a new bullet, checkbox, numbered line, quote or heading used to push
   every line below it down a little; an empty item is now as tall as a
-  written one.
+  written one. Empty headings now do this too.
+- **Typing stays quick in long notes.** A keystroke reads only the line
+  it changed. On a 1000-line note each letter takes about a third of the
+  time it did.
+- **Long tables print whole.** A table longer than a page went on past
+  the page's edge in the PDF, and its rows were lost. It now breaks across
+  pages and repeats its header. A `---` rule shows on dark themes too.
+- **Exports keep your pictures and links.** A standard Markdown image
+  `![alt](picture.png)` goes into the PDF and the Overleaf `.zip`. A link
+  whose words hold an `@` stays a link and is no longer read as a
+  citation. Word and Overleaf work with an older pandoc installed. The
+  export sheet names the file type you chose and shows the download while
+  it fetches its tools.
+- **`@key` citations draw at once.** A note citing a paper as `@key`
+  shows "Gero (1996)" as soon as it opens, and citations in table cells
+  read as the paper.
+- **Your .bib is read right.** Indented entries, fields like
+  `short-title`, escaped braces and accented names no longer garble
+  papers.
+- **Zotero, more careful.** A page's link to a local file is never
+  fetched. A note in Zotero is no longer written twice, or locked as
+  "changed", when only its tags fail. A note is no longer called deleted
+  when Zotero only stopped answering. A paper Zotero keeps as a lone PDF
+  says why it gets no note. `Alt+N` handles very large records, several
+  papers waiting in Downloads are each picked up, and a download still in
+  progress is no longer taken as the paper. An empty collection still
+  offers "Add a paper".
+- **Tabs behave.** Closing a paper's tab gives the chat back to the tabs.
+  `Ctrl+Tab` no longer takes the keys while a sheet is over the page. A
+  PDF opens where you left it, re-opening a note's tab no longer blanks
+  it, and a long row of tabs fits the bar. Opening a note or PDF that
+  already has a tab switches to that tab instead of opening it twice. On the Mac, the project keys
+  for page, week, get all and add a paper work (`Ctrl+Alt+…`).
+- **Themes.** Clearing a theme's paper colour no longer makes the theme
+  disappear. Mid-light papers get dark words. A family's base face stays
+  in the font list while you use one of its variants. Editing a theme's
+  colours no longer reads every theme from disk on each move.
+- **Updates.** On Windows an update says it worked only once it has,
+  without a console window, and opens the page afterwards. A failed
+  install puts the previous version back. Quitting during a download no
+  longer leaves "Downloading in the background…" showing for half an
+  hour.
+- **Steadier windows.** On Omarchy the page window no longer opens blank
+  on a cold start, and a stuck start no longer blocks every later one.
+  On Windows and macOS a window hidden and shown quickly keeps its
+  graphics, and a second launch no longer touches the running one's log.
 
 ## v0.8.0 — 2026-12-07
 

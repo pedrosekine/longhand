@@ -25,28 +25,52 @@ from pathlib import Path
 SKIP = {"archive", "build"}
 
 
+# A field's name, whole: `short-title` is not `title`, nor `access-date` `date`.
+FIELD = re.compile(r"(?<![\w-])([A-Za-z][\w:.+-]*)\s*=\s*(?:([{\"])|(\d+))")
+# Where an entry ends: the next one's `@type{` at a line's start, indented or not.
+NEXT = re.compile(r"^[ \t]*@\w+\s*[{(]", re.M)
+
+
 def bib_fields(body: str) -> dict:
     """An entry's fields, `name = {value}`, `name = "value"` or `name =
-    2019`, braces nested as BibTeX nests them."""
+    2019`, braces nested as BibTeX nests them. A backslash takes the
+    character after it as text: `\\{` and `\\}` are braces written, `\\\\`
+    a backslash, so the `}` after it closes."""
     out, i = {}, 0
     while True:
-        m = re.compile(r"(\w+)\s*=\s*(?:([{\"])|(\d+))").search(body, i)
+        m = FIELD.search(body, i)
         if not m:
             return out
         if m.group(3):
             out[m.group(1).lower()] = m.group(3)
             i = m.end()
             continue
-        close, depth, j = ("}" if m.group(2) == "{" else '"'), 1, m.end()
-        while j < len(body) and depth:
+        quoted, depth, j = m.group(2) == '"', 0, m.end()
+        while j < len(body):
             c = body[j]
-            if m.group(2) == "{" and c == "{":
+            if c == "\\":
+                j += 2
+                continue
+            if c == "{":
                 depth += 1
-            elif c == close and body[j - 1] != "\\":
+            elif c == "}":
+                if depth == 0:
+                    break                           # the value's own closing brace
                 depth -= 1
+            elif c == '"' and quoted and depth == 0:
+                break
             j += 1
-        out[m.group(1).lower()] = body[m.end():j - 1]
-        i = j
+        out[m.group(1).lower()] = body[m.end():min(j, len(body))]
+        i = j + 1
+
+
+def _spans(text: str, pattern: re.Pattern):
+    """Each entry's head match and its fields' text, up to the next entry."""
+    import bisect
+    starts = [n.start() for n in NEXT.finditer(text)]
+    for m in pattern.finditer(text):
+        k = bisect.bisect_left(starts, m.end())
+        yield m, text[m.end():starts[k] if k < len(starts) else len(text)]
 
 
 # LaTeX's accents as BibTeX keeps them ({\"u}, \'{e}, {\ss}), as letters.
@@ -91,20 +115,39 @@ def split_names(raw: str) -> list[str]:
     return [n.strip() for n in names if n.strip() and n.strip() != "others"]
 
 
+def _whole(n: str) -> bool:
+    """Whether a name is one braced group, {World Health Organization}: a
+    body's name, kept whole. `{\\"{O}}zkan, {Ali}` starts and ends with a
+    brace and is a person."""
+    if not (n.startswith("{") and n.endswith("}")):
+        return False
+    depth, i = 0, 0
+    while i < len(n):
+        c = n[i]
+        if c == "\\":
+            i += 2
+            continue
+        depth += c == "{"
+        depth -= c == "}"
+        if depth == 0 and i < len(n) - 1:
+            return False                            # the first group closed before the end
+        i += 1
+    return True
+
+
 def _family(n: str) -> str:
     """The name a citation shows: a body's whole name ({World Health
     Organization}), else the surname."""
     n = n.strip()
-    return _plain(n) if n.startswith("{") and n.endswith("}") else _surname(_plain(n))
+    return _plain(n) if _whole(n) else _surname(_plain(n))
 
 
 def entries(text: str) -> dict:
     """A .bib's entries by key (lower case): {authors, year, title}, the
     authors as "Moser", "Moser and Resch" or "Moser et al."."""
     out = {}
-    for m in re.finditer(r"@\w+\s*\{\s*([^,\s]+)\s*,", text):
-        end = text.find("\n@", m.end())
-        fields = bib_fields(text[m.end():end if end >= 0 else len(text)])
+    for m, body in _spans(text, re.compile(r"@\w+\s*\{\s*([^,\s]+)\s*,")):
+        fields = bib_fields(body)
         names = split_names(fields.get("author", fields.get("editor", "")))
         first = _family(names[0]) if names else ""
         year = (re.search(r"\d{4}", fields.get("year", "") or fields.get("date", "")) or [""])[0]
@@ -118,12 +161,11 @@ def records(text: str) -> list[tuple[str, str, dict]]:
     """A .bib's entries whole: (key as written, type lower case, fields).
     @string, @comment and @preamble are not entries."""
     out = []
-    for m in re.finditer(r"@(\w+)\s*\{\s*([^,\s]+)\s*,", text):
+    for m, body in _spans(text, re.compile(r"@(\w+)\s*\{\s*([^,\s]+)\s*,")):
         kind = m.group(1).lower()
         if kind in ("string", "comment", "preamble"):
             continue
-        end = text.find("\n@", m.end())
-        out.append((m.group(2), kind, bib_fields(text[m.end():end if end >= 0 else len(text)])))
+        out.append((m.group(2), kind, bib_fields(body)))
     return out
 
 
@@ -136,7 +178,7 @@ CSL_TYPE = {"article": "article-journal", "inproceedings": "paper-conference", "
 
 def _person(n: str) -> dict:
     n = n.strip()
-    if n.startswith("{") and n.endswith("}"):
+    if _whole(n):
         return {"literal": _plain(n)}            # {World Health Organization}
     n = _plain(n)
     if "," in n:

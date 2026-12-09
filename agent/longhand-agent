@@ -6442,12 +6442,15 @@ def paper_talk(paths: Paths, rel: str, cfg: dict | None = None) -> tuple[str, di
             raise Fail(f"Zotero has no PDF of {rel} on this computer")
         st = paper_state(file)
         if not st.get("text"):
-            raise Fail("this PDF has no words in it (scanned): read it first (r in the PDF)")
+            # `r` reads a scan only in the vault (PdfPane: not a PDF outside it).
+            raise Fail("this PDF has no words in it (scanned), and Longhand reads a scan only in the vault: "
+                       "put a copy there and read it with r")
         st["file"] = file
         # Its projects, as Zotero files it, when no reading note tags it yet.
-        st["tags"] = st.get("tags") or list((st.get("zotero") or {}).get("projects") or [])
+        z = st.get("zotero") or {}           # None when Zotero no longer knows the PDF's key
+        st["tags"] = st.get("tags") or list(z.get("projects") or [])
         seen = hashlib.sha1(json.dumps([[m["id"], m["kind"], m["text"], m["note"]] for m in st["marks"]]
-                                       + [[a["key"], a["text"], a["note"]] for a in st["zotero"].get("annotations") or []]).encode()).hexdigest()[:16]
+                                       + [[a["key"], a["text"], a["note"]] for a in z.get("annotations") or []]).encode()).hexdigest()[:16]
         return rel, st, seen
     root = paths.vault.resolve()
     p = (root / rel).resolve()
@@ -7467,20 +7470,32 @@ def load_exports() -> list[dict]:
         return []
 
 
-def export_cites(cfg: dict, opts: dict, body: str, project: dict | None, fmt: str = "pdf") -> tuple[str, dict]:
+def export_cites(cfg: dict, opts: dict, body: str, project: dict | None, fmt: str = "pdf",
+                 rows: list | None = None) -> tuple[str, dict]:
     """The body with its citations as pandoc reads them (cites.py), and
     what the export says of them: how many, which papers, the style, the
     keys not found, those cited from Longhand's copy (Zotero closed), and
     for the writer, the papers and pandoc's options. No citation: the body
     as it was (a bare @word made text), and no `@` at all: nothing asked
     of Zotero. For Overleaf, the options are natbib's (`\\citep`, the
-    list from references.bib), the style its nearest BibTeX one."""
-    if "@" not in body:
+    list from references.bib), the style its nearest BibTeX one.
+
+    `rows`: (the sheet's row, its words as they go) for every block, in or
+    out: each row given the keys it cites (`cites`) and those not found
+    (`citesUnknown`), and `paperOf` each key's paper, so the sheet counts
+    them as blocks go in and out."""
+    rows = rows or []
+    if "@" not in body and not any("@" in t for _, t in rows):
         return body, {}
     lib, state = zotlib.library(cfg) if zotlib.enabled(cfg) else (None, "off")
     index = zotlib.cite_index(cfg, lib)
+    anywhere: set = set()
+    for row, text in rows:
+        if "@" in text:
+            _, row["cites"], row["citesUnknown"] = citelib.cite(text, index)
+            anywhere.update(row["cites"] + row["citesUnknown"])
     body, used, unknown = citelib.cite(body, index)
-    if not used and not unknown:
+    if not used and not unknown and not anywhere:
         return body, {}
     lang = str(opts.get("lang") or "").strip()
     csl, title = citelib.style(cfg, (project or {}).get("style") or str(opts.get("style") or ""))
@@ -7489,6 +7504,7 @@ def export_cites(cfg: dict, opts: dict, body: str, project: dict | None, fmt: st
     body, extra = citelib.place_list(body, lang, natbib=tex)
     out = {"count": len(used), "papers": len({index[k]["key"] for k in used if k in index}),
            "style": title, "unknown": unknown, "thin": thin, "zotero": state,
+           "paperOf": {k: index[k]["key"] for k in anywhere if k in index},
            # The BibTeX style Overleaf's LaTeX will use: the sheet says it.
            "bst": citelib.natbib_style(csl, title)[0],
            "refs": refs, "args": lambda path: (citelib.natbib_args(csl, title, lang) if tex else citelib.args(path, csl, lang)) + [
@@ -7597,8 +7613,13 @@ def cmd_export(cfg: dict, args) -> int:
                      "show": exportlib.shown(b), "lost": exportlib.lost(b, image)})
     title = (args.title or "").strip() or (exportlib.title_of(bl[title_at]["text"]) if title_at is not None else note.stem)
     shift = exportlib.level(bl[title_at]) - 1 if title_at is not None else 0
+    row_words = []                                 # each row's words as they go, for its citations
     for r, b in zip(rows, bl[first:end]):          # each block's own count, for the sheet's sum
-        r["words"] = exportlib.words(exportlib.clean(b, shift, lambda name: None))
+        row_words.append((r, exportlib.clean(b, shift, lambda name: None)))
+        r["words"] = exportlib.words(row_words[-1][1])
+        pics = exportlib.pictures_in(b, image) if args.list else []
+        if pics:
+            r["pictures"] = pics                   # found: the sheet says which Overleaf's LaTeX can't place
     face = exportlib.font(str(opts.get("font") or ""), str(cfg.get("font") or ""))
     kept = [bl[first + n] for n, r in enumerate(rows) if r["in"]]
     # The arrows drawn only in a face that has them (not pandoc's own).
@@ -7608,7 +7629,8 @@ def cmd_export(cfg: dict, args) -> int:
     fmt = args.to or "pdf"
     if fmt not in exportlib.FORMATS:
         raise Fail(f"--to is one of {', '.join(exportlib.FORMATS)}")
-    body, cited = export_cites(cfg, opts, body, next((p for p in projects if p["name"] == course and course), None), fmt)
+    body, cited = export_cites(cfg, opts, body, next((p for p in projects if p["name"] == course and course), None), fmt,
+                               rows=[x for x in row_words if x[0]["why"] != "the title"] if args.list else None)
     look = args.look or opts.get("look") or "minimal"
     if look not in exportlib.LOOKS:
         raise Fail(f"--look is one of {', '.join(exportlib.LOOKS)}")
@@ -7653,10 +7675,25 @@ def cmd_export(cfg: dict, args) -> int:
     if not body.strip():
         raise Fail("nothing is picked")
     guard_write(paths, out)
+    # A first export's engines, as they come: the sheet's foot says how far
+    # (`status:` on stderr, a step a megabyte), then that the file is written.
+    shown_mb: dict = {}
+
+    def fetching(name: str, done: int, total: int) -> None:
+        mb = done >> 20
+        if shown_mb.get(name) == mb and done < total:
+            return
+        shown_mb[name] = mb
+        if done >= total:
+            emit_status("writing")
+            return
+        emit_status(f"getting {'Typst' if name == 'typst' else name} · {mb} of {max(1, round(total / 1048576))} MB,"
+                    " the first time only…")
     try:
         said = exportlib.render(body, meta, look, exportlib.theme_colors(Path(args.colors).expanduser()) if args.colors else exportlib.theme_colors(),
                          face, out, note.parent, refs=cited.get("refs"), cite_args=cited.get("args"), fmt=fmt,
-                         code=exportlib.code_font(str(opts.get("codeFont") or ""), str(cfg.get("codeFont") or "")))
+                         code=exportlib.code_font(str(opts.get("codeFont") or ""), str(cfg.get("codeFont") or "")),
+                         progress=fetching)
     except (RuntimeError, subprocess.SubprocessError) as e:
         raise Fail(str(e))
     if said.get("left"):

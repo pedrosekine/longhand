@@ -259,7 +259,9 @@ def main() -> int:
     fakes = tmp / "fakes"
     fakes.mkdir()
     log = tmp / "notified.txt"
-    (fakes / "notify-send").write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {log}\n")
+    # Written whole, then moved: the shell makes `log` before printf fills
+    # it, and the wait below read it empty (Arch CI, 2026-12-09).
+    (fakes / "notify-send").write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {log}.part && mv {log}.part {log}\n")
     (fakes / "notify-send").chmod(0o755)
     real_path = os.environ["PATH"]
     os.environ["PATH"] = f"{fakes}{os.pathsep}{real_path}"

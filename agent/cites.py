@@ -113,19 +113,40 @@ def cite(body: str, index: dict[str, dict]) -> tuple[str, list[str], list[str]]:
         return f"{a.group(1)}@{k}"
 
     out = []
-    for code, text in _segments(body):
+    segs = list(_segments(body))
+    for i, (code, text) in enumerate(segs):
         if code is not False:
             out.append(text)
             continue
+        # A link's address is a segment of its own (KEEP), so its label is
+        # this one's last bracket, the "(" after it in the next: a link,
+        # not a citation, its @ text (pandoc would cite it, and drop the link).
+        linked = i + 1 < len(segs) and segs[i + 1][0] is True and segs[i + 1][1].startswith("(")
         parts, at = [], 0
         for m in BRACKET.finditer(text):
             parts.append(AT.sub(bare, text[at:m.start()]))
-            parts.append(in_bracket(m))
+            if linked and m.end() == len(text):
+                parts.append(AT.sub(lambda a: a.group(1) + "\\@" + a.group(2), m.group(0)))
+            else:
+                parts.append(in_bracket(m))
             at = m.end()
         parts.append(AT.sub(bare, text[at:]))
         out.append("".join(parts))
     got = "".join(out)
     return (got[:-1] if got.endswith("\n") and not body.endswith("\n") else got), used, unknown
+
+
+def in_fence(body: str, at: int) -> bool:
+    """Whether the line starting at `at` is inside a fenced code block."""
+    fence = ""
+    for line in body[:at].split("\n")[:-1]:
+        m = FENCE.match(line)
+        if fence:
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not line[m.end():].strip():
+                fence = ""
+        elif m:
+            fence = m.group(1)
+    return bool(fence)
 
 
 def place_list(body: str, lang: str = "", natbib: bool = False) -> tuple[str, dict]:
@@ -135,9 +156,10 @@ def place_list(body: str, lang: str = "", natbib: bool = False) -> tuple[str, di
     (`natbib`), LaTeX puts the list at the end under its own heading: the
     section's heading for it is taken out and its words name that list."""
     m = None
-    for m in REFS_HEADING.finditer(body):
-        pass
-    title = REFS_TITLE.get(lang.split("-")[0].lower(), "References")
+    for got in REFS_HEADING.finditer(body):
+        if not in_fence(body, got.start()):            # a "# References" in code is code
+            m = got
+    title =REFS_TITLE.get(lang.split("-")[0].lower(), "References")
     if natbib:
         if m:
             rest = body[m.end():].lstrip("\n")
@@ -158,7 +180,7 @@ def csl_file() -> Path:
 
 def _load() -> dict:
     try:
-        got = json.loads(csl_file().read_text())
+        got = json.loads(csl_file().read_text(encoding="utf-8"))
         return got if isinstance(got, dict) and isinstance(got.get("items"), dict) else {"items": {}}
     except (OSError, ValueError):
         return {"items": {}}
@@ -169,7 +191,7 @@ def _save(kept: dict) -> None:
     try:
         f.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=f.parent, prefix=".zotero-csl-")
-        with os.fdopen(fd, "w") as out:
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
             json.dump(kept, out, ensure_ascii=False)
         os.replace(tmp, f)
     except OSError:
@@ -283,7 +305,7 @@ def papers(cfg: dict, lib: dict | None, state: str, used: list[str], index: dict
 
 def style_title(path: Path) -> str:
     try:
-        head = path.read_text(errors="replace")[:4000]
+        head = path.read_text(encoding="utf-8", errors="replace")[:4000]
     except OSError:
         return path.stem
     m = re.search(r"<title>(.*?)</title>", head, re.S)
@@ -300,7 +322,13 @@ def style(cfg: dict, wanted: str) -> tuple[Path | None, str]:
         cands.append(Path(name).expanduser())
     else:
         stem = name if name.lower().endswith(".csl") else name + ".csl"
-        cands += [zotero.data_dir(cfg) / "styles" / stem, STYLES / stem]
+        for d in (zotero.data_dir(cfg) / "styles", STYLES):
+            cands.append(d / stem)
+            try:
+                # "APA" is apa.csl wherever names are told apart by case.
+                cands += sorted(p for p in d.iterdir() if p.name.lower() == stem.lower() and p.name != stem)
+            except OSError:
+                pass
     for p in cands:
         if p.is_file():
             return p, style_title(p)
@@ -326,13 +354,16 @@ def natbib_style(csl: Path | None, title: str) -> tuple[str, str]:
     any other author-date style plainnat. A journal's own .bst is the
     person's to put in, in Overleaf."""
     try:
-        head = csl.read_text(errors="replace")[:6000] if csl else ""
+        head = csl.read_text(encoding="utf-8", errors="replace")[:6000] if csl else ""
     except OSError:
         head = ""
     fmt = re.search(r'citation-format="([\w-]+)"', head)
     if fmt and fmt.group(1) == "numeric":
         return "unsrtnat", "numbers"
-    if re.search(r"\bAPA\b", title):
+    # Zotero's apa.csl was titled "American Psychological Association 7th
+    # edition" before "APA Style 7th edition".
+    if re.search(r"\bAPA\b|American Psychological Association", title) or (
+            csl is not None and re.fullmatch(r"apa(?:[-.].*)?", csl.stem, re.I)):
         return "apalike", ""
     return "plainnat", ""
 
@@ -367,7 +398,7 @@ def bibtex(pandoc: str, refs: list[dict]) -> str:
     if not refs:
         return ""
     r = subprocess.run([pandoc, "-f", "csljson", "-t", "bibtex"], input=json.dumps(refs, ensure_ascii=False),
-                       capture_output=True, text=True, timeout=60)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     if r.returncode != 0:
         raise RuntimeError("pandoc could not write references.bib: " + (r.stderr or "").strip()[:300])
     by_id = {str(c.get("id")): c for c in refs}

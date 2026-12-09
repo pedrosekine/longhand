@@ -31,12 +31,36 @@ ShellRoot {
   }
   Timer { id: quitTimeout; interval: 2000; onTriggered: Qt.quit() }
 
+  // The first call starts this process, and its summon comes as soon as the
+  // IPC answers, which can be before the page has read its config: today's
+  // note would then not open and the window would map blank. A summon waits
+  // until the config is read (or found missing), in order, as the Windows
+  // and Mac host's does (windows/Main.qml).
+  property bool configRead: false
+  property var waiting: []
+  function open(payload) {
+    if (!shellRoot.configRead) { shellRoot.waiting = shellRoot.waiting.concat([payload]); return }
+    page.open(payload)
+  }
+  function ready() {
+    if (shellRoot.configRead) return
+    shellRoot.configRead = true
+    var asked = shellRoot.waiting
+    shellRoot.waiting = []
+    for (var i = 0; i < asked.length; i++) shellRoot.open(asked[i])
+  }
+  Connections {
+    target: page.noteService
+    function onConfigChanged() { shellRoot.ready() }
+  }
+  Timer { interval: 1500; running: true; onTriggered: shellRoot.ready() }
+
   IpcHandler {
     target: "page"
-    function summon(payload: string): void { page.open(payload || "{}") }
+    function summon(payload: string): void { shellRoot.open(payload || "{}") }
     function toggle(payload: string): void {
       if (page.opened) page.dismiss()
-      else page.open(payload || "{}")
+      else shellRoot.open(payload || "{}")
     }
     function close(): void {
       if (page.overlayOpen) page.dismiss()

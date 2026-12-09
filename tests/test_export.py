@@ -106,6 +106,41 @@ def units() -> None:
           and export.clean(blocks.split("![[gone.png]]")[0], 0, lambda n: None) == "",
           "a picture by its path, and one not found is left out")
 
+    # Markdown's own pictures go as embeds do (2026-12-09 review): a PDF's
+    # Typst and the Overleaf .zip read only what is copied beside them.
+    with tempfile.TemporaryDirectory() as t:
+        t = pathlib.Path(t)
+        (t / "img").mkdir()
+        (t / "img" / "a b.png").write_bytes(b"png")
+        (t / "notes #draft").mkdir()
+        (t / "notes #draft" / "c.png").write_bytes(b"png")
+        find = export.finder(t / "note.md", t, t)
+        one = lambda s: blocks.split(s)[0]
+        check(export.clean(one("See ![A plot](img/a%20b.png \"t\") and ![gone](nope.png)"), 0, find)
+              == f"See ![A plot](<{t / 'img' / 'a b.png'}>) and *gone*"
+              and export.lost(one("![gone](nope.png) ![w](https://e.org/x.png)"), find) == ["nope.png"],
+              "a Markdown picture by its path beside the note; one not found keeps its words, and is said")
+        check(export.clean(one("![[c.png]] and `![[c.png]]`"), 0, find) == f"![](<{t / 'notes #draft' / 'c.png'}>) and `![[c.png]]`"
+              and export.lost(one("`![[gone.png]]`"), find) == [],
+              "…a #word in its folder's name kept, and an embed written in inline code left as code")
+        body = export.assemble(export.split("![A plot](img/a%20b.png)\n\n```\n![c](img/a%20b.png)\n```\n\n"
+                                            "![web](https://e.org/x.png) `![i](x.png)`\n"), 0, find)
+        out, left = t / "out", []
+        out.mkdir()
+        got = export.pictures(body, out, (), left)
+        check(got == "![A plot](<picture-1.png>)\n\n```\n![c](img/a%20b.png)\n```\n\n*web* `![i](x.png)`\n"
+              and [p.name for p in out.iterdir()] == ["picture-1.png"] and left == ["https://e.org/x.png"],
+              f"…copied beside the page; code left as written; an address Typst cannot fetch kept as its words ({got!r})")
+
+    fakes = pathlib.Path(tempfile.mkdtemp(prefix="export-test-pandoc-"))
+    for v in ("3.1.11", "3.10.1"):
+        (fakes / v).write_text(f"#!/bin/sh\necho 'pandoc {v}'\n")
+        (fakes / v).chmod(0o755)
+    check(os.name == "nt" or (export.reader(str(fakes / "3.1.11")) == export.READER.replace("+mark", "")
+                              and export.reader(str(fakes / "3.10.1")) == export.READER),
+          "a pandoc before 3.1.12 is asked without `mark`, which it does not know")
+    shutil.rmtree(fakes, ignore_errors=True)
+
     check(export.name_words("Reflective Research Diary - 2026.11.02 #studio") == {"reflective", "research", "diary"},
           "a name's words: no tags, numbers or dates")
     secs = [{"date": "2026-11-09", "line": 3, "level": 1, "heading": "Reflective Research Diary - 2026.11.09 #studio"},
@@ -378,6 +413,29 @@ def end_to_end() -> None:
     r = agent("export", "--for", "Pilot", "--tag", "nosuch", ok=False)
     check(r.returncode == 2 and "no section of #nosuch" in r.stderr, "no section of its course at all: said, not guessed")
 
+    # A first export's engines as they come: `status:` lines on stderr, a
+    # step a megabyte, for the sheet's foot (the engines played here).
+    played = ("import importlib.machinery, importlib.util, sys\n"
+              f"loader = importlib.machinery.SourceFileLoader('la', {str(AGENT)!r})\n"
+              "la = importlib.util.module_from_spec(importlib.util.spec_from_loader('la', loader))\n"
+              "loader.exec_module(la)\n"
+              "def render(body, meta, look, colors, face, out, beside, progress=None, **kw):\n"
+              "    for done in (0, 1 << 19, 1 << 20, (1 << 20) + 5, 3 << 20):\n"
+              "        progress('typst', done, 3 << 20)\n"
+              "    out.parent.mkdir(parents=True, exist_ok=True)\n"
+              "    out.write_bytes(b'%PDF-1.4')\n"
+              "    return {}\n"
+              "la.exportlib.render = render\n"
+              "sys.exit(la.main(sys.argv[1:]))\n")
+    r = subprocess.run([sys.executable, "-c", played, "export", "--date", "2026-11-02", "--line", line,
+                        "--out", str(tmp / "played")], capture_output=True, text=True,
+                       env=dict(env, XDG_STATE_HOME=str(tmp / "played-state")))
+    said = [l for l in r.stderr.splitlines() if l.startswith("status:")]
+    check(r.returncode == 0 and said == ["status: getting Typst · 0 of 3 MB, the first time only…",
+                                         "status: getting Typst · 1 of 3 MB, the first time only…", "status: writing"],
+          f"a first export says its engines' download as it comes, a step a megabyte, then that it writes "
+          f"({said}, {r.stderr[-300:]!r})")
+
     if not os.environ.get("LONGHAND_ENGINE_TEST") and engines.missing():
         print("skip the PDF itself: Longhand's Typst and pandoc are not fetched (LONGHAND_ENGINE_TEST=1 fetches them)")
         return
@@ -420,6 +478,25 @@ def end_to_end() -> None:
         if shutil.which("pdftotext") else ""
     check(pathlib.Path(made["pdf"]).is_file() and (not text or ("→ on" in text and "# c" in text)),
           f"…code and a highlight in the omarchy look, the arrow drawn ({text!r})")
+
+    # A table longer than a page breaks across pages (2026-12-09 review: in
+    # a box, an 80-row table ran off the page's foot, rows 36–79 lost).
+    rows = "\n".join(f"| row{i} | v{i} |" for i in range(80))
+    (vault / "Daily" / "2026-11-07.md").write_text(f"# Long #studio\n\n| a | b |\n|---|---|\n{rows}\n\nAfter it.\n")
+    made = json.loads(agent("export", "--date", "2026-11-07", "--line", "1").stdout)
+    if shutil.which("pdftotext"):
+        def page_of(word):
+            for n in range(1, 10):
+                got = subprocess.run(["pdftotext", "-f", str(n), "-l", str(n), made["pdf"], "-"],
+                                     capture_output=True, text=True)
+                if got.returncode != 0:
+                    break                              # past the last page
+                if word in got.stdout.split():
+                    return n
+            return 0
+        first, last = page_of("row0"), page_of("row79")
+        check(first >= 1 and last > first and page_of("After") >= last,
+              f"…a long table breaks across pages, none of its rows lost (row0 p. {first}, row79 p. {last})")
 
 
 def engine_home() -> None:

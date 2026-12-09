@@ -173,5 +173,16 @@ Item {
       compare(c.a, 33)
       compare(c.b, 34)
     }
+    // Markers that never close are read once, not once each (2026-12-09:
+    // a line of 6000 such characters took seconds to draw).
+    function test_a_long_line_of_unclosed_markers() {
+      var s = "*a _b `c ~~d **e ".repeat(400)
+      var t0 = Date.now()
+      var h = Emph.html(s, "mono", null)
+      verify(Date.now() - t0 < 1500, "drawn in " + (Date.now() - t0) + " ms")
+      compare(strip(h), s, "nothing hidden: none of them closes")
+      compare(Emph.has(s), false)
+      compare(Emph.hidden("*a *b* c*").length, 2, "one that closes later still does")
+    }
   }
 }

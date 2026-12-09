@@ -468,11 +468,14 @@ Panel {
     // Its buttons show on the row the keys or the hand are on: on every
     // row at once they were twenty-four small words in an eight-row list.
     readonly property bool chipsShown: !grading && (keyed || (rowHover.hovered && root.handOn))
-    onKeyedChanged: if (keyed) Qt.callLater(function () { root.reveal(row) })
+    // The row's own Qt.callLater: one queued by a row the list then drops
+    // never runs (Later.qml, a copy of the page's: tests/test_later.py).
+    Later { id: rowLater }
+    onKeyedChanged: if (keyed) rowLater.call(function () { root.reveal(row) })
     onGradingChanged: {
       if (!grading) return
       gradeField.text = item.grade || ""
-      Qt.callLater(function () { gradeField.forceActiveFocus(); gradeField.selectAll() })
+      rowLater.call(function () { gradeField.forceActiveFocus(); gradeField.selectAll() })
     }
 
     width: rows.width

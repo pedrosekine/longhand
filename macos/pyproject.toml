@@ -24,4 +24,4 @@ longhand = "longhand_launch:host"
 
 [tool.setuptools]
 package-dir = { "" = "." }
-py-modules = ["cocoa", "hotkeys", "longhand_launch", "mackeys", "notify", "palette", "play_sound", "shortcuts", "usernotify"]
+py-modules = ["cocoa", "hotkeys", "longhand_launch", "mackeys", "notify", "palette", "play_sound", "shortcuts", "statusbar", "usernotify"]

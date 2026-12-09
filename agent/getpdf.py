@@ -67,13 +67,34 @@ class Failed(Exception):
         self.say, self.state, self.url = say, state, url
 
 
+class Unsupported(Failed):
+    """This Zotero takes no writes from another app (before Zotero 10)."""
+
+
 # ------------------------------------------------------------- the web
 
-_WEB = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+WEB_SCHEMES = ("http", "https")
+
+
+def _refuse(self, req):
+    raise urllib.error.URLError(f"{req.type}: addresses are not fetched")
+
+
+# The web, and nothing else: an address a page names (`citation_pdf_url`)
+# is the site's word, and `file:///…` there read a file of this computer
+# into Zotero (2026-12-09 review). urllib's own file, ftp and data openers
+# are replaced by ones that refuse, so a redirect to one is refused too.
+_WEB = urllib.request.build_opener(
+    urllib.request.HTTPCookieProcessor(),
+    type("NoFile", (urllib.request.FileHandler,), {"file_open": _refuse}),
+    type("NoFtp", (urllib.request.FTPHandler,), {"ftp_open": _refuse}),
+    type("NoData", (urllib.request.DataHandler,), {"data_open": _refuse}))
 
 
 def _get(url: str) -> tuple[bytes, str, str]:
     """(the first MAX bytes, its content type, the address it ended at)."""
+    if urllib.parse.urlparse(url).scheme.lower() not in WEB_SCHEMES:
+        raise Failed("its page names a PDF that is not on the web", "failed")
     req = urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "application/pdf,text/html;q=0.9,*/*;q=0.5"})
     try:
         with _WEB.open(req, timeout=WEB_TIMEOUT) as r:
@@ -173,7 +194,7 @@ def server_id(cfg: dict) -> str:
     _, _, heads = _call(cfg, "GET", zot.base(cfg) + "/")
     sid = heads.get("zotero-server-id", "")
     if not sid:
-        raise Failed("this Zotero cannot be written to by another app (Zotero 10 or later can)", "failed")
+        raise Unsupported("this Zotero cannot be written to by another app (Zotero 10 or later can)", "failed")
     return sid
 
 
@@ -197,9 +218,12 @@ def authorize(cfg: dict, sid: str) -> str:
         raise Failed(f"Zotero did not let Longhand in ({code})", "failed")
     got = json.loads(body.decode("utf-8") or "{}")
     if got.get("remember"):
-        key_file().parent.mkdir(parents=True, exist_ok=True)
-        key_file().write_text(json.dumps({"server": sid, "key": got["key"]}))
-        os.chmod(key_file(), 0o600)
+        # Made readable by the person alone from its first byte (mkstemp's
+        # 0600), not chmod-ed after it was written with the umask's.
+        try:
+            zot.write_json(key_file(), {"server": sid, "key": got["key"]})
+        except OSError:
+            pass
     return str(got.get("key") or "")
 
 
@@ -215,12 +239,18 @@ def _write(cfg: dict, sid: str, key: str, method: str, path: str, data: bytes, h
                  {"Zotero-API-Version": "3", "Zotero-Server-ID": sid, "Zotero-API-Key": key, **heads})
 
 
+def _plain(s: str) -> str:
+    """Words as a file's name may have them: no folder, no character a
+    system forbids, no leading dot."""
+    return re.sub(r"[\\/:*?\"<>|\s\x00-\x1f]+", " ", s).strip().lstrip(".").strip()
+
+
 def file_name(item: dict, path: Path) -> str:
     """"Surname - Year - Title.pdf", as Zotero names a PDF it renames."""
-    title = re.sub(r"[\\/:*?\"<>|\s]+", " ", str(item.get("title") or "")).strip()[:80].strip()
-    who = str(item.get("authors") or "").replace(" et al.", "").split(" and ")[0].strip()
-    parts = [p for p in (who, str(item.get("year") or ""), title) if p]
-    return (" - ".join(parts) or path.stem) + ".pdf"
+    title = _plain(str(item.get("title") or ""))[:80].strip()
+    who = _plain(str(item.get("authors") or "").replace(" et al.", "").split(" and ")[0])[:60].strip()
+    parts = [p for p in (who, _plain(str(item.get("year") or "")), title) if p]
+    return (" - ".join(parts) or _plain(path.stem) or "paper") + ".pdf"
 
 
 # One write to Zotero at a time (get_all gets several papers at once): its
@@ -248,7 +278,7 @@ def _attach(cfg: dict, item: dict, lost: str, path: Path, url: str) -> str:
         if not url:
             for k in ("url", "accessDate"):
                 doc[0].pop(k)
-        code, body, _ = _write(cfg, sid, key, "POST", "items", json.dumps(doc).encode(), {"Content-Type": "application/json"})
+        code, body, rheads = _write(cfg, sid, key, "POST", "items", json.dumps(doc).encode(), {"Content-Type": "application/json"})
         if code == 401:
             forget_key()
             raise Failed("Zotero no longer lets Longhand in: press Enter to be asked again", "failed")
@@ -256,6 +286,30 @@ def _attach(cfg: dict, item: dict, lost: str, path: Path, url: str) -> str:
         att = str((got.get("success") or {}).get("0") or "")
         if not att:
             raise Failed(f"Zotero did not take the attachment ({code})", "failed")
+        made = (got.get("successful") or {}).get("0")
+        try:
+            version = int((made.get("version") if isinstance(made, dict) else 0) or rheads.get("last-modified-version") or 0)
+        except (TypeError, ValueError):
+            version = 0
+        # Its file not taken: the attachment made for it is taken away
+        # again, not left empty in the person's library (2026-12-09 review).
+        try:
+            _upload(cfg, sid, key, att, name, path)
+        except Failed:
+            try:
+                _write(cfg, sid, key, "DELETE", f"items/{att}", None,
+                       {"If-Unmodified-Since-Version": str(version)} if version else {})
+            except Failed:
+                pass
+            raise
+    else:
+        _upload(cfg, sid, key, att, name, path)
+    zot.forget()
+    return att
+
+
+def _upload(cfg: dict, sid: str, key: str, att: str, name: str, path: Path) -> None:
+    """The file at `path` put into the attachment `att` (Zotero's three steps)."""
     data = path.read_bytes()
     md5 = hashlib.md5(data).hexdigest()
     form = urllib.parse.urlencode({"md5": md5, "filename": name, "filesize": len(data),
@@ -278,8 +332,6 @@ def _attach(cfg: dict, item: dict, lost: str, path: Path, url: str) -> str:
         code, _, _ = _write(cfg, sid, key, "POST", f"items/{att}/file", urllib.parse.urlencode({"upload": up["uploadKey"]}).encode(), heads)
         if code >= 300:
             raise Failed(f"Zotero did not keep the file ({code})", "failed")
-    zot.forget()
-    return att
 
 
 # ---------------------------------------------------------- the paper
@@ -310,7 +362,18 @@ def into_vault(cfg: dict, item: dict, path: Path, keep: bool = False) -> str:
             d = str(Path(b["pdf"]).parent)
             homes[d] = homes.get(d, 0) + 1
     folder = max(homes, key=lambda d: (homes[d], -len(d))) if homes else str(Path(item["bib"]).parent)
-    dest = vault / folder / f"{item['citekey']}.pdf"
+    # Named by its key, which the .bib gives as it likes: one that names
+    # another folder (`../x`, `a/b`) or that this system cannot have as a
+    # file's name is not followed out of the vault (2026-12-09 review).
+    ck = str(item["citekey"])
+    bad = r'[\\/\x00-\x1f]' + (r'|[:*?"<>|]' if os.name == "nt" else "")
+    if not ck.strip(". ") or ck.startswith(".") or re.search(bad, ck):
+        raise Failed(f"its key ({ck}) cannot be a file's name: save its PDF by hand", "failed")
+    dest = vault / folder / f"{ck}.pdf"
+    try:
+        dest.resolve().relative_to(vault.resolve())
+    except (ValueError, OSError):
+        raise Failed("its bibliography is outside the vault: save its PDF by hand", "failed") from None
     if dest.exists():
         raise Failed(f"{dest.relative_to(vault).as_posix()} is already there: open it from the project's folder", "failed")
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -431,6 +494,44 @@ def addresses(lib: dict, item: dict) -> list[str]:
     return ok
 
 
+# A PDF Longhand cannot tell is the paper, kept while the person is asked
+# (2026-12-09 review): in Longhand's own state folder, which only the
+# person can read, not a name anyone can guess in the shared /tmp; one
+# never answered is let go after a week.
+KEPT_DAYS = 7
+
+
+def kept_dir() -> Path:
+    return zot.cache_file().with_name("unsure")
+
+
+def kept_file(item_key: str) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9_-]+", "-", item_key)[:60]
+    return kept_dir() / f"{safe}-{hashlib.sha1(item_key.encode('utf-8')).hexdigest()[:8]}.pdf"
+
+
+def is_kept(file: str, item_key: str) -> bool:
+    try:
+        return bool(file) and Path(file).resolve() == kept_file(item_key).resolve()
+    except OSError:
+        return False
+
+
+def keep_unsure(item_key: str, path: Path) -> Path:
+    d = kept_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(d, 0o700)
+        for old in d.glob("*.pdf"):
+            if time.time() - old.stat().st_mtime > KEPT_DAYS * 86400:
+                old.unlink()
+    except OSError:
+        pass
+    keep = kept_file(item_key)
+    shutil.move(str(path), keep)
+    return keep
+
+
 def done(cfg: dict, item_key: str, att: str) -> dict:
     lib, item = paper(cfg, item_key)
     p = (lib["pdfs"].get(att) or {}).get("path", "")
@@ -447,13 +548,12 @@ def get(cfg: dict, item_key: str, file: str = "", sure: bool = False, move: bool
     "refused" / "failed". `lib`: the library already read (get_all), and
     then where the PDF landed is not looked up again."""
     batch = lib is not None
-    if item_key.startswith("bib:"):
+    if lib is None or item_key.startswith("bib:"):
+        # Zotero closed, or the paper gone: said, not a traceback (2026-12-09 review).
         try:
             lib, item = _item(cfg, item_key)
         except Failed as e:
             return {"state": e.state, "say": e.say}
-    elif lib is None:
-        lib, item = paper(cfg, item_key)
     elif item_key in lib["items"]:
         item = lib["items"][item_key]
     else:
@@ -510,23 +610,20 @@ def get(cfg: dict, item_key: str, file: str = "", sure: bool = False, move: bool
         if said == "no":
             return {"state": "no", "say": "the PDF there is another paper's", "file": file, "url": url, "page": page_of(lib, item)}
         if said == "unsure" and not sure:
-            keep = path
-            if not file:
-                keep = Path(tempfile.gettempdir()) / f"longhand-{item_key.replace(':', '-')}.pdf"
-                shutil.move(str(path), keep)
+            keep = path if file else keep_unsure(item_key, path)
             return {"state": "unsure", "say": "Longhand cannot tell from its words whether it is this paper", "file": str(keep), "url": url}
         if item_key.startswith("bib:"):
             # Not Zotero's: the vault's, beside its bibliography. A file of
             # the person's own (not Downloads, not one kept while asking)
             # is copied; any other is moved there.
-            mine = bool(file) and not move and Path(file).name != f"longhand-{item_key.replace(':', '-')}.pdf"
+            mine = bool(file) and not move and not is_kept(file, item_key)
             progress("add")
             rel = into_vault(cfg, item, path, keep=mine)
             return {"state": "here", "pdf": rel, "say": "saved beside its bibliography, as " + rel}
         att = attach(cfg, item, lost, path, url)
         # Moved, not copied (Pedro, 2026-12-06): a PDF taken from Downloads,
         # or the one kept while asking, is gone from there once Zotero has it.
-        if file and (move or Path(file).name == f"longhand-{item_key.replace(':', '-')}.pdf"):
+        if file and (move or is_kept(file, item_key)):
             try:
                 Path(file).unlink()
             except OSError:
@@ -649,21 +746,78 @@ def downloads() -> Path:
     return Path.home() / "Downloads"
 
 
+PARTS = (".part", ".crdownload", ".download", ".partial")   # a browser's file while it still downloads
+SETTLED = 5          # seconds unchanged after which a PDF with no end mark is taken as whole
+
+
+def whole(p: Path, st: os.stat_result) -> bool:
+    """Whether a PDF in Downloads is all there: not still being written
+    (2026-12-09 review: half a download read as "unsure", and the person
+    asked about it). Firefox keeps an empty `x.pdf` beside `x.pdf.part`
+    while it downloads; a PDF ends with its `%%EOF` mark, else it is taken
+    once it has not changed for a few seconds."""
+    if st.st_size == 0 or any(p.with_name(p.name + s).exists() for s in PARTS):
+        return False
+    try:
+        with open(p, "rb") as f:
+            f.seek(max(0, st.st_size - 4096))
+            if b"%%EOF" in f.read():
+                return True
+    except OSError:
+        return False
+    return time.time() - st.st_mtime > SETTLED
+
+
+def _seen_file() -> Path:
+    return zot.cache_file().with_name("zotero-wait.json")
+
+
 def waiting(cfg: dict, item_key: str, since: float, folder: Path | None = None) -> dict:
     """A PDF downloaded since `since` that is this paper: {file, match}
-    ("yes" / "unsure"), or {} while none is."""
+    ("yes" / "unsure"), or {} while none is. Asked every few seconds while
+    the person downloads: Zotero is asked nothing, and no PDF read, until
+    a new whole PDF is there, and one found to be another paper's is not
+    read again while it is unchanged."""
     folder = folder or downloads()
-    _, item = _item(cfg, item_key)
     try:
-        new = sorted((p for p in folder.iterdir() if p.suffix.lower() == ".pdf" and p.is_file() and p.stat().st_mtime >= since),
-                     key=lambda p: p.stat().st_mtime, reverse=True)
+        new = []
+        for p in folder.iterdir():
+            if p.suffix.lower() != ".pdf":
+                continue
+            st = p.stat()
+            if st.st_mtime >= since and os.path.isfile(p) and whole(p, st):
+                new.append((st.st_mtime, p, f"{st.st_size}:{st.st_mtime_ns}"))
     except OSError:
         return {}
+    if not new:
+        return {}
+    new.sort(key=lambda x: x[0], reverse=True)
+    # {item: {a PDF found to be another paper's: its size and time then}}
+    try:
+        seen = json.loads(_seen_file().read_text())
+        seen = seen if isinstance(seen, dict) else {}
+    except (OSError, ValueError):
+        seen = {}
+    here = {str(p): sig for _, p, sig in new}
+    others = {k: v for k, v in (seen.get(item_key) or {}).items() if here.get(k) == v}
+    todo = [(p, sig) for _, p, sig in new[:10] if others.get(str(p)) != sig]
+    if not todo:
+        return {}
+    _, item = _item(cfg, item_key)
     unsure = ""
-    for p in new[:10]:
+    for p, sig in todo:
         said = matches(first_pages(p), item)
         if said == "yes":
             return {"file": str(p), "match": "yes"}
         if said == "unsure" and not unsure:
             unsure = str(p)
+        if said == "no":
+            others[str(p)] = sig
+    try:
+        # Only the papers asked about this past day are kept.
+        day = time.time() - 86400
+        keep = {k: v for k, v in seen.items() if k != item_key and isinstance(v, dict) and v.get("_at", 0) > day}
+        zot.write_json(_seen_file(), {**keep, item_key: {**others, "_at": time.time()}})
+    except OSError:
+        pass
     return {"file": unsure, "match": "unsure"} if unsure else {}

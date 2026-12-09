@@ -90,6 +90,10 @@ MAC_KEY = {
     (0x5a, _A): (0x5a, _C | _A),                                                # reading ↔ discussing
     (0x5b, _A): (0x5b, _C | _A), (0x5d, _A): (0x5d, _C | _A),                   # the day before, after
     (0x3d, _A): (0x3d, _C | _A), (0x2d, _A): (0x2d, _C | _A),                   # helpful, not
+    # A project's lists (2026-12-09): week, Get all, Add a paper on Cmd+Opt,
+    # its page Cmd+Opt+Shift+P (Cmd+Opt+P is the window's pin).
+    (0x57, _A): (0x57, _C | _A), (0x41, _A): (0x41, _C | _A), (0x4e, _A): (0x4e, _C | _A),
+    (0x50, _A): (0x50, _C | _A | _S),
 }
 
 
@@ -355,11 +359,28 @@ sys.exit(0)
 """
 
 
+failed_checks: list[str] = []
+
+
 def check(cond, what):
     global failures
     print(("ok   " if cond else "FAIL ") + what)
     if not cond:
         failures += 1
+        failed_checks.append(what)
+
+
+def summary() -> None:
+    """PASS, or how many failed and which: a run prints thousands of lines,
+    and the failures are what one scrolls for."""
+    if failures == 0:
+        print("PASS")
+        return
+    if failed_checks:
+        print("failed:")
+        for what in failed_checks:
+            print("  FAIL " + what.splitlines()[0][:200])
+    print(f"{failures} FAILED")
 
 
 class Page:
@@ -1329,7 +1350,7 @@ def main() -> int:
     HOST = ("qt" if (os.name == "nt" or not shutil.which("quickshell")) else "quickshell") if args.host == "auto" else args.host
     if args.updates and HOST == "qt":
         updates_pass()
-        print("PASS" if failures == 0 else f"{failures} FAILED")
+        summary()
         return 1 if failures else 0
     if args.only:
         fn = globals().get(args.only + "_pass")
@@ -1337,7 +1358,7 @@ def main() -> int:
             ap.error(f"no pass named {args.only!r}")
         def only() -> int:
             fn()
-            print("PASS" if failures == 0 else f"{failures} FAILED")
+            summary()
             return 1 if failures else 0
         if HOST == "qt":
             return only()
@@ -1349,7 +1370,7 @@ def main() -> int:
             theme_switch()
             first_run()
             first_run_keys()
-            print("PASS" if failures == 0 else f"{failures} FAILED")
+            summary()
             return 1 if failures else 0
         return checks()
     # The page draws in a Hyprland of its own, on a headless output: never on
@@ -1361,7 +1382,7 @@ def main() -> int:
             theme_switch()
             first_run()
             first_run_keys()
-            print("PASS" if failures == 0 else f"{failures} FAILED")
+            summary()
             return 1 if failures else 0
         return checks()
 
@@ -1436,7 +1457,9 @@ def updates_pass() -> None:
         check(x["acts"] == ["whatsNewUpdate", "Esc", "whatsNewHide", "whatsNewRelease"], f"…every button with a key, Update now first ({x['acts']})")
         check(not x["all"] and x["highlights"] == 2, f"…the highlights shown, the rest folded ({x['all']}, {x['highlights']})")
         shot("whats-new-release")
+        check(x["url"] == "https://example.invalid/v9.0.0", f"…GitHub: the release's page ({x['url']})")
         check(p.call("whatsNewKey", 0x01000001, 0) == "true" and p.wait(lambda: u()["all"], 2), "Tab: every change")    # Tab
+        check(p.wait(lambda: u()["fits"], 2), "…the card, its foot too, inside the page")
         shot("whats-new-release-all")
         p.call("whatsNewKey", 0x01000001, 0)
         check(p.call("whatsNewKey", 0x01000007, 0) == "true", "Del in the card")      # Del: not this version
@@ -1450,8 +1473,11 @@ def updates_pass() -> None:
             shown = u()["shown"]
             p.call("whatsNewKey", 0x01000014, 0)                               # →: the version after (not installed yet)
             check(p.wait(lambda: u()["shown"] not in ("", shown), 2), f"→ steps to the version after ({shown} → {u()['shown']})")
+            check(u()["url"].endswith(u()["shown"]), f"…GitHub: that version's page ({u()['url']})")
             p.call("whatsNewKey", 0x01000012, 0)                               # ←: back
             check(p.wait(lambda: u()["shown"] == shown, 2), f"…← back ({u()['shown']})")
+            check(u()["url"].endswith(shown) and u()["url"] != u()["status"]["url"],
+                  f"…GitHub: this version's page, not the newest's ({u()['url']})")
         if mine["base"]:
             laid = upd.outline(upd.section(upd.changelog(), mine["base"]))
             first = laid["groups"][0]["items"][0]
@@ -1527,7 +1553,19 @@ def updates_pass() -> None:
               f"an update on its way: the card says the step it is on ({u()['headline']!r}, {u()['step']!r})")
         shot("update-progress")
         p.call("updatesWorking", "false")
+        # Another started: the step before is not shown, even for a moment.
+        (p.state / "longhand" / "update-progress.json").unlink()
+        p.call("updatesBegun", json.dumps({"started": True}))
+        check(u()["updating"] and u()["step"] == "", f"…another started: the steps start over at once ({u()['step']!r})")
+        p.call("updatesWorking", "false")
         p.call("whatsNewKey", 0x01000000, 0)
+        # One that did not start: said in the card, and not again once closed.
+        p.call("updatesBegun", json.dumps({"error": "an update is on its way already"}))
+        p.call("whatsNew", "release")
+        check(p.wait(lambda: u()["cardShown"] and u()["standing"].startswith("It did not start: an update is on its way"), 3),
+              f"an update that did not start: the card says why ({u()['standing']!r})")
+        p.call("whatsNewKey", 0x01000000, 0)
+        check(p.wait(lambda: not u()["card"], 2) and u()["startError"] == "", "…closed, it is not said again")
 
         # How it updates (2026-12-09, Settings → Updates): get it ready
         # downloads the newer release in the background (the test's own
@@ -2042,11 +2080,20 @@ def theme_edit_pass() -> None:
               f"…again: the keys moved while it was open, one step; the accent as it was, in the file too ({filed(mode).get('accent')})")
         # # types its hex.
         check(key(0x23, 0, "#") and st()["part"] == 3 and p.wait(lambda: st()["fieldFocus"], 2), "# goes to its hex, the box typed in")
+        p.call("themeEditType", "#2a5bd7")
+        check(st()["keys"]["accent"] == "#2a5bd7", f"…six digits typed are taken as they are typed ({st()['keys']['accent']})")
         p.call("themeEditType", "#36c")
-        check(st()["keys"]["accent"] == "#3366cc", f"…a colour typed is taken as it is typed ({st()['keys']['accent']})")
+        check(st()["keys"]["accent"] == "#2a5bd7", "…three, maybe the start of six, wait for Enter")
         shot("4-hex")
-        check(p.call("themeEditFieldKey", ENTER, 0) == "true" and not st()["open"], "…Enter takes it and closes the colour")
+        check(p.call("themeEditFieldKey", ENTER, 0) == "true" and not st()["open"] and st()["keys"]["accent"] == "#3366cc",
+              "…Enter takes them (#3366cc) and closes the colour")
         check(p.wait(lambda: filed(mode).get("accent") == "#3366cc", 4), "…into the file")
+        # Enter on what is not a colour: said, the colour still open to put it right.
+        key(0x23, 0, "#")
+        p.call("themeEditType", "#zz")
+        check(p.call("themeEditFieldKey", ENTER, 0) == "true" and st()["open"] and st()["keys"]["accent"] == "#3366cc",
+              "Enter on what is no colour: nothing taken, the colour still open")
+        check(p.call("themeEditFieldKey", ESC, 0) == "true" and not st()["open"], "…Esc closes it as it was")
         # Del: the page's own.
         key(DOWN); key(DOWN)
         check(st()["key"] == "dark_foreground", f"↓↓: the faint words ({st()['key']})")
@@ -2060,6 +2107,8 @@ def theme_edit_pass() -> None:
               f"Tab: the {other} colours, the note beside in them ({st()['sampleBg']})")
         p.call("themeEditClick", 0)
         check(st()["open"] and st()["key"] == "background", "a click on Paper opens it")
+        check(key(DEL) and "background" in st()["keys"] and filed(other).get("background"),
+              "Del on Paper: the paper stays (a theme of one colors.toml left the list without it)")
         key(DOWN); key(DOWN)
         key(RIGHT, SHIFT)
         check(p.wait(lambda: filed(other).get("background") not in (None, before_other["background"]), 4)
@@ -2516,6 +2565,13 @@ def cite_pass() -> None:
             p.call("shot", str(SHOTS / f"cite-{name}.png"))
             time.sleep(0.6)
     try:
+        # A note citing only in the text, opened before anything read the
+        # library (2026-12-09): its bare @key reads as the paper all the same.
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Method #adaptable\n\nAs @gero1996design shows\n")
+        p.open_fresh()
+        i = next(k for k, l in enumerate(p.lines()) if l.startswith("As "))
+        check(p.wait(lambda: json.loads(p.call("citeViews", i)) == ["Gero (1996)"], 3),
+              f"a note's bare @key reads as its paper when it opens ({p.call('citeViews', i)})")
         (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Method #adaptable\n\nThe procedure is adapted\n")
         p.open_fresh()
         p.call("cursor", p.call("text").index("is adapted") + len("is adapted"))
@@ -2712,6 +2768,27 @@ def cite_pass() -> None:
         p.call("cursor", p.call("text").index("[@gero1996design] shows") + 3)
         p.call("pageKey", F2, SHIFT)
         check(p.wait(lambda: last().endswith(" As @gero1996design shows")), f"…and Shift+F2 again back in the text ({last()!r})")
+        # F2 on one in the text (2026-12-09): the cursor after its key, not
+        # inside it, and the key written out while it stays there.
+        at = p.call("text").index("@gero1996design shows")
+        p.call("cursor", at + 3)
+        p.call("pageKey", F2, 0)
+        check(p.wait(lambda: p.call("cursorAt") == str(at + len("@gero1996design")) and json.loads(p.call("citeViews", i)) == [], 2),
+              f"F2 on a citation in the text: written out, the cursor after its key ({p.call('cursorAt')}, {p.call('citeViews', i)})")
+        # Shift+F2 from brackets keeps it a citation: against a word it
+        # takes a space (else an address), and a key no paper has stays in
+        # brackets (in the text it would be a word).
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Method #adaptable\n\nSee foo[@gero1996design] and [@nobody2020x].\n")
+        p.open_fresh()
+        time.sleep(0.8)
+        seen = lambda: next(l for l in p.lines() if l.startswith("See"))  # noqa: E731
+        p.call("cursor", p.call("text").index("[@gero1996design]") + 3)
+        p.call("pageKey", F2, SHIFT)
+        check(p.wait(lambda: seen().startswith("See foo @gero1996design and [@nobody2020x].")), f"…after a word, a space before it ({seen()!r})")
+        p.call("cursor", p.call("text").index("[@nobody2020x]") + 3)
+        p.call("pageKey", F2, SHIFT)
+        time.sleep(0.3)
+        check(seen().startswith("See foo @gero1996design and [@nobody2020x]."), f"…an unknown key stays in brackets ({seen()!r})")
     finally:
         p.close()
 
@@ -2839,6 +2916,17 @@ def peek_pass() -> None:
         check(p.wait(lambda: panes()["here"] == "beside"), f"…Ctrl+Shift+Tab: the one before ({panes()})")
         p.call("focusCenter")
         time.sleep(0.3)
+        # Over the dashboard the tabs are hidden: Ctrl+Tab leaves the keys
+        # there, never in a sheet not shown (the review, 2026-12-09).
+        p.call("dash")
+        p.wait(lambda: p.call("dashOpen") == "true", 3)
+        p.call("dashKey", TAB, CTRL)
+        time.sleep(0.5)
+        check(panes()["here"] == "center", f"…over the dashboard Ctrl+Tab keeps the keys there ({panes()}, {p.call('hint')!r})")
+        p.call("dash")
+        p.wait(lambda: p.call("dashOpen") == "false", 3)
+        p.call("focusCenter")
+        time.sleep(0.3)
         p.call("closeBeside")
         p.wait(lambda: beside() is None)
         p.call("clickLink", cite_at, True)
@@ -2856,6 +2944,16 @@ def peek_pass() -> None:
         check(p.wait(lambda: (beside() or {}).get("kind") == "note" and "Method chapter notes" in (beside() or {}).get("rel", ""))
               and p.call("noteRel") == day_rel,
               f"Alt+Enter twice on a note's link opens it in a tab, the note kept ({beside()}, {p.call('noteRel')!r})")
+        # Opened in a tab again while it is the tab shown: its words stay
+        # (the review, 2026-12-09: they went to "…", its file not read again).
+        p.call("openInTab", "Method chapter notes.md")
+        time.sleep(0.5)
+        check((beside() or {}).get("text", 0) > 0, f"…opened in a tab again: its words still shown ({beside()})")
+        # Ctrl+Shift+C in it: its path, not the note's.
+        p.call("focusPane", "beside")
+        p.wait(lambda: panes()["here"] == "beside", 3)
+        check(p.call("exportPath").endswith("/Method chapter notes.md"), f"…the path copied in its tab is its own ({p.call('exportPath')!r})")
+        p.call("focusCenter")
         # Enter in a note's tab: written in, the day taking its tab.
         p.call("showBeside", (beside() or {}).get("rel", ""))
         time.sleep(0.3)
@@ -2939,6 +3037,14 @@ def peek_pass() -> None:
             p.call("switcherPickAt", at[0])
             p.call("switcherKey", ENTER, ALT)
         check(p.wait(lambda: tabbed("Method chapter notes")), f"Ctrl+O: Alt+Enter opens it in a tab, the note kept ({beside()})")
+        # Opened plainly while it has a tab (2026-12-09, Pedro: "switch to
+        # the tab"): its tab shown, the note's place kept, no second copy.
+        if beside():
+            tab_rel = beside()["rel"]
+            p.call("focusCenter")
+            p.call("openRelHere", tab_rel, "")
+            check(p.wait(lambda: tabbed("Method chapter notes") and "open in a tab" in p.call("hint")),
+                  f"a note open in a tab, opened again: its tab shown, not a second copy ({beside()}, {p.call('noteRel')!r}, {p.call('hint')!r})")
         p.call("closeBeside")
         p.wait(lambda: beside() is None)
         # The note already in the note's tab: shown there, not twice.
@@ -3218,6 +3324,20 @@ def laptop_pass() -> None:
         b = bs()
         check(len(b["list"]) == 1 and b["shown"].endswith("resch2024geosocial.pdf") and b["bar"],
               f"…the first tab's ×: the other kept, its tab still there ({b})")
+        if small:
+            # Its chat open on the paper's tab, the tab closed (the review,
+            # 2026-12-09): the pane back to the day's chat, held to nothing,
+            # so it follows the tabs again (held to a tab gone, it never did).
+            p.call("focusPane", "beside")
+            p.call("pageKey", KEY_3, CTRL)
+            p.wait(lambda: p.call("dayShown") == "true", 6)
+            p.wait(lambda: room()["held"].endswith("resch2024geosocial.pdf"), 4)
+            held = room()["held"]
+            p.call("closeTab", bs()["shown"])
+            check(p.wait(lambda: not room()["room"] and room()["held"] == "", 3) and held.endswith("resch2024geosocial.pdf"),
+                  f"…a paper's tab closed with its chat open: the day's chat again ({held} → {room()})")
+            p.call("closePanes")
+            time.sleep(0.4)
         p.call("closeBeside")
         p.call("pageKey", 0x01000000, 0)
         time.sleep(0.6)
@@ -8968,7 +9088,7 @@ def checks() -> int:
         check(not any(w in usage.read_text() for w in ("chapter", "obsidian", "one-pager")), "…and none of the note's words")
     finally:
         p.close()
-    print("PASS" if failures == 0 else f"{failures} FAILED")
+    summary()
     return 1 if failures else 0
 
 
@@ -8976,7 +9096,7 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except PageFrozen as e:
-        print(f"FAIL {e}; stopped here, as every check after it would wait too")
-        print("1 FAILED" if failures == 0 else f"{failures + 1} FAILED")
+        check(False, f"{e}; stopped here, as every check after it would wait too")
+        summary()
         sys.exit(1)
 

@@ -139,10 +139,13 @@ def _pdf_pages(p: Path, cache: Path, budget: dict) -> list[str] | None:
         budget["skipped"] = budget.get("skipped", 0) + 1
         return None
     try:
-        r = subprocess.run(["pdftotext", "-layout", str(p), "-"], capture_output=True, text=True, timeout=60)
-        pages = [re.sub(r"[ \t]+\n", "\n", x).strip() for x in (r.stdout if r.returncode == 0 else "").split("\f")]
+        r = subprocess.run(["pdftotext", "-layout", str(p), "-"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=60, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
-        pages = []
+        return []                     # no pdftotext, or a slow read: asked again next time, not kept as empty
+    if r.returncode != 0:
+        return []                     # a PDF half synced or locked now may read later
+    pages = [re.sub(r"[ \t]+\n", "\n", x).strip() for x in r.stdout.split("\f")]
     while pages and not pages[-1]:
         pages.pop()
     # Written whole, through a copy of this search's own, and renamed over:

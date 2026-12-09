@@ -17,8 +17,8 @@
 # tree in a home of its own, the doctor, then `longhand update` (a commit
 # pushed to a bare remote made in the job, so there is one to pull) and
 # `longhand uninstall --yes`, checking what it leaves. On Arch a step after
-# the suite; on Windows and macOS a part of its own beside the others
-# (`install`).
+# the suite; on Windows a part of its own beside the others (`install`); on
+# macOS the first steps of the suite's job.
 #
 # And the one-line install (install.sh, install.ps1; 2026-11-29) as README
 # → Install has it, from `git archive HEAD` in place of a release
@@ -406,30 +406,83 @@ jobs:
     # over the same Qt host (windows/) with macOS's own parts (macos/). The
     # suite runs the QML tests in the Mac's keys (Qt.platform.os "osx") and
     # test_macos_shell's AppKit checks in the runner's own desktop session.
+    #
+    # Two jobs, not three: the installs (a minute) run first in the suite's
+    # job rather than on a Mac of their own. GitHub gives an account only a
+    # few macOS runners at once, and three per run, times a few pull
+    # requests pushed together, left macOS jobs queued for minutes, long
+    # enough to be cancelled by the next push before they ran.
     name: macOS (${{ matrix.part }})
     runs-on: macos-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        part: [suite, page, install]
+        part: [suite, page]
     steps:
       - uses: actions/checkout@v4
+      # The one line, as README → Install has it: uv from astral (before
+      # Homebrew's is installed, in the next step), its Python, Longhand.app;
+      # then `longhand update` on the copy, from a second archive's run.
+      # First in the suite's job, so no uv of Homebrew's is there yet.
+      - name: The one-line install, and `longhand update` on its copy
+        if: matrix.part == 'suite'
+        run: |
+          set -euo pipefail
+          t="$RUNNER_TEMP/oneline"
+          mkdir -p "$t/home"
+          git -C "$GITHUB_WORKSPACE" archive --format=tar.gz --prefix=longhand-ci/ -o "$t/release.tar.gz" HEAD
+          export HOME="$t/home" LONGHAND_LAUNCH_AGENTS="$t/home/Library/LaunchAgents" LONGHAND_TARBALL="$t/release.tar.gz"
+          app="$HOME/.local/share/longhand/app"
+          LONGHAND_VERSION=v0.0.1-ci sh "$GITHUB_WORKSPACE/install.sh" < /dev/null
+          grep -qx 'tag=v0.0.1-ci' "$app/RELEASE"
+          test -x "$app/.venv/bin/python" && test -d "$HOME/Applications/Longhand.app"
+          touch "$app/.venv/kept"
+          LONGHAND_VERSION=v0.0.2-ci "$HOME/.local/bin/longhand" update < /dev/null | tee "$t/update.log"
+          grep -q "Longhand updated: v0.0.1-ci .* v0.0.2-ci" "$t/update.log"
+          grep -qx 'tag=v0.0.2-ci' "$app/RELEASE" && test -f "$app/.venv/kept" && grep -qx 'tag=v0.0.1-ci' "$app.old/RELEASE"
+      # uv only, as README → Install has a newcomer get it; the rest is the
+      # install's. A home of its own, Longhand.app in its ~/Applications, the
+      # LaunchAgent written there and not loaded (LONGHAND_LAUNCH_AGENTS), so
+      # no Longhand starts in the runner's session.
+      - name: A fresh install, update and uninstall
+        if: matrix.part == 'suite'
+        run: |
+          set -euo pipefail
+          brew install uv
+          t="$RUNNER_TEMP/fresh"
+          git -C "$GITHUB_WORKSPACE" branch -f ci-install HEAD
+          git clone -q --bare "$GITHUB_WORKSPACE" "$t/remote.git"
+          git clone -q --branch ci-install "$t/remote.git" "$t/longhand"
+          git clone -q --branch ci-install "$t/remote.git" "$t/elsewhere"
+          export HOME="$t/home" LONGHAND_LAUNCH_AGENTS="$t/home/Library/LaunchAgents"
+          mkdir -p "$HOME"
+          "$t/longhand/tools/install" --no-open --vault "$t/notes" < /dev/null
+          "$HOME/.local/bin/longhand-doctor"
+          git -C "$t/elsewhere" -c user.name=ci -c user.email=ci@example.invalid commit -q --allow-empty -m "a commit to update to"
+          git -C "$t/elsewhere" push -q origin ci-install
+          "$HOME/.local/bin/longhand" update < /dev/null | tee "$t/update.log"
+          grep -q "Longhand updated: .* (1 commit)" "$t/update.log"
+          "$HOME/.local/bin/longhand" uninstall --yes < /dev/null | tee "$t/uninstall.log"
+          test -f "$HOME/.config/longhand/config.json" && test -d "$t/notes" && test -d "$t/longhand"
+          test ! -e "$HOME/.local/bin/longhand" && test ! -e "$HOME/Applications/Longhand.app"
+          grep -q "left as they are" "$t/uninstall.log"
       # As macos/README.md and tools/install set it up: uv's standalone Python
       # 3.13 (not a framework build, so Longhand.app carries its own Python and
       # its own notification centre), PySide6 and the launchers; gitleaks and
       # poppler as the agent's extras, node for the halves written twice. pandoc
       # and xelatex are left out, as on Arch: test_export says so and passes
       # over the PDF.
+      # Run whether or not an install above failed: the suite says its own.
       - name: Longhand's Python and the tools the suite calls
-        if: matrix.part != 'install'
+        if: ${{ !cancelled() }}
         run: |
           brew install uv gitleaks poppler node
           uv venv --python 3.13 --python-preference only-managed .venv
           uv pip install --quiet --python .venv/bin/python -e macos
           command -v gitleaks && command -v pdftotext && command -v node
       - name: The suite
-        if: matrix.part == 'suite'
+        if: ${{ !cancelled() && matrix.part == 'suite' }}
         env:
           LONGHAND_ENGINE_TEST: "1"
         run: .venv/bin/python tests/run_all.py
@@ -451,51 +504,6 @@ jobs:
           name: picker-macos
           path: ${{ runner.temp }}/picker/
           if-no-files-found: ignore
-      # The one line, as README → Install has it: uv from astral (before
-      # Homebrew's is installed, in the next step), its Python, Longhand.app;
-      # then `longhand update` on the copy, from a second archive's run.
-      - name: The one-line install, and `longhand update` on its copy
-        if: matrix.part == 'install'
-        run: |
-          set -euo pipefail
-          t="$RUNNER_TEMP/oneline"
-          mkdir -p "$t/home"
-          git -C "$GITHUB_WORKSPACE" archive --format=tar.gz --prefix=longhand-ci/ -o "$t/release.tar.gz" HEAD
-          export HOME="$t/home" LONGHAND_LAUNCH_AGENTS="$t/home/Library/LaunchAgents" LONGHAND_TARBALL="$t/release.tar.gz"
-          app="$HOME/.local/share/longhand/app"
-          LONGHAND_VERSION=v0.0.1-ci sh "$GITHUB_WORKSPACE/install.sh" < /dev/null
-          grep -qx 'tag=v0.0.1-ci' "$app/RELEASE"
-          test -x "$app/.venv/bin/python" && test -d "$HOME/Applications/Longhand.app"
-          touch "$app/.venv/kept"
-          LONGHAND_VERSION=v0.0.2-ci "$HOME/.local/bin/longhand" update < /dev/null | tee "$t/update.log"
-          grep -q "Longhand updated: v0.0.1-ci .* v0.0.2-ci" "$t/update.log"
-          grep -qx 'tag=v0.0.2-ci' "$app/RELEASE" && test -f "$app/.venv/kept" && grep -qx 'tag=v0.0.1-ci' "$app.old/RELEASE"
-      # uv only, as README → Install has a newcomer get it; the rest is the
-      # install's. A home of its own, Longhand.app in its ~/Applications, the
-      # LaunchAgent written there and not loaded (LONGHAND_LAUNCH_AGENTS), so
-      # no Longhand starts in the runner's session.
-      - name: A fresh install, update and uninstall
-        if: matrix.part == 'install'
-        run: |
-          set -euo pipefail
-          brew install uv
-          t="$RUNNER_TEMP/fresh"
-          git -C "$GITHUB_WORKSPACE" branch -f ci-install HEAD
-          git clone -q --bare "$GITHUB_WORKSPACE" "$t/remote.git"
-          git clone -q --branch ci-install "$t/remote.git" "$t/longhand"
-          git clone -q --branch ci-install "$t/remote.git" "$t/elsewhere"
-          export HOME="$t/home" LONGHAND_LAUNCH_AGENTS="$t/home/Library/LaunchAgents"
-          mkdir -p "$HOME"
-          "$t/longhand/tools/install" --no-open --vault "$t/notes" < /dev/null
-          "$HOME/.local/bin/longhand-doctor"
-          git -C "$t/elsewhere" -c user.name=ci -c user.email=ci@example.invalid commit -q --allow-empty -m "a commit to update to"
-          git -C "$t/elsewhere" push -q origin ci-install
-          "$HOME/.local/bin/longhand" update < /dev/null | tee "$t/update.log"
-          grep -q "Longhand updated: .* (1 commit)" "$t/update.log"
-          "$HOME/.local/bin/longhand" uninstall --yes < /dev/null | tee "$t/uninstall.log"
-          test -f "$HOME/.config/longhand/config.json" && test -d "$t/notes" && test -d "$t/longhand"
-          test ! -e "$HOME/.local/bin/longhand" && test ! -e "$HOME/Applications/Longhand.app"
-          grep -q "left as they are" "$t/uninstall.log"
       - name: What the page said, when it failed
         if: failure() && matrix.part == 'page'
         uses: actions/upload-artifact@v4

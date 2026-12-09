@@ -10,6 +10,7 @@ import json
 import os
 import pathlib
 import random
+import shutil
 import string
 import subprocess
 import sys
@@ -115,6 +116,17 @@ def units(tmp: pathlib.Path) -> None:
             os.environ["PATH"] = path
     check("AT61" not in texts and "[IBAN masked]" in texts, "an IBAN is masked")
     check(any(h["path"].endswith("RTA reading.pdf") and h["where"] == "p. 1" for h in r["hits"]), "a PDF's passage comes with its page")
+    # pdftotext not there (or failing, or slow) is not kept as an empty PDF:
+    # the next search reads it.
+    fresh, path = tmp / "pdf-cache", os.environ["PATH"]
+    os.environ["PATH"] = str(tmp / "no-such-bin")
+    try:
+        gone = search._pdf_pages(v / "human" / "Studies" / "RTA reading.pdf", fresh, {"until": float("inf")})
+    finally:
+        os.environ["PATH"] = path
+    back = search._pdf_pages(v / "human" / "Studies" / "RTA reading.pdf", fresh, {"until": float("inf")})
+    check(gone == [] and (not shutil.which("pdftotext") or any("Shortlist" in p for p in back)),
+          f"a PDF pdftotext could not read is read again next time, not cached as empty ({back[:1]})")
     check(r["withheld"].get("private") == 1 and r["withheld"].get("name") == 1 and r["withheld"].get("type") == 1,
           f"what was withheld is counted, never named ({r['withheld']})")
 

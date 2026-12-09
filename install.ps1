@@ -13,8 +13,10 @@
 # running quit (Windows will not rename a folder a running program is in),
 # the newest release put in place of the copy there (that copy's .venv moved
 # into it, so Qt is not fetched again; the copy before kept as app.old), and
-# the install again. `longhand update` on a release copy starts this in a
-# PowerShell window of its own.
+# the install again; an install that fails puts the copy before back.
+# `longhand update` on a release copy starts this in a PowerShell window of
+# its own; the update chosen in Longhand, with no window, this writing how
+# it ended for the page (LONGHAND_RESULT; tools/upkeep.py, update_windows).
 #
 # Set to change what it does:
 #   $env:LONGHAND_HOME     where the copy goes (default: %LOCALAPPDATA%\Longhand\app)
@@ -40,6 +42,49 @@
     function Fail([string]$why) { throw $why }
     function Full([string]$path) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($path) }
     function Here([string]$path) { Test-Path -LiteralPath $path }
+
+    # How an update chosen in Longhand ended, for its page: written once,
+    # before Longhand is started again, to $env:LONGHAND_RESULT
+    # (tools/upkeep.py, update_windows, which hands the update to this and
+    # ends; until 2026-12-09 it wrote ok before this had begun).
+    $told = @{ said = $false }
+    function Result([bool]$ok, [string]$why, [string]$from, [string]$to) {
+        if (-not $env:LONGHAND_RESULT -or $told.said) { return }
+        $told.said = $true
+        if ($why.Length -gt 400) { $why = $why.Substring(0, 400) }
+        try {
+            $data = [ordered]@{ ok = $ok; from = $from; to = $to; why = $why; log = "$env:LONGHAND_RESULT_LOG"
+                                at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
+            $tmp = "$env:LONGHAND_RESULT.tmp"
+            [IO.File]::WriteAllText($tmp, (($data | ConvertTo-Json -Compress) + "`n"), (New-Object Text.UTF8Encoding $false))
+            Move-Item -LiteralPath $tmp -Destination $env:LONGHAND_RESULT -Force
+        } catch {
+            Write-Host "longhand install: how it ended could not be written ($($_.Exception.Message))"
+        }
+    }
+
+    # After an install that failed: the copy before back in $app, its
+    # Python with it (moved into the new copy at the swap), the one before
+    # that back as app.old; the new copy goes with the work folder
+    # (install.sh's put_back). Whether it could be.
+    function PutBack([string]$app, [string]$old, [string]$work) {
+        try {
+            $venv = Join-Path $app '.venv'
+            if ((Here $venv) -and -not (Here (Join-Path $old '.venv'))) { MoveDir $venv (Join-Path $old '.venv') }
+            MoveDir $app (Join-Path $work 'failed')
+            try {
+                MoveDir $old $app
+            } catch {
+                MoveDir (Join-Path $work 'failed') $app
+                throw
+            }
+            if (Here (Join-Path $work 'older')) { MoveDir (Join-Path $work 'older') $old }
+            return $true
+        } catch {
+            Write-Host "longhand install: the copy before could not be put back ($($_.Exception.Message))" -ForegroundColor Red
+            return $false
+        }
+    }
 
     # A program, what it writes to stderr left as it is: Windows PowerShell
     # makes that into errors when its own stderr is redirected (CI, a log),
@@ -127,7 +172,11 @@
     $work = ''
     $new = ''
     $swapped = $false
+    $hadOld = $false
+    $back = $false
     $failed = $false
+    $oldTag = ''
+    $tag = ''
     $saved = @{}
     $outEncoding = $null
     try {
@@ -314,24 +363,49 @@
             $failed = $true
             Say ''
             Say 'the install did not end well: what it said is above (the doctor''s last).'
-            if ($swapped -and $oldTag) { Say "The copy before ($oldTag) is in $old." }
+            if ($swapped -and $hadOld -and $oldTag) {
+                # The copy before put back in its place, and its install
+                # run again, so its plugins and links are its own once more.
+                if (PutBack $app $old $work) {
+                    $back = $true
+                    Say "$oldTag is back in $app, as it was; its install runs again"
+                    Say ''
+                    Run $py (@((Join-Path $app 'tools\install')) + $passed)
+                    if ($LASTEXITCODE) { Say "the install of $oldTag did not end well either: what it said is above" }
+                } else {
+                    Say "The copy before ($oldTag) is in $old."
+                }
+            } elseif ($swapped -and $oldTag) {
+                Say "The copy before ($oldTag) is in $old."
+            }
+            Result $false 'the install did not end well' $oldTag $(if ($back -or -not $swapped) { $oldTag } else { $tag })
+        } else {
+            Result $true '' $oldTag $tag
+            # What was got ready for this update (tools/upkeep.py, prepare), taken.
+            foreach ($done in "$env:LONGHAND_READY_FILE", "$env:LONGHAND_READY_DIR") {
+                if ($done -and (Here $done)) { Remove-Item -LiteralPath $done -Recurse -Force -ErrorAction SilentlyContinue }
+            }
         }
         # Longhand again where it was running, when the install was told
-        # not to open it (`longhand update` asks so, and says it was running).
+        # not to open it (`longhand update` asks so, and says it was running):
+        # in the tray, or for an update chosen in its page with its window
+        # open, where what is new is shown.
         if (($wasRunning -or $env:LONGHAND_START_AFTER -eq '1') -and ($passed -contains '--no-open')) {
             $exe = Join-Path $app '.venv\Scripts\longhand.exe'
             if (Here $exe) {
-                Start-Process -FilePath $exe -ArgumentList '--tray'
+                if ($env:LONGHAND_START_PAGE -eq '1') { Start-Process -FilePath $exe }
+                else { Start-Process -FilePath $exe -ArgumentList '--tray' }
                 Say 'Longhand started again (by the clock)'
             }
         }
-        if ($env:LONGHAND_PAUSE_AT_END -eq '1') {
+        if ($env:LONGHAND_PAUSE_AT_END -eq '1' -and -not $failed) {
             if ($swapped -and $oldTag) { Say "`nLonghand updated: $oldTag -> $tag" }
             elseif ($again) { Say "`nLonghand was up to date ($tag); the install ran again all the same" }
         }
     } catch {
         $failed = $true
         Write-Host "longhand install: $($_.Exception.Message)" -ForegroundColor Red
+        Result $false "$($_.Exception.Message)" $oldTag $(if ($swapped) { $tag } else { $oldTag })
     } finally {
         # A run that stopped before the swap leaves the copy as it was.
         if (-not $swapped -and $app) {
@@ -349,6 +423,13 @@
         if ($work -and (Here $work)) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
         foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
         if ($outEncoding) { try { [Console]::OutputEncoding = $outEncoding } catch { } }
+        # An update handed over by tools/upkeep.py: its lock let go, and the
+        # temporary folder this copy of the script was run from taken away.
+        if ($env:LONGHAND_LOCK) { Remove-Item -LiteralPath $env:LONGHAND_LOCK -Force -ErrorAction SilentlyContinue }
+        $temp = "$env:LONGHAND_UPDATE_TEMP"
+        if ($temp -and (Split-Path -Leaf $temp).StartsWith('longhand-update-') -and (Here $temp)) {
+            Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
     if ($env:LONGHAND_PAUSE_AT_END -eq '1') {
         try { $null = Read-Host 'Press Enter to close this window' } catch { }

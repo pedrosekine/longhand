@@ -972,12 +972,15 @@ Item {
     : pane.sentOf.state === "changed" ? "·  its Zotero note was changed there: kept"
     : pane.sentOf.state === "deleted" ? "·  its Zotero note was deleted: write it again"
     : pane.sentOf.state === "failed" ? "·  not in Zotero yet"
+    : pane.sentOf.state === "refused" || pane.sentOf.state === "unsupported" || pane.sentOf.state === "alone" ? "·  not written into Zotero"
     : !page.zoteroWriteOn ? "" : pane.sentOf.state === "due" ? "·  to Zotero soon" : ""
   readonly property string sentTip: !pane.sentOf ? ""
     : pane.sentOf.state === "sent" ? "Your highlights, questions and comments are a note on this paper in Zotero, kept up to date. Click to see it there"
     : pane.sentOf.state === "changed" ? "Changed in Zotero since Longhand wrote it, so Longhand leaves it as you made it. Click to see it there; right click to write Longhand's over it (the changes made in Zotero are lost)"
     : pane.sentOf.state === "deleted" ? "Deleted in Zotero, so Longhand stopped writing it. Click to write it again"
     : pane.sentOf.state === "failed" ? (pane.sentOf.say ? pane.sentOf.say.charAt(0).toUpperCase() + pane.sentOf.say.slice(1) + ". " : "") + "Click to try now"
+    : pane.sentOf.state === "unsupported" ? "Zotero 10 or newer takes notes from Longhand; this one does not. Click to try again"
+    : pane.sentOf.state === "refused" || pane.sentOf.state === "alone" ? (pane.sentOf.say ? pane.sentOf.say.charAt(0).toUpperCase() + pane.sentOf.say.slice(1) + ". " : "") + "Longhand waits before asking again. Click to try now"
     : "Written into Zotero a moment after your last mark"
   function sentClicked(right) {
     var s = pane.sentOf ? pane.sentOf.state : ""
@@ -987,7 +990,7 @@ Item {
       return
     }
     if (s === "changed" && !right) return
-    page.sendToZotero(pane.rel, s === "changed" || s === "deleted")
+    page.sendToZotero(pane.rel, s === "changed" || s === "deleted" || s === "refused" || s === "unsupported" || s === "alone")
   }
   Connections {
     target: pane.page
@@ -1008,7 +1011,7 @@ Item {
           if (papers[i].label) r.name = papers[i].label
           pane.read = r
           // A DOI given by hand: what came of it, said for a moment.
-          if (given) pane.say(papers[i].citekey ? "cited as [@" + papers[i].citekey + "] now · " + (papers[i].title || "")
+          if (given) pane.say(papers[i].citekey && !papers[i].say ? "cited as [@" + papers[i].citekey + "] now · " + (papers[i].title || "")
                               : (papers[i].say || "no key found") + " · try again from the foot")
         }
     }

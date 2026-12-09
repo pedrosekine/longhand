@@ -284,8 +284,9 @@ function rows(sections, papers, docs, opts) {
   // the interface helps me visualize any of that"): the newest first,
   // each saying how it came (new in Zotero, or filed from it) and where it
   // is now. Each is in its usual place below too. Open until folded.
-  // Where Alt+N is offered: in a project whose papers come from Zotero.
-  if (papers.some(function (p) { return !p.missing && p.zotero && p.zotero.source !== "bib" }))
+  // Where Alt+N is offered: in a project whose papers come from Zotero,
+  // its collection empty yet included (`opts.zotero`, longhand-read's hasZotero).
+  if (opts.zotero || papers.some(function (p) { return !p.missing && p.zotero && p.zotero.source !== "bib" }))
     out.push({ kind: "page", pick: true, key: "page:add", page: "add", text: "Add a paper", act: "listAddPaper",
                role: "Paste its DOI or the article's link: it goes into Zotero, in this project, and its PDF is got" })
   var fresh = papers.filter(function (p) { return !p.missing && p.zotero && p.zotero.added })

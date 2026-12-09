@@ -41,6 +41,10 @@ ARXIV = re.compile(r"(?:arxiv\.org/(?:abs|pdf)/|^arxiv:\s*|^)(\d{4}\.\d{4,5})(?:
 FIND_TIMEOUT = 20
 
 
+class Unknown(getpdf.Failed):
+    """That DOI is no paper's (doi.org answered 404): not doi.org out of reach."""
+
+
 def doi_url() -> str:
     return (os.environ.get("LONGHAND_DOI_URL") or "https://doi.org").rstrip("/")
 
@@ -49,7 +53,16 @@ def clean_doi(s: str) -> str:
     """A DOI as it is written in a record: no trailing punctuation, no
     address around it, no `.pdf` a link put after it."""
     s = urllib.parse.unquote(s.strip())
-    s = re.sub(r"[.,;:)\]}>]+$", "", s)
+    # An address's query or fragment is not the DOI's (`…/10.1/x?via=a#s2`,
+    # 2026-12-09 review); a DOI that ends in `#` (old SICI ones) keeps it.
+    s = re.sub(r"[?#].+$", "", s)
+    # A closing bracket is the DOI's own when it closes one of the DOI's
+    # (`10.1016/0010-0277(91)90035-I`), the sentence's when it does not.
+    pair = {")": "(", "]": "[", "}": "{"}
+    while s and s[-1] in ".,;:)]}>":
+        if s[-1] in pair and s.count(pair[s[-1]]) >= s.count(s[-1]):
+            break
+        s = s[:-1]
     s = re.sub(r"(/(full|abstract|pdf|epdf|html))+$", "", s, flags=re.I)
     return re.sub(r"\.pdf$", "", s, flags=re.I)
 
@@ -77,8 +90,8 @@ def _open(url: str, accept: str) -> tuple[bytes, str, str]:
         with getpdf._WEB.open(req, timeout=FIND_TIMEOUT) as r:
             return r.read(5_000_000), r.headers.get("Content-Type", ""), r.geturl()
     except urllib.error.HTTPError as e:
-        if e.code == 404:
-            raise getpdf.Failed("no paper has that DOI (doi.org does not know it)") from None
+        if e.code == 404 and url.startswith(doi_url() + "/"):
+            raise Unknown("no paper has that DOI (doi.org does not know it)") from None
         raise getpdf.Failed(f"{urllib.parse.urlparse(url).hostname} answered {e.code}") from None
     except (urllib.error.URLError, OSError):
         raise getpdf.Failed(f"{urllib.parse.urlparse(url).hostname} did not answer: are you online?") from None
@@ -95,7 +108,56 @@ def record(doi: str) -> dict:
     if not isinstance(got, dict) or not (got.get("title") or got.get("DOI")):
         raise getpdf.Failed("doi.org gave no record for it")
     got.setdefault("DOI", doi)
-    return got
+    return slim(got)
+
+
+# What Crossref sends beside the record that no citation and no Zotero item
+# uses: the paper's own reference list above all (often 50 to 500 KB), which
+# went on the page's command line (past Windows' 32 KB) and into the vault's
+# papers.json (2026-12-09 review).
+BULK = {"reference", "assertion", "link", "funder", "license", "relation", "content-domain", "indexed", "deposited",
+        "resource", "score", "update-to", "update-policy", "references-count", "is-referenced-by-count", "member",
+        "prefix", "source", "alternative-id", "issn-type", "isbn-type", "journal-issue", "content-created",
+        "content-updated", "subject", "review", "free-to-read", "clinical-trial-number"}
+
+
+def slim(csl: dict) -> dict:
+    """The record without what Crossref adds beside it (BULK)."""
+    return {k: v for k, v in csl.items() if k not in BULK}
+
+
+def _looks_file():
+    return zot.cache_file().with_name("zotero-look.json")
+
+
+def remember(text: str, csl: dict) -> None:
+    """The record `--look` found, kept an hour for the add that follows it,
+    so the page need not hand it back on the command line."""
+    f = _looks_file()
+    with zot.held(f):
+        try:
+            d = json.loads(f.read_text())
+            d = d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            d = {}
+        now = time.time()
+        d = {k: v for k, v in d.items() if isinstance(v, dict) and now - float(v.get("at") or 0) < 3600}
+        d[text.strip()] = {"at": now, "csl": csl}
+        try:
+            zot.write_json(f, dict(sorted(d.items(), key=lambda kv: kv[1]["at"])[-20:]))
+        except OSError:
+            pass
+
+
+def recalled(text: str) -> dict | None:
+    """The record `--look` found for `text` this past hour, else None."""
+    try:
+        got = json.loads(_looks_file().read_text()).get(text.strip())
+    except (OSError, ValueError, AttributeError):
+        return None
+    if isinstance(got, dict) and isinstance(got.get("csl"), dict) and time.time() - float(got.get("at") or 0) < 3600:
+        return got["csl"]
+    return None
 
 
 def _meta(page: str, *names: str) -> str:
@@ -206,12 +268,16 @@ def zotero_item(csl: dict, collection: str) -> dict:
     """The record as a new Zotero item, filed in `collection`."""
     kind = TYPES.get(str(csl.get("type") or ""), "journalArticle" if csl.get("container-title") else "document")
     allowed = COMMON | FIELDS.get(kind, set())
+    # Crossref gives the event as {name, location, start, end}; CSL 1.0.2 as
+    # `event-title`: its name, never the dict's text (2026-12-09 review).
+    event = csl.get("event")
+    event = (event.get("name") if isinstance(event, dict) else event) or csl.get("event-title")
     f = {"title": _first(csl.get("title")), "abstractNote": _first(csl.get("abstract")), "date": _date(csl),
          "url": str(csl.get("URL") or ""), "language": str(csl.get("language") or ""),
          "volume": str(csl.get("volume") or ""), "issue": str(csl.get("issue") or ""), "pages": str(csl.get("page") or ""),
          "DOI": str(csl.get("DOI") or ""), "ISSN": _first(csl.get("ISSN")), "ISBN": _first(csl.get("ISBN")),
          "publisher": _first(csl.get("publisher")), "place": _first(csl.get("publisher-place")),
-         "journalAbbreviation": _first(csl.get("container-title-short")), "conferenceName": _first(csl.get("event")),
+         "journalAbbreviation": _first(csl.get("container-title-short")), "conferenceName": _first(event),
          "edition": str(csl.get("edition") or ""), "number": str(csl.get("number") or ""), "reportNumber": str(csl.get("number") or "")}
     if CONTAINER.get(kind):
         f[CONTAINER[kind]] = _first(csl.get("container-title"))
@@ -239,7 +305,12 @@ def zotero_item(csl: dict, collection: str) -> dict:
 
 
 def _version(cfg: dict, key: str) -> tuple[int, list]:
-    got, _ = zot.get(cfg, f"items/{key}")
+    try:
+        got, _ = zot.get(cfg, f"items/{key}")
+    except zot.Closed:
+        raise getpdf.Failed("Zotero is not open: open it and press the key again") from None
+    except (zot.ApiOff, urllib.error.HTTPError, ValueError):
+        raise getpdf.Failed("Zotero did not say what it holds of it: try again in a moment") from None
     d = got if isinstance(got, dict) else {}
     return int(d.get("version") or (d.get("data") or {}).get("version") or 0), list((d.get("data") or {}).get("collections") or [])
 
@@ -267,21 +338,19 @@ def added(tag: str, now: float | None = None) -> dict[str, dict]:
 
 def _note_added(tag: str, item: str, how: str) -> None:
     f = _added_file()
-    try:
-        d = json.loads(f.read_text())
-        d = d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        d = {}
-    now = time.time()
-    rows = [r for r in d.get(tag.lower(), []) if isinstance(r, dict) and r.get("item") != item and now - float(r.get("at") or 0) < WEEK]
-    d[tag.lower()] = rows + [{"item": item, "at": now, "how": how}]
-    try:
-        f.parent.mkdir(parents=True, exist_ok=True)
-        tmp = f.with_suffix(".tmp")
-        tmp.write_text(json.dumps(d))
-        tmp.replace(f)
-    except OSError:
-        pass
+    with zot.held(f):
+        try:
+            d = json.loads(f.read_text())
+            d = d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            d = {}
+        now = time.time()
+        rows = [r for r in d.get(tag.lower(), []) if isinstance(r, dict) and r.get("item") != item and now - float(r.get("at") or 0) < WEEK]
+        d[tag.lower()] = rows + [{"item": item, "at": now, "how": how}]
+        try:
+            zot.write_json(f, d)
+        except OSError:
+            pass
 
 
 def _said(csl: dict) -> dict:
@@ -330,26 +399,29 @@ def look(cfg: dict, text: str, tag: str) -> dict:
     lib, keys, coll = _open_lib(cfg, tag)
     getpdf.progress("look")
     csl = find(text)
+    remember(text, csl)
     it, here = _match(lib, keys, csl)
     out = {"found": _said(csl), "collection": zot.coll_path(lib, coll), "csl": csl, "item": "", "where": [],
            "citekey": ""}
     if it:
         out.update(item=it["key"], label=it.get("label", ""), citekey=it.get("citekey", ""),
                    where=[zot.coll_path(lib, c) for c in it["collections"] if c in lib["collections"]],
-                   pdf=bool(it.get("pdfs")))
+                   # A PDF Zotero has (here, or on another computer, which
+                   # it downloads): not one whose file it lost, which is got.
+                   pdf=zot.where(lib, it)["state"] in ("here", "elsewhere"))
     out["state"] = "there" if here else "elsewhere" if it else "new"
     return out
 
 
 def add(cfg: dict, text: str, tag: str, csl: dict | None = None) -> dict:
-    """Adds the paper `text` names (or the record `csl`, as `look` found
-    it) to the project `tag`'s Zotero collection: {state, say, item, title,
+    """Adds the paper `text` names (the record `csl`, else the one `look`
+    found for it this past hour, else looked up) to the project `tag`'s Zotero collection: {state, say, item, title,
     label}. state: "added", "filed" (Zotero had it elsewhere: now in the
     project too), "there" (the project has it), "nothing" (nothing to find
     it by), "failed", "refused"."""
     lib, keys, coll = _open_lib(cfg, tag)
     getpdf.progress("look")
-    csl = csl or find(text)
+    csl = slim(csl) if csl else recalled(text) or find(text)
     doi = str(csl.get("DOI") or "").lower()
     it, here = _match(lib, keys, csl)
     if it:

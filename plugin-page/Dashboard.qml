@@ -1539,12 +1539,14 @@ BorderSurface {
                   // widths gathered as the lines come, kept once the last is.
                   property var lineWidths: []
                   property var laying: []
+                  // The row's own: the dashboard's outlives a row taken away (Later.qml).
+                  Later { id: widthsLater }
                   onLineLaidOut: function (line) {
                     if (line.number === 0) laying = []
                     laying[line.number] = line.implicitWidth
                     if (line.isLast) {
                       var got = laying.slice()
-                      later.call(function () { if (String(got) !== String(titleText.lineWidths)) titleText.lineWidths = got })
+                      widthsLater.call(function () { if (String(got) !== String(titleText.lineWidths)) titleText.lineWidths = got })
                     }
                   }
 

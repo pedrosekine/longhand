@@ -296,12 +296,40 @@ def powershell() -> str:
                         "powershell.exe")
 
 
-def start_window(argv: list[str], env: dict, cwd: pathlib.Path) -> None:
-    """A program in a console window of its own, which goes on once this
-    one ends (a seam for the test). Its input and output are that window's;
-    its folder `cwd`, since Windows will not move the folder a program is in."""
-    flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    subprocess.Popen(argv, env=env, cwd=str(cwd), creationflags=flags, close_fds=True)
+def start_window(argv: list[str], env: dict, cwd: pathlib.Path, log: pathlib.Path | None = None) -> int | None:
+    """install.ps1 in a process of its own, which goes on once this one
+    ends (a seam for the test); its folder `cwd`, never the one it moves.
+    For `longhand update` typed in a terminal, a console window of its own,
+    which says how it went and waits for Enter. With `log` (the update
+    chosen in the page, or on the way out) no window at all: what it says
+    goes to that file, and nothing waits for a key. Its process id."""
+    group = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    if log is None:
+        flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0) | group
+        return subprocess.Popen(argv, env=env, cwd=str(cwd), creationflags=flags, close_fds=True).pid
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | group
+    breakaway = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
+    with open(log, "wb") as f:
+        kw = {"env": env, "cwd": str(cwd), "stdin": subprocess.DEVNULL, "stdout": f, "stderr": subprocess.STDOUT,
+              "close_fds": True}
+        try:
+            return subprocess.Popen(argv, creationflags=flags | breakaway, **kw).pid
+        except OSError:
+            if not breakaway:
+                raise
+            return subprocess.Popen(argv, creationflags=flags, **kw).pid    # a job that refuses breakaway
+
+
+def tidy_update_folders(keep: pathlib.Path) -> None:
+    """The temporary folders of updates before (install.ps1 copied out,
+    tempfile's longhand-update-*) gone, when a day old: install.ps1 takes
+    its own away as it ends, but one cut short may have left it."""
+    for old in keep.parent.glob("longhand-update-*"):
+        try:
+            if old != keep and old.is_dir() and time.time() - old.stat().st_mtime > 24 * 3600:
+                shutil.rmtree(old, ignore_errors=True)
+        except OSError:
+            pass
 
 
 def run_install(argv: list[str], env: dict | None = None) -> tuple[int, str]:
@@ -368,24 +396,7 @@ def update_release(say, out, ended=None, restart: bool = True) -> int:
         say(f"{got['tag']} was got ready earlier: installed from {got['file']} (nothing to download)")
     running = hosted() and quit_running()
     if WINDOWS:
-        # This Python runs from the folder install.ps1 swaps, and Windows
-        # will not rename it while it runs: the update goes on in a window
-        # of its own once this one ends (install.ps1 waits for it).
-        folder = pathlib.Path(tempfile.mkdtemp(prefix="longhand-update-"))
-        script = folder / "install.ps1"
-        shutil.copy2(ROOT / "install.ps1", script)
-        if restart:
-            env["LONGHAND_PAUSE_AT_END"] = "1"
-        if running and restart:
-            env["LONGHAND_START_AFTER"] = "1"
-        start_window([powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script),
-                      "--no-open", *kept_choices()], env, folder)
-        say(f"Longhand {old}: the update goes on in a PowerShell window of its own, once this ends (Windows "
-            "will not replace Longhand's folder while a program in it runs). It says the release it moved to"
-            + (", and starts Longhand again." if running else "."))
-        if ended:
-            ended(0, old, "")
-        return 0
+        return update_windows(say, old, env, running, ended, restart)
     if running:
         say("quit the Longhand running: it starts again once updated")
     step("fetch")
@@ -393,15 +404,20 @@ def update_release(say, out, ended=None, restart: bool = True) -> int:
     new = release_tag() or "?"
     if code == 0:
         clear_ready()
-    if old != new:
+    if old != new and code == 0:
         home = str(pathlib.Path.home())
         before = str(ROOT) + ".old"
         say(f"Longhand updated: {old} → {new} (the copy before it: "
             f"{'~' + before[len(home):] if not WINDOWS and before.startswith(home + os.sep) else before})")
-        if not hosted() and code == 0:
+        if not hosted():
             step("restart")
             reload_window()
             say("the page reloads by itself: Omarchy's shell picks up the plugins changed in its folder (nothing restarted)")
+    elif old != new:
+        # install.sh puts the copy before back when the install fails; this
+        # is when that too could not be done.
+        say(f"longhand update: {new} is in place, but its install did not end well (the copy before it, {old}, "
+            f"is in {ROOT}.old)")
     elif code == 0:
         say(f"Longhand is already the newest ({new})")
     else:
@@ -413,6 +429,71 @@ def update_release(say, out, ended=None, restart: bool = True) -> int:
         start_again(say, page=ended is not None)
     say_install(say, code, said)
     return code
+
+
+# The update handed to install.ps1 on Windows (update_windows): its process
+# holds update.lock from then, and app_update leaves the lock to it.
+handed_off = False
+
+
+def update_windows(say, old: str, env: dict, running: bool, ended=None, restart: bool = True) -> int:
+    """update_release on Windows. This Python runs from the folder
+    install.ps1 swaps, and Windows will not rename it while it runs: the
+    update goes on in install.ps1, copied out to a temporary folder, once
+    this ends (it waits for every program in the copy to end).
+    Typed in a terminal, in a PowerShell window of its own that says how it
+    went and waits for Enter. Chosen in the page or on the way out
+    (`ended`), with no window and nothing waited for: install.ps1 says how
+    it ended in update-result.json itself, once it has (until 2026-12-09
+    this wrote ok before it had begun), starts Longhand again with its
+    window open, and holds update.lock until it ends. Either way it takes
+    away its temporary folder, and what was got ready once installed."""
+    global handed_off
+    folder = pathlib.Path(tempfile.mkdtemp(prefix="longhand-update-"))
+    tidy_update_folders(folder)
+    script = folder / "install.ps1"
+    shutil.copy2(ROOT / "install.ps1", script)
+    env["LONGHAND_UPDATE_TEMP"] = str(folder)
+    if env.get("LONGHAND_TARBALL"):
+        env["LONGHAND_READY_FILE"] = str(_updates().ready_path())
+        env["LONGHAND_READY_DIR"] = str(ready_folder())
+    unattended = ended is not None
+    log = None
+    if unattended:
+        log = app_folder() / "update.log"
+        env["LONGHAND_RESULT"] = str(app_folder() / "update-result.json")
+        env["LONGHAND_RESULT_LOG"] = str(log)
+        env["LONGHAND_LOCK"] = str(app_folder() / LOCK)
+        if running and restart:
+            env["LONGHAND_START_AFTER"] = "1"
+            env["LONGHAND_START_PAGE"] = "1"
+    else:
+        env["LONGHAND_PAUSE_AT_END"] = "1"
+        if running:
+            env["LONGHAND_START_AFTER"] = "1"
+    argv = [powershell(), "-NoProfile", *(["-NonInteractive"] if unattended else []), "-ExecutionPolicy", "Bypass",
+            "-File", str(script), "--no-open", *kept_choices()]
+    if unattended:
+        say(f"Longhand {old}: the update goes on in install.ps1, in a process of its own with no window, once this "
+            f"ends (Windows will not replace Longhand's folder while a program in it runs); what it says goes to {log}"
+            + (", and it starts Longhand again." if running and restart else "."))
+    else:
+        say(f"Longhand {old}: the update goes on in a PowerShell window of its own, once this ends (Windows "
+            "will not replace Longhand's folder while a program in it runs). It says the release it moved to"
+            + (", and starts Longhand again." if running else "."))
+    try:
+        pid = start_window(argv, env, folder.parent, log)
+    except OSError as e:
+        shutil.rmtree(folder, ignore_errors=True)
+        say(f"longhand update: PowerShell did not start ({e.strerror or e}); nothing changed")
+        if ended:
+            ended(1, old, old)
+        return 1
+    if unattended:
+        handed_off = True
+        if isinstance(pid, int):
+            hold_lock(pid)
+    return 0
 
 
 def update(out=None, ended=None, restart: bool = True) -> int:
@@ -515,7 +596,18 @@ def ready_folder() -> pathlib.Path:
 
 
 def clear_ready() -> None:
-    """What was got ready, gone: taken by the update, or replaced."""
+    """What was got ready, gone: taken by the update, or replaced. Not
+    while another process is getting one ready (its lock held): an update
+    run meanwhile took away the folder it was downloading into."""
+    try:
+        if _updates().preparing():
+            return
+    except OSError:
+        pass
+    drop_ready()
+
+
+def drop_ready() -> None:
     try:
         _updates().ready_path().unlink(missing_ok=True)
     except OSError:
@@ -542,17 +634,28 @@ def archive_url(tag: str) -> str:
 
 def a_release(path: pathlib.Path) -> bool:
     """Whether the archive is one of Longhand's releases, as the
-    installers check it: one folder at the top, tools/install in it."""
+    installers check it: one folder at the top, tools/install in it; and
+    whole, every file's checksum as the archive gives it (a zip's CRC, the
+    gzip stream's), so a download cut short or spoilt is not kept as
+    ready. GitHub's archives of a tag come with no SHA-256 to check them
+    against (a release's own assets do; Longhand's have none)."""
+    import gzip
     import tarfile
     import zipfile
+    import zlib
     try:
         if zipfile.is_zipfile(path):
             with zipfile.ZipFile(path) as z:
+                if z.testzip() is not None:
+                    return False
                 names = z.namelist()
         else:
+            with gzip.open(path, "rb") as g:
+                while g.read(1 << 20):
+                    pass
             with tarfile.open(path, "r:gz") as t:
                 names = t.getnames()
-    except (OSError, tarfile.TarError, zipfile.BadZipFile, EOFError):
+    except (OSError, tarfile.TarError, zipfile.BadZipFile, EOFError, ValueError, zlib.error):
         return False
     tops = {n.lstrip("./").split("/", 1)[0] for n in names if n.lstrip("./")}
     if len(tops) != 1:
@@ -589,6 +692,9 @@ def prepare(out=None) -> int:
     if u.preparing():
         say(f"{latest} is being got ready already")
         return 0
+    if update_running():
+        say("longhand update: an update is on its way; nothing got ready beside it")
+        return 1
     try:
         lock.parent.mkdir(parents=True, exist_ok=True)
         lock.write_text(f"{os.getpid()}\n", encoding="utf-8")
@@ -596,7 +702,7 @@ def prepare(out=None) -> int:
         say(f"longhand update: the state folder could not be written ({e.strerror or e})")
         return 1
     try:
-        clear_ready()
+        drop_ready()                 # this one's lock is held: clear_ready would leave it
         if mine["kind"] == "release":
             folder = ready_folder()
             folder.mkdir(parents=True, exist_ok=True)
@@ -672,11 +778,24 @@ def write_result(data: dict) -> None:
 
 
 def update_running() -> bool:
-    """Another update from the app on its way (its lock, not too old)."""
+    """Another update from the app on its way: its lock not too old, and
+    the process it names (app_update's, or on Windows install.ps1's
+    PowerShell) still running."""
     try:
-        return time.time() - (app_folder() / LOCK).stat().st_mtime < LOCK_STALE
+        return _updates().lock_held(app_folder() / LOCK, LOCK_STALE)
+    except Exception:  # noqa: BLE001 — tools/updates.py unreadable: the lock's age, as before
+        try:
+            return time.time() - (app_folder() / LOCK).stat().st_mtime < LOCK_STALE
+        except OSError:
+            return False
+
+
+def hold_lock(pid: int) -> None:
+    """update.lock said to be `pid`'s: the process the update goes on in."""
+    try:
+        (app_folder() / LOCK).write_text(f"{pid}\n", encoding="utf-8")
     except OSError:
-        return False
+        pass
 
 
 def start_app_update(out=None, after_quit: int | None = None) -> int:
@@ -710,16 +829,19 @@ def start_app_update(out=None, after_quit: int | None = None) -> int:
         kw["start_new_session"] = True
     try:
         try:
-            spawn(argv, **kw)
+            child = spawn(argv, **kw)
         except OSError:
             if not (WINDOWS and breakaway):
                 raise
             kw["creationflags"] &= ~breakaway          # a job that refuses breakaway: detached all the same
-            spawn(argv, **kw)
+            child = spawn(argv, **kw)
     except OSError as e:
         (folder / LOCK).unlink(missing_ok=True)
         say(json.dumps({"error": f"the update did not start ({e.strerror or e})"}))
         return 1
+    # The lock is the update's, not this process's, which ends now.
+    if isinstance(getattr(child, "pid", None), int):
+        hold_lock(child.pid)
     say(json.dumps({"started": True, "log": str(folder / APP_LOG)}))
     return 0
 
@@ -773,9 +895,11 @@ def app_update(after_quit_pid: int | None = None) -> int:
     says to update-app.log, how it ended to update-result.json.
     `after_quit_pid`: the Longhand that quit for it, waited for first, and
     not started again."""
-    global on_step
+    global on_step, handed_off
     folder = app_folder()
     folder.mkdir(parents=True, exist_ok=True)
+    handed_off = False
+    hold_lock(os.getpid())            # the lock this run's, whoever started it
     log = folder / APP_LOG
     begun = time.time()
     code = 1
@@ -827,13 +951,14 @@ def app_update(after_quit_pid: int | None = None) -> int:
                 code = 1
             whole = folder / "update.log"
             try:
-                if whole.stat().st_mtime >= begun - 1:
+                if not handed_off and whole.stat().st_mtime >= begun - 1:
                     f.write("\n— what the install said, whole —\n" + whole.read_text(encoding="utf-8", errors="replace"))
             except OSError:
                 pass
     finally:
         on_step = None
-        (folder / LOCK).unlink(missing_ok=True)
+        if not handed_off:            # on Windows install.ps1 holds it until it ends
+            (folder / LOCK).unlink(missing_ok=True)
     return code
 
 
@@ -1094,9 +1219,14 @@ def uninstall(yes: bool = False, out=None) -> int:
 
     # 2. The page's window, in its own process (linux/omarchy-window): saved
     # and stopped before the page it runs is taken away.
+    # A window that does not answer (or a launcher that will not run) is
+    # said, and the rest is still taken away.
     window = pathlib.Path.home() / ".local" / "bin" / "longhand-window"
     if window.exists():
-        subprocess.run([str(window), "quit"], capture_output=True, timeout=30)
+        try:
+            subprocess.run([str(window), "quit"], capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            say(f"the page's window did not quit ({'no answer in 30 s' if isinstance(e, subprocess.TimeoutExpired) else e})")
 
     # The plugins: out of shell.json, then their folders.
     unregister_plugins(xdg_cfg, say)
