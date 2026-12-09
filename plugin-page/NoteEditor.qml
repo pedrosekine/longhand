@@ -3111,6 +3111,12 @@ Item {
           if (row.showLater) return
           var col = field.cursorPosition
           row.rendering = true
+          // From rich to plain, a letter of the default face first: Qt keeps
+          // the cursor's character format across the change, and a line
+          // whose first letters were a hidden marker (1 px) drew the next
+          // note's line in its place 2 px tall (2026-12-09, found going
+          // from a note whose first line began in bold to another).
+          if (!row.richText && field.textFormat !== TextEdit.PlainText) { field.text = "x"; field.cursorPosition = 1 }
           field.textFormat = row.richText ? TextEdit.RichText : TextEdit.PlainText
           field.shown = want
           field.text = want
