@@ -1514,7 +1514,10 @@ ShellRoot {
                               all: page.whatsNewItem ? page.whatsNewItem.all : false,
                               highlights: page.whatsNewItem ? page.whatsNewItem.laid.highlights.length : 0,
                               shown: page.whatsNewItem && page.whatsNewItem.shown ? page.whatsNewItem.shown.tag : "",
-                              step: page.updates.status && page.updates.status.progress ? page.updates.status.progress.step : "" })
+                              step: page.updates.status && page.updates.status.progress ? page.updates.status.progress.step : "",
+                              inShell: page.inShell, updateMode: page.updateMode, isReady: u.isReady, preparing: u.preparing, prepareError: u.prepareError,
+                              lineWords: page.updateLineItem.words,
+                              actWords: page.whatsNewItem ? page.whatsNewItem.acts.map(function (a) { return a.words }) : [] })
     }
     function updatesRefresh(): void { page.updates.refresh() }
     function updatesWorking(on: bool): void { page.updates.updating = on }

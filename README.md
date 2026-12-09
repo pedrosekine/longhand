@@ -207,6 +207,16 @@ Longhand says when a new version is out, and what changed:
   "You're on v…" and what is new in it, from [CHANGELOG.md](CHANGELOG.md)
   (written for people, not for developers); ← and → step through the
   versions before and after; Esc or a click outside closes it.
+- **How it updates**, in Settings → Updates: *Tell me* (the line above;
+  nothing is downloaded until you choose), *Get it ready* (once the daily
+  look sees a newer version it downloads in the background, kept apart
+  from the one you are using; the line then says "is ready", and updating
+  is one restart with nothing to wait for) or *Install on quit* (got
+  ready the same way, then installed when you quit Longhand from its menu
+  or with Cmd+Q, and there the next time it opens; on Omarchy, where
+  nothing quits, when you put the page away). Signing out or `longhand
+  quit` installs nothing. `"updateMode"` in `settings.json`: `tell`,
+  `ready` or `quit`; `longhand update --prepare` gets it ready by hand.
 - **Which version you have**: Settings → Updates (with the recent
   versions, a line each), About Longhand, or `longhand version` in a
   terminal.

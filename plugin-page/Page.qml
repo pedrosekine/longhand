@@ -4209,6 +4209,43 @@ Item {
     root.showWhatsNew("installed")
     root.whatsNewUpdated = true           // "You're on v…" rather than the notes alone
   }
+  // Settings → Updates: how it updates (2026-12-09; `updateMode` in
+  // settings.json, tools/updates.py MODES): tell me, get it ready, install
+  // on quit. Saved, the state is read again so a newer one seen is got
+  // ready at once (Updates.qml, prepareIfDue).
+  readonly property var updateModes: ["tell", "ready", "quit"]
+  readonly property string updateMode: root.updateModes.indexOf(root.settingsData.updateMode) >= 0 ? root.settingsData.updateMode : "tell"
+  function setUpdateMode(m) {
+    if (root.updateModes.indexOf(m) < 0) return
+    var cur = root.readSettings()
+    if ((cur.updateMode || "tell") === m) return
+    cur.updateMode = m
+    root.used("update-mode", m)
+    root.saveSettings(cur, function () { updater.prepareTried = ({}); updater.refresh() })
+  }
+  function stepUpdateMode(d, wrap) {
+    var l = root.updateModes, i = l.indexOf(root.updateMode)
+    var j = wrap ? (i + d + l.length) % l.length : Math.max(0, Math.min(l.length - 1, i + d))
+    root.setUpdateMode(l[j])
+  }
+  // On Omarchy nothing quits: "install on quit" installs when the page is
+  // put away. It waits a moment (what was typed reaches the disk; a page
+  // opened again meanwhile keeps it waiting), then the update reloads the
+  // page out of sight, and what's new shows when it is opened.
+  function updateOnClose() {
+    if (!root.inShell || updater.mode !== "quit" || !updater.isReady || updater.updating || updater.failed) return
+    root.flush()
+    closeUpdate.restart()
+  }
+  Timer {
+    id: closeUpdate
+    interval: 2000
+    onTriggered: {
+      if (root.showing || updater.updating || !updater.isReady) return
+      root.used("update", "on-close")
+      updater.startUpdate()
+    }
+  }
   // Settings → Updates: the daily look on or off (`updateCheck` in settings.json).
   function toggleUpdateCheck() {
     var cur = root.readSettings()
@@ -4887,6 +4924,7 @@ Item {
       root.ctrlLetGo()
       root.flushUsage()
       if (root.countKeys()) root.writeTaught()
+      root.updateOnClose()
     }
     // Put away, the paper in the middle is let go of: its place kept, its
     // document and its pages' pictures unloaded (PdfPane's loader), not
@@ -7781,6 +7819,7 @@ Item {
     checkin: { sec: "agent", label: "Weekly check-in", words: "checkin check-in feedback week feel" },
     review: { sec: "agent", label: "Weekly review", words: "review week evals improvement" },
     version: { sec: "updates", label: "This Longhand", words: "version update release new what's whats new about" },
+    updateMode: { sec: "updates", label: "How it updates", words: "update mode automatic background download install quit restart ready tell" },
     updateCheck: { sec: "updates", label: "Look for a new version daily", words: "update check daily github new version automatic" },
     history: { sec: "updates", label: "Recent versions", words: "versions history changelog release notes earlier older" },
     keys: { sec: "keys", label: "Every key", words: "keys shortcuts keyboard bindings remap change hotkey cheat sheet hyprland" },
@@ -7791,7 +7830,7 @@ Item {
   readonly property var settingsKinds: ["sound", "pointer", "weekStart", "theme", "zoom", "font", "codeFont",
     "notes", "inbox", "inboxDir", "zotero", "exportAuthor", "exportLook", "exportDir", "field",
     "model", "effort", "fallback", "notebook", "autonomy", "search", "checkin", "review", "keys",
-    "version", "updateCheck", "history", "languages", "shareProposals", "files"]
+    "version", "updateMode", "updateCheck", "history", "languages", "shareProposals", "files"]
   // The rows that type: the keys go to their field while one is picked.
   readonly property var settingsTextKinds: ["field", "exportAuthor", "languages"]
   readonly property int calendarCount: root.settingsState && root.settingsState.configured ? root.settingsState.calendars.length : 0
@@ -7984,6 +8023,7 @@ Item {
     else if (kind === "pointer") root.cyclePointer()
     else if (kind === "version") root.showWhatsNew(updater.newer ? "release" : "installed")
     else if (kind === "updateCheck") root.toggleUpdateCheck()
+    else if (kind === "updateMode") root.stepUpdateMode(1, true)
     else if (kind === "history") root.showWhatsNew("installed")
     else if (kind === "weekStart") root.stepWeekStart(1, true)
     else if (kind === "zoom") root.setZoom(1)
@@ -8006,6 +8046,7 @@ Item {
     else if (kind === "zoom") root.zoomBy(d)
     else if (kind === "exportLook") root.stepExportLook(d, false)
     else if (kind === "effort") root.stepEffort(d, false)
+    else if (kind === "updateMode") root.stepUpdateMode(d, false)
     else return false
     return true
   }
@@ -8331,7 +8372,7 @@ Item {
     if ((seq === "Left" || seq === "Right") && root.stepSetting(kind, seq === "Left" ? -1 : 1)) return true
     // Backspace on a face: back to the page's own.
     if ((kind === "font" || kind === "codeFont") && Sc.hit(event, "settingsForget")) { root.setFont(kind, ""); return true }
-    if ((kind === "version" || kind === "updateCheck" || kind === "history") && Sc.hit(event, "settingsFetch")) { root.lookForUpdate(); return true }
+    if ((kind === "version" || kind === "updateMode" || kind === "updateCheck" || kind === "history") && Sc.hit(event, "settingsFetch")) { root.lookForUpdate(); return true }
     if (Sc.hit(event, "settingsChange")) { root.changeSetting(kind); return true }
     return false
   }

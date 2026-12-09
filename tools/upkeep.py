@@ -352,12 +352,20 @@ def say_install(say, code: int, said: str) -> None:
         say(f"the install did not end well: what it said is above (and in {log})")
 
 
-def update_release(say, out, ended=None) -> int:
+def update_release(say, out, ended=None, restart: bool = True) -> int:
     """`longhand update` in a release copy (module docstring): the installer
     that came with it, LONGHAND_HOME this copy. `ended(code, old, new)`
-    before Longhand is started again (app_update's result)."""
+    before Longhand is started again (app_update's result). A release got
+    ready in the background (prepare) is installed from its archive, with
+    nothing to download; `restart` False: Longhand is not started again
+    (it quit for this, after_quit)."""
     old = release_tag() or "?"
     env = dict(os.environ, LONGHAND_HOME=str(ROOT), LONGHAND_UPDATE="1")
+    got = ready_now()
+    if got and got.get("kind") == "release":
+        env["LONGHAND_TARBALL"] = str(got["file"])
+        env["LONGHAND_VERSION"] = str(got["tag"])
+        say(f"{got['tag']} was got ready earlier: installed from {got['file']} (nothing to download)")
     running = hosted() and quit_running()
     if WINDOWS:
         # This Python runs from the folder install.ps1 swaps, and Windows
@@ -366,8 +374,9 @@ def update_release(say, out, ended=None) -> int:
         folder = pathlib.Path(tempfile.mkdtemp(prefix="longhand-update-"))
         script = folder / "install.ps1"
         shutil.copy2(ROOT / "install.ps1", script)
-        env["LONGHAND_PAUSE_AT_END"] = "1"
-        if running:
+        if restart:
+            env["LONGHAND_PAUSE_AT_END"] = "1"
+        if running and restart:
             env["LONGHAND_START_AFTER"] = "1"
         start_window([powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script),
                       "--no-open", *kept_choices()], env, folder)
@@ -382,6 +391,8 @@ def update_release(say, out, ended=None) -> int:
     step("fetch")
     code, said = run_install(["sh", str(ROOT / "install.sh"), "--no-open", *kept_choices()], env)
     new = release_tag() or "?"
+    if code == 0:
+        clear_ready()
     if old != new:
         home = str(pathlib.Path.home())
         before = str(ROOT) + ".old"
@@ -397,20 +408,23 @@ def update_release(say, out, ended=None) -> int:
         say(f"Longhand is as it was ({old})")
     if ended:
         ended(code, old, new)
-    if running:
+    if running and restart:
         step("restart")
         start_again(say, page=ended is not None)
     say_install(say, code, said)
     return code
 
 
-def update(out=None, ended=None) -> int:
+def update(out=None, ended=None, restart: bool = True) -> int:
     """`longhand update` (module docstring). `ended(code, old, new)` is
     told how it ended before a Longhand quit for it is started again: the
-    update chosen in the page (app_update) keeps its result there."""
+    update chosen in the page (app_update) keeps its result there.
+    `restart` False: a Longhand that quit for it is not started again
+    (after_quit)."""
     say = _say(out)
+    tidy_ready()
     if release_copy():
-        return update_release(say, out, ended)
+        return update_release(say, out, ended, restart)
     problem = why_not_update()
     if problem:
         say(f"longhand update: {problem}. Nothing changed.")
@@ -419,9 +433,15 @@ def update(out=None, ended=None) -> int:
         return 1
     old = head()
     upstream = git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").stdout.strip()
-    say(f"git pull --ff-only ({upstream})")
+    got = ready_now()
     step("fetch")
-    r = git("pull", "--ff-only")
+    if got and got.get("kind") == "clone":
+        # Fetched in the background (prepare): only the merge, nothing to download.
+        say(f"{got['tag']} was got ready earlier: git merge --ff-only {str(got['commit'])[:9]} ({upstream})")
+        r = git("merge", "--ff-only", str(got["commit"]))
+    else:
+        say(f"git pull --ff-only ({upstream})")
+        r = git("pull", "--ff-only")
     if r.returncode != 0:
         say(f"longhand update: git pull --ff-only failed, nothing changed:\n{(r.stderr or r.stdout).strip()}\n"
             f"(when the branch and {upstream} have each moved on, merge or rebase by hand, then `longhand update`)")
@@ -431,9 +451,11 @@ def update(out=None, ended=None) -> int:
     new = head()
     running = hosted() and quit_running()
     if running:
-        say("quit the Longhand running: it starts again once updated")
+        say("quit the Longhand running: it starts again once updated" if restart else "quit the Longhand running")
     step("install")
     code, said = run_install([console_python(), str(ROOT / "tools" / "install"), "--no-open", *kept_choices()])
+    if code == 0:
+        clear_ready()
     if old == new:
         say(f"Longhand is already the newest ({new})")
     else:
@@ -445,11 +467,175 @@ def update(out=None, ended=None) -> int:
             say("the page reloads by itself: Omarchy's shell picks up the plugins changed in its folder (nothing restarted)")
     if ended:
         ended(code, old, new)
-    if running:
+    if running and restart:
         step("restart")
         start_again(say, page=ended is not None)
     say_install(say, code, said)
     return code
+
+
+# ------------------------------------------------------------ got ready
+
+
+# Got ready in the background (2026-12-09, Settings → Updates, "Get it
+# ready" and "Install when I quit"; tools/updates.py, MODES). Once the look
+# has seen a newer release, the page asks `longhand update --prepare`:
+#   - in a release copy, the release's archive (what install.sh or
+#     install.ps1 would fetch) downloaded into the state folder's ready/,
+#     checked to be a release of Longhand's, and kept apart from the copy
+#     running until the update, which installs from it (LONGHAND_TARBALL);
+#   - in a clone, `git fetch`: the update is then a `git merge --ff-only`
+#     of the commit fetched, nothing downloaded.
+# What is ready is written to update-ready.json ({"tag", "kind", "file" or
+# "commit", "at"}); `longhand version --json` says it (`ready`), until the
+# update has taken it or a newer release replaces it.
+ARCHIVE = "https://github.com/pedrosekine/longhand/archive/refs/tags/{tag}.{ext}"
+PREPARE_LOCK = "prepare.lock"
+
+
+def _updates():
+    """tools/updates.py, beside this."""
+    if str(ROOT / "tools") not in sys.path:
+        sys.path.insert(0, str(ROOT / "tools"))
+    import updates
+    return updates
+
+
+def ready_now() -> dict | None:
+    """What is got ready and still to install (updates.ready)."""
+    try:
+        u = _updates()
+        return u.ready(u.installed(ROOT))
+    except Exception:  # noqa: BLE001 — nothing ready, then: the update downloads as before
+        return None
+
+
+def ready_folder() -> pathlib.Path:
+    return app_folder() / "ready"
+
+
+def clear_ready() -> None:
+    """What was got ready, gone: taken by the update, or replaced."""
+    try:
+        _updates().ready_path().unlink(missing_ok=True)
+    except OSError:
+        pass
+    shutil.rmtree(ready_folder(), ignore_errors=True)
+
+
+def tidy_ready() -> None:
+    """A download that is no longer of use (this one is as new, or a newer
+    release came out since) taken away."""
+    try:
+        if _updates().ready_path().exists() and not ready_now():
+            clear_ready()
+    except OSError:
+        pass
+
+
+def archive_url(tag: str) -> str:
+    """Where a release's archive is: GitHub's, as the installers fetch it
+    (.zip for install.ps1, .tar.gz for install.sh); LONGHAND_ARCHIVE_URL
+    names another, the tests' file://."""
+    return (os.environ.get("LONGHAND_ARCHIVE_URL") or ARCHIVE).format(tag=tag, ext="zip" if WINDOWS else "tar.gz")
+
+
+def a_release(path: pathlib.Path) -> bool:
+    """Whether the archive is one of Longhand's releases, as the
+    installers check it: one folder at the top, tools/install in it."""
+    import tarfile
+    import zipfile
+    try:
+        if zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path) as z:
+                names = z.namelist()
+        else:
+            with tarfile.open(path, "r:gz") as t:
+                names = t.getnames()
+    except (OSError, tarfile.TarError, zipfile.BadZipFile, EOFError):
+        return False
+    tops = {n.lstrip("./").split("/", 1)[0] for n in names if n.lstrip("./")}
+    if len(tops) != 1:
+        return False
+    top = next(iter(tops))
+    return any(n.lstrip("./") == f"{top}/tools/install" for n in names)
+
+
+def download(url: str, to: pathlib.Path, timeout: float = 60) -> None:
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "Longhand"})
+    tmp = to.with_name(to.name + ".part")
+    with urllib.request.urlopen(req, timeout=timeout) as r, open(tmp, "wb") as f:   # noqa: S310 — GitHub's, or the tests' file
+        shutil.copyfileobj(r, f, 1 << 16)
+    os.replace(tmp, to)
+
+
+def prepare(out=None) -> int:
+    """`longhand update --prepare`: the newer release the look saw, got
+    ready (above). 0 when it is ready (or there is nothing newer); 1, and
+    why, when it could not be."""
+    say = _say(out)
+    u = _updates()
+    mine = u.installed(ROOT)
+    latest = str(u.read_state().get("latest") or "")
+    if not u.newer(latest, mine["base"] or mine["version"]):
+        tidy_ready()
+        say("nothing to get ready: this Longhand is the newest the look has seen")
+        return 0
+    if u.ready(mine):
+        say(f"{latest} is ready already")
+        return 0
+    lock = app_folder() / PREPARE_LOCK
+    if u.preparing():
+        say(f"{latest} is being got ready already")
+        return 0
+    try:
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text(f"{os.getpid()}\n", encoding="utf-8")
+    except OSError as e:
+        say(f"longhand update: the state folder could not be written ({e.strerror or e})")
+        return 1
+    try:
+        clear_ready()
+        if mine["kind"] == "release":
+            folder = ready_folder()
+            folder.mkdir(parents=True, exist_ok=True)
+            url = archive_url(latest)
+            path = folder / f"longhand-{latest}.{'zip' if WINDOWS else 'tar.gz'}"
+            say(f"getting {latest} ready: {url}")
+            try:
+                download(url, path)
+            except Exception as e:  # noqa: BLE001 — offline, refused, cut short
+                shutil.rmtree(folder, ignore_errors=True)
+                say(f"longhand update: {latest} could not be downloaded ({type(e).__name__}); the update will download it")
+                return 1
+            if not a_release(path):
+                shutil.rmtree(folder, ignore_errors=True)
+                say(f"longhand update: what came from {url} is not a release of Longhand's; the update will download it")
+                return 1
+            ready = {"tag": latest, "kind": "release", "file": str(path), "at": time.time()}
+        else:
+            problem = why_not_update()
+            if problem:
+                say(f"longhand update: {problem}")
+                return 1
+            r = git("fetch", "--quiet")
+            if r.returncode != 0:
+                say(f"longhand update: git fetch failed ({(r.stderr or r.stdout).strip()[:200]}); the update will fetch it")
+                return 1
+            commit = git("rev-parse", "@{u}").stdout.strip()
+            if not commit or commit == git("rev-parse", "HEAD").stdout.strip():
+                say("longhand update: the branch has nothing new yet")
+                return 1
+            if git("merge-base", "--is-ancestor", "HEAD", commit).returncode != 0:
+                say("longhand update: the branch and its remote have each moved on: merge or rebase by hand")
+                return 1
+            ready = {"tag": latest, "kind": "clone", "commit": commit, "at": time.time()}
+        u.write_json(u.ready_path(), ready)
+        say(f"{latest} is ready: one restart to finish")
+        return 0
+    finally:
+        lock.unlink(missing_ok=True)
 
 
 # ------------------------------------------------------------ from the app
@@ -493,10 +679,11 @@ def update_running() -> bool:
         return False
 
 
-def start_app_update(out=None) -> int:
+def start_app_update(out=None, after_quit: int | None = None) -> int:
     """`longhand update --from-app`: app_update started in a process of its
     own, and at once {"started": true} said as JSON for the page (or
-    {"error": why})."""
+    {"error": why}). `after_quit`: the Longhand quitting (its process id),
+    waited for, and not started again (after_quit below)."""
     say = _say(out)
     if update_running():
         say(json.dumps({"error": "an update is on its way already"}))
@@ -511,6 +698,8 @@ def start_app_update(out=None) -> int:
         say(json.dumps({"error": f"the state folder could not be written ({e.strerror or e})"}))
         return 1
     argv = [console_python(), str(ROOT / "tools" / "upkeep.py"), "app-update"]
+    if after_quit:
+        argv += ["--after-quit", str(after_quit)]
     kw: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL,
                 "cwd": str(folder), "close_fds": True}
     breakaway = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
@@ -535,9 +724,55 @@ def start_app_update(out=None) -> int:
     return 0
 
 
-def app_update() -> int:
+def gone(pid: int, wait: float = 30.0) -> bool:
+    """Whether the process `pid` has ended, waiting up to `wait` seconds."""
+    until = time.monotonic() + wait
+    if WINDOWS:
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        handle = kernel.OpenProcess(0x00100000, False, pid)        # SYNCHRONIZE
+        if not handle:
+            return True
+        try:
+            return kernel.WaitForSingleObject(handle, int(wait * 1000)) == 0
+        finally:
+            kernel.CloseHandle(handle)
+    while time.monotonic() < until:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        except OSError:
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def after_quit(pid: int | None = None) -> bool:
+    """Longhand quitting, by the person's choice (the menu's Quit, Cmd+Q;
+    not `longhand quit`, which an update itself asks, nor the session
+    ending): with "Install when I quit" in Settings and a newer version
+    ready, its update started now, in a process of its own that waits for
+    this one to end and does not start Longhand again. What's new shows
+    the next time Longhand opens. Whether it started."""
+    try:
+        u = _updates()
+        if u.mode() != "quit" or update_running() or not u.ready(u.installed(ROOT)):
+            return False
+        last = u.last_update()
+        if last and last.get("ok") is False:
+            return False            # one that did not finish is said first, not tried again unseen
+    except Exception:  # noqa: BLE001 — Longhand quits as it always did
+        return False
+    import io
+    return start_app_update(io.StringIO(), after_quit=pid or os.getpid()) == 0
+
+
+def app_update(after_quit_pid: int | None = None) -> int:
     """The update itself, in the process start_app_update made: what it
-    says to update-app.log, how it ended to update-result.json."""
+    says to update-app.log, how it ended to update-result.json.
+    `after_quit_pid`: the Longhand that quit for it, waited for first, and
+    not started again."""
     global on_step
     folder = app_folder()
     folder.mkdir(parents=True, exist_ok=True)
@@ -575,10 +810,14 @@ def app_update() -> int:
                 tmp.write_text(json.dumps({"step": name, "at": time.time()}) + "\n", encoding="utf-8")
                 os.replace(tmp, path)
 
-            f.write(f"longhand update, chosen in the page, {datetime.datetime.now():%Y-%m-%d %H:%M}\n")
+            when = "as Longhand quit" if after_quit_pid else "chosen in the page"
+            f.write(f"longhand update, {when}, {datetime.datetime.now():%Y-%m-%d %H:%M}\n")
+            if after_quit_pid and not gone(after_quit_pid):
+                f.write("Longhand did not quit within 30 seconds: the update waits for the next time\n")
+                return 1
             on_step = stepped
             try:
-                code = update(out=Out(), ended=ended)
+                code = update(out=Out(), ended=ended, **({"restart": False} if after_quit_pid else {}))
             except Exception as e:  # noqa: BLE001 — said, and the page told
                 import traceback
                 f.write(traceback.format_exc())
@@ -909,5 +1148,8 @@ if __name__ == "__main__":
     # `python tools/upkeep.py app-update`: start_app_update's process.
     if sys.argv[1:] == ["app-update"]:
         sys.exit(app_update())
+    # …and as Longhand quit (after_quit): the process to wait for first.
+    if sys.argv[1:2] == ["app-update"] and sys.argv[2:3] == ["--after-quit"] and len(sys.argv) == 4 and sys.argv[3].isdigit():
+        sys.exit(app_update(int(sys.argv[3])))
     print("upkeep: run by `longhand update` and `longhand uninstall`", file=sys.stderr)
     sys.exit(2)

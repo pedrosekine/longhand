@@ -522,6 +522,9 @@ esac
         self.release.write_text(json.dumps({"tag_name": "v0.0.1", "html_url": "https://example.invalid/r", "body": ""}))
         self.env["LONGHAND_UPDATES_URL"] = self.release.as_uri()
         self.env["LONGHAND_INSTALLED"] = INSTALLED    # not the checkout's tags, which CI's has none of
+        # A release's archive, got ready in the background (2026-12-09,
+        # tools/upkeep.py prepare): from the test's own folder, never GitHub.
+        self.env["LONGHAND_ARCHIVE_URL"] = (self.tmp / "archives").as_uri() + "/{tag}.{ext}"
         # Every deadline the check cancels, and why (cli/longhand-check,
         # `trace`): said in the failures that come from a line lost.
         self.cancels = self.tmp / "cancels.log"
@@ -1520,6 +1523,62 @@ def updates_pass() -> None:
         shot("update-progress")
         p.call("updatesWorking", "false")
         p.call("whatsNewKey", 0x01000000, 0)
+
+        # How it updates (2026-12-09, Settings → Updates): get it ready
+        # downloads the newer release in the background (the test's own
+        # archive), and the line and the card say a restart finishes it;
+        # install on quit says nothing under the date while it waits.
+        import tarfile
+        arch = p.tmp / "archives"
+        top = p.tmp / "release-src" / "longhand-9.1.0"
+        (top / "tools").mkdir(parents=True)
+        (top / "tools" / "install").write_text("#!/bin/sh\n")
+        arch.mkdir(exist_ok=True)
+        if os.name == "nt":                  # install.ps1's kind of archive there
+            shutil.make_archive(str(arch / "v9.1.0"), "zip", top.parent)
+        else:
+            with tarfile.open(arch / "v9.1.0.tar.gz", "w:gz") as t:
+                t.add(top, arcname=top.name)
+        st = json.loads(state.read_text())
+        st.pop("dismissed", None)
+        state.write_text(json.dumps(st))
+        check(u()["updateMode"] == "tell" and not u()["isReady"], f"tell me, unless chosen; nothing downloaded ({u()['updateMode']})")
+        p.call("settings")
+        p.call("settingsPick", "updateMode")
+        check(p.call("settingsKey", 0x01000014, 0) == "true", "Settings → Updates, how it updates: → steps")      # →
+        check(p.wait(lambda: json.loads(settings.read_text()).get("updateMode") == "ready", 3), "…to get it ready (updateMode in settings.json)")
+        check(p.wait(lambda: u()["isReady"], 10), f"…and v9.1.0 is got ready in the background ({u()['prepareError']!r})")
+        ready = p.state / "longhand" / "update-ready.json"
+        check(ready.is_file() and json.loads(ready.read_text())["tag"] == "v9.1.0"
+              and pathlib.Path(json.loads(ready.read_text())["file"]).is_file(), "…its archive kept in the state folder")
+        if SHOTS:
+            time.sleep(0.8)
+            p.call("settingsPick", "updateMode")
+        shot("settings-update-mode")
+        p.call("settings")
+        check(p.wait(lambda: u()["lineMode"] == "notice" and "is ready" in u()["lineWords"], 5),
+              f"the line under the date: ready, one restart to finish ({u()['lineWords']!r})")
+        shot("update-line-ready")
+        p.call("whatsNew", "release")
+        # Omarchy's shell quits nothing: Update now there, a few seconds; elsewhere a restart.
+        word = "Update now" if u()["inShell"] else "Restart to update"
+        check(p.wait(lambda: u()["cardShown"] and u()["actWords"][:1] == [word] and "downloaded" in u()["standing"], 3),
+              f"…the card: {word}, nothing to download ({u()['actWords']}, {u()['standing']!r})")
+        shot("whats-new-ready")
+        p.call("whatsNewKey", 0x01000000, 0)
+        p.call("settings")
+        p.call("settingsPick", "updateMode")
+        p.call("settingsKey", 0x01000014, 0)                                   # →: install on quit
+        check(p.wait(lambda: json.loads(settings.read_text()).get("updateMode") == "quit", 3), "→ again: install on quit")
+        p.call("settings")
+        check(p.wait(lambda: u()["status"]["mode"] == "quit" and not u()["line"], 5),
+              f"…and the line under the date is quiet: it installs when Longhand quits ({u()['lineMode']})")
+        p.call("settings")
+        p.call("settingsPick", "updateMode")
+        p.call("settingsKey", 0x01000012, 0)                                   # ←
+        p.call("settingsKey", 0x01000012, 0)
+        check(p.wait(lambda: json.loads(settings.read_text()).get("updateMode") == "tell", 3), "← ←: back to tell me")
+        p.call("settings")
     finally:
         p.close()
 
@@ -5342,6 +5401,7 @@ def checks() -> int:
         # 2026-11-30, the settings page; 2026-12-05, the recent versions), before Advanced.
         p.call("settingsGo", "updates")
         check(p.call("settingsSection") == "updates" and p.call("settingsPicked") == "version", "Updates' first row: the version")
+        check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "updateMode", "…how it updates")
         check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "updateCheck", "…and its daily look")
         check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "history", "…and the recent versions")
         check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "languages" and p.call("settingsSection") == "advanced",
