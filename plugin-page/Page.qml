@@ -15966,7 +15966,10 @@ Item {
   Process {
     id: dismissProc
     property var queue: []
-    onExited: function (code, status) { root.refreshTasks(); agent.reload(); Qt.callLater(root.nextInTurn, dismissProc) }
+    // A closure each, not Qt.callLater(root.nextInTurn, …): calls of one
+    // function queued in one pass run once, with the last arguments, and
+    // two queues ending together left one of them stalled.
+    onExited: function (code, status) { root.refreshTasks(); agent.reload(); Qt.callLater(function () { root.nextInTurn(dismissProc) }) }
   }
 
   // A box kept or put aside: the clock is written, then the list read again.
@@ -15974,7 +15977,7 @@ Item {
     id: boxProc
     property var queue: []
     stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.warn("longhand.page box: " + text.trim()) }
-    onExited: function (code, status) { root.refreshTasks(); Qt.callLater(root.nextInTurn, boxProc) }
+    onExited: function (code, status) { root.refreshTasks(); Qt.callLater(function () { root.nextInTurn(boxProc) }) }
   }
 
   // One-line rewrite of another day's note when a task is ticked from
@@ -16121,7 +16124,7 @@ Item {
   Process {
     id: rateProc
     property var queue: []
-    onExited: function (code, status) { agent.reload(); Qt.callLater(root.nextInTurn, rateProc) }
+    onExited: function (code, status) { agent.reload(); Qt.callLater(function () { root.nextInTurn(rateProc) }) }
   }
 
   // Looking at a reply for a moment marks it read — nothing else needs to.
