@@ -422,13 +422,21 @@ it, besides the clicks above and the hover marks in [hints.md](hints.md):
   paste and "select more" (Ctrl+A's ladder); on a chat's words, copy,
   reply and select all. Each with its key beside it, so it teaches the keys
   as the hints do; it never takes the keys, so the selection stays, and a
-  key puts it away.
+  key puts it away. Since 2026-12-09 the note's offers only what applies
+  where it was clicked: on words selected, also bold, italic, code and a
+  link; on a line, its box (tick, untick, make it one), its date, private,
+  and undo while there is something to undo; the block's chat only where
+  Ctrl+Enter would chat. A right click on a box or its date pill gives
+  their own: tick, another date, clear the date (for a day to work on it,
+  another day, take it off).
 - **Words selected in a chat** copy with `Ctrl+C` (and reply with
   `Ctrl+R`) wherever the keys are: the note, the dashboard (where `Ctrl+R`
   stays its plan) and the sidebar too, as from a PDF since 2026-11-19.
 - **A drag past the note's edge** keeps selecting, faster the further out.
 - **A link in the note** says where it goes under the hand; Alt and a click
-  puts the cursor in it to edit it, where a click always followed it.
+  puts the cursor in it to edit it, where a click always followed it. A
+  click to peek leaves the cursor just past the link (2026-12-09), so it
+  stays drawn under the card instead of opening to its address.
 - **What looked clickable is**: an answered block's bar in the note's
   gutter opens its chat (as the dashboard's does); a deadline's date pill,
   in the note and on the dashboard, asks for its new day (`Ctrl+D`, `D`);
@@ -514,7 +522,16 @@ nothing. The rule since:
 - **One find:** `Enter`, `↓` or `F3` for the next match, and `Shift+Enter`,
   `↑` or `Shift+F3` for the one before, in the note's find and a PDF's. A
   PDF's find read its keys itself, so a key moved in the sheet did not
-  reach it.
+  reach it. The note's find (2026-12-09) lets go of case and accents
+  ("uber" finds "Über"), finds a citation or a paper's link by what it
+  shows ("Gero 1996") as well as by its key, and has ↑ ↓ × for the mouse
+  beside its count, each naming its key; "N in folded lines" is a click to
+  the whole day, on the first of them. `Esc` in the note closes find first,
+  after a click into the note at a match. `Ctrl+Alt+F` opens a replace box
+  under it (`Ctrl+H`, most editors' key, is today's note here): `Enter`
+  replaces the match and goes on, `Ctrl+Alt+Enter` replaces every one, each
+  one step to undo. A match across a bold word's markers or behind a
+  citation's label is stepped over and said, never cut.
 - **Keys Windows and GTK programs share:** `PgUp`/`PgDn` move a screen in
   the note, and with Shift they select. The note is a column of one-line
   fields, so no field could do it, and the keys did nothing. `Ctrl+Del` at

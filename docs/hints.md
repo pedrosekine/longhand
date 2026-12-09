@@ -147,7 +147,9 @@ the things they act on, as small accent badges with the part of the key
 after Ctrl (`KeyBadge.qml`): in the header, `\ sidebar` under the date,
 `| agent` under the seal, and the keys under pin, private, the note's chat
 and today. In the note, `L` over the box on the cursor's line and
-`Enter  chat about this block` at the line's right edge. On the dashboard's
+`Enter  chat about this block` at the line's right edge (only where
+Ctrl+Enter would chat: not in a private note or block, nor with no model
+chosen, since 2026-12-09). On the dashboard's
 selected row, `L` over its box, `E rename` by its words and `D when` under
 its day. The rest goes in a strip over the foot of the middle (`Ctrl +  B
 bold · I italic · …`), which takes the place of the dashboard's key line
