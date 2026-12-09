@@ -641,6 +641,14 @@ def getting_ready():
         os.environ.update({k: genv[k] for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")})
         updates.remember(latest="v0.2.0")
         before = g(mine, "rev-parse", "HEAD")
+        # Typed while the update chosen in Longhand is on its way: refused.
+        lock = upkeep.app_folder() / upkeep.LOCK
+        lock.write_text(f"{os.getpid()}\n")
+        said = io.StringIO()
+        check(upkeep.update(out=said) == 1 and "on its way already" in said.getvalue()
+              and g(mine, "rev-parse", "HEAD") == before,
+              f"`longhand update` typed while one from the app runs: refused, nothing changed ({said.getvalue().strip()!r})")
+        lock.unlink()
         out = io.StringIO()
         check(upkeep.prepare(out) == 0, f"a clone got ready: {out.getvalue().strip()}")
         got = updates.ready(updates.installed(mine))

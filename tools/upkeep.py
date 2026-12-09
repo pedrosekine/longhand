@@ -503,6 +503,12 @@ def update(out=None, ended=None, restart: bool = True) -> int:
     `restart` False: a Longhand that quit for it is not started again
     (after_quit)."""
     say = _say(out)
+    if ended is None and update_running():
+        # Typed while the update chosen in Longhand is on its way (its
+        # lock, held): the two would swap the same folders under each
+        # other (until 2026-12-09 nothing stopped this one).
+        say("longhand update: an update chosen in Longhand is on its way already: wait for it to end. Nothing changed.")
+        return 1
     tidy_ready()
     if release_copy():
         return update_release(say, out, ended, restart)
