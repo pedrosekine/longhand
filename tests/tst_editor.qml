@@ -2765,6 +2765,38 @@ after")
       compare(ed.text, "\nsay *this*", "at a word's edge with no emphasis: a pair to type into")
     }
 
+    // A step past hidden markers is told, since nothing on the line moves
+    // (2026-12-09): out of the bold, then back into it.
+    function test_a_step_over_the_markers_is_told() {
+      var got = []
+      var conn = function (kind, inside) { got.push(kind + (inside ? " on" : " off")) }
+      ed.emphasisStepped.connect(conn)
+      start("\nhello **world** today", 1 + 13)
+      ed.emphasise("**")
+      ed.emphasise("**")
+      start("\nhello **world** today", 1 + 6)
+      ed.emphasise("**")
+      ed.emphasisStepped.disconnect(conn)
+      compare(got.join(", "), "bold off, bold on, bold on")
+    }
+
+    // In code, front matter and a table's dashes an emphasis key writes
+    // nothing (2026-12-09: Ctrl+B wrote `**` into a block of code).
+    function test_no_emphasis_written_in_code() {
+      start("```\nlet x = y\n```", "```\nlet x".length)
+      ed.emphasise("**")
+      compare(ed.text, "```\nlet x = y\n```", "the word in code")
+      start("```\nlet x = y\n```", "```\nlet x = y".length)
+      ed.emphasise("*")
+      compare(ed.text, "```\nlet x = y\n```", "a pair at its end")
+      start("---\ntitle: a\n---\nwords", "---\ntitle".length)
+      ed.emphasise("**")
+      compare(ed.text, "---\ntitle: a\n---\nwords", "front matter")
+      start("\nwords here", 3)
+      ed.emphasise("**")
+      compare(ed.text, "\n**words** here", "prose as before")
+    }
+
     // The same for italic, struck and code.
     function test_the_rule_holds_for_every_kind() {
       var kinds = [["*", "italic"], ["~~", "strike"], ["`", "code"]]

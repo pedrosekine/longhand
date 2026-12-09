@@ -493,7 +493,11 @@ function validCol(runs, col, len, dir) {
 // not inside a word: out of an emphasis of that kind whose words end here
 // (what is typed next is not bold), into one whose words start here, or
 // back where it stepped from. -1: none here.
-function stepFor(s, col, kind) {
+function stepFor(s, col, kind) { return stepTo(s, col, kind).to }
+// The same as { to, inside }: whether what is typed there next takes the
+// emphasis (the page says so, since the markers it steps over are drawn
+// to nothing and the cursor seems not to move; 2026-12-09).
+function stepTo(s, col, kind) {
   var nodes = parseWithLinks(s)
   var runs = runsIn(nodes, [])
   // The markers right after the place: they stand for it.
@@ -502,22 +506,22 @@ function stepFor(s, col, kind) {
     moved = false
     for (var i = 0; i < runs.length; i++) if (runs[i].a === b && runs[i].b > b) { b = runs[i].b; moved = true }
   }
-  var to = -1
+  var to = -1, inside = false
   var walk = function (list) {
     for (var k = 0; k < list.length && to < 0; k++) {
       var n = list[k]
       if (!n.marker) continue
       if (n.kind === kind) {
-        if (n.end === col) to = n.inner[1]                                   // stepped out: back in
+        if (n.end === col) { to = n.inner[1]; inside = true }                // stepped out: back in
         else if (n.inner[0] === col && n.at < col) to = n.at                 // stepped in: back out
         else if (n.inner[1] >= col && n.inner[1] <= b && n.inner[1] > n.inner[0]) to = n.end   // its end: out
-        else if (n.at >= col && n.at < b) to = n.inner[0]                    // its start: in
+        else if (n.at >= col && n.at < b) { to = n.inner[0]; inside = true } // its start: in
       }
       if (to < 0) walk(n.children)
     }
   }
   walk(nodes)
-  return to
+  return { to: to, inside: inside }
 }
 
 // [a, b) without the markers at its edges whose partners are outside it:

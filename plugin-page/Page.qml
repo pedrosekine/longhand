@@ -17664,6 +17664,10 @@ Item {
             onRoomTopChanged: Qt.callLater(flick.keepCursor)
             onDeclineCarried: function (was, now) { root.decline(now) }
             onPrivateKept: root.showHint("a private line stays in its block · cut and paste moves it out")
+            // Ctrl+B at a bold word's end steps past its hidden `**`, and
+            // nothing on the line moves: said, so a second press is not
+            // made to see it work (2026-12-09).
+            onEmphasisStepped: function (kind, inside) { root.showHint((kind === "strike" ? "strikethrough" : kind) + (inside ? " on" : " off")) }
             // Which line the cursor is on is read once the edit is whole: the
             // editor moves the cursor a moment before its text catches up, and
             // read then, a keystroke at a line's end looked like leaving it.

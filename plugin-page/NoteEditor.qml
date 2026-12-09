@@ -125,6 +125,10 @@ Item {
   signal doPillClicked(int lineIndex)
   // A date lit up as it is typed, clicked: the page asks "due?" with it.
   signal cuePillClicked(int lineIndex)
+  // An emphasis key at a word's edge stepped over markers drawn to nothing:
+  // what is typed next is in it (`inside`) or out of it. The page says so,
+  // since nothing on the line moves.
+  signal emphasisStepped(string kind, bool inside)
   // A right click on the lines (x, y in the editor's own coordinates): the
   // page's edit menu, its acts done by `editAct` as their keys do them.
   signal menuAsked(real x, real y)
@@ -717,7 +721,13 @@ Item {
       while (a < b && /\s/.test(t.charAt(a))) a++
       while (b > a && /\s/.test(t.charAt(b - 1))) b--
       if (Rows.rowAt(ed.rows, a) !== Rows.rowAt(ed.rows, b)) { ed.emphasiseLines(marker, a, b); return }
-    } else {
+    }
+    // Code, front matter and a table's dashes are written as they are, as
+    // emphasiseLines passes them (2026-12-09: Ctrl+B in a block of code
+    // wrote `**` into the code).
+    var hr = ed.rows[Rows.rowAt(ed.rows, sel ? a : ed.cursorPosition)]
+    if (!hr || hr.kind === "code" || hr.kind === "front" || hr.kind === "image" || (hr.kind === "table" && hr.tableRow === 1)) return
+    if (!sel) {
       // At a word's edge, not in it: nothing to wrap, and the key says what
       // the next letters are — out of the emphasis that ends here, into the
       // one that starts here (as Google Docs does), else a pair written to
@@ -727,11 +737,13 @@ Item {
       var ecol = ed.cursorPosition - ebase
       var inLink = /[\[@]/.test(er.body) && !!Links.at(Emph.linksIn(er.body), ecol)
       if (!inLink && !ed.insideWord(er, ecol)) {
-        var to = Emph.stepFor(er.body, ecol, Emph.KIND[marker])
+        var step = Emph.stepTo(er.body, ecol, Emph.KIND[marker])
+        var to = step.to
         if (to >= 0) {
           ed.clearSelection()
           ed.escapeAt = ebase + to
           ed.setCursor(ebase + to, true)
+          ed.emphasisStepped(Emph.KIND[marker], step.inside)
           return
         }
         ed.snapshot(true)
