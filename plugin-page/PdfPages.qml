@@ -35,6 +35,11 @@ Item {
   property real drawScale: 1
   property real minScale: 0.1
   property real maxScale: 10
+  // The most pixels a page's picture is drawn with on its long side
+  // (2026-12-09): twice the view, and never under 4096. At 10× an A4
+  // page was asked for at 11900 × 16840 pixels on a 2× screen, 800 MB, and
+  // as much again for its dark copy; past this the picture is stretched.
+  readonly property int drawCap: Math.max(4096, Math.round(2 * Math.max(flick.width, flick.height) * Screen.devicePixelRatio))
   // Sized past `sidewaysScale` (the pane's: just past the fit), the pages
   // may be moved sideways, when wider than the view by more than `slack`
   // pixels; otherwise they stay centred.
@@ -353,9 +358,17 @@ Item {
               // new one is drawn: never a blank page while sizing.
               retainWhileLoading: true
               fillMode: Image.Stretch
-              sourceSize.width: Math.round(slot.pts.width * pages.drawScale * Screen.devicePixelRatio)
+              // Pixels a point, drawn: the scale on the screen, as far as `drawCap`.
+              readonly property real px: { var s = pages.drawScale * Screen.devicePixelRatio
+                                           return s * Math.min(1, pages.drawCap / (Math.max(slot.pts.width, slot.pts.height) * s)) }
+              sourceSize.width: Math.round(slot.pts.width * image.px)
               sourceSize.height: 0
               layer.enabled: pages.dark && pages.darkEffect !== null
+              // Its dark copy no larger (the layer is the page's size, times the
+              // screen's ratio, unless told): only past the cap, else as ever.
+              readonly property bool capped: image.px < pages.drawScale * Screen.devicePixelRatio - 1e-9
+              layer.textureSize: image.capped ? Qt.size(Math.round(slot.pts.width * image.px / Screen.devicePixelRatio),
+                                                        Math.round(slot.pts.height * image.px / Screen.devicePixelRatio)) : Qt.size(0, 0)
               layer.effect: pages.darkEffect
             }
             Shape {
