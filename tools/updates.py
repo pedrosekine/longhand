@@ -254,12 +254,53 @@ def ready(mine: dict | None = None) -> dict | None:
     return data
 
 
-def preparing() -> bool:
-    """A download on its way (upkeep.prepare's lock, not too old)."""
+def alive(pid: int) -> bool:
+    """Whether a process `pid` runs now, on any system."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = kernel.OpenProcess(0x1000, False, pid)        # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.get_last_error() == 5                  # access denied: it runs, as someone else's
+        try:
+            code = ctypes.c_ulong()
+            return bool(kernel.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259   # STILL_ACTIVE
+        finally:
+            kernel.CloseHandle(handle)
     try:
-        return time.time() - (state_home() / "longhand" / "prepare.lock").stat().st_mtime < 30 * 60
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True                 # someone else's: it runs
     except OSError:
         return False
+    return True
+
+
+def lock_held(path: pathlib.Path, stale: float = 30 * 60) -> bool:
+    """A lock (upkeep's prepare.lock, update.lock) held by a run on its way:
+    there, not older than `stale`, and the process it names still running.
+    Until 2026-12-09 only its age counted, and a Longhand quit during a
+    download said "Downloading in the background…" for half an hour."""
+    try:
+        if time.time() - path.stat().st_mtime >= stale:
+            return False
+        said = path.read_text(encoding="utf-8").split()
+    except OSError:
+        return False
+    try:
+        pid = int(said[0]) if said else 0
+    except ValueError:
+        pid = 0
+    return alive(pid) if pid else True        # no process named (an older lock): its age alone
+
+
+def preparing() -> bool:
+    """A download on its way (upkeep.prepare's lock, held)."""
+    return lock_held(state_home() / "longhand" / "prepare.lock")
 
 
 def fetch(url: str, timeout: float = TIMEOUT) -> dict:

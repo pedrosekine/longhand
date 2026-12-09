@@ -515,7 +515,18 @@ def ready_folder() -> pathlib.Path:
 
 
 def clear_ready() -> None:
-    """What was got ready, gone: taken by the update, or replaced."""
+    """What was got ready, gone: taken by the update, or replaced. Not
+    while another process is getting one ready (its lock held): an update
+    run meanwhile took away the folder it was downloading into."""
+    try:
+        if _updates().preparing():
+            return
+    except OSError:
+        pass
+    drop_ready()
+
+
+def drop_ready() -> None:
     try:
         _updates().ready_path().unlink(missing_ok=True)
     except OSError:
@@ -542,17 +553,28 @@ def archive_url(tag: str) -> str:
 
 def a_release(path: pathlib.Path) -> bool:
     """Whether the archive is one of Longhand's releases, as the
-    installers check it: one folder at the top, tools/install in it."""
+    installers check it: one folder at the top, tools/install in it; and
+    whole, every file's checksum as the archive gives it (a zip's CRC, the
+    gzip stream's), so a download cut short or spoilt is not kept as
+    ready. GitHub's archives of a tag come with no SHA-256 to check them
+    against (a release's own assets do; Longhand's have none)."""
+    import gzip
     import tarfile
     import zipfile
+    import zlib
     try:
         if zipfile.is_zipfile(path):
             with zipfile.ZipFile(path) as z:
+                if z.testzip() is not None:
+                    return False
                 names = z.namelist()
         else:
+            with gzip.open(path, "rb") as g:
+                while g.read(1 << 20):
+                    pass
             with tarfile.open(path, "r:gz") as t:
                 names = t.getnames()
-    except (OSError, tarfile.TarError, zipfile.BadZipFile, EOFError):
+    except (OSError, tarfile.TarError, zipfile.BadZipFile, EOFError, ValueError, zlib.error):
         return False
     tops = {n.lstrip("./").split("/", 1)[0] for n in names if n.lstrip("./")}
     if len(tops) != 1:
@@ -589,6 +611,9 @@ def prepare(out=None) -> int:
     if u.preparing():
         say(f"{latest} is being got ready already")
         return 0
+    if update_running():
+        say("longhand update: an update is on its way; nothing got ready beside it")
+        return 1
     try:
         lock.parent.mkdir(parents=True, exist_ok=True)
         lock.write_text(f"{os.getpid()}\n", encoding="utf-8")
@@ -596,7 +621,7 @@ def prepare(out=None) -> int:
         say(f"longhand update: the state folder could not be written ({e.strerror or e})")
         return 1
     try:
-        clear_ready()
+        drop_ready()                 # this one's lock is held: clear_ready would leave it
         if mine["kind"] == "release":
             folder = ready_folder()
             folder.mkdir(parents=True, exist_ok=True)
@@ -672,11 +697,24 @@ def write_result(data: dict) -> None:
 
 
 def update_running() -> bool:
-    """Another update from the app on its way (its lock, not too old)."""
+    """Another update from the app on its way: its lock not too old, and
+    the process it names (app_update's, or on Windows install.ps1's
+    PowerShell) still running."""
     try:
-        return time.time() - (app_folder() / LOCK).stat().st_mtime < LOCK_STALE
+        return _updates().lock_held(app_folder() / LOCK, LOCK_STALE)
+    except Exception:  # noqa: BLE001 — tools/updates.py unreadable: the lock's age, as before
+        try:
+            return time.time() - (app_folder() / LOCK).stat().st_mtime < LOCK_STALE
+        except OSError:
+            return False
+
+
+def hold_lock(pid: int) -> None:
+    """update.lock said to be `pid`'s: the process the update goes on in."""
+    try:
+        (app_folder() / LOCK).write_text(f"{pid}\n", encoding="utf-8")
     except OSError:
-        return False
+        pass
 
 
 def start_app_update(out=None, after_quit: int | None = None) -> int:
@@ -710,16 +748,19 @@ def start_app_update(out=None, after_quit: int | None = None) -> int:
         kw["start_new_session"] = True
     try:
         try:
-            spawn(argv, **kw)
+            child = spawn(argv, **kw)
         except OSError:
             if not (WINDOWS and breakaway):
                 raise
             kw["creationflags"] &= ~breakaway          # a job that refuses breakaway: detached all the same
-            spawn(argv, **kw)
+            child = spawn(argv, **kw)
     except OSError as e:
         (folder / LOCK).unlink(missing_ok=True)
         say(json.dumps({"error": f"the update did not start ({e.strerror or e})"}))
         return 1
+    # The lock is the update's, not this process's, which ends now.
+    if isinstance(getattr(child, "pid", None), int):
+        hold_lock(child.pid)
     say(json.dumps({"started": True, "log": str(folder / APP_LOG)}))
     return 0
 

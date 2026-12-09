@@ -511,7 +511,7 @@ def getting_ready():
             return 0, ""
         upkeep.run_install = installed_from
         # On Windows install.ps1 runs in a window of its own once this ends.
-        upkeep.start_window = lambda argv, env, cwd: seen.append(dict(env))
+        upkeep.start_window = lambda argv, env, cwd, log=None: seen.append(dict(env))
         said = []
         upkeep.update_release(said.append, None)
         check(seen and seen[-1].get("LONGHAND_TARBALL") == got["file"] and seen[-1].get("LONGHAND_VERSION") == "v0.2.0",
@@ -534,6 +534,59 @@ def getting_ready():
         check(updates.ready() is None and updates.status()["ready"] is None, "a newer release since: what was ready is not")
         upkeep.tidy_ready()
         check(not updates.ready_path().exists() and not upkeep.ready_folder().exists(), "…and goes at the next update")
+        # A lock is held while the process it names runs (2026-12-09: until
+        # then its age alone, half an hour, counted).
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead.wait()
+        check(updates.alive(os.getpid()) and not updates.alive(dead.pid) and not updates.alive(0),
+              "a process running is alive, one that ended is not")
+        if os.name != "nt":
+            check(updates.alive(1), "…someone else's (pid 1, not ours to signal) is alive too")
+        lock = upkeep.app_folder() / upkeep.LOCK
+        prep = upkeep.app_folder() / upkeep.PREPARE_LOCK
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text(f"{dead.pid}\n")
+        prep.write_text(f"{dead.pid}\n")
+        check(not upkeep.update_running() and not updates.preparing(),
+              "a lock whose process ended: nothing on its way, at once (a Longhand quit mid-download)")
+        lock.write_text("")
+        check(updates.lock_held(lock), "…one naming no process (an older one): its age alone")
+        os.utime(lock, (time.time() - 3600, time.time() - 3600))
+        check(not updates.lock_held(lock), "…and old: let go of")
+        prep.unlink()
+
+        # An update on its way: nothing got ready beside it (it would take
+        # the folder away under the download).
+        updates.remember(latest="v0.2.0")
+        lock.write_text(f"{os.getpid()}\n")
+        out = io.StringIO()
+        check(upkeep.prepare(out) == 1 and updates.ready() is None and "an update is on its way" in out.getvalue(),
+              f"an update on its way: nothing got ready beside it ({out.getvalue().strip()!r})")
+        lock.unlink()
+        check(upkeep.prepare(io.StringIO()) == 0 and updates.ready() is not None, "…once it has ended, got ready")
+        # Another process getting one ready: an update's clear_ready leaves
+        # what it downloads into.
+        prep.write_text(f"{os.getpid()}\n")
+        upkeep.clear_ready()
+        check(updates.ready() is not None and upkeep.ready_folder().is_dir(),
+              "an update that ends while another gets one ready: its folder left to it")
+        prep.unlink()
+        upkeep.clear_ready()
+        check(updates.ready() is None and not upkeep.ready_folder().exists(), "…and let go of once it is not")
+
+        # An archive cut short, or spoilt: not a release (the gzip stream's
+        # or the zip's own checksums), so never kept as ready.
+        good = next(archives.glob("v0.2.0.*"))
+        whole = good.read_bytes()
+        check(upkeep.a_release(good), "a whole archive: a release")
+        short = TMP / f"short{good.suffix}"
+        short.write_bytes(whole[: len(whole) - 12])
+        check(not upkeep.a_release(short), "…cut short: not")
+        spoilt = TMP / f"spoilt{good.suffix}"
+        at = len(whole) // 2
+        spoilt.write_bytes(whole[:at] + bytes([whole[at] ^ 0xFF]) + whole[at + 1:])
+        check(not upkeep.a_release(spoilt), "…a byte spoilt: not")
+
         updates.remember(latest="v0.5.0")
         out = io.StringIO()
         check(upkeep.prepare(out) == 1 and "could not be downloaded" in out.getvalue(), "offline (no archive): said, nothing ready")
