@@ -659,6 +659,8 @@ var fixed = [
     show: onMac ? ["Backspace", "Del", "Alt+Backspace", "Ctrl+Backspace"] : ["Backspace", "Del", "Ctrl+Backspace"],
     keys: ["Backspace", "Del", "Ctrl+Backspace", "Ctrl+Del"].concat(onMac ? ["Alt+Backspace", "Alt+Del"] : []) },
   { group: "typing", places: [], does: "In a box that asks \"when?\": confirm, or leave it", show: ["Enter", "Esc"], keys: [] },
+  // A table being written moves by its cells (NoteEditor.tableKey, 2026-12-09).
+  { group: "typing", places: ["note"], does: "In a table being written: the next cell, the one before, the same cell a row down (on the last row, a new one)", show: ["Tab", "Shift+Tab", "Enter"], keys: [] },
   // Every list in the page answers to the same few keys (2026-11-25, the
   // keyboard pass): the dashboard, the files, a paper's marks, the export,
   // settings and its sheets. The sidebar's lists keep ↑↓ only, since a

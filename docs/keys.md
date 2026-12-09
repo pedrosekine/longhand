@@ -445,6 +445,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Copy, cut, paste | `Ctrl+C` · `Ctrl+X` · `Ctrl+V` | |
 | Delete a letter; a word with Ctrl | `Backspace` · `Del` · `Ctrl+Backspace` | |
 | In a box that asks "when?": confirm, or leave it | `Enter` · `Esc` | |
+| In a table being written: the next cell, the one before, the same cell a row down (on the last row, a new one) | `Tab` · `Shift+Tab` · `Enter` | |
 
 ## Outside the page (Hyprland)
 

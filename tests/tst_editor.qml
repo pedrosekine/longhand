@@ -2269,6 +2269,50 @@ after")
       compare(head.tableShiftNow, 0)
     }
 
+    // Keys in a table being written (2026-12-09): Tab and Shift+Tab from
+    // cell to cell, past the dashes; Tab past the last cell and Enter on the
+    // last row add a row; Enter on an empty last row leaves the table.
+    function test_tab_and_enter_in_a_table() {
+      var t = "| a | b |\n| --- | --- |\n| one | two |"
+      start(t, 1)                                       // in "a"
+      keyClick(Qt.Key_Tab)
+      compare(ed.cursorPosition, "| a | ".length, "to b")
+      keyClick(Qt.Key_Tab)
+      compare(ed.cursorPosition, "| a | b |\n| --- | --- |\n| ".length, "past the dashes, to one")
+      keyClick(Qt.Key_Backtab)
+      compare(ed.cursorPosition, "| a | ".length, "Shift+Tab: back to b")
+      ed.setCursor(t.length - 2, true)                  // in "two"
+      keyClick(Qt.Key_Tab)
+      compare(ed.text, t + "\n|   |   |", "past the last cell: a row")
+      compare(ed.cursorPosition, (t + "\n| ").length, "…the cursor in its first cell")
+      type("x")
+      compare(ed.rows[3].kind, "table")
+      keyClick(Qt.Key_Return)
+      compare(JSON.stringify(ed.text), JSON.stringify(t + "\n| x  |   |\n|   |   |"), "Enter on the last row: a row")
+      keyClick(Qt.Key_Return)
+      compare(ed.text, t + "\n| x  |   |\n", "Enter on an empty last row: out of the table")
+      compare(ed.cursorPosition, ed.text.length)
+      start(t, "| a | b |\n| --- | --- |\n| one | t".length)
+      keyClick(Qt.Key_Return)
+      compare(ed.cursorPosition, (t + "\n|   | ").length, "Enter: the same cell, a row down")
+      start(t, 2)
+      keyClick(Qt.Key_Return)
+      compare(ed.text, t, "Enter on the header: down, nothing written")
+      compare(ed.cursorPosition, "| a | b |\n| --- | --- |\n| ".length)
+    }
+
+    // A column is as wide as its words read, not as their markdown: a link's
+    // address, a citation's key and bold's stars are not drawn (2026-12-09).
+    function test_a_table_column_is_measured_as_drawn() {
+      var url = "[site](https://example.org/a/very/long/path/that/goes/on/and/on/and/on)"
+      start("above\n\n| a | b |\n| --- | --- |\n| " + url + " | x |\n\nbelow", 2)
+      wait(50)
+      var withLink = ed.rowItem(2).tinfo.widths[0]
+      start("above\n\n| a | b |\n| --- | --- |\n| site | x |\n\nbelow", 2)
+      wait(50)
+      compare(Math.round(withLink), Math.round(ed.rowItem(2).tinfo.widths[0]), "as wide as “site”")
+    }
+
     function test_a_table_that_fits_does_not_scroll() {
       start("above\n\n| a | b |\n| --- | --- |\n| one | two |\n\nbelow", 2)
       wait(50)

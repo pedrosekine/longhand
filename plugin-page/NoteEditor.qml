@@ -268,7 +268,7 @@ Item {
       if (k === 1) continue
       var cs = Rows.cells(lines[k])
       for (var j = 0; j < n; j++)
-        natural[j] = Math.max(natural[j], (k === 0 ? headMetrics : cellMetrics).advanceWidth(cs[j] || "") + 2)
+        natural[j] = Math.max(natural[j], (k === 0 ? headMetrics : cellMetrics).advanceWidth(ed.cellShown(cs[j] || "")) + 2)
     }
     var room = Math.max(1, width - ed.cellGap * (n - 1))
     var widths = natural.slice()
@@ -314,6 +314,12 @@ Item {
       var t = x.text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
       return x.faint ? "<span style=\"color:" + String(ed.faint) + "\">" + t + "</span>" : t
     }).join("")
+  }
+  // A cell's words as drawn, for its column's width: not its markers, a
+  // link's address or a citation's key (Emph.shownText).
+  function cellShown(t) {
+    if (!/[*_`~\[@]/.test(t)) return t
+    return Emph.shownText(t, ed.citePaper ? function (l) { return Cites.shownText(Cites.shown(t, l, ed.citePaper)) } : null)
   }
   // A drawn table cell's citations, read in place of their letters
   // (Emph.citeHtml, citeReading): [{ at, end, len }], `len` what is drawn.
@@ -2263,6 +2269,60 @@ Item {
     ed.placeCursor(true)
   }
 
+  // Tab, Shift+Tab and Enter in a table being written (2026-12-09), as
+  // tables are edited elsewhere: Tab to the next cell (past the last, a new
+  // row), Shift+Tab back one, Enter to the same cell a row down (on the last
+  // row, a new one; on an empty last row, out of the table). The line of
+  // dashes is passed over. A tab or a new line written into a table's line
+  // broke it. True when the key was the table's.
+  function tableKey(i, k, shift) {
+    var r = ed.rows[i]
+    if (ed.readOnly || !r || r.kind !== "table") return false
+    var enter = k === Qt.Key_Return || k === Qt.Key_Enter
+    if (enter && shift) return false
+    var first = r.tableStart, last = r.tableStart + r.tableLen - 1
+    var col = ed.cursorPosition - r.start
+    var spans = Rows.cellSpans(r.raw)
+    var at = 0
+    for (var s = 0; s < spans.length; s++) if (col >= spans[s].from) at = s
+    var place = function (row, cell) {
+      var sp = Rows.cellSpans(ed.rows[row].raw)
+      var c = sp[Math.max(0, Math.min(cell, sp.length - 1))]
+      ed.setCursor(ed.rows[row].start + (c.b > c.a ? c.a : Math.min(c.from + 1, c.to)), true)
+    }
+    var step = function (row, d) { row += d; return row === first + 1 ? row + d : row }
+    // A row of empty cells after the table's last line, the cursor in `cell`.
+    var addRow = function (cell) {
+      var n = Rows.cellSpans(ed.rows[first].raw).length
+      var end = ed.rows[last].start + ed.rows[last].raw.length
+      ed.snapshot(true)
+      ed.insert(end, "\n|" + new Array(n + 1).join("   |"))
+      place(last + 1, cell)
+    }
+    if (k === Qt.Key_Tab) {
+      if (at + 1 < spans.length) place(i, at + 1)
+      else if (step(i, 1) <= last) place(step(i, 1), 0)
+      else addRow(0)
+      return true
+    }
+    if (k === Qt.Key_Backtab) {
+      if (at > 0) place(i, at - 1)
+      else if (step(i, -1) >= first) place(step(i, -1), Rows.cellSpans(ed.rows[step(i, -1)].raw).length - 1)
+      return true
+    }
+    if (!enter) return false
+    if (step(i, 1) <= last) { place(step(i, 1), at); return true }
+    // An empty last row: the table ends there, the row a line of its own.
+    if (i > first + 1 && spans.every(function (c) { return c.a === c.b })) {
+      ed.snapshot(true)
+      ed.replace(r.start, r.start + r.raw.length, "")
+      ed.setCursor(r.start, true)
+      return true
+    }
+    addRow(at)
+    return true
+  }
+
   // One level of indentation off line i: a tab, or two spaces.
   function outdent(i) {
     var r = ed.rows[i]
@@ -2707,6 +2767,8 @@ Item {
     }
 
     if (ed.emphKey(event, item)) { event.accepted = true; return }
+    if ((k === Qt.Key_Tab || k === Qt.Key_Backtab || k === Qt.Key_Return || k === Qt.Key_Enter) && !ctrl && !alt && noSel
+        && ed.tableKey(i, k, shift)) { event.accepted = true; return }
 
     if ((k === Qt.Key_Return || k === Qt.Key_Enter) && !ctrl && !alt) {
       ed.returnKey(item, shift)

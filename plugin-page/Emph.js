@@ -524,6 +524,29 @@ function stepTo(s, col, kind) {
   return { to: to, inside: inside }
 }
 
+// The words as they read once drawn: emphasis markers gone, a link as its
+// text, a citation as `citeText(link)` gives it (else as written). What a
+// table's column is measured by (2026-12-09: a cell holding a link was as
+// wide as its address).
+function shownText(s, citeText) {
+  s = String(s)
+  var cuts = /[*_`~]/.test(s) ? runsIn(parseWithLinks(s), []).map(function (r) { return { a: r.a, b: r.b, put: "" } }) : []
+  var ls = /[\[@]/.test(s) ? linksIn(s) : []
+  for (var i = 0; i < ls.length; i++) {
+    var l = ls[i]
+    if (l.kind === "cite") cuts.push({ a: l.at, b: l.end, put: citeText ? citeText(l) : s.substring(l.at, l.end) })
+    else { cuts.push({ a: l.at, b: l.inner[0], put: "" }); cuts.push({ a: l.inner[1], b: l.end, put: "" }) }
+  }
+  cuts.sort(function (x, y) { return x.a - y.a })
+  var out = "", pos = 0
+  for (var k = 0; k < cuts.length; k++) {
+    if (cuts[k].a < pos) continue
+    out += s.substring(pos, cuts[k].a) + cuts[k].put
+    pos = cuts[k].b
+  }
+  return out + s.substring(pos)
+}
+
 // [a, b) without the markers at its edges whose partners are outside it:
 // a selection that starts before a bold word's markers and ends inside its
 // words is the words.
