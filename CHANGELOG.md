@@ -109,17 +109,6 @@ a group with nothing in it.
   a link on words, and on a line its box, its date, private and undo, each
   with its key, and only what applies there. A right click on a box or a
   date gives tick, another date and clear the date.
-
-### Keys
-- **Both days of a task within reach.** On a pill that reads "do Tue · due
-  Fri", a click on "do" sets the day to do it, and `Ctrl+D` in "due?"
-  turns it into "do on?". A date lighting up as you type has a hint, and a
-  click on it opens "due?" with it. `Ctrl+L` makes a numbered item a
-  checkbox, and Hold Ctrl names it on a line that is not one yet.
-- **Find and replace.** `Ctrl+Alt+F` opens a replace box under find:
-  `Enter` replaces the match and goes on, `Ctrl+Alt+Enter` replaces every
-  one. Either is one step to undo.
-
 - **Quit where Longhand is a program of its own.** On Windows and on a
   Linux desktop, Settings → Advanced → Quit ends Longhand; closing the
   window leaves it running, and stock GNOME shows no tray icon to quit
@@ -130,14 +119,34 @@ a group with nothing in it.
 - **The doctor checks your sign-ins.** It says whether Claude Code and
   opencode are signed in, beside Codex, and on a Linux desktop whether
   your terminal finds Longhand's commands.
+- **Add a task from the dashboard.** `Q` writes a box into today's note,
+  under the course you narrowed to. With nothing open, the dashboard says
+  where tasks come from.
+- **A week that got away, in one step.** `Alt+T` (`Ctrl+Alt+T` on a Mac)
+  brings every task shown whose day has gone by to today, and one
+  `Ctrl+Z` takes them all back. Today, tomorrow and next week are a click
+  each under a date field.
+- **The chat by mouse too.** An arrow sends; a failed answer can be tried
+  again, put back in the box, or its whole error read and copied; "↓
+  latest" brings you back down while an answer comes in; an answer or its
+  code copies from under it.
+- **The first note's welcome shows the marks.** `# ` a heading, `[]` a
+  to-do, `@` a project, `[@` a paper, and the key to the dashboard where
+  every to-do gathers.
 
 ### Keys
+- **Both days of a task within reach.** On a pill that reads "do Tue · due
+  Fri", a click on "do" sets the day to do it, and `Ctrl+D` in "due?"
+  turns it into "do on?". A date lighting up as you type has a hint, and a
+  click on it opens "due?" with it. `Ctrl+L` makes a numbered item a
+  checkbox, and Hold Ctrl names it on a line that is not one yet.
+- **Find and replace.** `Ctrl+Alt+F` opens a replace box under find:
+  `Enter` replaces the match and goes on, `Ctrl+Alt+Enter` replaces every
+  one. Either is one step to undo.
 - **`Ctrl+Q` quits Longhand** on Windows and on a Linux desktop, as a
   program there quits.
 - **`Enter` finds a moved notes folder.** When the page says your notes
   folder is not there, `Enter` opens Choose notes folder….
-
-### Keys
 - **Rename or delete a theme of your own.** In Settings' themes, `F2`
   names it anew and `Del` deletes it, asked first; its folder goes to
   `themes-deleted`, beside your themes, never removed.
@@ -160,8 +169,6 @@ a group with nothing in it.
   minutes; `pomo undo` does the same from a terminal.
 - **Add another paper.** Once a paper is added, `Alt+N` empties the
   add-paper card for the next one.
-
-### Keys
 - **`e` ticks in the deadlines popup, not `d`.** `d` is "due" on the
   dashboard's cards. Space and `Ctrl+L` tick there too, `s` hides, as the
   dashboard sets aside, and `m` opens the dashboard when "+N more" shows.
@@ -170,6 +177,10 @@ a group with nothing in it.
   does too, until Zotero has been asked or something added.
 - **Space at the timer's idle time** starts the usual length, or what you
   typed, as Enter does.
+- **To the latest answer, and copy it.** `Alt+End` in a chat goes to its
+  foot; `Ctrl+Alt+C` copies the last answer.
+- **Every kind back to ask me.** `R` twice in What the agent may do,
+  where the levels now line up in columns.
 
 ### Fixed
 - **Find, better.** It finds "Über" when you type "uber", and a citation
@@ -214,28 +225,6 @@ a group with nothing in it.
 - **Trying a theme needs a rest.** The mouse crossing the themes no longer
   changes the page under it; resting on one a moment tries it, and "make
   your own" names the theme it copies.
-- **Add a task from the dashboard.** `Q` writes a box into today's note,
-  under the course you narrowed to. With nothing open, the dashboard says
-  where tasks come from.
-- **A week that got away, in one step.** `Alt+T` (`Ctrl+Alt+T` on a Mac)
-  brings every task shown whose day has gone by to today, and one
-  `Ctrl+Z` takes them all back. Today, tomorrow and next week are a click
-  each under a date field.
-- **The chat by mouse too.** An arrow sends; a failed answer can be tried
-  again, put back in the box, or its whole error read and copied; "↓
-  latest" brings you back down while an answer comes in; an answer or its
-  code copies from under it.
-- **The first note's welcome shows the marks.** `# ` a heading, `[]` a
-  to-do, `@` a project, `[@` a paper, and the key to the dashboard where
-  every to-do gathers.
-
-### Keys
-- **To the latest answer, and copy it.** `Alt+End` in a chat goes to its
-  foot; `Ctrl+Alt+C` copies the last answer.
-- **Every kind back to ask me.** `R` twice in What the agent may do,
-  where the levels now line up in columns.
-
-### Fixed
 - **No model chosen says where to choose one.** The chat's box, its
   empty pane and Enter open Settings on The agent → Model, and every
   pointer to Settings names its real place.
@@ -366,8 +355,7 @@ a group with nothing in it.
 - **Writing.** `Ctrl+B` at the end of a bold word says "bold off", since
   the stars it steps over are hidden; emphasis keys no longer write into
   code; `Enter` in code keeps the line's indentation; a table's column is
-  as wide as its words, not a link's address; and a line could be drawn
-  two pixels high after its bold went.
+  as wide as its words, not a link's address.
 - **A moved notes folder is asked for.** A notes folder moved or
   renamed now asks where it is, instead of pointing you to config.json;
   the doctor says the same.
@@ -418,7 +406,6 @@ a group with nothing in it.
   minutes.
 - **"… brings it back" in the deadlines popup** is a click as well as
   `Ctrl+Z`.
-
 ## v0.8.0 — 2026-12-07
 
 Your Zotero library in your notes: read, cite and hand in
