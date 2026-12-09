@@ -184,7 +184,11 @@ longer only what the note leaves:
   says so. (The carousel of 2026-12-06 stood here for a day; see below.)
 - **Kept per screen width** (`pane-widths.json` in the state folder), and
   beside a paper apart from beside a note, so the laptop and the big screen
-  each keep their own.
+  each keep their own. The sidebar's right edge is dragged the same way
+  since 2026-12-09 (`sidebar` there; a project's sections still widen it
+  to 320 where there is room), a double click giving its widths back.
+- **One at a time, the split's word** goes to the middle when clicked, as
+  its tip says (2026-12-09): Alt+Z there only says the way.
 - **Seen in the header:** the mode drawn and its word, an open book and
   *reading* or two speech bubbles and *discussing* (2026-12-02; until then a
   small window with the chat's share filled, which looked like the agent's

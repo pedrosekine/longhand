@@ -27,6 +27,9 @@ a group with nothing in it.
 ## Unreleased
 
 ### New
+- **A sidebar as wide as you like.** Drag its right edge; the width is
+  kept for this screen, and a double click on the edge gives back the one
+  it starts at.
 - **Find your way in the keys sheet.** Where there is room its groups
   stand at its left to jump to, and `Tab` / `Shift+Tab` go to the next
   group and the one before. "3 moved" and "2 unbound" in its title find

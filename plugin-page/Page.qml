@@ -1507,8 +1507,38 @@ Item {
   }
   // A project's sections want more room than a month grid, but only where
   // the note can still have its full measure beside them.
-  readonly property int sidebarWidth: root.projectOpen && root.sidebarSpace === "time"
-    && content.width - root.sp(320) - root.marginGap >= root.sheetFor ? root.sp(320) : root.sp(236)
+  // Its edge dragged, the width the hand left, kept for this screen
+  // (pane-widths.json, "sidebar"; 2026-12-09, the review): a project's
+  // sections still widen it to 320 where there is room. A double click on
+  // the edge gives back the widths it starts at.
+  readonly property int sidebarWidth: {
+    var own = root.sidebarLive > 0 ? root.sidebarLive : root.sidebarKept
+    var base = own > 0 ? Math.max(root.sp(200), Math.min(own, Math.max(root.sp(236), Math.round(content.width * 0.4)))) : root.sp(236)
+    if (root.sidebarLive > 0) return base
+    return root.projectOpen && root.sidebarSpace === "time" && base < root.sp(320)
+      && content.width - root.sp(320) - root.marginGap >= root.sheetFor ? root.sp(320) : base
+  }
+  property int sidebarLive: 0
+  readonly property int sidebarKept: {
+    var s = root.paneWidths[root.paneScreen]
+    return s && s.sidebar > 0 ? s.sidebar : 0
+  }
+  function dragSidebar(x) { root.sidebarLive = Math.max(1, Math.round(x - root.edge)) }
+  function endSidebarDrag() {
+    if (root.sidebarLive <= 0) return
+    root.used("sidebar", "drag")
+    var w = root.sidebarWidth
+    root.sidebarLive = 0
+    root.keepSidebar(w)
+  }
+  function keepSidebar(w) {
+    var all = JSON.parse(JSON.stringify(root.paneWidths))
+    var scr = all[root.paneScreen] = all[root.paneScreen] || {}
+    if (w > 0) scr.sidebar = Math.round(w)
+    else delete scr.sidebar
+    root.paneWidths = all
+    paneWidthsFile.setText(JSON.stringify(all, null, 1) + "\n")
+  }
 
   // Deadlines by the day they fall on, for the calendar (hidden ones too:
   // the calendar is history), each day's in due order.
@@ -18116,6 +18146,45 @@ Item {
 
     // Tabs above the sheet, over the pane they share. (TabsBar.qml)
     TabsBar { id: tabsBar; page: root }
+
+    // The sidebar's right edge (2026-12-09, the review): dragged, its
+    // width as the hand leaves it, kept for this screen; a double click
+    // gives back the widths it starts at. Lit under the hand, as the
+    // other edges.
+    Item {
+      id: sidebarEdge
+      objectName: "sidebarEdge"
+      visible: root.sideSpace > 0 && !!root.sidebar && root.sidebar.visible
+      x: root.edge + root.sidebarWidth + Math.round(root.marginGap / 2) - root.sp(5)
+      y: root.alongside ? 0 : root.sheetMargin
+      width: root.sp(10)
+      height: root.alongside ? content.height : content.height - root.sheetMargin * 2
+      z: 46
+      Rectangle {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: root.sp(3)
+        color: root.accent
+        opacity: sidebarEdgeArea.pressed ? 0.9 : sidebarEdgeArea.containsMouse && root.handOn ? 0.6 : 0
+        Behavior on opacity { NumberAnimation { duration: 120 } }
+      }
+      MouseArea {
+        id: sidebarEdgeArea
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.SizeHorCursor
+        preventStealing: true
+        onPositionChanged: function (mouse) {
+          if (!pressed) return
+          var pt = mapToItem(content, mouse.x, mouse.y)
+          root.dragSidebar(pt.x - root.marginGap / 2)
+        }
+        onReleased: root.endSidebarDrag()
+        onCanceled: root.endSidebarDrag()
+        onDoubleClicked: root.keepSidebar(0)
+      }
+    }
 
     // The edge between the note and the sheet beside it, side by side:
     // dragged, the note takes what the hand leaves (kept for this screen);
