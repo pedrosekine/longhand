@@ -5325,8 +5325,13 @@ Item {
   }
   // What Ctrl does here that no badge shows, most used first.
   readonly property var ctrlStripItems: {
+    if (!root.ctrlShown) return []
     var v = root.centerView
-    var rest = v === "note" ? [["pane2", "dashboard"], ["bold", "bold"], ["italic", "italic"], ["link", "link"], ["deadline", "a date"], ["privateBlock", "private"], ["find", "find"], ["undo", "undo"]]
+    // Ctrl+L on a line that is not a box yet makes it one (2026-12-09): said
+    // here, since its badge stands on a box and there is none to stand on.
+    var cr = v === "note" ? editor.rows[root.lineIndexAt(editor.cursorPosition)] : null
+    var boxes = !!cr && /^(plain|blank|bullet|ordered|quote)$/.test(cr.kind) ? [["checkbox", "checkbox"]] : []
+    var rest = v === "note" ? [["pane2", "dashboard"], ["bold", "bold"], ["italic", "italic"], ["link", "link"]].concat(boxes, [["deadline", "a date"], ["privateBlock", "private"], ["find", "find"], ["undo", "undo"]])
       : v === "dash" ? [["pane2", "note"], ["dashPlan", "plan now"], ["dashUndo", "undo"]]
       : []
     return rest.concat([["switcher", "find anything"], ["linkBack", "back"], ["keys", "every key"]])

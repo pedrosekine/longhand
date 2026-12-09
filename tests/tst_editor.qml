@@ -1093,6 +1093,18 @@ after")
       compare(ed.text, "\n- [ ] plain")
     }
 
+    // A numbered item becomes a box too (2026-12-09).
+    function test_ctrl_l_on_a_numbered_item() {
+      start("\n1. a\n2. b\n3. c", "\n1. a\n2. b".length)
+      keyClick(Qt.Key_L, Qt.ControlModifier)
+      compare(ed.rows[2].kind, "task")
+      compare(ed.rows[2].body, "b")
+      compare(ed.text, "\n1. a\n- [ ] b\n3. c", "the other numbers stand")
+      start("> 1. one", "> 1. one".length)
+      keyClick(Qt.Key_L, Qt.ControlModifier)
+      compare(ed.text, "> - [ ] one", "inside a quote, the quote stays")
+    }
+
     function test_click_ticks() {
       start("\n- [ ] read\n\nother")
       ed.clickCheckbox(1)

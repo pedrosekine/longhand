@@ -2296,6 +2296,11 @@ Item {
       ed.boxTicked(i, !r.checked)
     } else if (r.kind === "bullet") {
       ed.insert(r.start + r.prefixLen, "[ ] ")
+    } else if (r.kind === "ordered") {
+      // A numbered item becomes a box as a bullet does (2026-12-09: Ctrl+L
+      // did nothing on one). `1. [ ]` is a box to no reader of tasks, so
+      // the number goes; the other numbers stand, as Alt+Up leaves them.
+      ed.replace(r.start + r.indent.length, r.start + r.prefixLen, "- [ ] ")
     } else if (r.kind === "plain" || r.kind === "blank") {
       ed.insert(r.start + r.indent.length, "- [ ] ")
     } else if (r.kind === "quote") {
