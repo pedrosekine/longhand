@@ -1832,6 +1832,25 @@ Item {
     if (ed.readOnly) return
     var r = ed.rows[i]
     if (!r) return
+    // What an input method commits (a dead key's letter, a compose's, a
+    // Korean or Japanese syllable, all of fcitx's) comes into the field as
+    // text, not as a key, so spanKey never saw it: over lines selected it
+    // went in at the cursor and the lines stayed (2026-12-09, the review).
+    // It takes their place, as a key's letter does.
+    if (ed.spanning) {
+      var old = r.body, p = 0, q = 0
+      while (p < old.length && p < body.length && old.charAt(p) === body.charAt(p)) p++
+      while (q < old.length - p && q < body.length - p && old.charAt(old.length - 1 - q) === body.charAt(body.length - 1 - q)) q++
+      if (p + q === old.length && body.length > old.length) {
+        var sa = ed.selStart, sb = ed.selEnd
+        ed.snapshot(true)
+        ed.clearSelection()
+        ed.cursorPosition = sb            // the field's cursor moved on with the letter: after it
+        ed.replace(sa, sb, body.substring(p, body.length - q).replace(/\r/g, ""))
+        ed.placeCursor(true)
+        return
+      }
+    }
     ed.clearSelection()
     ed.escapeAt = -1          // typed where it stepped to: the letter holds the place now
     body = body.replace(/\r/g, "")

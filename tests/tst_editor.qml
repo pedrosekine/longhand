@@ -1391,6 +1391,32 @@ after")
       compare(ed.text, "\n- one\n- two\n- three")
     }
 
+    // A letter an input method commits (a dead key's, a compose's, a
+    // Korean or Japanese one, fcitx's) comes as text into the field, not
+    // as a key: over lines selected it was put at the cursor and the lines
+    // stayed (2026-12-09, the review). It takes their place, as a key's does.
+    function test_a_committed_letter_over_lines_selected_replaces_them() {
+      start("\nalpha\nbeta\nnext", 1)
+      ed.selectSpan(ed.rows[1].start + 2, ed.rows[2].start + 2)
+      verify(ed.spanning)
+      var f = focused()
+      f.insert(f.cursorPosition, "é")
+      compare(ed.text, "\naléta\nnext")
+      verify(!ed.spanning)
+      compare(ed.cursorPosition, ed.rows[1].start + 3)
+      compare(focused().text, "aléta")
+      // The other way round: the cursor on the first line.
+      start("\na **b** alpha\nbeta\nnext", 1)
+      ed.selectSpan(ed.rows[2].start + 2, ed.rows[1].start + 10)
+      f = focused()
+      verify(ed.rowItem(1).rich)
+      f.insert(f.cursorPosition, "한")
+      compare(ed.text, "\na **b** al한ta\nnext")
+      compare(ed.rowItem(1).plain(), ed.rows[1].body, "and the line shows it")
+      keyClick(Qt.Key_Z, Qt.ControlModifier)
+      compare(ed.text, "\na **b** alpha\nbeta\nnext")
+    }
+
     function test_cut_and_paste_carry_markdown() {
       start("\n- [ ] alpha\n# head\ntail", 7)
       keyClick(Qt.Key_Down, Qt.ShiftModifier)
