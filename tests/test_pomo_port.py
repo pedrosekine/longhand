@@ -89,7 +89,8 @@ ODD = ["", "friday monday", "17:00 18:00", "december", "jan 2027", "2027", "noon
        "2 weeks 3 days ago", "third week", "second", "1 second", "13 months", "2026-11-31", "2026-13-01",
        "tuesday next week", "mon 9", "9am mon", "17.00", "5:5", "05:05:05 pm", "2026-12-01 17", "20261201 1700",
        "20261201 +2 days", "1700 friday", "+1", "+ 2 days", "2days", "2 dayss", "ago 2 days", "6 nov 23:59",
-       "6 nov 2026 23:59", "nov 6 23:59", "15 jan 17:00", "1 dec 2026 17:00"]
+       "6 nov 2026 23:59", "nov 6 23:59", "15 jan 17:00", "1 dec 2026 17:00", "feb 8 17", "feb 8 17:00",
+       "feb 8 5pm", "feb 29 2028", "feb 29 17:00 2028", "feb 29 2027"]
 
 
 def corpus():
@@ -286,6 +287,26 @@ STEPS = [
     ["deadline", "list", "--all"], ["deadline", "list", "--all", "--json"], ["deadline", "done", "200"],
     ["deadline", "grade", "201", "9"], ["deadline", "set", "202", "--project", "old"], ["deadline", "add", "After the old ones", "3d"],
     ["deadline", "rm", "3"], ["deadline", "rm", "3"], ["deadline", "remove"], ["deadline", "rm", "abc"],
+    # (2026-12-09 review) The day before the month with no year; 29 Feb in a
+    # year with none, and one already past; numbers with a leading zero; a
+    # store whose last line has no end; a grade with a control character; a
+    # title that says "focus completed"; two deadlines at one time, in any
+    # locale the order `sort` gives; a count-up paused in its first second,
+    # and one of no time at all; skip and toggle on a phase just ended.
+    ["deadline", "when", "8", "feb", "at", "17"], ["deadline", "when", "8", "Feb", "17:00"],
+    ["deadline", "when", "29", "feb"], ["deadline", "when", "feb", "29", "at", "9am"], ["deadline", "when", "30", "feb"],
+    ["deadline", "add", "Octal", "--id", "09", "friday"], ["deadline", "reserve", "0300"],
+    ["deadline", "put", "08", "--due", "01800000000", "--title", "Zeros", "--status", "done", "--done-at", "0099"],
+    ["start", "focus", "08"], ["start", "--for", "09"], ["status"], ["reset"],
+    ("raw", "310\t1790000000\tNo end of line"), ["deadline", "add", "After the cut", "friday"],
+    ["deadline", "grade", "9", "A\x01minus\x1f"],
+    ["deadline", "add", "focus completed · 25:00", "saturday"],
+    ["deadline", "add", "beta", "next", "friday", "17:00"], ["deadline", "add", "Alpha", "next", "friday", "17:00"],
+    ["deadline", "add", "_under", "next", "friday", "17:00"], ["deadline", "list"], ["deadline", "list", "--json"],
+    ["stats"], ["stats", "--json"],
+    ["start", "up"], ["pause"], ["status"], ["resume"], ["status"], ["skip"], ["status"], ["stats", "--json"], ["reset"],
+    ["start", "focus", "1"], ("later", 61), ["skip"], ["status"], ["reset"],
+    ["start", "break", "1"], ("later", 61), ["toggle"], ["status"], ["reset"],
     ["start", "--for=7"], ["deadline", "rm", "7"], ("later", 5), ["pause"], ["reset"],
     ["report", "--json"], ["report"], ["deadline", "help"], ["deadline", "bogus"], ["bogus"], [], ["help"],
     ("later", 40 * 86400), ["deadline", "list"], ["deadline", "next"], ["deadline", "next", "--json"],
@@ -295,7 +316,18 @@ STEPS = [
 FILES = ("state.json", "deadlines.tsv", "deadlines.seq", "pomo.log")
 
 
-def commands_agree():
+def utf8_locale():
+    """A UTF-8 locale that collates as people read (en_US), else C.UTF-8,
+    else None: `sort` must order alike in it (2026-12-09 review)."""
+    have = subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.lower().split() if shutil.which("locale") else []
+    for want in ("en_us.utf8", "en_us.utf-8", "c.utf8", "c.utf-8"):
+        if want in have:
+            return next(x for x in subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.split()
+                        if x.lower() == want)
+    return None
+
+
+def commands_agree(lc="C"):
     bash = find("bash")
     sed = find("sed")
     if not bash or not all(find(t) for t in ("sed", "awk", "sort")):
@@ -316,7 +348,7 @@ def commands_agree():
 
         def run(which, words):
             env = dict(os.environ, PATH=path, XDG_STATE_HOME=posix(states[which]), XDG_CONFIG_HOME=posix(states[which]) + "/cfg", LONGHAND_CONFIG="", LONGHAND_NOW=str(clock),
-                       LONGHAND_SILENT="1", LONGHAND_NO_CHECK="1", LC_ALL="C", PYTHONUTF8="1")
+                       LONGHAND_SILENT="1", LONGHAND_NO_CHECK="1", LC_ALL=lc, PYTHONUTF8="1")
             r = subprocess.run(programs[which] + list(words), capture_output=True, env=env, stdin=subprocess.DEVNULL, timeout=120)
             here = posix(states[which]).encode()
             return (r.returncode, r.stdout.replace(here, b"<state>"), r.stderr.replace(here, b"<state>"),
@@ -332,10 +364,10 @@ def commands_agree():
             if isinstance(step, tuple) and step[0] == "later":
                 clock += step[1]
                 continue
-            if isinstance(step, tuple) and step[0] == "line":
+            if isinstance(step, tuple) and step[0] in ("line", "raw"):
                 for s in states.values():
                     with open(s / "longhand" / "deadlines.tsv", "ab") as f:
-                        f.write((step[1] + "\n").encode("utf-8"))
+                        f.write((step[1] + ("\n" if step[0] == "line" else "")).encode("utf-8"))
                 continue
             theirs, ours = run("bash", step), run("python", step)
             ran += 1
@@ -349,7 +381,7 @@ def commands_agree():
                 check(False, f"{what}: says the same, leaves {', '.join(which)} different{detail}")
             else:
                 same += 1
-        check(same == ran, f"{same} of {ran} commands: the same words, exit code and files from both")
+        check(same == ran, f"{same} of {ran} commands: the same words, exit code and files from both (LC_ALL={lc})")
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 
@@ -357,6 +389,11 @@ def commands_agree():
 def main() -> int:
     phrases_agree()
     commands_agree()
+    lc = utf8_locale()
+    if lc:
+        commands_agree(lc)
+    else:
+        print("skip the commands in a UTF-8 locale: none here")
     print("PASS" if failures == 0 else f"{failures} FAILED")
     return 1 if failures else 0
 
