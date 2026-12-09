@@ -293,7 +293,7 @@ Item {
                       .concat([["Done", "dashDone"]])
                       .concat(card.lineOf ? [["The day to work on it", "dashWhen"]] : [])
                       .concat([["—"], ["Every key here", "keysHere"]]))
-          : card.kind === "told" ? page.tips([["Let it stand", "dashDone"], ["Undo it", "dashDrop"], ["Chat about it", "dashOpen"]])
+          : card.kind === "told" ? page.tips([["Keep it", "dashDone"], ["Undo it", "dashDrop"], ["Chat about it", "dashOpen"]])
           : card.kind === "question" ? page.tips([["Accept the recommended answer", "dashDone"], ["Chat about it", "dashOpen"], ["Decline", "dashDrop"]])
           : page.tips([["Accept", "dashDone"], ["Decline", "dashDrop"], ["Chat about it", "dashOpen"]])
       }
@@ -441,7 +441,7 @@ Item {
         }
         Text {
           visible: !card.asks && card.chatCards > 0
-          text: "◇ " + (card.chatCards === 1 ? "a card" : card.chatCards + " cards")
+          text: "◇ " + card.chatCards + (card.chatCards === 1 ? " proposal" : " proposals")
           textFormat: Text.PlainText
           color: page.accent
           font.family: page.fontFamily
@@ -533,8 +533,8 @@ Item {
               width: parent.width
               spacing: page.sp(10)
               Repeater {
-                model: [{ say: ask.askKind === "told" ? "let it stand" : "accept", act: "dashDone", yes: true },
-                        { say: ask.askKind === "told" ? "undo it" : "decline", act: "dashDrop", yes: false }]
+                model: [{ say: ask.askKind === "told" ? "keep" : "accept", act: "dashDone", yes: true },
+                        { say: ask.askKind === "told" ? "undo" : "decline", act: "dashDrop", yes: false }]
                 Text {
                   id: askWord
                   required property var modelData

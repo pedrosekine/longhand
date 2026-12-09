@@ -1363,7 +1363,12 @@ BorderSurface {
                   cursorShape: Qt.PointingHandCursor
                   hoverEnabled: true
                   onClicked: { dashKeys.forceActiveFocus(); dash.pointAt(dashRow.index); page.tickFocused() }
-                  Tip { host: page; shown: parent.containsMouse; text: page.tip("Done (again: not done)", "dashDone") }
+                  // Who made it, said where its mark is (2026-12-09; docs/agent.md,
+                  // "Who made it": the diamond and the seal said nothing).
+                  Tip { host: page; shown: parent.containsMouse
+                        text: page.tips((dashRow.author === "agent" ? [["◇ The agent's: it wrote this box; the words are as it wrote them", ""]]
+                                         : dashRow.author === "together" ? [["Written together: the agent's box, in your words now", ""]] : [])
+                                        .concat([["Done (again: not done)", "dashDone"]])) }
                 }
               }
 
@@ -1511,6 +1516,13 @@ BorderSurface {
                   y: texts.y + Math.round((titleText.font.pixelSize * 1.3 - height) / 2)
                   width: page.sp(9)
                   color: page.magenta
+                  MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -page.sp(4)
+                    hoverEnabled: true
+                    acceptedButtons: Qt.NoButton
+                    Tip { host: page; shown: parent.containsMouse; text: "Private: the agent sees nothing of it, and offers nothing on it" }
+                  }
                 }
 
                 Text {
@@ -1608,7 +1620,9 @@ BorderSurface {
                     id: cardMark
                     visible: !!dashRow.chat && dashRow.chat.cards > 0
                     textFormat: Text.PlainText
-                    text: visible ? "◇ " + (dashRow.chat.cards === 1 ? "a card" : dashRow.chat.cards + " cards")
+                    // "proposal", the dashboard's word (2026-12-09: "card"
+                    // was the page's word for how one is drawn).
+                    text: visible ? "◇ " + dashRow.chat.cards + (dashRow.chat.cards === 1 ? " proposal" : " proposals")
                       + " in its chat · " + page.keyName("dashTalk") : ""
                     color: page.accent
                     font.family: page.fontFamily
@@ -1685,7 +1699,7 @@ BorderSurface {
                                                     .concat([["Done", "dashDone"]])
                                                     .concat(dashRow.line ? [["The day to work on it", "dashWhen"]] : [])
                                                     .concat([["—"], ["Every key here", "keysHere"]]))
-                  : kind === "told" ? page.tips([["Let it stand", "dashDone"], ["Undo it", "dashDrop"], ["Chat about it", "dashOpen"]])
+                  : kind === "told" ? page.tips([["Keep it", "dashDone"], ["Undo it", "dashDrop"], ["Chat about it", "dashOpen"]])
                   : kind === "proposal" && dashRow.modelData.item.kind === "file"
                     ? page.tips([["File it: moved from Downloads into the course's documents", "dashDone"], ["Decline", "dashDrop"], ["Open it first", "dashOpen"]])
                   : kind === "proposal" ? page.tips([["Accept", "dashDone"], ["Decline", "dashDrop"], ["Chat about it", "dashOpen"]])

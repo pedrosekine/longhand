@@ -197,7 +197,7 @@ Rectangle {
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
               onClicked: { card.focused(); card.accepted() }
-              Tip { host: card.page; act: "marginAccept"; shown: parent.containsMouse; text: card.page.tip(card.told ? "Let it stand" : "Accept this proposal", "marginAccept") }
+              Tip { host: card.page; act: "marginAccept"; shown: parent.containsMouse; text: card.page.tip(card.told ? "Keep it" : "Accept this proposal", "marginAccept") }
             }
           }
           KeyCaps {
