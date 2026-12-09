@@ -220,6 +220,12 @@ def main() -> int:
     vault = tmp / "vault"
     daily = vault / "Daily"
     daily.mkdir(parents=True)
+    # A `Docs:` line names its folder on that line: an empty one names none,
+    # not the next paragraph (2026-12-09).
+    (vault / "projects" / "a").mkdir(parents=True)
+    doclib.set_folders([("a", "# A\n\n- Tag: `#a`\n- Docs:\n\nprojects/a\n"), ("b", "# B\n- Docs: `projects/a`\n")], vault)
+    check(doclib.FOLDERS == {"b": "projects/a"}, f"an empty Docs: line names no folder ({doclib.FOLDERS})")
+    doclib.FOLDERS.clear()
     know = vault / "agents/longhand/knowledge/projects"
     know.mkdir(parents=True)
     (know / "dtm.md").write_text("# Design Theory & Methods\n\n- Tag: `#dtm`\n- Course code: M_IC_DTM_Spe_W26\n")
