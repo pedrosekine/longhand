@@ -105,6 +105,8 @@ def main() -> int:
     ledger = json.loads((vault / ".longhand" / "citekeys.json").read_text())["keys"]
     kept = json.loads((vault / ".longhand" / "papers.json").read_text())["papers"]
     check(ledger.get("gero1990design") == "doi:10.1609/aimag.v11i4.854", f"the key pinned to its DOI ({ledger})")
+    modes = {n: (vault / ".longhand" / n).stat().st_mode & 0o777 for n in ("citekeys.json", "papers.json")}
+    check(os.name == "nt" or set(modes.values()) == {0o644}, f"…the vault's ledgers plain files, as the vault's others ({modes})")
     check(kept[lit + "gero.pdf"]["how"] == "found" and kept[lit + "gero.pdf"]["csl"]["title"].startswith("Design prototypes")
           and kept[lit + "nodoi.pdf"]["how"] == "none", "what was found kept in the vault, for the other computers")
 

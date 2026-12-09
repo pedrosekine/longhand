@@ -183,9 +183,14 @@ def main() -> int:
     check(r1[1] < r2[1] and r1[2] > 0 and r1[3] > 0, "…in points from the top left, top line first")
     check(r1[1] + r1[3] <= r2[1] + 0.01, "…the lines' boxes never crossing, so nothing is drawn twice")
     check(s["span"] is None, "too few words to tell where the text stands: no span")
+    if os.name == "posix":
+        check(reading.stat().st_mode & 0o777 == 0o644, f"…a plain file, others can read it ({oct(reading.stat().st_mode & 0o777)})")
+        reading.chmod(0o640)
 
     # A question, on a later page, then a highlight on an earlier one: page order.
     s = run("mark", "--pdf", paper, "--page", "2", "--text", "Sessions a day apart", "--kind", "q", "--day", "2026-11-15")
+    if os.name == "posix":
+        check(reading.stat().st_mode & 0o777 == 0o640, "…written again, it keeps the permissions it was given")
     s = run("mark", "--pdf", paper, "--page", "1", "--text", "Why testing helps", "--day", "2026-11-16")
     ids = [(x["id"], x["kind"], x["page"]) for x in s["marks"]]
     check(ids == [("h3", "h", 1), ("h1", "h", 1), ("h2", "q", 2)],

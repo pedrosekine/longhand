@@ -74,7 +74,7 @@ def _keep(cfg: dict, att: str, entry: dict | None) -> None:
         else:
             notes[att] = entry
         try:
-            zot.write_json(f, {"version": VERSION, "notes": dict(sorted(notes.items()))}, indent=1)
+            zot.write_json(f, {"version": VERSION, "notes": dict(sorted(notes.items()))}, indent=1, shared=True)
         except OSError:
             pass
 

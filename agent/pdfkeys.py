@@ -75,7 +75,7 @@ def _keep(cfg: dict, rel: str, entry: dict) -> None:
         papers = known(cfg, fresh=True)
         papers[rel] = entry
         try:
-            zot.write_json(f, {"version": VERSION, "papers": dict(sorted(papers.items()))}, indent=1)
+            zot.write_json(f, {"version": VERSION, "papers": dict(sorted(papers.items()))}, indent=1, shared=True)
         except OSError:
             pass
 

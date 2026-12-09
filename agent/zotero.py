@@ -150,27 +150,30 @@ def kept_json(f: Path):
     return data
 
 
-def same_mode(tmp: str | Path, f: Path) -> None:
-    """The file about to replace `f` given `f`'s permissions, or a plain
-    file's (rw-r--r--) for a new one: mkstemp makes it the owner's alone,
-    and a ledger or note in the vault stayed so (2026-12-09 review)."""
+def same_mode(tmp: str | Path, f: Path, shared: bool = True) -> None:
+    """The file about to replace `f` given `f`'s permissions; a new one, a
+    plain file's (rw-r--r--) when it is `shared` (a note or a ledger in the
+    vault), else the owner's alone, as mkstemp made it. A vault file stayed
+    the owner's alone after its first write (2026-12-09 review)."""
     try:
         mode = f.stat().st_mode & 0o777
     except OSError:
-        mode = 0o644
+        mode = 0o644 if shared else None
     try:
-        os.chmod(tmp, mode)
+        if mode is not None:
+            os.chmod(tmp, mode)
     except OSError:
         pass
 
 
-def write_json(f: Path, data, indent: int | None = None) -> None:
+def write_json(f: Path, data, indent: int | None = None, shared: bool = False) -> None:
     """`data` written to `f` whole or not at all (another reader never sees
-    half of it); OSError when it cannot be."""
+    half of it); OSError when it cannot be. `shared`: a file of the vault,
+    readable as the person's other files are (same_mode)."""
     f.parent.mkdir(parents=True, exist_ok=True)
     _JSON.pop(str(f), None)                   # read anew, whatever the file system's clock
     fd, tmp = tempfile.mkstemp(dir=f.parent, prefix=f".{f.stem}-")
-    same_mode(tmp, f)
+    same_mode(tmp, f, shared)
     try:
         with os.fdopen(fd, "w") as out:
             json.dump(data, out, ensure_ascii=False, indent=indent)
@@ -504,7 +507,7 @@ def pin(cfg: dict, new: dict[str, str]) -> dict[str, str]:
             return keys
         keys.update(add)
         try:
-            write_json(f, {"version": LEDGER, "keys": dict(sorted(keys.items()))}, indent=1)
+            write_json(f, {"version": LEDGER, "keys": dict(sorted(keys.items()))}, indent=1, shared=True)
         except OSError:
             pass
         return keys

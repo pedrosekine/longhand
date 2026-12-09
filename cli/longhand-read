@@ -950,6 +950,7 @@ class Note:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         text = "\n".join(self.lines).rstrip("\n") + "\n"
         fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".longhand-read-")
+        zot.same_mode(tmp, self.path)
         with os.fdopen(fd, "w") as f:
             f.write(text)
         os.replace(tmp, self.path)
@@ -1437,7 +1438,8 @@ def state(cfg: dict, rel: str, path: Path, note: Note | None) -> dict:
     pages = words_of(path) if scanned else own
     has_text = any(pages)
     copy = ocr_copy(path) if scanned else None
-    out = {"pdf": rel, "name": paper_name(cfg, rel), "note": "", "tags": [], "marks": [], "unplaced": 0,
+    key = pdf_key(cfg, rel)
+    out = {"pdf": rel, "name": paper_name(cfg, rel, key=key), "note": "", "tags": [], "marks": [], "unplaced": 0,
            "text": has_text, "pages": len(pages),
            "span": text_span(pages), "private": is_private(cfg, rel), "scanned": scanned,
            "ocr": str(copy) if copy and copy.is_file() else "", "outside": outside(rel), "zotero": None}
@@ -1447,10 +1449,10 @@ def state(cfg: dict, rel: str, path: Path, note: Note | None) -> dict:
         out["zotero"] = {**z, "projects": zotero_projects(cfg, z), "annotations": zotero_marks(cfg, zk),
                          # Its reading in Zotero (2026-12-09): written, due, or why not.
                          "sent": zoteronotes.state(cfg, zk, reading_of(note))}
-        out["name"] = paper_name(cfg, rel)
+        out["name"] = paper_name(cfg, rel, key=key)
     # How it is cited (2026-12-09): its key, or why it has none yet; the
     # foot shows it, and "new" has the pane look it up (`key`).
-    out["key"] = pdf_key(cfg, rel)
+    out["key"] = key
     if out["key"] and out["key"]["state"] == "new" and note_doi(note):
         out["key"]["state"] = "due"
     if not note:
@@ -1826,9 +1828,10 @@ def bibs(cfg: dict) -> "namelib.Bibs":
     return _BIBS[v]
 
 
-def paper_name(cfg: dict, pdf: str, near: str = "") -> str:
+def paper_name(cfg: dict, pdf: str, near: str = "", key: dict | None = None) -> str:
     """ "Moser et al. 2023", else the file's stem. A PDF Zotero keeps, as
-    Zotero has the paper."""
+    Zotero has the paper. `key`: its pdf_key, when the caller has it
+    already (a project's list worked each PDF's out twice)."""
     zk = zotero_key(cfg, pdf)
     z = zot.about(cfg, zk) if zk else {}
     if z.get("label"):
@@ -1836,7 +1839,9 @@ def paper_name(cfg: dict, pdf: str, near: str = "") -> str:
     name, title = bibs(cfg).paper(pdf, near)
     if not title and not outside(pdf):
         # Known by its DOI (agent/pdfkeys.py): as its record has it.
-        name = (pdfkeys.known(cfg).get(pdf) or {}).get("csl") and pdfkeys.state(cfg, pdf)["label"] or name
+        if key is None:
+            key = (pdfkeys.known(cfg).get(pdf) or {}).get("csl") and pdfkeys.state(cfg, pdf) or {}
+        name = key.get("label") or name
     return name
 
 
@@ -1913,7 +1918,7 @@ def paper_row(cfg: dict, pdf: str, note: "Note | None", near: str = "") -> dict:
             "days": {d: {"h": sum(1 for m in marks if m["day"] == d and m["kind"] == "h"),
                          "q": sum(1 for m in marks if m["day"] == d and m["kind"] == "q")}
                      for d in sorted({m["day"] for m in marks if m["day"]})},
-            "cite": cite, "name": paper_name(cfg, pdf, near)}
+            "cite": cite, "name": paper_name(cfg, pdf, near, key)}
 
 
 def cmd_cites(cfg: dict) -> dict:
