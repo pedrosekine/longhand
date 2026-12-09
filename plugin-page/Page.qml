@@ -4415,11 +4415,11 @@ Item {
   // through an edit of its words (Threads.js).
   function recordHash(hash, text, block) {
     if (hash === "" || Queue.answered(agent.record(hash))) return hash
-    var byWords = root.recordKeys[Blocks.fnv1a(Task.identity(text))]
+    var words = root.blockWords(text)
+    var byWords = root.recordKeys[words.key]
     if (byWords) return byWords
     // A task with an id (docs/tasks.md): its record, whatever its words became.
-    var box = Task.parse(String(text || "").split("\n")[0])
-    if (box && box.tid && root.recordKeys["^t" + box.tid]) return root.recordKeys["^t" + box.tid]
+    if (words.tid && root.recordKeys["^t" + words.tid]) return root.recordKeys["^t" + words.tid]
     var carried = Threads.find(root.threadMap, block)
     return carried !== "" && Queue.answered(agent.record(carried)) ? carried : hash
   }
@@ -6495,7 +6495,43 @@ Item {
   }
 
   // For the margin: the block under the cursor, or the nearest one above.
-  function hashNearLine(lineIndex) { return Queue.hashNear(Blocks.split(editor.text), lineIndex) }
+  function hashNearLine(lineIndex) { return Queue.hashNear(root.blocksNow(), lineIndex) }
+
+  // The note's blocks, split once for each version of its text
+  // (2026-12-09): a keystroke asked for them four or five times (the
+  // cursor's block, the repaint, the block's bounds and its trigger), each
+  // a split of the whole note and a hash of every block. Every caller gets
+  // the same objects, to read and never to change. `words`: what
+  // `recordHash` reads off a block's text (its words' key, its task id),
+  // kept for the texts of the last version that asked (two keys between
+  // repaints ask nothing in between).
+  readonly property var splitMemo: ({ text: null, blocks: [], words: Object.create(null), wordsWas: Object.create(null), n: 0 })
+  function blocksNow() {
+    var t = editor.text, m = root.splitMemo
+    if (m.text !== t) {
+      m.blocks = Blocks.split(t)
+      m.text = t
+      if (m.n > 0) {
+        m.wordsWas = m.words
+        m.words = Object.create(null)
+        m.n = 0
+      }
+    }
+    return m.blocks
+  }
+  function blockWords(text) {
+    var m = root.splitMemo
+    var w = m.words[text]
+    if (w !== undefined) return w
+    w = m.wordsWas[text]
+    if (w === undefined) {
+      var box = Task.parse(String(text || "").split("\n")[0])
+      w = { key: Blocks.fnv1a(Task.identity(text)), tid: box && box.tid ? box.tid : "" }
+    }
+    m.words[text] = w
+    m.n++
+    return w
+  }
 
   function requestRun(trigger, hash) {
     if (!root.agentOn) return
@@ -6592,7 +6628,7 @@ Item {
   }
 
   function blockBounds(hash) {
-    var blocks = Blocks.split(editor.text)
+    var blocks = root.blocksNow()
     for (var i = 0; i < blocks.length; i++) if (blocks[i].hash === hash) return blocks[i]
     return null
   }
@@ -6621,7 +6657,7 @@ Item {
     if (to >= 0) editor.setCursor(to)
   }
 
-  function triggerForBlock(hash) { return Queue.triggerOf(Blocks.split(editor.text), hash) }
+  function triggerForBlock(hash) { return Queue.triggerOf(root.blocksNow(), hash) }
 
   function markSending(hashes) {
     root.sending = Queue.away(root.sending, Blocks.split(editor.text), hashes)
@@ -6727,7 +6763,7 @@ Item {
   // Geometry for every block the agent knows about, in editor coordinates.
   function repaint() {
     var out = []
-    var blocks = Blocks.split(editor.text)
+    var blocks = root.blocksNow()
     for (var i = 0; i < blocks.length; i++) {
       var b = blocks[i]
       var rec = agent.record(root.recordHash(b.hash, b.text, b))
@@ -18646,6 +18682,7 @@ Item {
             }
             onWidthChanged: root.scheduleRepaint()
             onHeightChanged: root.scheduleRepaint()
+            showing: root.showing
             onReturnFinished: function (lineIndex, lineText) { root.lineFinished(lineIndex, lineText) }
             onListLeft: function (lineIndex) { root.listLeft(lineIndex) }
             onPrivateUnwrap: root.togglePrivateBlock()

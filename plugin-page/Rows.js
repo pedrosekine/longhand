@@ -340,8 +340,9 @@ function blockShape(line) {
 // line alone, or null when the edit may change anything around it: when it
 // touches frontmatter, a fence, a table or a block's edge, or a line turns
 // blank or written. The line's own row is read again, the next line with
-// words gets its air above anew, the lines after it move along; every
-// other row is the one it was. What `derive` would give, without reading
+// words gets its air above anew, the lines after it move along (their
+// rows' offsets changed where they are: `prev` is not to be read for the
+// text before the edit afterwards); every other row is the one it was. What `derive` would give, without reading
 // the note again on every keystroke (2026-12-09: a 1000-line note took
 // 19 ms a letter).
 function edited(lines, prev) {
@@ -382,17 +383,22 @@ function edited(lines, prev) {
   if ((p >= 0 && prev[p].kind === "table") || (d >= 0 && prev[d].kind === "table")) return null
   r.space = r.blank ? SPACE.line : p >= 0 ? spaceAbove(prev[p], r, c - 1 - p) : 0
   var delta = raw.length - old.raw.length
-  var out = prev.slice(0, c)
-  out.push(r)
-  for (var j = c + 1; j < prev.length; j++) {
-    var x = prev[j]
-    if (delta !== 0 || j === d) {
-      x = Object.assign({}, x)
-      x.start += delta
-      x.bodyEnd += delta
-      if (j === d) x.space = spaceAbove(r, x, d - c - 1)
+  var out = prev.slice()
+  out[c] = r
+  // The lines after it only move along: their offsets are moved where they
+  // are (2026-12-09: copying each of them was most of a keystroke's time
+  // in a long note). Only the next line with words is a new row, its air
+  // above being read anew, so the model sees what changed in it.
+  if (delta !== 0) {
+    for (var j = c + 1; j < prev.length; j++) {
+      prev[j].start += delta
+      prev[j].bodyEnd += delta
     }
-    out.push(x)
+  }
+  if (d >= 0) {
+    var x = Object.assign({}, prev[d])
+    x.space = spaceAbove(r, x, d - c - 1)
+    out[d] = x
   }
   // Which rows are new to the model (NoteEditor.syncRows): the rest only moved.
   out.changed = d >= 0 ? [c, d] : [c]

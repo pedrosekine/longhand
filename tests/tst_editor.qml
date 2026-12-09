@@ -242,6 +242,54 @@ after")
       verify(quick > 300, "most edits read one line (" + quick + ")")
     }
 
+    // As the editor reads them (2026-12-09): each edit's rows from the
+    // last edit's, whatever path each took, the lines after an edit moved
+    // where they are. A long run of edits, lines added and taken away
+    // between, still gives what reading the whole note again gives; the
+    // rows before the edit are the very same objects.
+    function test_edits_one_after_another_read_as_the_whole_note() {
+      var kinds = ["# Title", "words of a paragraph", "", "- a bullet", "\t- nested", "- [ ] a task by fri",
+                   "- [ ] due 📅 2026-12-20 ^d7", "1. one", "> a quote", "> [!private] secret", "> more", "```",
+                   "| a | b |", "|---|---|", "---", "  indented words", "* star"]
+      var seed = 19
+      var rnd = function (n) { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n }
+      var chars = ["a", " ", "é", "📅", "-", ">", "|", "[", "]", "x", "1", "."]
+      var same = function (x, y) {
+        var ks = {}
+        for (var k in x) ks[k] = true
+        for (k in y) ks[k] = true
+        for (k in ks) if (x[k] !== y[k]) return k
+        return ""
+      }
+      var quick = 0
+      for (var n = 0; n < 20; n++) {
+        var lines = []
+        for (var l = 0; l < 5 + rnd(30); l++) lines.push(kinds[rnd(kinds.length)])
+        var rows = Rows.derive(lines.join("\n"))
+        for (var e = 0; e < 60; e++) {
+          var at = rnd(lines.length), line = lines[at], pos = rnd(line.length + 1), how = rnd(10)
+          if (how === 0) lines.splice(at, 0, kinds[rnd(kinds.length)])
+          else if (how === 1 && lines.length > 1) lines.splice(at, 1)
+          else if (how === 2 && line.length > 0) lines[at] = line.substring(0, pos) + line.substring(pos + 1)
+          else lines[at] = line.substring(0, pos) + chars[rnd(chars.length)] + line.substring(pos)
+          var text = lines.join("\n")
+          var before = rows.slice(0, at)
+          var got = Rows.derive(text, rows), want = Rows.derive(text)
+          if (got.changed) {
+            quick++
+            for (var b = 0; b < before.length; b++) verify(got[b] === before[b], "row " + b + " kept")
+          }
+          compare(got.length, want.length, JSON.stringify(text))
+          for (var r = 0; r < want.length; r++) {
+            var diff = same(got[r], want[r])
+            compare(diff, "", "row " + r + " of " + JSON.stringify(text) + ": " + diff + " " + (got[r] || {})[diff] + " vs " + want[r][diff])
+          }
+          rows = got
+        }
+      }
+      verify(quick > 400, "most edits read one line (" + quick + ")")
+    }
+
     function test_fence_keeps_markdown() {
       var r = Rows.derive("```\n# not a heading\n```\n# heading")
       compare(r[1].kind, "code"); compare(r[1].body, "# not a heading")
@@ -1192,6 +1240,45 @@ after")
       compare(ed.text, "\nhello!\n")
     }
 
+    // The undo states are kept as what changed between them (2026-12-09),
+    // the newest whole: undone, redone and rebased in any order, every
+    // state is the very text and cursor a copy would have kept, and the
+    // older ones hold far less than the note.
+    function test_undo_states_kept_as_changes_are_the_states() {
+      var seed = 5
+      var rnd = function (n) { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n }
+      var bits = ["a", "é", "📅", "\n", "- [ ] x", "\n\n", "words "]
+      var text = "", stack = [], copies = []
+      for (var i = 0; i < 400; i++) text += bits[rnd(bits.length)]
+      for (var e = 0; e < 300; e++) {
+        var how = rnd(5)
+        if (how < 3) {
+          copies.push({ text: text, cursor: rnd(text.length + 1) })
+          stack = ed.pushState(stack, { text: copies[copies.length - 1].text, cursor: copies[copies.length - 1].cursor })
+          var at = rnd(text.length + 1), cut = rnd(4)
+          text = text.slice(0, at) + (how === 0 ? "" : bits[rnd(bits.length)]) + text.slice(Math.min(text.length, at + cut))
+        } else if (how === 3 && stack.length > 0) {
+          var top = stack[stack.length - 1]
+          compare(top.text, copies[copies.length - 1].text, "the newest is whole")
+          stack = ed.popState(stack)
+          copies.pop()
+          text = top.text                       // as undo gives it back
+        } else {
+          var was = text.split("\n")[rnd(text.split("\n").length)], now = was + "!"
+          stack = ed.packedStates(ed.wholeStates(stack).map(function (s) { return { text: s.text.split("\n").map(function (l) { return l === was ? now : l }).join("\n"), cursor: s.cursor } }))
+          copies = copies.map(function (s) { return { text: s.text.split("\n").map(function (l) { return l === was ? now : l }).join("\n"), cursor: s.cursor } })
+          text = text.split("\n").map(function (l) { return l === was ? now : l }).join("\n")   // and the line itself (Page.catchUp)
+        }
+        var whole = ed.wholeStates(stack)
+        compare(whole.length, copies.length)
+        for (var k = 0; k < copies.length; k++) {
+          compare(whole[k].text, copies[k].text, "state " + k + " after " + e)
+          compare(whole[k].cursor, copies[k].cursor)
+          if (k < copies.length - 1) verify(stack[k].text === undefined && stack[k].s.length < copies[k].text.length / 2, "kept as its change (state " + k + ")")
+        }
+      }
+    }
+
     // A line the page catches up with the store (Page.catchUp) is written
     // into the saved states too: undoing the student's own edits around it
     // never takes it back, and redo keeps it as well.
@@ -1317,6 +1404,32 @@ after")
       compare(a.length, 1); compare(a[0].a, 0); compare(a[0].b, 4); compare(a[0].kind, "match")
       var b = ed.marksIn(2, marks, 1, ed.rows)
       compare(b[0].a, 0); compare(b[0].kind, "current")
+    }
+
+    // Every row's marks found at once (marksByRow, 2026-12-09) are each
+    // row's own (marksIn): marks across lines, in a line's marker, at its
+    // ends, empty ones, the current one anywhere.
+    function test_marks_found_at_once_are_each_rows_own() {
+      var seed = 3
+      var rnd = function (n) { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n }
+      var kinds = ["# Title", "words here", "", "- [ ] a task 📅 2026-12-20", "> quote", "1. one", "  - nested"]
+      for (var n = 0; n < 15; n++) {
+        var lines = []
+        for (var l = 0; l < 3 + rnd(15); l++) lines.push(kinds[rnd(kinds.length)])
+        start(lines.join("\n"))
+        var marks = [], at = 0
+        while (at < ed.text.length && marks.length < 12) {
+          at += rnd(20)
+          marks.push({ start: at, end: at + rnd(12) })
+          at = marks[marks.length - 1].end + 1
+        }
+        ed.currentMark = rnd(marks.length + 1) - 1
+        ed.marks = marks
+        for (var i = 0; i < ed.rows.length; i++)
+          compare(JSON.stringify(ed.marksByRow[i] || []), JSON.stringify(ed.marksIn(i, marks, ed.currentMark, ed.rows)), "row " + i)
+      }
+      ed.marks = []
+      ed.currentMark = -1
     }
 
     function test_select_lands_on_match() {
