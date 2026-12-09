@@ -31,7 +31,14 @@ Run: page_themes.py list    the list as JSON, each entry with its files and
                             themes, each key said what the page does with
                             it; prints {"id", "files"} as JSON (2026-12-05:
                             Ctrl+E in Settings' theme list, on and off Omarchy)
-Nothing here needs Qt; only `make` writes, and only a new folder.
+     page_themes.py set ID MODE KEYS
+                            one of your own themes' colours changed in its
+                            file (KEYS: {"accent": "#aabbcc", "cyan": null},
+                            null taking the key out), the rest of the file
+                            as it was, comments and all; prints {"file"}
+                            (2026-12-09: Settings' own colour editor)
+Nothing here needs Qt; `make` writes only a new folder, `set` only a file
+in a folder of your own themes.
 """
 from __future__ import annotations
 
@@ -192,9 +199,10 @@ ROLES = [
 
 def toml_of(name: str, base: str, mode: str, colours: dict) -> str:
     out = [f"# {name}: your own theme for Longhand, {mode}, made from {base}.",
-           "# Change any colour and save: the page shows it at once on Omarchy (off",
-           "# Omarchy, when the theme is picked again). Keys as Omarchy's colors.toml;",
-           "# one left out falls back to the page's own choice. themes/README.md says more.",
+           "# Change its colours in Settings → Appearance → Theme (Ctrl+E on it), or",
+           "# here and save: the page shows it at once on Omarchy (off Omarchy, when",
+           "# the theme is picked again). Keys as Omarchy's colors.toml; one left out",
+           "# falls back to the page's own choice. themes/README.md says more.",
            "", f'name = "{name}"', ""]
     seen = set()
     for k, what in ROLES:
@@ -242,6 +250,67 @@ def make(base: str, base_name: str, modes: dict, env: dict | None = None) -> dic
     return {"id": tid, "name": name, "files": {k: str(p) for k, p in files.items()}}
 
 
+HEX = re.compile(r"#[0-9a-f]{6}")
+
+
+def own_file(tid: str, mode: str, env: dict | None = None) -> Path:
+    """The file of one of your own themes that holds `mode`: light.toml or
+    dark.toml, else its one colors.toml. Only a folder in your themes
+    folder, never Omarchy's or Longhand's shipped ones."""
+    env = dict(os.environ) if env is None else env
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", tid or "") or mode not in ("light", "dark"):
+        raise ValueError(f"not one of your themes: {tid!r} {mode!r}")
+    folder = _config(env) / "longhand" / "themes" / tid
+    for f in (folder / f"{mode}.toml", folder / "colors.toml"):
+        if f.is_file():
+            return f
+    raise ValueError(f"{tid} has no {mode} colours")
+
+
+def set_keys(text: str, colours: dict) -> str:
+    """`text` with each key of `colours` given its new colour where its line
+    is (what follows on the line, a comment, kept), added after the last
+    key the page draws with where the file has none, or its line taken out
+    for None."""
+    lines = text.split("\n")
+    for k, v in colours.items():
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", k) or k == "name":
+            continue
+        at = [i for i, line in enumerate(lines) if re.match(rf"^\s*{re.escape(k)}\s*=", line)]
+        if v is None:
+            lines = [line for i, line in enumerate(lines) if i not in at]
+            continue
+        v = str(v).lower()
+        if not HEX.fullmatch(v):
+            raise ValueError(f"not a colour: {k} = {v!r}")
+        if at:
+            for i in at:
+                lines[i] = re.sub(r'^(\s*[A-Za-z0-9_-]+\s*=\s*)["\']?#?[0-9A-Fa-f]{0,8}["\']?', lambda m: f'{m.group(1)}"{v}"', lines[i], count=1)
+            continue
+        what = dict(ROLES).get(k)
+        new = f'{k} = "{v}"'.ljust(30) + f"# {what}" if what else f'{k} = "{v}"'
+        keyed = [i for i, line in enumerate(lines) if KEY.match(line)]
+        if keyed:
+            lines.insert(keyed[-1] + 1, new)
+        else:
+            while lines and lines[-1] == "":
+                lines.pop()
+            lines += [new, ""]
+    return "\n".join(lines)
+
+
+def set_colours(tid: str, mode: str, colours: dict, env: dict | None = None) -> dict:
+    f = own_file(tid, mode, env)
+    old = f.read_text(encoding="utf-8", errors="replace")
+    new = set_keys(old, colours or {})
+    if new != old:
+        # In place, in one write: the page watches this file (on Omarchy)
+        # and a rename would leave its watch on the old one.
+        with open(f, "w", encoding="utf-8") as out:
+            out.write(new)
+    return {"file": str(f)}
+
+
 def main(argv: list[str]) -> int:
     if argv[:1] == ["list"]:
         print(json.dumps(listing()))
@@ -249,6 +318,13 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["make"] and len(argv) == 4:
         try:
             print(json.dumps(make(argv[1], argv[2], json.loads(argv[3]))))
+        except (ValueError, OSError) as e:
+            print(json.dumps({"error": str(e)}))
+            return 1
+        return 0
+    if argv[:1] == ["set"] and len(argv) == 4:
+        try:
+            print(json.dumps(set_colours(argv[1], argv[2], json.loads(argv[3]))))
         except (ValueError, OSError) as e:
             print(json.dumps({"error": str(e)}))
             return 1

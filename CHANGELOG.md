@@ -55,6 +55,12 @@ a group with nothing in it.
   up by the DOI on its first page and given a citation key, shown in the
   PDF's foot (a click copies it) and offered by `@`. No DOI on it: click
   "give its DOI" in the foot and paste it.
+- **Change your theme's colours in Settings.** On a theme of your own,
+  `Ctrl+E` (or "change its colours") lists its colours by what they do:
+  paper, ink, accent, links, what is late. Enter opens one into hue,
+  saturation and lightness sliders and its hex; the page and the note
+  beside change as you move them, and it says when a colour is too faint
+  to read. On any other theme, `Ctrl+E` makes your own from it first.
 
 ### Fixed
 - **Writing on a new item no longer moves the page.** The first letter

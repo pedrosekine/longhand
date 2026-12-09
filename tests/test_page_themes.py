@@ -11,6 +11,9 @@ made from one of them.
 - `make`: a new folder in ~/.config/longhand/themes, never over one there,
   each mode the theme has, each key the page draws with said what it does,
   the name "<theme> (mine)"; and what the page reads back from it;
+- `set` (2026-12-09, Settings' own colour editor): one of your own themes'
+  colours changed in its file, the rest of it as it was, a key added or
+  taken out; never a file outside your themes folder;
 - tools/install-plugins carries Longhand's own theme beside the page.
 
 Run: python3 tests/test_page_themes.py
@@ -103,6 +106,46 @@ with tempfile.TemporaryDirectory() as tmp:
         check(False, "make with no colours refuses")
     except ValueError:
         check(True, "make with no colours refuses")
+
+    # Its colours changed in Settings (2026-12-09): the file as it was but
+    # for the keys given, comments kept; a key it lacked added among the
+    # others, one given back to the page taken out.
+    before = f.read_text()
+    out = subprocess.run([sys.executable, "-I", str(HELPER), "set", "tokyo-night-mine", "dark",
+                          json.dumps({"accent": "#A1B2C3", "cyan": None, "dark_background": "#101018"})],
+                         capture_output=True, text=True, env=env, timeout=20)
+    after = f.read_text()
+    got = json.loads(out.stdout)
+    k = page_themes.keys(after)
+    check(out.returncode == 0 and got["file"] == str(f), f"set: one of your own, its file said back ({out.stdout.strip()})")
+    check(k["accent"] == "#a1b2c3" and "cyan" not in k and k["dark_background"] == "#101018"
+          and k["background"] == page_themes.keys(before)["background"],
+          "…the colours given changed, one taken out, the rest as they were")
+    accent_line = next(l for l in after.splitlines() if l.startswith("accent"))
+    check("# H1" in accent_line and after.startswith(before.splitlines()[0]),
+          f"…the comment beside a changed colour kept ({accent_line!r})")
+    check(len([l for l in after.splitlines() if l.startswith("dark_background")]) == 1, "…a key set twice is one line")
+    lh = pathlib.Path(both["files"]["light"])
+    lb, db = page_themes.keys(lh.read_text()), pathlib.Path(both["files"]["dark"]).read_text()
+    page_themes.set_colours("longhand-mine", "light", {"red": "#aa0000"}, env)
+    check(page_themes.keys(lh.read_text())["red"] == "#aa0000" and pathlib.Path(both["files"]["dark"]).read_text() == db
+          and len(page_themes.keys(lh.read_text())) == len(lb),
+          "…in a theme with both, the mode's own file")
+    bare = home / ".config" / "longhand" / "themes" / "bare"
+    bare.mkdir()
+    (bare / "colors.toml").write_text('# mine\nbackground = "#ffffff"\nforeground = "#000000"\n\n# the rest\nfoo = "bar"\n')
+    page_themes.set_colours("bare", "light", {"blue": "#0000aa"}, env)
+    lines = (bare / "colors.toml").read_text().splitlines()
+    check(lines.index('blue = "#0000aa"'.ljust(30) + "# links") == 3, f"…a new key after the last colour, said what it does ({lines})")
+    refused = 0
+    for tid, mode, keys in (("../omarchy", "dark", {"accent": "#000000"}), ("tokyo-night", "dark", {"accent": "#000000"}),
+                            ("tokyo-night-mine", "sepia", {"accent": "#000000"}),
+                            ("tokyo-night-mine", "dark", {"accent": "blue"})):
+        r = subprocess.run([sys.executable, "-I", str(HELPER), "set", tid, mode, json.dumps(keys)],
+                           capture_output=True, text=True, env=env, timeout=20)
+        refused += r.returncode == 1 and "error" in json.loads(r.stdout)
+    check(refused == 4 and (stock / "tokyo-night" / "colors.toml").read_text().count("#000000") == 0 and f.read_text() == after,
+          "…and refused for a theme not yours, a mode it has not, or what is not a colour, nothing written")
 
     # install-plugins carries Longhand's own theme beside the page.
     spec = importlib.util.spec_from_loader("install_plugins", loader=None)

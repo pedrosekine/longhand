@@ -4,6 +4,7 @@ import QtQuick.Controls as QC
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "Theme.js" as Theme
 
 // The themes, off Omarchy (Settings → Theme, 2026-11-29; themes/README.md):
 // each one shown on the page as the list reaches it — by ↑↓, or the
@@ -16,6 +17,10 @@ import qs.Ui
 // On Omarchy too since 2026-12-05: there the list starts with following
 // Omarchy, and a theme kept is the page's alone. `page` is the page itself
 // (its theme… functions).
+// Your own theme's colours are edited here too (2026-12-09; Page.qml,
+// editTheme): the list turns into its colours, each named for what the
+// page does with it, the picked one opening into three sliders and its
+// hex, and the note beside drawn in them as they change.
 BorderSurface {
   id: themeSheet
   required property Item page
@@ -23,6 +28,10 @@ BorderSurface {
   property alias themeKeysRef: themeKeys
   property alias sampleRef: sampleNote
   property alias footRef: themeFoot
+  property alias themeFieldRef: hexField
+  property alias editPanelRef: editPanel
+  // The colour open in the editor, whose row the sliders sit under.
+  property Item openRow: null
 
   visible: page.centerView === "settings" && page.settingsView === "theme"
   // In Settings' detail, beside its rail (2026-11-30, the settings page).
@@ -43,6 +52,14 @@ BorderSurface {
   }
 
   MouseArea { anchors.fill: parent; onClicked: themeKeys.forceActiveFocus() }
+
+  // The picked colour's row, all of it (open, with its sliders), in sight.
+  function showRow(row) {
+    if (!row) return
+    var top = row.y + editColumn.y, bottom = top + row.height
+    if (top < themeFlick.contentY) themeFlick.contentY = Math.max(0, top)
+    else if (bottom > themeFlick.contentY + themeFlick.height) themeFlick.contentY = Math.max(0, bottom - themeFlick.height + themeSheet.page.sp(4))
+  }
 
   // Where a person's own themes go, as the page names the config's folder.
   readonly property string ownFolder: {
@@ -68,8 +85,8 @@ BorderSurface {
         page: themeSheet.page
         anchors.top: parent.top
         anchors.left: parent.left
-        title: "THEME"
-        onBack: page.closeTheme()
+        title: page.themeEditing ? "THEME · " + page.themeEditName.toUpperCase() : "THEME"
+        onBack: page.themeEditing ? page.closeThemeEdit() : page.closeTheme()
       }
 
       // Room for the note beside the list, or the list alone.
@@ -85,15 +102,17 @@ BorderSurface {
         anchors.bottomMargin: page.sp(12)
         anchors.left: parent.left
         anchors.leftMargin: -page.sp(10)
-        width: (parent.roomy ? page.sp(240) : parent.width) + page.sp(20)
+        width: (parent.roomy ? page.sp(page.themeEditing ? 280 : 240) : parent.width) + page.sp(20)
         clip: true
         contentWidth: width
-        contentHeight: themeColumn.implicitHeight + ownWords.implicitHeight + makeLink.height + page.sp(34)
+        contentHeight: page.themeEditing ? editColumn.implicitHeight + fileLink.height + page.sp(24)
+          : themeColumn.implicitHeight + ownWords.implicitHeight + makeLink.height + page.sp(34)
         boundsBehavior: Flickable.StopAtBounds
         TouchScroll { flickable: themeFlick }
 
         Column {
           id: themeColumn
+          visible: !page.themeEditing
           x: page.sp(10)
           width: themeFlick.width - page.sp(20)
           spacing: page.sp(2)
@@ -108,7 +127,7 @@ BorderSurface {
               readonly property bool kept: page.themeKept === modelData.id
               readonly property bool lit: picked && page.here === "center" && themeSheet.visible
               // Its colours in the system's mode now, for the row's marks.
-              readonly property var sample: { page.systemDark; page.omarchyThemes; return page.themeSample(modelData.id) }
+              readonly property var sample: { page.systemDark; page.omarchyThemes; page.themeRev; return page.themeSample(modelData.id) }
               onPickedChanged: if (picked) {
                 if (y < themeFlick.contentY) themeFlick.contentY = Math.max(0, y)
                 else if (y + height > themeFlick.contentY + themeFlick.height) themeFlick.contentY = Math.max(0, y + height - themeFlick.height)
@@ -204,17 +223,19 @@ BorderSurface {
         // by hand, an Omarchy theme's colors.toml in it. One line says where.
         SettingLink {
           id: makeLink
+          visible: !page.themeEditing
           x: page.sp(10)
           y: themeColumn.implicitHeight + page.sp(14)
           page: themeSheet.page
           readonly property var at: page.themeAtFocus
-          readonly property bool mine: !!(at && at.own && at.source !== "omarchy")
-          text: mine ? "edit this one" : "make your own from this one"
-          tip: page.tip(mine ? "Its file, opened to edit" : "A copy of its colours, yours to change, its file opened to edit", "themeMake")
+          readonly property bool mine: page.themeMine(at)
+          text: mine ? "change its colours" : "make your own from this one"
+          tip: page.tip(mine ? "Its colours, each changed here and seen at once" : "A copy of its colours, yours to change here", "themeMake")
           onClicked: { page.makeTheme(); themeKeys.forceActiveFocus() }
         }
         Text {
           id: ownWords
+          visible: !page.themeEditing
           x: page.sp(10)
           y: makeLink.y + makeLink.height + page.sp(8)
           width: themeColumn.width
@@ -225,6 +246,275 @@ BorderSurface {
           font.family: page.fontFamily
           font.styleName: page.fontStyle
           font.pixelSize: page.fs(Style.font.caption)
+        }
+
+        // Your own theme's colours (2026-12-09): a row each, its swatch,
+        // its name in the page's words and its hex; the picked one, open,
+        // grows to hold the sliders (editPanel, below, laid over the room
+        // its row makes).
+        Column {
+          id: editColumn
+          visible: page.themeEditing
+          x: page.sp(10)
+          width: themeFlick.width - page.sp(20)
+          spacing: page.sp(2)
+
+          Repeater {
+            model: themeSheet.visible && page.themeEditing ? page.themeEditRoles : []
+            Item {
+              id: editRow
+              required property var modelData
+              required property int index
+              readonly property bool picked: page.themeEditRow === index
+              readonly property bool open: picked && page.themeEditOpen
+              readonly property bool lit: picked && page.here === "center" && themeSheet.visible
+              readonly property string hex: { page.themeEditAll; page.themeEditDark; editPal.headings; return page.themeEditShown(modelData.key) }
+              readonly property bool inFile: !!page.themeEditKeys[modelData.key]
+              readonly property var editPal: page.themeEditPal
+              width: parent.width
+              height: rowHead.height + (open ? editPanel.height : 0)
+              onOpenChanged: if (open) themeSheet.openRow = editRow
+              Component.onCompleted: { if (open) themeSheet.openRow = editRow; if (lit) page.selected(rowHead, "center", true) }
+              onLitChanged: page.selected(rowHead, "center", lit)
+              onPickedChanged: if (picked) Qt.callLater(themeSheet.showRow, editRow)
+              onHeightChanged: if (picked) Qt.callLater(themeSheet.showRow, editRow)
+
+              Rectangle {
+                anchors.fill: parent
+                anchors.leftMargin: -page.sp(10)
+                anchors.rightMargin: -page.sp(10)
+                radius: Style.cornerRadius
+                color: editRow.picked ? page.selectedFill : "transparent"
+              }
+              Item {
+                id: rowHead
+                width: parent.width
+                height: roleName.implicitHeight + page.sp(14)
+                Rectangle {
+                  id: swatch
+                  anchors.left: parent.left
+                  anchors.verticalCenter: parent.verticalCenter
+                  width: page.sp(16); height: width
+                  radius: page.sp(4)
+                  color: editRow.hex
+                  border.width: 1
+                  border.color: Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.25)
+                }
+                Text {
+                  id: roleName
+                  anchors.left: swatch.right
+                  anchors.leftMargin: page.sp(10)
+                  anchors.right: roleHex.left
+                  anchors.rightMargin: page.sp(8)
+                  anchors.verticalCenter: parent.verticalCenter
+                  textFormat: Text.PlainText
+                  elide: Text.ElideRight
+                  text: editRow.modelData.name
+                  color: page.foreground
+                  font.family: page.fontFamily
+                  font.styleName: page.fontStyle
+                  font.pixelSize: page.fs(Style.font.body)
+                }
+                // Its hex; a colour the file has no key for is the page's
+                // own, and says so in the faint grey.
+                Text {
+                  id: roleHex
+                  anchors.right: parent.right
+                  anchors.baseline: roleName.baseline
+                  textFormat: Text.PlainText
+                  text: editRow.inFile ? editRow.hex : "page's"
+                  color: editRow.inFile ? page.dim : page.faint
+                  font.family: page.codeFamily
+                  font.pixelSize: page.fs(Style.font.caption)
+                }
+                MouseArea {
+                  anchors.fill: parent
+                  anchors.leftMargin: -page.sp(10)
+                  anchors.rightMargin: -page.sp(10)
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: editRow.open ? page.themeEditCloseRow() : page.themeEditOpenRow(editRow.index)
+                }
+                Tip {
+                  host: themeSheet.page
+                  shown: rowHover.hovered && page.handOn
+                  text: editRow.modelData.what
+                }
+                HoverHandler { id: rowHover }
+              }
+            }
+          }
+        }
+
+        // The open colour: what it is for, its hue, saturation and
+        // lightness as sliders (a drag, or ←→ on the one picked), its hex
+        // to type or paste, and what the page makes of it.
+        Column {
+          id: editPanel
+          readonly property var role: page.themeEditRoles[page.themeEditRow] || ({ key: "", what: "" })
+          readonly property color now: { page.themeEditAll; page.themeEditDark; return page.themeEditShown(role.key) }
+          // The hex box says the colour as it moves, unless it is being typed.
+          onNowChanged: if (!hexField.activeFocus) hexField.text = page.themeHex(now)
+          visible: page.themeEditing && page.themeEditOpen && themeSheet.openRow !== null
+          x: page.sp(10) + page.sp(26)
+          y: themeSheet.openRow ? editColumn.y + themeSheet.openRow.y + themeSheet.openRow.height - height : 0
+          width: editColumn.width - page.sp(26)
+          spacing: page.sp(4)
+          bottomPadding: page.sp(12)
+
+          Text {
+            width: parent.width
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            text: editPanel.role.what
+            color: page.dim
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.caption)
+          }
+          Item { width: 1; height: page.sp(2) }
+          Repeater {
+            model: [{ part: 0, name: "Hue", most: 360, unit: "°" },
+                    { part: 1, name: "Saturation", most: 100, unit: "%" },
+                    { part: 2, name: "Lightness", most: 100, unit: "%" }]
+            Item {
+              id: slider
+              required property var modelData
+              readonly property bool lit: page.themeEditPart === modelData.part
+              readonly property real value: page.themeEditHsl[modelData.part]
+              width: parent.width
+              height: page.sp(24)
+              Rectangle {
+                anchors.fill: parent
+                anchors.leftMargin: -page.sp(6)
+                anchors.rightMargin: -page.sp(6)
+                radius: Style.cornerRadius
+                color: slider.lit ? page.hoverFill : "transparent"
+              }
+              Text {
+                id: sliderName
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: page.sp(70)
+                textFormat: Text.PlainText
+                text: slider.modelData.name
+                color: slider.lit ? page.foreground : page.dim
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
+                font.pixelSize: page.fs(Style.font.caption)
+              }
+              Text {
+                id: sliderValue
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: page.sp(36)
+                horizontalAlignment: Text.AlignRight
+                textFormat: Text.PlainText
+                text: Math.round(slider.value) + slider.modelData.unit
+                color: slider.lit ? page.foreground : page.dim
+                font.family: page.codeFamily
+                font.pixelSize: page.fs(Style.font.caption)
+              }
+              Item {
+                id: track
+                anchors.left: sliderName.right
+                anchors.right: sliderValue.left
+                anchors.rightMargin: page.sp(10)
+                anchors.verticalCenter: parent.verticalCenter
+                height: page.sp(8)
+                // The colour along the slider, the other two held.
+                function at(t) {
+                  var h = page.themeEditHsl, p = slider.modelData.part
+                  return Theme.hexOf(p === 0 ? [t * 360, h[1], h[2]] : p === 1 ? [h[0], t * 100, h[2]] : [h[0], h[1], t * 100])
+                }
+                Rectangle {
+                  anchors.fill: parent
+                  radius: height / 2
+                  border.width: 1
+                  border.color: Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.2)
+                  gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: track.at(0.0) }
+                    GradientStop { position: 1 / 6; color: track.at(1 / 6) }
+                    GradientStop { position: 2 / 6; color: track.at(2 / 6) }
+                    GradientStop { position: 3 / 6; color: track.at(3 / 6) }
+                    GradientStop { position: 4 / 6; color: track.at(4 / 6) }
+                    GradientStop { position: 5 / 6; color: track.at(5 / 6) }
+                    GradientStop { position: 1.0; color: track.at(1.0) }
+                  }
+                }
+                Rectangle {
+                  width: page.sp(14); height: width; radius: width / 2
+                  anchors.verticalCenter: parent.verticalCenter
+                  x: Math.round(slider.value / slider.modelData.most * track.width - width / 2)
+                  color: editPanel.now
+                  border.width: Math.max(2, page.sp(2))
+                  border.color: slider.lit ? page.foreground : page.dim
+                }
+                MouseArea {
+                  anchors.fill: parent
+                  anchors.margins: -page.sp(8)
+                  cursorShape: Qt.PointingHandCursor
+                  function take(x) {
+                    var t = Math.max(0, Math.min(1, (x - page.sp(8)) / track.width))
+                    page.themeEditSetPart(slider.modelData.part, t * slider.modelData.most)
+                  }
+                  onPressed: function (mouse) {
+                    page.themeEditFresh = true
+                    page.themeEditToPart(slider.modelData.part)
+                    take(mouse.x)
+                  }
+                  onPositionChanged: function (mouse) { if (pressed) take(mouse.x) }
+                }
+              }
+            }
+          }
+          Row {
+            spacing: page.sp(10)
+            TextField {
+              id: hexField
+              FieldMenu { page: themeSheet.page; field: parent }
+              width: page.sp(110)
+              placeholderText: "#a1b2c3"
+              font.family: page.codeFamily
+              font.pixelSize: page.fs(Style.font.bodySmall)
+              foreground: page.foreground
+              Keys.priority: Keys.BeforeItem
+              Keys.onPressed: function (event) { if (page.themeEditFieldKey(event, hexField.text)) event.accepted = true }
+              onTextEdited: page.themeEditTyped(text)
+              onActiveFocusChanged: if (activeFocus && page.themeEditPart !== 3) page.themeEditPart = 3
+            }
+            Text {
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: page.themeEditPart === 3 ? "Enter takes it" : page.keyName("themeEditHex") + " types it"
+              color: page.faint
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.caption)
+            }
+          }
+          Text {
+            width: parent.width
+            topPadding: page.sp(2)
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            text: { page.themeEditAll; page.themeEditDark; return page.themeEditSays(editPanel.role.key) }
+            color: page.faint
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.caption)
+          }
+        }
+
+        SettingLink {
+          id: fileLink
+          visible: page.themeEditing
+          x: page.sp(10)
+          y: editColumn.implicitHeight + page.sp(14)
+          page: themeSheet.page
+          text: "open its file"
+          tip: page.tip("The theme's file, in your editor: the same colours, by hand", "themeEditFile")
+          onClicked: { page.themeEditOpenFile(); themeKeys.forceActiveFocus() }
         }
       }
 
@@ -239,7 +529,7 @@ BorderSurface {
       }
       Rectangle {
         id: sampleNote
-        readonly property var pal: page.themeSampleFlipped ? otherPal : page.themePal
+        readonly property var pal: page.themeEditing ? page.themeEditPal : page.themeSampleFlipped ? otherPal : page.themePal
         readonly property int size: Math.round(page.textSize * 0.9)
         visible: parent.roomy
         anchors.top: themeFlick.top
@@ -266,7 +556,7 @@ BorderSurface {
             model: page.themeBoth ? ["dark", "light"] : [page.themeShownDark ? "dark only" : "light only"]
             Rectangle {
               required property var modelData
-              readonly property bool lit: !page.themeBoth || (modelData === "dark") === page.themeSampleDark
+              readonly property bool lit: !page.themeBoth || (modelData === "dark") === (page.themeEditing ? page.themeEditDark : page.themeSampleDark)
               width: chipWord.implicitWidth + page.sp(14)
               height: chipWord.implicitHeight + page.sp(6)
               radius: height / 2
@@ -285,7 +575,7 @@ BorderSurface {
                 anchors.fill: parent
                 enabled: page.themeBoth && !parent.lit
                 cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                onClicked: { page.themeFlip = !page.themeFlip; themeKeys.forceActiveFocus() }
+                onClicked: { if (page.themeEditing) page.themeEditFlip(); else page.themeFlip = !page.themeFlip; themeKeys.forceActiveFocus() }
               }
             }
           }
@@ -402,7 +692,17 @@ BorderSurface {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        keys: page.footKeys([["↑↓ try a theme", ""], [page.themeBoth && parent.roomy ? "Tab light / dark" : "", "themeFlip"],
+        keys: page.themeEditing && page.themeEditOpen
+          ? page.footKeys([["↑↓ hue, saturation, lightness, hex", ""], ["←→ move it (Shift: by 10)", ""],
+                           [page.keyName("themeEditHex") + " type it", "themeEditHex"], [page.keyName("themeEditUndo") + " undo", "themeEditUndo"],
+                           ["Enter or Esc done", ""]])
+          : page.themeEditing
+          ? page.footKeys([["↑↓ pick a colour", ""], ["Enter change it", ""],
+                           [page.themeEditBoth ? "Tab light / dark" : "", "themeFlip"],
+                           [page.keyName("themeEditClear") + " the page's own", "themeEditClear"],
+                           [page.keyName("themeEditUndo") + " undo", "themeEditUndo"],
+                           ["Esc back to the themes", ""]])
+          : page.footKeys([["↑↓ try a theme", ""], [page.themeBoth && parent.roomy ? "Tab light / dark" : "", "themeFlip"],
                              ["Enter keeps it", ""], [page.keyName("themeMake") + " your own", "themeMake"],
                              ["Esc back to " + page.themeNameOf(page.themeKept), ""]])
       }

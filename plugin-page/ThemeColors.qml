@@ -263,6 +263,10 @@ Item {
     onFileChanged: reload()
   }
 
+  // The file read again now: Settings' colour editor has just written it
+  // (2026-12-09), and off Omarchy nothing watches it.
+  function reread() { if (!root.given) { file.reload(); hyprFile.reload() } }
+
   // A theme switch rewrites the theme folder (a file watch can miss that)
   // and pushes the new colours to the shell: when the shell's change, read
   // the palette again.
