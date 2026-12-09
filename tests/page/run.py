@@ -355,11 +355,28 @@ sys.exit(0)
 """
 
 
+failed_checks: list[str] = []
+
+
 def check(cond, what):
     global failures
     print(("ok   " if cond else "FAIL ") + what)
     if not cond:
         failures += 1
+        failed_checks.append(what)
+
+
+def summary() -> None:
+    """PASS, or how many failed and which: a run prints thousands of lines,
+    and the failures are what one scrolls for."""
+    if failures == 0:
+        print("PASS")
+        return
+    if failed_checks:
+        print("failed:")
+        for what in failed_checks:
+            print("  FAIL " + what.splitlines()[0][:200])
+    print(f"{failures} FAILED")
 
 
 class Page:
@@ -1329,7 +1346,7 @@ def main() -> int:
     HOST = ("qt" if (os.name == "nt" or not shutil.which("quickshell")) else "quickshell") if args.host == "auto" else args.host
     if args.updates and HOST == "qt":
         updates_pass()
-        print("PASS" if failures == 0 else f"{failures} FAILED")
+        summary()
         return 1 if failures else 0
     if args.only:
         fn = globals().get(args.only + "_pass")
@@ -1337,7 +1354,7 @@ def main() -> int:
             ap.error(f"no pass named {args.only!r}")
         def only() -> int:
             fn()
-            print("PASS" if failures == 0 else f"{failures} FAILED")
+            summary()
             return 1 if failures else 0
         if HOST == "qt":
             return only()
@@ -1349,7 +1366,7 @@ def main() -> int:
             theme_switch()
             first_run()
             first_run_keys()
-            print("PASS" if failures == 0 else f"{failures} FAILED")
+            summary()
             return 1 if failures else 0
         return checks()
     # The page draws in a Hyprland of its own, on a headless output: never on
@@ -1361,7 +1378,7 @@ def main() -> int:
             theme_switch()
             first_run()
             first_run_keys()
-            print("PASS" if failures == 0 else f"{failures} FAILED")
+            summary()
             return 1 if failures else 0
         return checks()
 
@@ -8968,7 +8985,7 @@ def checks() -> int:
         check(not any(w in usage.read_text() for w in ("chapter", "obsidian", "one-pager")), "…and none of the note's words")
     finally:
         p.close()
-    print("PASS" if failures == 0 else f"{failures} FAILED")
+    summary()
     return 1 if failures else 0
 
 
@@ -8976,7 +8993,7 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except PageFrozen as e:
-        print(f"FAIL {e}; stopped here, as every check after it would wait too")
-        print("1 FAILED" if failures == 0 else f"{failures + 1} FAILED")
+        check(False, f"{e}; stopped here, as every check after it would wait too")
+        summary()
         sys.exit(1)
 
