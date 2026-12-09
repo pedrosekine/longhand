@@ -68,6 +68,8 @@ class World:
         self.dois: dict[str, dict] = {}       # doi.org's records (tests/test_addpaper.py)
         self.patched: list[tuple[str, dict, str]] = []
         self.asked_free: list[str] = []
+        self.upload_code = 0                  # the upload's answer, when not taken
+        self.deleted: list[tuple[str, str]] = []
         self.tops = [item("ITEMLOST", "Modularity in adaptable machines"),
                      item("ITEMLAND", "Landing pages and their papers", url="WEB/landing"),
                      item("ITEMWALL", "Behind a sign in wall"),
@@ -121,7 +123,8 @@ class World:
             key = f"ATTNEW{len(self.atts):02d}"
             self.atts.append(att(key, doc["parentItem"], doc["filename"], url=doc.get("url", "")))
             self.version += 1
-            return 200, json.dumps({"success": {"0": key}, "successful": {}, "failed": {}}).encode(), {}
+            return 200, json.dumps({"success": {"0": key}, "successful": {"0": {"key": key, "version": self.version}},
+                                    "failed": {}}).encode(), {}
         if path.startswith("/api/users/0/items/") and path.endswith("/file"):
             key = path.split("/")[-2]
             form = dict(urllib.parse.parse_qsl(body.decode()))
@@ -150,8 +153,16 @@ class World:
             self.version += 1
             it["version"] = self.version
             return 204, b"", {"Last-Modified-Version": str(self.version)}
+        if method == "DELETE":
+            key = path.rsplit("/", 1)[1]
+            self.deleted.append((key, heads.get("If-Unmodified-Since-Version") or ""))
+            self.atts = [a for a in self.atts if a["key"] != key]
+            self.version += 1
+            return 204, b"", {"Last-Modified-Version": str(self.version)}
         if path.startswith("/api/local/uploads/"):
             uk = path.rsplit("/", 1)[1]
+            if self.upload_code:
+                return self.upload_code, b"", {}
             if hashlib.md5(body).hexdigest() != self.uploads[uk]["md5"]:
                 return 400, b"", {}
             self.uploads[uk]["bytes"] = body
@@ -212,6 +223,10 @@ def serve(world: World) -> str:
         def do_PATCH(self):
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             code, out, rheads = world.write(urllib.parse.urlparse(self.path).path, self.headers, body, "PATCH")
+            self.reply(code, out, rheads)
+
+        def do_DELETE(self):
+            code, out, rheads = world.write(urllib.parse.urlparse(self.path).path, self.headers, b"", "DELETE")
             self.reply(code, out, rheads)
 
         def log_message(self, *a):
@@ -290,6 +305,7 @@ def main() -> int:
     check(got["pdf"].endswith("/storage/ATTLOSTX/Jensen - 2021 - Modularity in adaptable machines.pdf") and pathlib.Path(got["pdf"]).is_file(),
           f"…and is a PDF here, named as Zotero names one ({got['pdf']})")
     check(world.authorized == 1 and (tmp / "state" / "longhand" / "zotero-key.json").is_file(), "…Zotero asked once, its \"Always Allow\" kept")
+    check(((tmp / "state" / "longhand" / "zotero-key.json").stat().st_mode & 0o777) == 0o600, "…readable by the person alone")
     papers = run("papers", "--tag", "adaptable")["papers"]
     row = next(p for p in papers if (p.get("zotero") or {}).get("item") == "ITEMLOST")
     check(row["pdf"] == got["pdf"], f"…and the project has it on its Shelf ({row['pdf'] or row['zotero'].get('state')})")
@@ -300,6 +316,19 @@ def main() -> int:
     check(got["state"] == "here" and world.written[0] == "/api/users/0/items" and pathlib.Path(got["pdf"]).is_file(),
           f"a landing page: the PDF it names, on a new attachment ({got}, {world.written})")
     check(world.authorized == 1, "…asked no more: the key kept")
+
+    # ------------------------------------------------ the file refused: no empty attachment left (2026-12-09 review)
+    world.upload_code = 500
+    n_atts = len(world.atts)
+    world.tops.append(item("ITEMUPNO", "Landing pages and their papers", url=base + "/web/landing"))
+    world.version += 1
+    got = run("zotero-get", "--item", "ITEMUPNO")
+    made = [k for k, _ in world.deleted]
+    check(got["state"] == "failed" and len(world.atts) == n_atts and made and made[0].startswith("ATTNEW")
+          and world.deleted[0][1].isdigit(), f"its bytes refused: the attachment made for it taken away again ({got['state']}, {world.deleted})")
+    world.upload_code = 0
+    world.tops.pop()
+    world.version += 1
 
     # ------------------------------------------------ a sign-in: the browser, then Downloads
     got = run("zotero-get", "--item", "ITEMWALL")

@@ -267,21 +267,19 @@ def added(tag: str, now: float | None = None) -> dict[str, dict]:
 
 def _note_added(tag: str, item: str, how: str) -> None:
     f = _added_file()
-    try:
-        d = json.loads(f.read_text())
-        d = d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        d = {}
-    now = time.time()
-    rows = [r for r in d.get(tag.lower(), []) if isinstance(r, dict) and r.get("item") != item and now - float(r.get("at") or 0) < WEEK]
-    d[tag.lower()] = rows + [{"item": item, "at": now, "how": how}]
-    try:
-        f.parent.mkdir(parents=True, exist_ok=True)
-        tmp = f.with_suffix(".tmp")
-        tmp.write_text(json.dumps(d))
-        tmp.replace(f)
-    except OSError:
-        pass
+    with zot.held(f):
+        try:
+            d = json.loads(f.read_text())
+            d = d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            d = {}
+        now = time.time()
+        rows = [r for r in d.get(tag.lower(), []) if isinstance(r, dict) and r.get("item") != item and now - float(r.get("at") or 0) < WEEK]
+        d[tag.lower()] = rows + [{"item": item, "at": now, "how": how}]
+        try:
+            zot.write_json(f, d)
+        except OSError:
+            pass
 
 
 def _said(csl: dict) -> dict:

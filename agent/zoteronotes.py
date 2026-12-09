@@ -35,9 +35,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
-import os
 import re
-import tempfile
 import time
 import urllib.error
 from pathlib import Path
@@ -69,20 +67,16 @@ def _keep(cfg: dict, att: str, entry: dict | None) -> None:
     f = ledger_file(cfg)
     if not f:
         return
-    notes = kept(cfg)
-    if entry is None:
-        notes.pop(att, None)
-    else:
-        notes[att] = entry
-    try:
-        f.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=f.parent, prefix=".zotero-notes-")
-        with os.fdopen(fd, "w") as out:
-            json.dump({"version": VERSION, "notes": dict(sorted(notes.items()))}, out, ensure_ascii=False, indent=1)
-            out.write("\n")
-        os.replace(tmp, f)
-    except OSError:
-        pass
+    with zot.held(f):
+        notes = kept(cfg)
+        if entry is None:
+            notes.pop(att, None)
+        else:
+            notes[att] = entry
+        try:
+            zot.write_json(f, {"version": VERSION, "notes": dict(sorted(notes.items()))}, indent=1)
+        except OSError:
+            pass
 
 
 # ------------------------------------------------------------ the note

@@ -218,9 +218,12 @@ def authorize(cfg: dict, sid: str) -> str:
         raise Failed(f"Zotero did not let Longhand in ({code})", "failed")
     got = json.loads(body.decode("utf-8") or "{}")
     if got.get("remember"):
-        key_file().parent.mkdir(parents=True, exist_ok=True)
-        key_file().write_text(json.dumps({"server": sid, "key": got["key"]}))
-        os.chmod(key_file(), 0o600)
+        # Made readable by the person alone from its first byte (mkstemp's
+        # 0600), not chmod-ed after it was written with the umask's.
+        try:
+            zot.write_json(key_file(), {"server": sid, "key": got["key"]})
+        except OSError:
+            pass
     return str(got.get("key") or "")
 
 
@@ -275,7 +278,7 @@ def _attach(cfg: dict, item: dict, lost: str, path: Path, url: str) -> str:
         if not url:
             for k in ("url", "accessDate"):
                 doc[0].pop(k)
-        code, body, _ = _write(cfg, sid, key, "POST", "items", json.dumps(doc).encode(), {"Content-Type": "application/json"})
+        code, body, rheads = _write(cfg, sid, key, "POST", "items", json.dumps(doc).encode(), {"Content-Type": "application/json"})
         if code == 401:
             forget_key()
             raise Failed("Zotero no longer lets Longhand in: press Enter to be asked again", "failed")
@@ -283,6 +286,30 @@ def _attach(cfg: dict, item: dict, lost: str, path: Path, url: str) -> str:
         att = str((got.get("success") or {}).get("0") or "")
         if not att:
             raise Failed(f"Zotero did not take the attachment ({code})", "failed")
+        made = (got.get("successful") or {}).get("0")
+        try:
+            version = int((made.get("version") if isinstance(made, dict) else 0) or rheads.get("last-modified-version") or 0)
+        except (TypeError, ValueError):
+            version = 0
+        # Its file not taken: the attachment made for it is taken away
+        # again, not left empty in the person's library (2026-12-09 review).
+        try:
+            _upload(cfg, sid, key, att, name, path)
+        except Failed:
+            try:
+                _write(cfg, sid, key, "DELETE", f"items/{att}", None,
+                       {"If-Unmodified-Since-Version": str(version)} if version else {})
+            except Failed:
+                pass
+            raise
+    else:
+        _upload(cfg, sid, key, att, name, path)
+    zot.forget()
+    return att
+
+
+def _upload(cfg: dict, sid: str, key: str, att: str, name: str, path: Path) -> None:
+    """The file at `path` put into the attachment `att` (Zotero's three steps)."""
     data = path.read_bytes()
     md5 = hashlib.md5(data).hexdigest()
     form = urllib.parse.urlencode({"md5": md5, "filename": name, "filesize": len(data),
@@ -305,8 +332,6 @@ def _attach(cfg: dict, item: dict, lost: str, path: Path, url: str) -> str:
         code, _, _ = _write(cfg, sid, key, "POST", f"items/{att}/file", urllib.parse.urlencode({"upload": up["uploadKey"]}).encode(), heads)
         if code >= 300:
             raise Failed(f"Zotero did not keep the file ({code})", "failed")
-    zot.forget()
-    return att
 
 
 # ---------------------------------------------------------- the paper

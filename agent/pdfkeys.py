@@ -31,10 +31,8 @@ Nothing is sent anywhere but the DOI, to doi.org.
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
-import tempfile
 import time
 from pathlib import Path
 
@@ -67,17 +65,13 @@ def _keep(cfg: dict, rel: str, entry: dict) -> None:
     f = store_file(cfg)
     if not f:
         return
-    papers = known(cfg)
-    papers[rel] = entry
-    try:
-        f.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=f.parent, prefix=".papers-")
-        with os.fdopen(fd, "w") as out:
-            json.dump({"version": VERSION, "papers": dict(sorted(papers.items()))}, out, ensure_ascii=False, indent=1)
-            out.write("\n")
-        os.replace(tmp, f)
-    except OSError:
-        pass
+    with zot.held(f):
+        papers = known(cfg)
+        papers[rel] = entry
+        try:
+            zot.write_json(f, {"version": VERSION, "papers": dict(sorted(papers.items()))}, indent=1)
+        except OSError:
+            pass
 
 
 # ------------------------------------------------------ what it is

@@ -384,6 +384,16 @@ def main() -> int:
           "…a paper with no PDF can be cited, and says where it opens")
     check([r["label"] for r in c["papers"]] == sorted((r["label"] for r in c["papers"]), key=str.casefold), "…in the order of how they are cited")
 
+    # Several writers at once (the page's processes, get_all's threads):
+    # every key pinned, none lost to the last writer (2026-12-09 review).
+    side = {"vault": str(tmp / "side-vault")}
+    threads = [threading.Thread(target=zotero.pin, args=(side, {f"key{n:02d}": f"ITEM{n:04d}"})) for n in range(16)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    check(len(zotero.pinned(side)) == 16, f"sixteen writers pinning at once: every key kept ({len(zotero.pinned(side))})")
+
     srv.shutdown()
     print(f"\n{failures} failure(s)" if failures else "\nall ok")
     return 1 if failures else 0
