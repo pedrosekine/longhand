@@ -45,6 +45,10 @@ TestCase {
     compare(iso("next monday"), "2026-10-19 23:59")     // the Monday after today
     compare(iso("fri"), "2026-10-16 23:59")
     compare(iso("this friday"), "2026-10-16 23:59")
+    // Kept as GNU date and `pomo` read it (2026-12-09, asked in the UX
+    // review): on a Tuesday "next friday" is this week's, the one after
+    // today, so the page and the CLI never differ. The pill says which.
+    compare(iso("next friday"), "2026-10-16 23:59")
   }
 
   function test_relative_days_and_times() {
