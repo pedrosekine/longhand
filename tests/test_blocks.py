@@ -26,6 +26,43 @@ def js_split(text: str) -> list[dict]:
     return json.loads(out.stdout)
 
 
+# The JS hash reads the bytes as it goes (2026-12-09); the same hashes as
+# over the bytes `utf8` makes, a lone surrogate included, and as Python's.
+FNV_SHIM = """
+const fs = require('fs');
+let src = fs.readFileSync(process.argv[1], 'utf8').replace('.pragma library', '');
+const m = {};
+new Function('module', src + '\\nmodule.fnv1a = fnv1a; module.utf8 = utf8;')(m);
+let seed = 11;
+const rnd = n => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+const whole = s => { try { encodeURIComponent(s); return true } catch (e) { return false } };
+const units = [0x61, 0x20, 0x0a, 0x7f, 0x80, 0xe9, 0x7ff, 0x800, 0x2028, 0xfffd, 0xffff,
+               0xd83d, 0xdcc5, 0xd800, 0xdbff, 0xdc00, 0xdfff, 0x1f4c5];
+const bytes = s => { let h = 0x811c9dc5; for (const b of m.utf8(s)) h = Math.imul(h ^ b, 0x01000193) >>> 0;
+                     return ('0000000' + h.toString(16)).slice(-8); };
+const out = { bad: [], valid: [] };
+for (let n = 0; n < 4000; n++) {
+  let s = '';
+  for (let k = rnd(12); k > 0; k--) s += String.fromCodePoint(units[rnd(units.length)]);
+  if (m.fnv1a(s) !== bytes(s)) out.bad.push(s);
+  if (whole(s) && out.valid.length < 300) out.valid.push([s, m.fnv1a(s)]);
+}
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+def fnv_fuzz() -> int:
+    out = subprocess.run(["node", "-e", FNV_SHIM, str(ROOT / "plugin-page" / "Blocks.js")],
+                         capture_output=True, check=True)
+    got = json.loads(out.stdout)
+    wrong = [s for s, h in got["valid"] if blocks.fnv1a(s) != h]
+    if got["bad"] or wrong or len(got["valid"]) < 100:
+        print(f"FNV fuzz: {len(got['bad'])} differ from the bytes, {len(wrong)} from Python ({len(got['valid'])} compared)")
+        return 1
+    print(f"ok fnv1a: the bytes' hash over 4000 strings, Python's over {len(got['valid'])}")
+    return 0
+
+
 def main() -> int:
     failures = 0
     for fx in sorted((ROOT / "tests" / "fixtures").glob("*.md")):
@@ -56,6 +93,7 @@ def main() -> int:
     if blocks.fnv1a("") != "811c9dc5" or blocks.fnv1a("a") != "e40c292c":
         failures += 1
         print("FNV vectors wrong")
+    failures += fnv_fuzz()
 
     print("FAIL" if failures else "PASS")
     return 1 if failures else 0

@@ -21,12 +21,32 @@ var QUOTE_RE = /^>/
 var PRIVATE_RE = /^>\s*\[!private\]/i
 var INDENT_RE = /^[ \t]/
 
+// Over the text's UTF-8 bytes (as `utf8` gives them, a lone surrogate as
+// its three), made as they are read: no array of them (2026-12-09: the
+// page hashes every block on every keystroke).
 function fnv1a(str) {
   var h = 0x811c9dc5
-  var bytes = utf8(str)
-  for (var i = 0; i < bytes.length; i++) {
-    h ^= bytes[i]
-    h = Math.imul(h, 0x01000193) >>> 0
+  for (var i = 0; i < str.length; i++) {
+    var c = str.charCodeAt(i)
+    if (c < 0x80) { h = Math.imul(h ^ c, 0x01000193) >>> 0; continue }
+    if (c >= 0xd800 && c <= 0xdbff && i + 1 < str.length) {
+      var d = str.charCodeAt(i + 1)
+      if (d >= 0xdc00 && d <= 0xdfff) {
+        c = 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00)
+        i++
+      }
+    }
+    if (c < 0x800) {
+      h = Math.imul(h ^ (0xc0 | (c >> 6)), 0x01000193) >>> 0
+    } else if (c < 0x10000) {
+      h = Math.imul(h ^ (0xe0 | (c >> 12)), 0x01000193) >>> 0
+      h = Math.imul(h ^ (0x80 | ((c >> 6) & 63)), 0x01000193) >>> 0
+    } else {
+      h = Math.imul(h ^ (0xf0 | (c >> 18)), 0x01000193) >>> 0
+      h = Math.imul(h ^ (0x80 | ((c >> 12) & 63)), 0x01000193) >>> 0
+      h = Math.imul(h ^ (0x80 | ((c >> 6) & 63)), 0x01000193) >>> 0
+    }
+    h = Math.imul(h ^ (0x80 | (c & 63)), 0x01000193) >>> 0
   }
   return ("0000000" + h.toString(16)).slice(-8)
 }
