@@ -10,17 +10,23 @@ folder (`~/.local/share/longhand/engines/<name>-<version>/`, the OS's own
 data folder elsewhere) and never touched again. Nothing on PATH is used
 for a PDF, so every computer makes the same page.
 
-Word needs only pandoc, and takes the one on PATH when there is one (any
-pandoc since 2.11 formats citations into Word), else this one.
+Word needs only pandoc, and takes the one on PATH when it is new enough
+(3.1.12, the first to read ==marked== words), else this one; with no
+connection to fetch it, PATH's older one (2.11 on formats citations),
+asked without what it does not know.
 """
 from __future__ import annotations
 
+import functools
 import hashlib
+import http.client
 import io
 import os
 import platform
+import re
 import shutil
 import stat
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -165,33 +171,69 @@ def fetch(name: str, progress=None) -> Path:
         raise Unavailable(f"{name} {VERSION[name]} is not here, and fetching it is turned off (LONGHAND_NO_FETCH)")
     try:
         data = _download(url, size, progress)
-    except OSError as e:
-        raise Unavailable(f"{name} could not be downloaded ({getattr(e, 'reason', None) or e}): "
+    except (OSError, http.client.HTTPException) as e:
+        # A connection cut mid-file is http.client's IncompleteRead, no OSError.
+        raise Unavailable(f"{name} could not be downloaded ({getattr(e, 'reason', None) or type(e).__name__}): "
                           "check the connection and try again") from None
     if hashlib.sha256(data).hexdigest() != sha:
         raise Unavailable(f"{name}'s download is not the file Longhand expects (its checksum differs), so it was not used")
     prog = _program(data, url, name)
     dest = folder(name)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = Path(tempfile.mkdtemp(dir=dest.parent, prefix=f".{name}-"))
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = Path(tempfile.mkdtemp(dir=dest.parent, prefix=f".{name}-"))
+    except OSError as e:
+        raise Unavailable(f"{name} could not be kept in {dest.parent} ({e.strerror or e})") from None
     try:
         f = tmp / exe(name)
         f.write_bytes(prog)
         f.chmod(f.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-        if dest.exists() and path(name) is None:
-            shutil.rmtree(dest, ignore_errors=True)      # a folder left without its program
+        if path(name) is None:
+            # What stands in its place without the program: a folder left
+            # half made, or a file (or link) by its name.
+            if dest.is_symlink() or dest.is_file():
+                dest.unlink()
+            elif dest.exists():
+                shutil.rmtree(dest, ignore_errors=True)
         try:
             tmp.replace(dest)
         except OSError:
             # Another export fetched it at the same time: theirs is as good.
             if path(name) is None:
                 raise
+    except OSError as e:
+        raise Unavailable(f"{name} could not be put in {dest} ({e.strerror or e})") from None
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return dest / exe(name)
 
 
+MARK = (3, 1, 12)        # the first pandoc to read ==marked== words (the `mark` extension)
+CITEPROC = (2, 11)       # the first to format citations itself
+
+
+@functools.lru_cache(maxsize=8)
+def pandoc_version(program: str) -> tuple[int, ...] | None:
+    """A pandoc's version, (3, 1, 11), from its `--version`; None when it
+    says none."""
+    try:
+        out = subprocess.run([program, "--version"], capture_output=True, text=True, encoding="utf-8",
+                             errors="replace", timeout=20, stdin=subprocess.DEVNULL).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"\b(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?", out.split("\n", 1)[0])
+    return tuple(int(x) for x in m.groups() if x is not None) if m else None
+
+
+def pandoc_on_path(since: tuple[int, ...] = CITEPROC) -> str | None:
+    """PATH's pandoc when it is `since` or newer, else None."""
+    found = shutil.which("pandoc")
+    v = pandoc_version(found) if found else None
+    return found if v and v >= since else None
+
+
 def pandoc_for_word() -> str | None:
-    """pandoc for a Word file: Longhand's own when fetched, else PATH's."""
+    """pandoc for a Word file: Longhand's own when fetched, else PATH's
+    when it reads all a note holds (3.1.12 on); None: Longhand's to fetch."""
     own = path("pandoc")
-    return str(own) if own else shutil.which("pandoc")
+    return str(own) if own else pandoc_on_path(MARK)
