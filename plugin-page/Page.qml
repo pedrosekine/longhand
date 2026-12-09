@@ -10935,7 +10935,7 @@ Item {
   }
   // Alt+1…9: the sidebar's first, second… project, as numbered there.
   function projectByKey(event) {
-    var n = event.key - Qt.Key_0
+    var n = Sc.digitOf(event)   // a French keyboard's too (Shortcuts.js digitRow)
     var pr = root.projects[n - 1]
     if (pr) root.reachProject(pr, "key")
     else root.showHint(root.projects.length === 0 ? "no projects yet" : "the sidebar lists " + root.projects.length + (root.projects.length === 1 ? " project" : " projects"))
@@ -13951,7 +13951,7 @@ Item {
   // 1–9: the strip's first course, second…; on the strip, its cursor goes
   // there too.
   function lensDigit(e) {
-    var n = e.key - Qt.Key_0
+    var n = Sc.digitOf(e)
     var chip = root.stripChips[n - 1]
     if (!chip) { root.showHint("the strip has " + root.stripChips.length + " courses"); return }
     root.setLens([chip.tag])

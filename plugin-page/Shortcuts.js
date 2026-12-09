@@ -990,8 +990,39 @@ function hit(event, id) {
   var s = fromEvent(event)
   if (s === "") return false
   var ks = keysOf(id)
-  for (var i = 0; i < ks.length; i++) if (ks[i] === s) { byKey[id] = (byKey[id] || 0) + 1; return true }
+  if (ks.indexOf(s) < 0) {
+    // A French keyboard's digit row (digitRow): its digit, when what it
+    // types is no key of any action.
+    var d = digitReading(s)
+    if (d === "" || ks.indexOf(d) < 0 || boundAnywhere(s)) return false
+  }
+  byKey[id] = (byKey[id] || 0) + 1
+  return true
+}
+
+// On a French (AZERTY) keyboard the digit row types & é " ' ( - è _ ç à
+// (a Mac's § for 6 and ! for 8), the digits only with Shift: Ctrl+1 comes
+// as Ctrl+&. In a chord with Ctrl, Alt or Super it is read as its digit
+// too, unless an action has that key itself (Ctrl+- zooms out).
+var digitRow = { "&": "1", "É": "2", "\"": "3", "'": "4", "(": "5", "-": "6", "§": "6", "È": "7", "_": "8", "!": "8", "Ç": "9", "À": "0" }
+function digitReading(s) {
+  var parts = String(s).split("+")
+  var last = parts.pop()
+  if (digitRow[last] === undefined || !parts.some(function (m) { return m === "Ctrl" || m === "Alt" || m === "Super" })) return ""
+  return canonical(parts.concat([digitRow[last]]).join("+"))
+}
+function boundAnywhere(s) {
+  for (var id in byId) if (keysOf(id).indexOf(s) >= 0) return true
   return false
+}
+// The digit a key event stands for (0–9; -1 for none): a digit key, or a
+// French keyboard's digit row in a chord (digitRow).
+function digitOf(event) {
+  var s = fromEvent(event)
+  var last = s.split("+").pop()
+  if (/^[0-9]$/.test(last)) return parseInt(last, 10)
+  var d = digitReading(s)
+  return d === "" ? -1 : parseInt(d.split("+").pop(), 10)
 }
 
 // How often each action came by its key since the page last asked, so a

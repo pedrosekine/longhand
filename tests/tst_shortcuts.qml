@@ -161,6 +161,23 @@ TestCase {
     verify(Sc.rows("check-in").some(function (r) { return r.id === "checkinSkip" }))
   }
 
+  // A French keyboard's digit row types & é " ' ( - è _ ç à: in a chord
+  // it is its digit too, unless the key is an action's own.
+  function test_azerty_digits() {
+    verify(Sc.hit(ev(Qt.Key_Ampersand, Qt.ControlModifier), "pane1"))
+    verify(Sc.hit(ev(Qt.Key_Eacute, Qt.ControlModifier), "pane2"))
+    verify(Sc.hit(ev(Qt.Key_QuoteDbl, Qt.ControlModifier), "pane3"))
+    var proj = Qt.platform.os === "osx" ? Qt.MetaModifier : Qt.AltModifier
+    verify(Sc.hit(ev(Qt.Key_Ccedilla, proj), "projectKey"))
+    compare(Sc.digitOf(ev(Qt.Key_Ccedilla, proj)), 9)
+    compare(Sc.digitOf(ev(Qt.Key_7, proj)), 7)
+    compare(Sc.digitOf(ev(Qt.Key_A, proj)), -1)
+    // Ctrl+- zooms out, as it says; a bare & stays a &.
+    verify(Sc.hit(ev(Qt.Key_Minus, Qt.ControlModifier), "zoomOut"))
+    if (Qt.platform.os !== "osx") verify(!Sc.hit(ev(Qt.Key_Minus, Qt.AltModifier), "projectKey"))   // Alt+- is dayNotHelpful
+    verify(!Sc.hit(ev(Qt.Key_Ampersand), "dashCourse"))
+  }
+
   // No two actions that can be pressed in the same place share a key.
   function test_no_default_collides() {
     for (var i = 0; i < Sc.actions.length; i++) {
