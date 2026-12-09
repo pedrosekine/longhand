@@ -113,11 +113,26 @@ def files(vault: Path, on: dict[str, bool], withheld: dict, hide=None) -> list[P
 
 # ------------------------------------------------------------------ text
 
+AGENT_OFF = re.compile(r"^agent:\s*false\s*$", re.M)
+
+
+def agent_off(front: str) -> bool:
+    """Whether a note's frontmatter (or the head of the note) says `agent:
+    false`: the one test of a note marked private (the runner asks it here
+    too; names.py keeps one of its own)."""
+    return AGENT_OFF.search(front or "") is not None
+
+
+def marked_private(blks: list[dict]) -> bool:
+    """Whether a note, split into blocks, is marked private."""
+    return bool(blks) and blks[0].get("kind") == "frontmatter" and agent_off(blks[0]["text"])
+
+
 def _md_paragraphs(text: str) -> list[tuple[int, str]] | None:
     """A note's visible paragraphs with their first line (1-based); None
     for a note marked private."""
     blks = blocklib.split(text)
-    if blks and blks[0].get("kind") == "frontmatter" and re.search(r"^agent:\s*false\s*$", blks[0]["text"], re.M):
+    if marked_private(blks):
         return None
     out = []
     for b in blks:

@@ -157,11 +157,13 @@ def keep_identity(old: str, new: str, stem: str) -> str:
     elif had_line:
         lines[h1 + 1:h1 + 1] = ["", f"- Tag: `#{tag}`"]
     # Where its documents are filed is the person's line too, and so are
-    # the Zotero collections its papers come from and their citation style.
+    # the Zotero collections its papers come from and their citation style:
+    # as they were, and none the file did not have (2026-12-09: a rewrite
+    # could add a Docs: line, and the documents were filed there).
     for kept in (ZOTERO_LINE, STYLE_LINE, DOCS_LINE):
         m = kept.search(old)
+        lines = [l for l in lines if not kept.fullmatch(l)]
         if m:
-            lines = [l for l in lines if not kept.fullmatch(l)]
             at = next((i for i, l in enumerate(lines) if TAG_LINE.search(l)), h1)
             lines[at + 1:at + 1] = [m.group(0)]
     # And whether it is archived: as it was, whatever the rewrite says,

@@ -59,6 +59,9 @@ def units() -> None:
         kept = projects.keep_identity(old, kept, "a")
     check(kept.count("\n") == old.count("\n") and "- Zotero: X" in kept and "- Docs: projects/a" in kept,
           f"…its Zotero and Docs lines kept, the file not growing a blank line a rewrite ({kept!r})")
+    kept = projects.keep_identity("# B\n\n- Tag: `#b`\n\nnotes\n",
+                                  "# B\n\n- Tag: `#b`\n- Docs: elsewhere\n- Zotero: Y\n- Style: apa\n\nnotes\n", "b")
+    check(kept == "# B\n\n- Tag: `#b`\n\nnotes\n", f"…and a rewrite adds none the file did not have ({kept!r})")
 
     days = [{"date": (TODAY + dt.timedelta(days=i)).isoformat()} for i in range(14)]
     ledger = {"next": 1, "items": []}

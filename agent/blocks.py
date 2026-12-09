@@ -7,7 +7,10 @@ import re
 LIST_RE = re.compile(r"^([-*+]|\d+[.)])\s")
 HEADING_RE = re.compile(r"^#{1,6}\s")
 QUOTE_RE = re.compile(r"^>")
-PRIVATE_RE = re.compile(r"^>\s*\[!private\]", re.I)
+# A private callout's head at any indent: under a list item too, as
+# task.py reads it (2026-12-09). It is a block of its own wherever it is.
+PRIVATE_RE = re.compile(r"^\s*>\s*\[!private\]", re.I)
+NESTED_QUOTE_RE = re.compile(r"^\s*>")
 INDENT_RE = re.compile(r"^[ \t]")
 
 
@@ -47,24 +50,34 @@ def split(text: str) -> list[dict]:
             push("heading", i, i + 1)
             i += 1
             continue
+        if PRIVATE_RE.match(line):
+            # Its `>` lines at any indent. A line after it without a `>`
+            # is not its, as the page and task.py read it (Obsidian would
+            # draw it inside: Markdown's lazy continuation).
+            cs = i
+            i += 1
+            while i < n and NESTED_QUOTE_RE.match(lines[i]):
+                i += 1
+            push("callout", cs, i, True)
+            continue
         if QUOTE_RE.match(line):
             qs = i
-            private = bool(PRIVATE_RE.match(line))
-            while i < n and QUOTE_RE.match(lines[i]):
+            i += 1
+            while i < n and QUOTE_RE.match(lines[i]) and not PRIVATE_RE.match(lines[i]):
                 i += 1
-            push("callout", qs, i, private)
+            push("callout", qs, i)
             continue
         if LIST_RE.match(line):
             ls = i
             i += 1
-            while i < n and lines[i].strip() != "" and INDENT_RE.match(lines[i]):
+            while i < n and lines[i].strip() != "" and INDENT_RE.match(lines[i]) and not PRIVATE_RE.match(lines[i]):
                 i += 1
             push("item", ls, i)
             continue
         ps = i
         i += 1
         while (i < n and lines[i].strip() != "" and not HEADING_RE.match(lines[i])
-               and not QUOTE_RE.match(lines[i]) and not LIST_RE.match(lines[i])):
+               and not QUOTE_RE.match(lines[i]) and not LIST_RE.match(lines[i]) and not PRIVATE_RE.match(lines[i])):
             i += 1
         push("paragraph", ps, i)
     return blocks

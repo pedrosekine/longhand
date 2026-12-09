@@ -53,6 +53,17 @@ def main() -> int:
     if mixed[4]["text"] != "- [ ] draft the DORO one-pager by friday\n  with a note underneath":
         failures += 1
         print(f"ITEM {mixed[4]['text']!r}")
+    # A private callout under a list item, indented, or after a paragraph's
+    # line is private as task.py reads it
+    # (2026-12-09): the dashboard's lock and what the agent sees agree.
+    priv = blocks.split((ROOT / "tests" / "fixtures" / "private.md").read_text())
+    leaked = [b["text"] for b in priv if not b["private"] and ("SECRET" in b["text"] or "clinic" in b["text"])]
+    public = [b["text"] for b in priv if not b["private"]]
+    if leaked or public != ["# Private parts, wherever they stand", "- Health", "  - [ ] a public step",
+                            "a line after it without a marker is not its", "- nor a list", "A paragraph",
+                            "> a plain quote", "A public line?"]:
+        failures += 1
+        print(f"PRIVATE PARTS leaked={leaked}\n  public={public}")
     if blocks.fnv1a("") != "811c9dc5" or blocks.fnv1a("a") != "e40c292c":
         failures += 1
         print("FNV vectors wrong")

@@ -139,6 +139,26 @@ def main() -> int:
         called = json.loads(claude_argv.read_text())
         check(r.returncode == 0 and "--resume" in called["argv"]
               and called["argv"][called["argv"].index("--resume") + 1] == "cc-sess", "Claude Code resumes its session")
+
+        print("-- when the fallback fails too, the model in use is not passed over")
+        down.unlink(missing_ok=True)
+        t.env["STUB_ERROR"] = "1"
+        t.env["STUB_CLAUDE_ERROR"] = "1"
+        r = t.agent("run", "--trigger", "mention", "--hash", at_block["hash"], "--date", DAY)
+        check(r.returncode != 0 and not down.exists(),
+              f"both failed: nothing is learned, the next pass tries the model in use first ({r.stderr.strip()[-160:]})")
+
+        print("-- a pass routed to the fallback that fails tries the model in use once")
+        t.env.pop("STUB_ERROR")
+        d["until"] = (dt.datetime.now() + dt.timedelta(minutes=20)).isoformat(timespec="seconds")
+        down.write_text(json.dumps(d))
+        codex_argv.unlink(missing_ok=True)
+        t.set_reply(reply="codex is back")
+        r = t.agent("run", "--trigger", "mention", "--hash", at_block["hash"], "--date", DAY)
+        check(r.returncode == 0 and codex_argv.exists() and ledger_model() == PRIMARY,
+              f"the fallback failed standing in: Codex answers ({r.stderr.strip()[-160:]})")
+        check(not down.exists(), "…and is no longer passed over")
+        t.env.pop("STUB_CLAUDE_ERROR")
     finally:
         t.cleanup()
 

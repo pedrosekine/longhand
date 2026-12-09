@@ -282,7 +282,9 @@ def scan(inbox: Path, courses: list[dict], events: list[dict], cache: dict, now:
 # while its papers live in projects/thesis_itu/literature/pdf). Set by the
 # runner from the project files (`set_folders`); tag -> folder under the vault.
 FOLDERS: dict[str, str] = {}
-DOCS_LINE = re.compile(r"^\s*-?\s*Docs:\s*`?([^`\n]+?)`?\s*$", re.M)
+# Within its line (as projects.py's): an empty `Docs:` took the next
+# paragraph for its folder (2026-12-09).
+DOCS_LINE = re.compile(r"^[ \t]*-?[ \t]*Docs:[ \t]*`?([^`\n]+?)`?[ \t]*$", re.M)
 
 
 def set_folders(projects: list[tuple[str, str]], vault: Path) -> None:

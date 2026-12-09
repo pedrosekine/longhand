@@ -351,7 +351,13 @@ notes before the agent's horizon (2026-10-26, `docs/files.md`); any type
 but `.md`, `.txt` and `.pdf` with text; names of identity, money, health,
 contract or secret documents (English and German); what gitleaks flags;
 IBAN- and card-shaped strings masked. The payload log counts what was
-withheld, never what. (Measured 2026-10-21: gitleaks finds nothing but a
+withheld, never what; it keeps the last 30 days (2026-12-09: long enough
+for the weekly review's `eval add`, a proposal's talk, a note's later
+message; it had kept everything, whole notes made private since too). The
+curriculum folder is given by the same rules, up to 40 000 characters, the
+files past it named (it went whole into every payload until 2026-12-09).
+A day's attachments (`Daily/<date>.assets/`) are that day's: before the
+horizon, never searched or read. (Measured 2026-10-21: gitleaks finds nothing but a
 known false positive in the default folders; `Personal` holds 72 money and
 10 identity names, hence off; `.gitignore` is not the rule — course
 documents are ignored by git on purpose.)
@@ -494,9 +500,13 @@ turns and what came of its proposals (not from the note), three to six
 lines, each its own line so Settings can correct or forget it; an empty
 answer means nothing was worth carrying. The student's corrections are
 applied as it is written. Each day is briefed once (its state says so), so
-a brief forgotten line by line does not come back. A day whose note is
-marked private gets none: what was said there does not travel. Every
-payload carries the last three briefs, after the knowledge files; Settings
+a brief forgotten line by line does not come back. A brief that fails
+never fails the run it came before (the student's message): it is tried
+again an hour later, then two, four, and given up after four tries
+(2026-12-09; it was tried before every message for a week). A day whose note is
+marked private gets none: what was said there does not travel; one marked
+private (or put before the horizon) after its brief was written stops
+travelling then (2026-12-09). Every payload carries the last three briefs, after the knowledge files; Settings
 → what the agent knows lists them after its other notes, newest first.
 
 **How it is checked (slice 5, built 2026-10-21).** Its answers are rated
@@ -662,7 +672,13 @@ a conversation surviving a change of model, the note's look.
      session: `memory` in a block's record, the day's, a note's file). A
      note asked about that the agent may not see otherwise (marked
      private, before the horizon, in a folder switched off) is `closed`:
-     kept, carried nowhere else.
+     kept, carried nowhere else. What is private is also decided again
+     each time the log is read (2026-12-09, `convo_hidden`): a turn about
+     a note, a paper, a block or a day made private since it was said (a
+     block wrapped in `[!private]`, a day or a note marked `agent: false`,
+     a day put before the horizon) is carried nowhere either, nor is
+     the margin's earlier answer about such a block ("what you already
+     said today"), nor the brief of such a day.
    - **What it replaced:** the day's last six turns in the margin's and
      the planner's payloads (`day_tail`), today's other conversations in
      the day's (`today_conversations`), the planner's turns about a box in
@@ -854,7 +870,8 @@ conversation, continuous, with a divider between days". Mockups:
   `recall` joins `search` and `read` in the lookup loop: a day
   (`{"day": "YYYY-MM-DD"}`), a few words, or both; local code reads the
   conversation's log (`convo.recall`: each found turn with its neighbour,
-  never a closed turn, never past the horizon, the latest 40, 2,000
+  never a closed turn or one about what is private now, never past the
+  horizon, the latest 40, 2,000
   characters each) and gives it in the same session. The prompt says to
   recall rather than guess from the briefs, and not to recall when
   nothing old is needed. The answer says it: "looked back at Fri 20 Nov".
@@ -1265,6 +1282,10 @@ subscription login.
   so far, logged as `…-fallback.md` before it is sent. A follow-up round in
   the same pass (documents read, a search) does not fall back: its first
   round already ran on the model that answered. Evals never fall back.
+  The failed model is marked passed over only once the fallback has
+  answered (2026-12-09): when both fail, nothing is marked, and a pass
+  routed to the fallback that fails tries the model it stands in for once,
+  whose answer ends the while it was passed over.
   `tests/test_fallback.py`; checked live the same night with Codex pointed
   at an empty folder and Opus answering.
 - **Settings chooses the route per job** — for example, replies to blocks

@@ -7,7 +7,9 @@
 // A block is one of:
 //   frontmatter  the leading `---` … `---` section (never sent to the agent)
 //   heading      one `#` line
-//   callout      consecutive `>` lines; `> [!private]` sets private = true
+//   callout      consecutive `>` lines; `> [!private]` sets private = true.
+//                A private callout is a block of its own at any indent (under
+//                a list item too, as task.py reads it): its `>` lines
 //   item         a top-level list item plus its indented continuation lines
 //   paragraph    consecutive non-blank lines that are none of the above
 // Blank lines separate blocks and belong to none. Identity is an FNV-1a
@@ -18,7 +20,8 @@
 var LIST_RE = /^([-*+]|\d+[.)])\s/
 var HEADING_RE = /^#{1,6}\s/
 var QUOTE_RE = /^>/
-var PRIVATE_RE = /^>\s*\[!private\]/i
+var PRIVATE_RE = /^\s*>\s*\[!private\]/i
+var NESTED_QUOTE_RE = /^\s*>/
 var INDENT_RE = /^[ \t]/
 
 function fnv1a(str) {
@@ -86,25 +89,34 @@ function split(text) {
       continue
     }
 
+    if (PRIVATE_RE.test(line)) {
+      var cs = i
+      i++
+      while (i < n && NESTED_QUOTE_RE.test(lines[i])) i++
+      push("callout", cs, i, true)
+      continue
+    }
+
     if (QUOTE_RE.test(line)) {
       var qs = i
-      var priv = PRIVATE_RE.test(line)
-      while (i < n && QUOTE_RE.test(lines[i])) i++
-      push("callout", qs, i, priv)
+      i++
+      while (i < n && QUOTE_RE.test(lines[i]) && !PRIVATE_RE.test(lines[i])) i++
+      push("callout", qs, i)
       continue
     }
 
     if (LIST_RE.test(line)) {
       var ls = i
       i++
-      while (i < n && !isBlank(lines[i]) && INDENT_RE.test(lines[i])) i++
+      while (i < n && !isBlank(lines[i]) && INDENT_RE.test(lines[i]) && !PRIVATE_RE.test(lines[i])) i++
       push("item", ls, i)
       continue
     }
 
     var ps = i
     i++
-    while (i < n && !isBlank(lines[i]) && !HEADING_RE.test(lines[i]) && !QUOTE_RE.test(lines[i]) && !LIST_RE.test(lines[i])) i++
+    while (i < n && !isBlank(lines[i]) && !HEADING_RE.test(lines[i]) && !QUOTE_RE.test(lines[i]) && !LIST_RE.test(lines[i])
+           && !PRIVATE_RE.test(lines[i])) i++
     push("paragraph", ps, i)
   }
   return blocks
