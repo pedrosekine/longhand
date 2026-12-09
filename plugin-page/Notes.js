@@ -5,6 +5,7 @@
 // Markdown's marks taken off; the card draws them in the page's own type,
 // not Markdown's sizes.
 .pragma library
+.import "Shortcuts.js" as Sc
 
 function plain(s) {
   return String(s)
@@ -47,14 +48,18 @@ function looked(checked, now) {
 // An item's words as the update card draws them (2026-12-05;
 // tools/updates.py, outline): Text.StyledText, the keys in backticks
 // (`Ctrl+E`) in `keyColor` so they stand out of the dim sentence, and
-// nothing else of the text taken for markup.
+// nothing else of the text taken for markup. A key is written as Omarchy
+// has it, and drawn as this person has it (Sc.keyHere: `Alt+A` is
+// Cmd+Opt+A on a Mac; a key moved, the one they press now).
 function styled(s, keyColor) {
-  var esc = String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-  return esc.replace(/`([^`]+)`/g, function (m, k) { return "<font color=\"" + keyColor + "\">" + k + "</font>" })
+  var esc = function (t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
+  return String(s || "").replace(/`([^`]+)`|[^`]+/g, function (m, k) {
+    return k === undefined || k === "" ? esc(m) : "<font color=\"" + keyColor + "\">" + esc(Sc.keyHere(k)) + "</font>"
+  })
 }
 
 // The same words with no marks at all: tips, the tests.
-function bare(s) { return String(s || "").replace(/`([^`]+)`/g, "$1") }
+function bare(s) { return String(s || "").replace(/`([^`]+)`/g, function (m, k) { return Sc.keyHere(k) }) }
 
 // A version's outline (tools/updates.py) split for the card: `highlights`,
 // the items under a group named Highlights, and `rest`, every other group
