@@ -176,7 +176,9 @@ function sayAsk(x, under, now) {
     : x.kind === "move" ? "move " + (under ? "its deadline" : "“" + x.title + "”") + " to " + sayDate(x.date, now)
     : x.kind === "undone" ? "reopened" + (under ? "" : " · " + x.title)
     : x.title || ""
-  return x.told ? "done: " + what : what
+  // "ticked" and "reopened" say already that it was done (2026-12-09: a
+  // box the agent reopened read "done: reopened").
+  return x.told && x.kind !== "done" && x.kind !== "undone" ? "done: " + what : what
 }
 
 // A deadline row's second line: where its line is (`t`, the task that

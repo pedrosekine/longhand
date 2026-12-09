@@ -163,6 +163,31 @@ Item {
     page.exportPicks = p
     page.exportError = ""
   }
+  // A: every block in, or, with every one in, all out. R: the picks as
+  // the section was found (export --list's `in`), what was changed gone.
+  function exportAll() {
+    if (page.exportWriting || page.exportRows.length === 0) return
+    var all = page.exportPickedCount === page.exportRows.length
+    var p = {}
+    if (!all) page.exportRows.forEach(function (r) { p[page.exportKeyOf(r)] = true })
+    page.exportPicks = p
+    page.exportError = ""
+    page.showHint(all ? "every block out" : "every block in")
+  }
+  function exportReset() {
+    if (page.exportWriting || page.exportRows.length === 0) return
+    var p = {}
+    page.exportRows.forEach(function (r) { if (r.in) p[page.exportKeyOf(r)] = true })
+    page.exportPicks = p
+    page.exportError = ""
+    page.showHint("the blocks as they were found")
+  }
+  // The folder the file goes to, opened.
+  function exportOpenFolder() {
+    var t = page.exportTarget
+    if (t === "") return
+    page.openFolder(t.replace(/[\\\/][^\\\/]*$/, ""))
+  }
   function exportSetLook(look) {
     if (page.exportWriting) return
     page.exportLook = look
@@ -189,6 +214,9 @@ Item {
     else if (key === "End") page.exportFocus = Math.max(0, n - 1)
     else if (Sc.hit(event, "keysHere")) page.toggleKeys()
     else if (Sc.hit(event, "exportPick")) exporter.exportToggle(page.exportFocus)
+    else if (Sc.hit(event, "exportAll")) exporter.exportAll()
+    else if (Sc.hit(event, "exportReset")) exporter.exportReset()
+    else if (Sc.hit(event, "exportFolder")) exporter.exportOpenFolder()
     else if (Sc.hit(event, "exportPrevSection")) exporter.exportSection(-1)
     else if (Sc.hit(event, "exportNextSection")) exporter.exportSection(1)
     else if (Sc.hit(event, "exportLook")) exporter.exportSetLook(page.exportLook === "omarchy" ? "minimal" : "omarchy")

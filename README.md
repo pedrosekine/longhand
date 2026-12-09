@@ -151,7 +151,8 @@ The details:
   the page, and a short block: how to open Longhand, its keys from
   anywhere, `longhand update` and `longhand uninstall`. Run again, it
   changes nothing that is right already, and says nothing of what it did
-  not change. `longhand doctor` lists every check.
+  not change. `longhand doctor` lists every check; `longhand doctor --summary`
+  says that summary again.
 - `--vault PATH` writes the config without asking (the first model found
   signed in, else none); `--no-open` leaves the page closed; on macOS and
   Windows `longhand tools` (or `--tools` at install) installs the optional
@@ -191,7 +192,7 @@ you say y, and `--yes` never does), and the copies of `shell.json` it kept.
 Longhand says when a new version is out, and what changed:
 
 - **The line under the date.** "Longhand v0.2.0 is out · what's new ·
-  update · not now". *What's new* (Ctrl+Shift+N) opens the update card
+  update · not now" (until tomorrow). *What's new* (Ctrl+Shift+N) opens the update card
   before anything changes: the version's headline, its highlights, every
   other change under "All changes" (Tab), and every version's you are
   missing when you are more than one behind. *Update now* (Enter there)
@@ -219,8 +220,8 @@ Longhand says when a new version is out, and what changed:
   quit` installs nothing. `"updateMode"` in `settings.json`: `tell`,
   `ready` or `quit`; `longhand update --prepare` gets it ready by hand.
 - **Which version you have**: Settings → Updates (with the recent
-  versions, a line each), About Longhand, or `longhand version` in a
-  terminal.
+  versions, a line each), About Longhand, or `longhand version` (or
+  `longhand --version`, `-V`) in a terminal.
 
 **What the check sends.** Once a day at most, Longhand asks GitHub for its
 newest releases: one GET of
@@ -484,7 +485,7 @@ to it as well: `Ctrl+E` for inline code beside `` Ctrl+` `` (Notion), `Ctrl+Alt+
 dashboard from anywhere; in the dashboard `j`/`k` move, Space
 or `e` ticks (Todoist), and the note's own `Ctrl+L` and `Ctrl+D` tick and ask
 "do on?" there too. `Ctrl+L` ticks a deadline wherever one is listed: the
-sidebar's list for a day, and the bar's deadline popup beside its `d`; `Home` in the calendar is today. On a keyboard with dead keys
+sidebar's list for a day, and the bar's deadline popup beside its `e` and Space; `Home` in the calendar is today. On a keyboard with dead keys
 (US-International, most European layouts) `` Ctrl+` `` is the backtick, as it
 should be.
 
@@ -644,6 +645,9 @@ yet", leaving the line says it stayed words, and `Ctrl+D` asks for the date
 with those words in the box. A day and month already past are next year's,
 and the pill and "due?" say the year. To keep the date as words: Backspace
 right as it lights up, `Ctrl+D` on the line, or `Ctrl+Z` after it is bound.
+A click on the lit pill asks "due?" with its date, to put it right. A box
+with both days reads "do Tue · due Fri": a click on "do" asks "do on?", on
+"due" its new day, and `Ctrl+D` in either box turns it into the other.
 Only lines you type in are recognised, so moving through an old note binds
 nothing; `Ctrl+D` binds such a line on purpose, asks "due?" on a line with
 no date, and on a bound line reschedules (empty unbinds). A checkbox list
@@ -803,8 +807,10 @@ that was offered tools, or whose saved transcript shows Claude Code attached
 anything else (memory, files), is dropped.
 `variant` becomes the effort (`low` … `max`). On a subscription the ledger
 says 0 per pass, since it is not billed per token; it counts against the
-plan's usage limits. `"claude"` in the config names the binary if it is not
-on `PATH`.
+plan's usage limits. `"claude"` in the config names the binary if it is
+neither on `PATH` nor where its installer puts it (`~/.claude/local`, npm's
+and nvm's folders, Homebrew's: the first run and the doctor look there too,
+and so does each run, so a program moved or updated is still found).
 
 A model named `codex/<model>` (e.g. `"codex/gpt-6.2-sol#high"`) runs through
 the Codex CLI (`codex exec`) on your own ChatGPT sign-in, in a Codex folder

@@ -66,16 +66,21 @@ Item {
     return name !== "" && name.toLowerCase() !== String(t.project).toLowerCase() ? name + "  ·  #" + t.project : "#" + t.project
   }
   readonly property var prioWords: ({ "3": "▲▲ highest", "2": "▲ high", "1": "△ medium", "0": "", "-1": "▽ low", "-2": "▽▽ lowest" })
-  // The fields, in Page.cardFields' order. `act`: the key that changes it.
+  // The fields, in Page.cardFields' order. `act`: the key that changes it;
+  // none, `held` says where it is changed instead (2026-12-09: Project,
+  // Takes and a deadline's Due looked like buttons, and only said no).
   readonly property var rows: !t ? [] : [
     { id: "due", label: "Due", value: t.due ? Say.sayDate(t.due, card.now) : "", none: "no due date",
-      tone: card.late ? "late" : t.due ? "due" : "", act: "cardDue" },
+      tone: card.late ? "late" : t.due ? "due" : "", act: t.anchor > 0 ? "" : "cardDue",
+      held: t.anchor > 0 ? "A deadline: its date is changed on its line" : "" },
     { id: "when", label: "Do on", value: t.when ? Say.sayDo(t.when, card.now).replace(/^do /, "") + (page.agentDates[t.key] === t.when ? " ◇" : "") : "",
       none: "no day yet", tone: "", act: "dashWhen" },
     { id: "prio", label: "Priority", value: card.prioWords[String(card.prio)] || "", none: "none",
       tone: card.prio >= 1 ? "due" : "", act: "dashPriority" },
-    { id: "project", label: "Project", value: card.projectSaid, none: "none", tone: "", act: "" },
-    { id: "est", label: "Takes", value: t.est || "", none: "not said", tone: "", act: "" }
+    { id: "project", label: "Project", value: card.projectSaid, none: "none", tone: "", act: "",
+      held: t.project ? "The #tag on its line, or the heading over it: changed there" : "A #tag on its line gives it one" },
+    { id: "est", label: "Takes", value: t.est || "", none: "not said", tone: "", act: "",
+      held: "Written on its line, as [est:: 2h]: changed there" }
   ]
   // What the card holds beside its fields, in the order the keys walk it:
   // the links on the task's line and under it (the student's own), the
@@ -662,7 +667,7 @@ Item {
             width: fieldsCol.width
             height: side.rowH
             radius: Style.cornerRadius
-            color: on ? page.selectedFill : rowArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
+            color: on ? page.selectedFill : rowArea.containsMouse && page.handOn && modelData.act !== "" ? page.hoverFill : "transparent"
             Rectangle { visible: fieldRow.on; width: page.sp(2); height: parent.height; color: page.accent }
             Text {
               x: page.sp(10)
@@ -708,6 +713,7 @@ Item {
               hoverEnabled: true
               cursorShape: fieldRow.modelData.act !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor
               onClicked: { keysCatch.forceActiveFocus(); page.cardField = fieldRow.index; page.cardAct(fieldRow.modelData.id) }
+              Tip { host: card.page; shown: parent.containsMouse && !!fieldRow.modelData.held; act: "dashLine"; text: page.tip(fieldRow.modelData.held || "", "dashLine") }
             }
           }
         }
@@ -717,7 +723,7 @@ Item {
         id: fieldSays
         readonly property var parsed: (card.editKind === "when" || card.editKind === "due") && field.text.trim() !== ""
           ? Dates.read(field.text.trim(), new Date()) : null
-        visible: (card.editKind === "when" || card.editKind === "due") && !card.doc
+        visible: (card.editKind === "when" || card.editKind === "due") && !card.doc && !cardDays.visible
         x: page.sp(10)
         y: fieldsCol.y + fieldsCol.height + page.sp(8)
         width: side.width - x
@@ -731,6 +737,37 @@ Item {
         font.styleName: page.fontStyle
         font.pixelSize: page.fs(Style.font.caption)
       }
+      // The days asked for most, a click each, while nothing new is typed
+      // (2026-12-09, as under the dashboard's field).
+      Row {
+        id: cardDays
+        visible: (card.editKind === "when" || card.editKind === "due") && !card.doc && page.handOn && page.dashWhenError === ""
+          && (field.text.trim() === "" || field.text === page.dashFieldStart)
+        x: page.sp(10)
+        y: fieldsCol.y + fieldsCol.height + page.sp(8)
+        spacing: page.sp(10)
+        Repeater {
+          model: ["today", "tomorrow", "next week"]
+          Text {
+            required property string modelData
+            textFormat: Text.PlainText
+            text: modelData
+            color: dayArea.containsMouse ? page.accent : page.dim
+            font.underline: dayArea.containsMouse
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.caption)
+            MouseArea {
+              id: dayArea
+              anchors.fill: parent
+              anchors.margins: -page.sp(3)
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: { field.text = modelData; page.dashWhenText = modelData; page.commitDashWhen() }
+            }
+          }
+        }
+      }
     }
 
     // Under the fields: its links, its documents, its series.
@@ -741,7 +778,7 @@ Item {
       QC.ScrollBar.vertical: ScrollMark { id: shelfBar; page: card.page }
       TouchScroll { flickable: shelfFlick }
       x: side.x
-      y: side.y + fieldsCol.height + (fieldSays.visible ? fieldSays.height + page.sp(8) : 0) + page.sp(16)
+      y: side.y + fieldsCol.height + (fieldSays.visible ? fieldSays.height + page.sp(8) : cardDays.visible ? cardDays.height + page.sp(8) : 0) + page.sp(16)
       width: side.width
       height: Math.max(0, side.y + side.height - y)
       contentWidth: width

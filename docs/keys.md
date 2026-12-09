@@ -43,7 +43,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Close the overlay | `Esc` | in the note |
 | Make the whole note private (the agent sees nothing) | `Ctrl+Shift+P` | in the note |
 | Make the block private, or the blocks selected (again: not private) | `Ctrl+P` | in the note |
-| Export as a PDF: the section you are in, or the blocks selected | `Ctrl+Shift+E` | in the note |
+| Export: the section you are in, or the blocks selected, as PDF, Word or Overleaf | `Ctrl+Shift+E` | in the note |
 | Only this project's part of the day: the section you are in (again: the whole day) | `Ctrl+Shift+F` | in the note |
 | The tasks this day is for, written on any day: open the list, the keys on it (again: fold it) | `Ctrl+Shift+T` | in the note, in the day's tasks (For today, above the note) |
 | The day's tasks: the one above | `↑` | in the day's tasks (For today, above the note) |
@@ -61,8 +61,8 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Inline code | `` Ctrl+` `` · `Ctrl+E` | in the note |
 | Strikethrough | `Ctrl+Shift+S` | in the note |
 | Make a link (with words selected: they are its text) | `Ctrl+K` | in the note |
-| Tick or untick a checkbox | `Ctrl+L` | in the note |
-| Bind a checkbox's date, reschedule or unbind it | `Ctrl+D` | in the note |
+| Tick or untick a checkbox; on a line, a bullet or a number, make it one | `Ctrl+L` | in the note |
+| Bind a checkbox's date, reschedule or unbind it (again in “due?”: the day to do it, ⏳) | `Ctrl+D` | in the note |
 | Make the lit date the deadline and go on writing the line | `Tab` | while a box's date lights up as it is typed |
 | Move the line (or the lines selected) up | `Alt+↑` | in the note |
 | Move the line (or the lines selected) down | `Alt+↓` | in the note |
@@ -105,6 +105,8 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | In the agent's pane: the next question you asked; past the last, back to the foot | `Alt+↓` | in the chat's box |
 | In the agent's pane: a screen of the conversation up | `PgUp` | in the chat's box |
 | In the agent's pane: a screen of the conversation down | `PgDn` | in the chat's box |
+| In the agent's pane: down to the latest turn | `Alt+End` | in the chat's box |
+| In the agent's pane: copy its last answer, as written (markdown) | `Ctrl+Alt+C` | in the chat's box |
 
 ## @ a project
 
@@ -155,6 +157,9 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Go to the match and close find | `Ctrl+Enter` | in find (the note's, or a PDF's) |
 | Close find, on the match | `Esc` | in find (the note's, or a PDF's) |
 | Close find, back where you were | `Shift+Esc` | in find (the note's, or a PDF's) |
+| Find and replace in the note (in it: back to find) | `Ctrl+Alt+F` | in the note, in find (the note's, or a PDF's), in find's replace box (the note's) |
+| Replace this match, and on to the next | `Enter` | in find's replace box (the note's) |
+| Replace every match (one step to undo) | `Ctrl+Alt+Enter` | in find's replace box (the note's) |
 
 ## The switcher
 
@@ -187,6 +192,8 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Done (again: not done); on the agent's proposal, accept | `Space` · `e` · `Ctrl+L` | in the dashboard, in a task's card |
 | Do on: set the day you mean to work on it (⏳) | `t` · `Ctrl+D` | in the dashboard, in a task's card |
 | Take its date off (the day to work on it) | `Shift+T` | in the dashboard, in a task's card |
+| Every task shown whose day to work on it has gone by: to today (one Ctrl+Z takes them all back) | `Alt+T` | in the dashboard |
+| Add a task: a box written into today's note (narrowed to one course, under it) | `q` | in the dashboard |
 | Cycle its priority | `p` | in the dashboard, in a task's card |
 | Rename it (its line's words) | `Ctrl+E` · `F2` | in the dashboard, in a task's card |
 | Cancel it (the line stays, as cancelled); on the agent's proposal, decline | `Del` · `Backspace` | in the dashboard |
@@ -216,7 +223,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Scroll down | `↓` · `j` | in a document of a task's card |
 | Scroll up | `↑` · `k` | in a document of a task's card |
 | In today's chat, one task attached: its card, what you wrote sent there | `Ctrl+Enter` | in the chat's box |
-| Export its section as a PDF, named after it (it stays open) | `Ctrl+Shift+E` | in the dashboard |
+| Export its section, named after it (it stays open) | `Ctrl+Shift+E` | in the dashboard |
 | Take back the last change made here (it says which); in the sidebar, a deadline ticked or a project archived | `Ctrl+Z` | in the dashboard, in a task's card, in the sidebar's lists |
 | Clear the search; then back to the note | `Esc` | in the dashboard |
 | How Longhand feels this week: the one-minute check-in | `f` | in the dashboard |
@@ -251,7 +258,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Open the day here | `Enter` | in the calendar |
 | Down into the lists under it: the day's deadlines, the papers read that day, the projects | `Tab` | in the calendar |
 | Straight to the projects | `Shift+Tab` | in the calendar |
-| Close the sidebar (back where you were; letters being typed stop first) | `Esc` | in the calendar, in the sidebar's lists |
+| Close the sidebar (back where you were; letters being typed stop first, and a Zotero paper's PDF being got on its card is stopped first) | `Esc` | in the calendar, in the sidebar's lists |
 
 ## Deadlines, projects and sections in the sidebar
 
@@ -273,7 +280,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Inside a project, a Zotero paper: show it in Zotero | `Alt+O` | in the sidebar's lists |
 | Inside a project, a Zotero paper with no PDF here: open the article's page in the browser (its DOI), and take its PDF from Downloads | `Alt+B` | in the sidebar's lists |
 | Inside a project: get every PDF of To get into Zotero at once (those that need your browser wait for Enter) | `Alt+A` | in the sidebar's lists |
-| Inside a project: add the paper whose DOI or link you copied to its Zotero collection, and get its PDF | `Alt+N` | in the sidebar's lists |
+| Inside a project: add the paper whose DOI or link you copied to its Zotero collection, and get its PDF (on its card, once one is in: another) | `Alt+N` | in the sidebar's lists |
 | Inside a project, a Zotero paper: search Google Scholar for its title, and take its PDF from Downloads | `Alt+G` | in the sidebar's lists |
 | Inside a project, a Zotero paper: copy its title | `Alt+T` | in the sidebar's lists |
 | Inside a project, a Zotero paper: copy its DOI | `Alt+D` | in the sidebar's lists |
@@ -321,9 +328,10 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Highlight the words selected; on a mark clicked, make it a highlight | `f` · `m` | in a PDF |
 | Mark the words selected as a question; on a mark clicked, make it one | `q` | in a PDF |
 | Comment: on the words selected (kept as a highlight), else on the mark clicked or the last one made; kept in the reading note, never sent to the agent to answer | `c` | in a PDF |
-| Remove the mark clicked, and its note | `x` · `Del` · `Backspace` | in a PDF |
-| Bring back the mark just removed, with its note and name | `u` · `Ctrl+Z` | in a PDF |
+| Remove the mark clicked, and its comment | `x` · `Del` · `Backspace` | in a PDF |
+| Bring back the mark just removed, with its comment and name | `u` · `Ctrl+Z` | in a PDF |
 | The paper's acronyms: each underlined on the pages, and a list to find one by its letters or words | `a` | in a PDF |
+| Its contents, as the PDF lists them: a list to go to a heading from (as it is typed, it narrows) | `t` | in a PDF |
 | On what is under the pointer (or the mark clicked): an acronym, to where the paper spells it out (back: the back key); a question, its answer in the paper's chat; else (a highlight, a question not asked) the paper's chat with it attached | `Enter` | in a PDF |
 | Let go of the mark clicked (a click on the page away from it does too) or the words selected; then close it, back to the note (beside the note: back to the note, the paper kept as its tab) | `Esc` | in a PDF |
 
@@ -343,7 +351,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Ask every waiting question at once, answered one by one | `Ctrl+Enter` | in a paper's marks (the agent's pane, beside a PDF) |
 | Let go of the marks kept; then close the pane (from the chat, Esc comes back here) | `Esc` | in a paper's marks (the agent's pane, beside a PDF) |
 
-## Export as a PDF
+## Export as PDF, Word or Overleaf
 
 | | Keys | Works |
 |---|---|---|
@@ -352,12 +360,15 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | A screenful of blocks down | `PgDn` | in the export |
 | A screenful of blocks up | `PgUp` | in the export |
 | Put the block in, or leave it out | `Space` | in the export |
+| Every block in; with every one in, all out | `a` | in the export |
+| The blocks as they were found for this section | `r` | in the export |
 | From a deadline: the section found before (its likelier one) | `←` | in the export |
 | From a deadline: the next section found | `→` | in the export |
-| The look: minimal or your Omarchy theme | `l` | in the export |
+| The look: plain or your Omarchy theme | `l` | in the export |
 | The file: a PDF to hand in, Word (its citations set, for whoever edits in Word), or a .zip for Overleaf (main.tex citing with \cite, references.bib) | `w` | in the export |
 | Edit the title (Tab: on to your name; Enter: back to the blocks; Esc: as it was) | `Tab` | in the export |
 | Write the PDF and open it | `Enter` | in the export |
+| Open the folder it is written to | `o` | in the export |
 | Close it, back to the note (or the dashboard it came from) | `Esc` | in the export |
 
 ## The margin
@@ -383,12 +394,14 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Open the picked folder in the file manager (the notes', the papers', the exports') | `Ctrl+Shift+F` | in settings |
 | The next section of Settings | `Tab` | in settings |
 | The section before | `Shift+Tab` | in settings |
-| The sample note in the theme's other mode, light or dark (in its colours: that mode's colours) | `Tab` | in Settings → Theme, in your own theme's colours (Settings → Theme, Ctrl+E) |
-| Change your own theme's colours, here; on another theme, make your own from it first | `Ctrl+E` | in Settings → Theme |
-| Type the colour's hex (#a1b2c3), or paste one | `#` | in your own theme's colours (Settings → Theme, Ctrl+E) |
-| Give the colour back to the page: its key taken out of the file, the page's own choice in its place | `Del` · `Backspace` | in your own theme's colours (Settings → Theme, Ctrl+E) |
-| Take back the last colour changed | `Ctrl+Z` | in your own theme's colours (Settings → Theme, Ctrl+E) |
-| Open the theme's file in your editor | `Ctrl+Shift+E` | in your own theme's colours (Settings → Theme, Ctrl+E) |
+| The sample note in the theme's other mode, light or dark (in its colours: that mode's colours) | `Tab` | in Settings → Appearance → Theme, in your own theme's colours (Settings → Appearance → Theme, Ctrl+E) |
+| Change your own theme's colours, here; on another theme, make your own from it first | `Ctrl+E` | in Settings → Appearance → Theme |
+| On a theme of your own: name it anew | `F2` | in Settings → Appearance → Theme |
+| On a theme of your own: delete it, asked first (its folder goes to themes-deleted, beside your themes) | `Del` · `Backspace` | in Settings → Appearance → Theme |
+| Type the colour's hex (#a1b2c3), or paste one | `#` | in your own theme's colours (Settings → Appearance → Theme, Ctrl+E) |
+| Give the colour back to the page: its key taken out of the file, the page's own choice in its place | `Del` · `Backspace` | in your own theme's colours (Settings → Appearance → Theme, Ctrl+E) |
+| Take back the last colour changed | `Ctrl+Z` | in your own theme's colours (Settings → Appearance → Theme, Ctrl+E) |
+| Open the theme's file in your editor | `Ctrl+Shift+E` | in your own theme's colours (Settings → Appearance → Theme, Ctrl+E) |
 | Find a setting, in every section | `Ctrl+F` · `/` | in settings |
 | Rename the picked calendar | `Ctrl+E` · `F2` | in settings |
 | Remove the picked calendar (it asks first); on a font, back to the page's own | `Del` · `Backspace` | in settings |
@@ -411,6 +424,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | What the agent may do: the picked kind's level to the left (ask me · do it and tell me · never) | `←` | in what the agent may do |
 | What the agent may do: the picked kind's level to the right | `→` | in what the agent may do |
 | What the agent may do: the picked kind's next level, round | `Space` · `Enter` | in what the agent may do |
+| What the agent may do: every kind back to ask me (press it twice) | `r` | in what the agent may do |
 | The folders the agent may search: switch the picked one; on how far back it reads, whether a day before it may still be attached to a message | `Space` · `Enter` | in the folders the agent may search |
 | How far back the agent reads: a month earlier | `←` | in the folders the agent may search |
 | How far back the agent reads: a month later | `→` | in the folders the agent may search |
@@ -426,6 +440,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 |---|---|---|
 | In the folder's path: complete the folder's name (several: they are listed) | `Tab` | in the first run's questions, and the model's from Settings |
 | In the folder's path: choose it in the file chooser (not on Omarchy) | `Ctrl+B` | in the first run's questions, and the model's from Settings |
+| Your notes folder not there (moved, renamed): choose where it is now | `Enter` | while the page says your notes folder is not there |
 
 ## Typing (the text field's own, not changeable)
 
@@ -445,6 +460,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Copy, cut, paste | `Ctrl+C` · `Ctrl+X` · `Ctrl+V` | |
 | Delete a letter; a word with Ctrl | `Backspace` · `Del` · `Ctrl+Backspace` | |
 | In a box that asks "when?": confirm, or leave it | `Enter` · `Esc` | |
+| In a table being written: the next cell, the one before, the same cell a row down (on the last row, a new one) | `Tab` · `Shift+Tab` · `Enter` | |
 
 ## Outside the page (Hyprland)
 

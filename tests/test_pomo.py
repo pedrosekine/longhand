@@ -165,6 +165,35 @@ def main() -> int:
             log = (fresh / "longhand" / "pomo.log").read_text()
             n = sum(1 for line in log.splitlines() if " focus completed " in line)
             check(n == 1, f"{pathlib.Path(program[-1]).name}: {' & '.join(sorted(set(pair)))} at once log a session once ({n})")
+    # A reset or a skip can be taken back (2026-12-09 audit): the state
+    # comes back as it was, and a session the skip logged goes with it.
+    for program in ([str(POMO)], [sys.executable, "-X", "utf8", str(ROOT / "cli" / "pomo.py")]):
+        name = pathlib.Path(program[-1]).name
+        fresh = pathlib.Path(tempfile.mkdtemp(prefix="pomo-test-undo-"))
+        env4 = dict(env, XDG_STATE_HOME=str(fresh), LONGHAND_SILENT="1", LONGHAND_NO_CHECK="1")
+
+        def run(*words):
+            return subprocess.run(program + list(words), capture_output=True, text=True, env=env4, stdin=subprocess.DEVNULL)
+        run("start", "focus", "25")
+        before = (fresh / "longhand" / "state.json").read_text()
+        run("reset")
+        r = run("undo")
+        check(r.returncode == 0 and (fresh / "longhand" / "state.json").read_text() == before,
+              f"{name}: undo brings back the session a reset ended ({r.stdout.strip() or r.stderr.strip()})")
+        r = run("undo")
+        check(r.returncode == 1 and "nothing to take back" in r.stderr, f"{name}: a second undo has nothing to take back")
+        log = fresh / "longhand" / "pomo.log"
+        logged = log.read_text() if log.exists() else ""
+        run("skip")
+        grew = (log.read_text() if log.exists() else "") != logged
+        r = run("undo")
+        check(r.returncode == 0 and (log.read_text() if log.exists() else "") == logged and
+              (fresh / "longhand" / "state.json").read_text() == before,
+              f"{name}: undo after a skip takes back what it logged too (logged {grew})")
+        run("skip")
+        run("pause")
+        r = run("undo")
+        check(r.returncode == 1, f"{name}: once the timer moves on, a skip can no longer be taken back")
     print("PASS" if failures == 0 else f"{failures} FAILED")
     return 1 if failures else 0
 

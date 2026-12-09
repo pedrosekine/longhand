@@ -385,7 +385,10 @@ BorderSurface {
       QC.ScrollBar.vertical: ScrollMark { id: paperListBar; page: dayPane.page }
       TouchScroll { flickable: paperListView }
       width: parent.width
-      height: parent.height - y - paperFoot.implicitHeight - page.sp(8)
+      // No rows: no room taken (2026-12-09), so the words on how to mark
+      // one and the keys' line stay in the pane, under "the whole paper";
+      // the list took the pane's height and pushed both off its foot.
+      height: page.paper.rows.length === 0 ? 0 : parent.height - y - paperFoot.implicitHeight - page.sp(8)
       clip: true
       spacing: page.sp(2)
       model: page.paper.rows
@@ -839,6 +842,9 @@ BorderSurface {
             width: turn.width
             t: modelData
             pane: "day"
+            // The last turn failed: the message before it, to try again.
+            asked: !!modelData.error && turn.index === page.dayTurns.length - 1 && turn.index > 0
+              && page.dayTurns[turn.index - 1].role !== "agent" ? String(page.dayTurns[turn.index - 1].text || "") : ""
             railRoom: dayPane.railFor
             flick: dayFlick
             onLinkActivated: function (link) { page.openCitation(link) }
@@ -1087,7 +1093,14 @@ BorderSurface {
         width: parent.width
         textFormat: Text.PlainText
         wrapMode: Text.WordWrap
-        text: page.paper.room
+        // No model chosen (the first run's "not now"): said as it is, with
+        // the way to one, not as a past day (2026-11-29); said first, in a
+        // note's or a paper's chat too, and a door (2026-12-09): a click, or
+        // Enter in the box, opens Settings on the model.
+        readonly property bool off: page.agentOffNow
+        text: off
+          ? "The agent is off: no model chosen yet. Settings → The agent → Model chooses one, on your own plan."
+          : page.paper.room
           ? "Chat about this paper. Asking shares what you marked and the passages you attach; the paper whole only when the agent needs it. Attach a mark with ^."
           : page.noteRoom && /\.pdf$/i.test(page.roomRel)
           ? "Chat about this paper, the one on its tab. Asking shares the passages you attach; the paper whole only when the agent needs it."
@@ -1095,15 +1108,21 @@ BorderSurface {
           ? "Chat about this note. Chatting shares it with the agent, for this chat only; the note itself is never written. Point at a part with @."
           : page.dayCanSend
           ? "The day's chat: your tasks, your courses, what you wrote. Point at a block, a task, a note or a paper with @."
-          // No model chosen (the first run's "not now"): said as it is, with
-          // the way to one, not as a past day (2026-11-29).
-          : page.agentOffNow
-          ? "The agent is off: no model chosen yet. Settings (" + page.keyName("settings") + ") → the model chooses one, on your own plan."
           : "Nothing was said on this day."
-        color: page.faint
+        color: off && offArea.containsMouse && page.handOn ? page.accent : page.faint
         font.family: page.fontFamily
         font.styleName: page.fontStyle
         font.pixelSize: page.fs(Style.font.bodySmall)
+        font.underline: off && offArea.containsMouse && page.handOn
+        MouseArea {
+          id: offArea
+          anchors.fill: parent
+          enabled: parent.off
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: page.openSettingsAt("model")
+          Tip { host: dayPane.page; shown: parent.containsMouse; text: page.tip("Choose a model: Settings, on The agent", "chatSend") }
+        }
       }
       // A new day starts blank (2026-11-21, design A of
       // docs/explorations/chat-history/compare-blank.png): room under
@@ -1120,6 +1139,57 @@ BorderSurface {
         readonly property real below: from >= 0 ? todayRoom.y - from : 0
         height: from >= 0 ? Math.max(0, dayFlick.height - below) : 0
       }
+    }
+  }
+
+  // Scrolled up to read when an answer came (2026-12-09): it is not
+  // followed down, so a small "↓ latest" over the foot says one came; a
+  // click or its key (chatLatest) goes down, and being there puts it away.
+  property int turnsSeen: 0
+  property bool behind: false
+  Connections {
+    target: dayPane.page
+    function onDayTurnsChanged() {
+      var n = dayPane.page.dayTurns.length
+      if (n > dayPane.turnsSeen && !dayFlick.atFoot && dayPane.turnsSeen > 0
+          && dayPane.page.dayTurns[n - 1].role === "agent") dayPane.behind = true
+      dayPane.turnsSeen = n
+    }
+  }
+  Connections {
+    target: dayFlick
+    function onAtFootChanged() { if (dayFlick.atFoot) dayPane.behind = false }
+  }
+  Rectangle {
+    id: latestPill
+    visible: dayPane.behind && dayFlick.visible && !dayFlick.atFoot
+    z: 2
+    anchors.horizontalCenter: dayFlick.horizontalCenter
+    anchors.bottom: dayFlick.bottom
+    anchors.bottomMargin: page.sp(6)
+    width: latestWords.implicitWidth + page.sp(18)
+    height: latestWords.implicitHeight + page.sp(8)
+    radius: height / 2
+    color: page.sunk
+    border.width: 1
+    border.color: latestArea.containsMouse && page.handOn ? page.accent : Qt.rgba(page.foreground.r, page.foreground.g, page.foreground.b, 0.16)
+    Text {
+      id: latestWords
+      anchors.centerIn: parent
+      textFormat: Text.PlainText
+      text: "↓ latest"
+      color: latestArea.containsMouse && page.handOn ? page.accent : page.dim
+      font.family: page.fontFamily
+      font.styleName: page.fontStyle
+      font.pixelSize: page.fs(Style.font.caption)
+    }
+    MouseArea {
+      id: latestArea
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: { dayPane.toFoot(); dayField.forceActiveFocus() }
+      Tip { host: dayPane.page; act: "chatLatest"; shown: parent.containsMouse; text: page.tip("Down to the latest answer", "chatLatest") }
     }
   }
 
@@ -1210,15 +1280,22 @@ BorderSurface {
       placeholderText: busy ? page.keyName("marginBack") + " stops"
         : page.dayReplying ? "your reply…"
         : page.dayReplies.length > 0 ? "write, or reply to another passage…"
+        // Said before anything is typed, with the way to one (2026-12-09).
+        : page.agentOffNow ? "no model chosen yet · " + page.keyName("chatSend") + ": choose one in Settings"
         : page.paper.room ? (page.paper.marks.length > 0 ? "ask about it…" : "ask about this paper…")
         : page.noteRoom ? "chat about this note…"
         : page.dayCanSend ? "chat with the day…"
-        : page.agentOffNow ? "no model chosen yet: Settings → the model"
         : "a past day: today's is where you chat (" + page.keyName("today") + ")"
       replyQuote: page.dayReplying ? page.dayReplying.quote : ""
       replyN: page.replyNumber("day")
       onCancelReply: { page.cancelReply("day"); dayField.forceActiveFocus() }
       onKeyPressed: function (event) { if (page.dayKey(event)) event.accepted = true }
+      // The arrow: what Enter does here.
+      onSendClicked: {
+        if (page.dayReplying) page.attachReply("day")
+        else if (page.sendDay(dayField.text)) { dayField.text = ""; dayPane.toFoot() }
+        dayField.forceActiveFocus()
+      }
       onTextChanged: { page.dayTyped(text); later.call(page.updateDayMention) }
       chipKeys: (page.noteRoom ? page.dayRefs : page.dayChips).map(page.refKey)
       onMentionGone: function (key) { page.dayRefs = page.dayRefs.filter(function (r) { return page.refKey(r) !== key }) }

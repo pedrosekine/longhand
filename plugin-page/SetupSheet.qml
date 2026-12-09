@@ -193,6 +193,15 @@ FocusScope {
     setup.copied = o.detail
     setup.hold = ""
   }
+  // The sign-in's address, when no browser opened (2026-12-09: it was
+  // words in the explanation, to be typed out by hand): a click opens it,
+  // C copies it.
+  readonly property string signUrl: setup.signing !== "" && setup.signing !== "opencode" ? loginProc.url : ""
+  function copyUrl() {
+    if (setup.signUrl === "") return
+    page.editorItem.copyText(setup.signUrl)
+    setup.copied = setup.signUrl
+  }
 
   // "1 of 3" beside the question: only the steps this run shows. Obsidian's
   // daily notes count while a vault that asks about them is picked (or
@@ -352,6 +361,8 @@ FocusScope {
   readonly property string explain: {
     if (setup.step === "notes")
       return setup.detecting && !setup.found ? "Looking for your Obsidian vaults…"
+        : setup.notesOnly && svc.vaultMissing !== "" ? "Your notes were in " + setup.tilde(setup.currentVault)
+          + ", which is not there now. Choose where they are; Obsidian is left as it is unless you ask."
         : setup.notesOnly ? "Your notes are in " + setup.tilde(setup.currentVault) + ". From another folder on, Longhand writes each day's note there; "
           + "nothing in this one is moved or removed, and Obsidian is left as it is unless you ask."
         : "Longhand writes a note for each day, as Markdown files in a folder of yours. An Obsidian vault works as it is."
@@ -374,7 +385,7 @@ FocusScope {
         return "Signing in to opencode in the terminal that opened: pick your provider there. This page checks again when it is done."
       if (setup.signing !== "")
         return "Signing in to " + setup.labelOf(setup.signing) + " in your browser. Come back here when it says you are signed in."
-          + (loginProc.url !== "" ? " No browser opened? Go to " + loginProc.url : "")
+          + (loginProc.url !== "" ? " No browser opened? Click the address below, or C copies it." : "")
       if (setup.fallbackOnly)
         return "When the model cannot answer (a usage limit, a sign-in gone, a run dropped for breaking the agent's rule), "
           + "this one answers in its place, and the first is passed over for half an hour. It is sent what the first would be."
@@ -441,7 +452,11 @@ FocusScope {
     var o = setup.options[i]
     if (!o) return
     if (setup.step === "notes") {
+      // Another folder: Obsidian's daily notes are asked about again, for
+      // that one. "Change Obsidian's setting" answered for a vault, then
+      // Back and "A new notes folder", wrote .obsidian/ there (2026-12-09).
       setup.vault = null
+      setup.obsidianToo = false
       setup.been = o.key === "vault" && !!o.vault.longhand
       if (o.key === "vault") {
         setup.vault = o.vault
@@ -460,7 +475,8 @@ FocusScope {
       }
     } else if (setup.step === "missing") {
       if (o.key === "other") { setup.step = "path"; soon.call(pathField.forceActiveFocus); return }
-      setup.notes = { path: setup.checked.path, create: true, daily: null, typed: true }
+      setup.obsidianToo = false
+      setup.notes ={ path: setup.checked.path, create: true, daily: null, typed: true }
       setup.notesTaken()
       return
     } else if (setup.step === "daily") {
@@ -575,6 +591,7 @@ FocusScope {
     loginProc.command = [svc.runner, "setup", "login", "--route", route]
     loginProc.running = true
   }
+  readonly property bool loginRunning: loginProc.running
   function stopSignIn() {
     loginProc.route = ""                  // not taken when it comes back
     loginProc.stopped = true
@@ -638,6 +655,7 @@ FocusScope {
       return
     }
     setup.vault = c.obsidian ? { daily: c.daily, obsidian: c.obsidianDaily, longhand: c.longhand } : null
+    setup.obsidianToo = false
     setup.been = !!c.longhand
     setup.notes = { path: c.path, create: false, daily: c.obsidian ? c.daily : null, typed: true }
     keys.forceActiveFocus()
@@ -742,6 +760,10 @@ FocusScope {
 
   function key(event) {
     if (setup.signing !== "" && event.key === Qt.Key_Escape) { setup.stopSignIn(); return true }
+    if (setup.signUrl !== "" && event.key === Qt.Key_C && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+      setup.copyUrl()
+      return true
+    }
     if (setup.step === "writing" || setup.signing !== "" || setup.checking || setup.binding) return event.key === Qt.Key_Escape
     var n = setup.options.length
     if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab) { if (n) setup.pick = (setup.pick + 1) % n; return true }
@@ -786,7 +808,17 @@ FocusScope {
     stdout: StdioCollector {
       onStreamFinished: {
         setup.detecting = false
+        var had = setup.found ? setup.found.models.map(function (m) { return m.route }) : null
         try { setup.found = JSON.parse(text) } catch (e) { setup.found = { vaults: [], models: [], newFolder: "" } }
+        // Back from installing one (its line copied, run in a terminal):
+        // the program just found is the row picked, its Enter the next
+        // step (2026-12-09: the pick stayed where it was, on a row the new
+        // one had moved).
+        if (setup.step === "agent" && had !== null && setup.signing === "" && loginProc.route === "")
+          for (var n = 0; n < setup.options.length; n++) {
+            var o = setup.options[n]
+            if (o.key === "model" && had.indexOf(o.m.route) < 0) { setup.pick = n; setup.copied = ""; break }
+          }
         // After a sign-in: the model just signed in, if it now is.
         if (setup.step === "agent" && setup.signing === "" && loginProc.route !== "") {
           var ms = setup.found.models
@@ -1076,6 +1108,42 @@ FocusScope {
         font.styleName: page.fontStyle
         font.pixelSize: page.fs(Style.font.bodySmall)
       }
+      // The sign-in's address, when one was said: a click opens it in the
+      // browser, C copies it ("copied" in the accent once it is).
+      Row {
+        visible: setup.signUrl !== ""
+        width: parent.width
+        spacing: page.sp(10)
+        Text {
+          id: urlText
+          width: Math.min(implicitWidth, parent.width - (urlCopied.visible ? urlCopied.implicitWidth + parent.spacing : 0))
+          textFormat: Text.PlainText
+          wrapMode: Text.WrapAnywhere
+          text: setup.signUrl
+          color: urlArea.containsMouse && page.handOn ? page.accent : page.foreground
+          font.family: page.codeFamily
+          font.pixelSize: page.fs(Style.font.caption)
+          font.underline: urlArea.containsMouse && page.handOn
+          MouseArea {
+            id: urlArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: Qt.openUrlExternally(setup.signUrl)
+          }
+        }
+        Text {
+          id: urlCopied
+          visible: setup.copied !== "" && setup.copied === setup.signUrl
+          anchors.baseline: urlText.baseline
+          textFormat: Text.PlainText
+          text: "copied"
+          color: page.accent
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.caption)
+        }
+      }
 
       TextField {
         FieldMenu { page: setup.page; field: parent }
@@ -1219,13 +1287,28 @@ FocusScope {
                 font.pixelSize: page.fs(Style.font.bodySmall)
               }
               Text {
-                width: parent.width - installLabel.width
+                width: parent.width - installLabel.width - (lineCopied.visible ? lineCopied.width : 0)
                 anchors.baseline: installLabel.baseline
                 textFormat: Text.PlainText
                 wrapMode: Text.WrapAnywhere
-                text: entry.modelData.detail + (setup.copied !== "" && setup.copied === entry.modelData.detail ? "   copied" : "")
-                color: page.faint
+                text: entry.modelData.detail
+                color: row.picked || rowArea.containsMouse && page.handOn ? page.dim : page.faint
                 font.family: page.codeFamily
+                font.pixelSize: page.fs(Style.font.caption)
+              }
+              // Copied, said in the accent where the eye is (2026-12-09: a
+              // faint "copied" at the line's end was missed).
+              Text {
+                id: lineCopied
+                visible: setup.copied !== "" && setup.copied === entry.modelData.detail
+                width: implicitWidth + page.sp(10)
+                horizontalAlignment: Text.AlignRight
+                anchors.baseline: installLabel.baseline
+                textFormat: Text.PlainText
+                text: "copied"
+                color: page.accent
+                font.family: page.fontFamily
+                font.styleName: page.fontStyle
                 font.pixelSize: page.fs(Style.font.caption)
               }
             }
@@ -1250,6 +1333,9 @@ FocusScope {
           : setup.step === "keys" ? choose + "Enter takes it"
           : setup.step === "models" ? (filterField.visible ? choose + "type to narrow · Enter takes it" : setup.ocModels ? "Enter takes it" : "")
           : picked && picked.key === "install" ? choose + "Enter or C copies it · R looks again"
+          // No row picked (a first run with nothing signed in): Enter has
+          // nothing to take, so it is not named; Not now's S is on its button.
+          : !picked ? (setup.options.length > 0 ? "↓ chooses · " : "") + "R looks again"
           : choose + "Enter takes it" + (setup.step === "notes" || setup.step === "agent" ? " · R looks again" : "")
             + (setup.step === "notes" && !setup.later && page.overlayOpen ? " · Esc closes" : "")
         color: page.faint

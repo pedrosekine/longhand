@@ -3,12 +3,13 @@ import qs.Commons
 
 // The quiet line under the date (2026-11-29; Updates.qml): "Longhand
 // v0.2.0 is out · what's new · update · not now", while a newer release
-// is out and its line was not put away (per version: the next one says
-// itself again). Small and faint, as the way back to today is; never a
+// is out and its version was not skipped (the card's Del: the next one
+// says itself again). Its "not now" puts it away until the day turns or
+// Longhand starts again (Updates.qml, putOff). Small and faint, as the way back to today is; never a
 // pop-up, a sound or a mark on the seal (docs/brand/README.md). It says
 // an update on its way too, and one that did not end well, with its log,
 // until that is seen. The keys: the action "whatsNew" opens the card,
-// where Enter updates and Del is "not now" (WhatsNewSheet.qml).
+// where Enter updates and Del skips the version (WhatsNewSheet.qml).
 // How it updates (2026-12-09, Settings → Updates): got ready in the
 // background, it says so ("is ready", restart); set to install on quit,
 // it says nothing while it gets ready and waits, unless that could not be.
@@ -20,9 +21,9 @@ Item {
   readonly property bool quiet: up.mode === "quit" && up.prepareError === ""
     && !(up.isReady && up.ready.at && Date.now() / 1000 - up.ready.at > 7 * 86400)
   readonly property string mode: up.failed ? "failed" : up.startError !== "" ? "startError" : up.updating ? "updating"
-    : up.notice && !line.quiet ? "notice" : ""
+    : up.notice && !line.quiet && !up.notNow ? "notice" : ""
   readonly property string words: said.text      // what it says (the page's test reads it)
-  visible: mode !== "" && !page.whatsNewOpen && !page.noteService.needsSetup
+  visible: mode !== "" && !page.whatsNewOpen && !page.inSetup
   height: visible ? row.implicitHeight : 0
 
   Flow {
@@ -53,7 +54,7 @@ Item {
         : line.mode === "notice" ? [
           { words: "what's new", tip: page.tip("What is new in " + line.up.latest + ", before you update", "whatsNew"), act: "whatsNew", key: "whatsNew" },
           { words: line.up.isReady && !page.inShell ? "restart" : "update", tip: page.tips([[(line.up.isReady && !page.inShell ? "Restart Longhand on " : "Update to ") + line.up.latest + " now", ""], ["…or read what is new first, and Enter there", "whatsNew"]]), act: "update" },
-          { words: "not now", tip: "Not this version: the line goes until the next one", act: "hide" }]
+          { words: "not now", tip: "The line comes back tomorrow, or when Longhand starts again (what's new skips the version)", act: "hide" }]
         : []
       Row {
         required property var modelData

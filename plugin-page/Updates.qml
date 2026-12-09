@@ -72,6 +72,12 @@ Item {
   function lookNow() { up.looking = true; up.looked = false; up.run(["--check"]) }
   function seen(v) { if (v) up.run(["--seen", v]) }
   function dismiss() { if (up.latest !== "") up.run(["--dismiss", up.latest]) }
+  // The line's "not now" (2026-12-09): put away until Longhand starts
+  // again or the day turns. It was `--dismiss`, the card's Skip this
+  // version, and the line did not come back until a newer one.
+  property string notNowOn: ""
+  readonly property bool notNow: { up.svc.today; return up.notNowOn !== "" && up.notNowOn === Qt.formatDate(new Date(), "yyyy-MM-dd") }
+  function putOff() { up.notNowOn = Qt.formatDate(new Date(), "yyyy-MM-dd") }
   function ack() { up.run(["--ack"]) }
 
   Process {

@@ -115,6 +115,10 @@ TestCase {
     compare(Say.sayAsk({ kind: "do-date", date: "2026-10-14", title: "read the paper" }, false, now), "do tomorrow · read the paper")
     compare(Say.sayAsk({ kind: "do-date", date: "2026-10-14", title: "read the paper" }, true, now), "do tomorrow")
     compare(Say.sayAsk({ kind: "priority", priority: 2, title: "essay", told: true }, false, now), "done: priority ▲ high · essay")
+    // Ticked and reopened by itself: said once, not "done: reopened".
+    compare(Say.sayAsk({ kind: "undone", title: "essay", told: true }, false, now), "reopened · essay")
+    compare(Say.sayAsk({ kind: "done", title: "essay", told: true, auto: true }, false, now), "ticked · essay")
+    compare(Say.sayAsk({ kind: "done", title: "essay" }, true, now), "looks done — tick it?")
     compare(Say.sayAsk({ kind: "file", name: "syllabus.pdf", project: "intsem" }, false, now), "file “syllabus” in intsem")
     compare(Say.sayAsk({ kind: "steps", steps: ["outline it", "draft the intro"] }, false, now), "steps: outline it · draft the intro")
   }

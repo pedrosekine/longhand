@@ -148,3 +148,18 @@ function note(rel) {
            folders: dir === "" ? [] : Switch.fold(dir).split("/"),
            names: [Switch.fold(name)], words: [Switch.fold(dir)] }
 }
+
+// What is being called at the end of `before` (a line up to the cursor):
+// { lead, sign, query, several }, or null. Only at a word's start, so an
+// address ("a@b") is never a call. `#` is a tag, one word. `@` reads
+// accented letters, and on past a space up to four words (2026-12-09: rank
+// matched "@müller" and "@moser 2026", but the box closed at the ü and the
+// space); whether a space goes on is the box's to say (`several`).
+var WORD = "[\\w\\/\\-\\u00C0-\\u024F\\u1E00-\\u1EFF]"
+var AT_RE = new RegExp("(^|\\s)(@)((?:" + WORD + "+ ){0,3}" + WORD + "*)$")
+function typed(before) {
+  var s = String(before)
+  var m = s.match(/(^|\s)(#)([\w\/-]*)$/) || s.match(AT_RE)
+  if (!m) return null
+  return { lead: m[1], sign: m[2], query: m[3], several: m[2] === "@" && m[3].indexOf(" ") >= 0 }
+}

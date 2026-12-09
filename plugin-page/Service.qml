@@ -29,6 +29,9 @@ Item {
   readonly property string pageCodeFont: (config && config.codeFont) || ""
   readonly property bool configured: !!(config && config.vault && config.daily && config.daily.dir)
   property string configError: ""
+  // The folder the config names, when it is not there (preflight): moved,
+  // renamed, or on a disk not in. "" otherwise.
+  property string vaultMissing: ""
   // No config yet: the first run (SetupSheet.qml) asks where the notes are
   // and writes one; an invalid config is an error to fix instead.
   property bool needsSetup: false
@@ -439,10 +442,13 @@ Item {
     printErrors: false
     onLoaded: {
       root.needsSetup = false
+      root.vaultMissing = ""
       try {
+        var was = root.notesWhere()
         root.config = JSON.parse(text())
         root.configError = root.configured ? "" : "config.json needs vault and daily.dir"
         if (root.configured) root.runPreflight()
+        if (was !== "" && root.configured && root.notesWhere() !== was) root.notesMoved()
       } catch (e) {
         root.config = ({})
         root.configError = "config.json is not valid JSON: " + e
@@ -459,11 +465,25 @@ Item {
   // The first run wrote the config: a file that was not there is not
   // watched, so it is read again by hand.
   function reloadConfig() { configFile.reload() }
+  // Where the notes are, as the config says: the folder and its daily
+  // notes' folder and names. Another, read while the page was set up
+  // already (Settings → Your notes), is `notesMoved`: `configured` stays
+  // true, so nothing else said so, and the note open, the projects and
+  // the files stayed the old folder's until a restart (2026-12-09).
+  function notesWhere() {
+    var c = root.config
+    return c && c.vault && c.daily && c.daily.dir ? [c.vault, c.daily.dir, c.daily.format || ""].join("\n") : ""
+  }
+  signal notesMoved()
 
   readonly property string pageFsPy: Links.fromFileUrl(Qt.resolvedUrl("page_fs.py").toString())
 
   function runPreflight() {
     if (!root.configured) return
+    // A config read again while the last look runs (another folder chosen
+    // as the page starts): looked at again once it ends, or the folder
+    // the look began with was the one said (2026-12-09).
+    if (preflightProc.running) { preflightProc.again = true; return }
     var customRunner = !!(root.config && root.config.runner)
     var customRead = !!(root.config && root.config.read)
     preflightProc.command = [
@@ -476,11 +496,18 @@ Item {
 
   Process {
     id: preflightProc
+    property bool again: false
+    onExited: if (preflightProc.again) { preflightProc.again = false; later.call(root.runPreflight) }
     stdout: StdioCollector {
       onStreamFinished: {
         var s = text.trim()
+        if (preflightProc.again) return             // about a config read before this one
         if (s.indexOf("vault:") === 0) {
-          root.configError = "the vault folder was not found: " + s.slice(6) + "\nset \"vault\" in " + root.configPath + " to your notes folder"
+          // Moved or renamed: the page asks where it is now (Page.qml,
+          // the problem's card), as Settings → Your notes does; nobody
+          // edits config.json (2026-12-09).
+          root.vaultMissing = s.slice(6)
+          root.configError = "Your notes folder is not there: " + s.slice(6)
           root.ready = false
         } else if (s.indexOf("missing:") === 0) {
           root.toolWarning = "not installed:" + s.slice(8) + (Qt.platform.os === "windows"

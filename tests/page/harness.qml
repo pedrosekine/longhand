@@ -61,7 +61,7 @@ ShellRoot {
     // The first note's welcome: shown or not, and its words.
     function welcome(): string {
       return JSON.stringify({ shown: page.welcomeShown, armed: page.welcome,
-                              lines: [page.welcomeWrite, page.welcomeAsk, page.welcomePrivate, page.welcomeHold, page.welcomeKeys].filter(function (t) { return t !== "" }) })
+                              lines: [page.welcomeWrite, page.welcomeMarks, page.welcomeAsk, page.welcomePrivate, page.welcomeHold, page.welcomeKeys].filter(function (t) { return t !== "" }) })
     }
     function setupKey(k: int): string { return String(page.setupItem.key({ key: k })) }
     // The sheet's buttons (2026-11-29, the buttons pass): those shown, and
@@ -110,6 +110,11 @@ ShellRoot {
                               explain: s.explain, filter: s.filterText, looking: s.step === "models" && s.ocModels === null })
     }
     function modelKey(k: int): string { return page.modelItem ? String(page.modelItem.setupRef.key({ key: k })) : "false" }
+    // A sign-in started (the stub's waits), whether its program runs, and
+    // the crumb's way out (ModelSheet.qml).
+    function modelSignIn(route: string): void { page.modelItem.setupRef.signIn(route) }
+    function modelSigning(): string { return String(!!page.modelItem && page.modelItem.setupRef.loginRunning) }
+    function modelLeave(): void { page.closeModel() }
     // The notes' folder again, from Settings (ModelSheet.qml, view "notes").
     function notesState(): string {
       var s = page.notesItem ? page.notesItem.setupRef : null
@@ -123,6 +128,10 @@ ShellRoot {
     }
     function notesKey(k: int): string { return String(page.notesItem.setupRef.key({ key: k })) }
     function notesTypePath(t: string): void { page.notesItem.setupRef.typePath(t) }
+    // The notes folder not there (a folder moved or renamed): what the
+    // page says, and its card's way to choose it again.
+    function problem(): string { return JSON.stringify({ problem: page.problem, missing: page.noteService.vaultMissing }) }
+    function chooseNotes(): void { page.chooseNotes() }
     // opencode's models (2026-11-29): the filter typed into, and a key in it.
     function modelType(t: string): void { page.modelItem.setupRef.filterText = t }
     function modelFilterKey(k: int): string { return String(page.modelItem.setupRef.filterKey({ key: k, text: "", modifiers: 0 })) }
@@ -398,6 +407,8 @@ ShellRoot {
     function ctrlHold(on: bool): void { if (on) page.ctrlShow(); else page.ctrlLetGo() }
     function ctrlKey(id: string): string { return page.ctrlKey(id) }
     function ctrlStrip(): string { return JSON.stringify(page.ctrlStripItems) }
+    // The first run's sheet up: the header's doors and the update line wait.
+    function inSetup(): bool { return page.inSetup }
     // A hint drawn on demand, for a look at it (tools, not the suite).
     function tipDemo(text: string, x: real, y: real): void {
       var c = Qt.createComponent(Qt.resolvedUrl("page/Tip.qml"))
@@ -1548,6 +1559,7 @@ ShellRoot {
       var u = page.updates
       return JSON.stringify({ status: u.status, version: u.version, newer: u.newer, notice: u.notice, looked: u.looked,
                               looking: u.looking, updating: u.updating, failed: u.failed, startError: u.startError,
+                              steps: !!(page.whatsNewItem && page.whatsNewItem.stepsShown), here: page.here, settings: page.settingsOpen,
                               line: page.updateLineItem.visible, lineMode: page.updateLineItem.mode,
                               card: page.whatsNewOpen, mode: page.whatsNewMode, cardShown: !!(page.whatsNewItem && page.whatsNewItem.visible),
                               headline: page.whatsNewItem ? page.whatsNewItem.headline : "", standing: page.whatsNewItem ? page.whatsNewItem.standing : "",
@@ -1571,6 +1583,7 @@ ShellRoot {
     function whatsNew(mode: string): void { page.showWhatsNew(mode) }
     function whatsNewKey(key: int, mods: int): bool { return page.whatsNewKey({ key: key, text: "", modifiers: mods }) }
     function updateLineDo(act: string): void { page.updateLineDo(act) }
+    function updatesPutOffYesterday(): void { page.updates.notNowOn = "2000-01-01" }   // as if the day had turned
 
     // The measure
     function zoom(z: real): void { page.setZoom(z) }

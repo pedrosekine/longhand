@@ -27,6 +27,25 @@ a group with nothing in it.
 ## Unreleased
 
 ### New
+- **A note in a tab reads as a note.** Its links and citations are drawn
+  as links and followed when clicked, its front matter and block ids are
+  gone, and its words can be selected and copied.
+- **A sidebar as wide as you like.** Drag its right edge; the width is
+  kept for this screen, and a double click on the edge gives back the one
+  it starts at.
+- **Find your way in the keys sheet.** Where there is room its groups
+  stand at its left to jump to, and `Tab` / `Shift+Tab` go to the next
+  group and the one before. "3 moved" and "2 unbound" in its title find
+  those rows when clicked, and "reset all" (or `Ctrl+Shift+R`) gives every
+  key of the page back its own, asked first; `Ctrl+Z` undoes it.
+- **The switcher remembers.** Opened empty it lists, under your projects,
+  the notes and papers you opened last. `@` lists the note's headings to
+  jump to one. `Ctrl+Shift+O` offers your last search again, selected, and
+  "+N more" says when there were more than it shows. The theme, a new
+  project and what's new are in it too.
+- **A door to the switcher.** A faint ⌕ at the right of the note's header
+  opens it, and its tip names the key; it gives way first when the header
+  is narrow.
 - **Your reading in Zotero.** What you mark on a PDF Zotero keeps is
   written into Zotero a moment later: one note on the paper with your
   highlights, questions and comments, kept up to date, and your project
@@ -76,8 +95,148 @@ a group with nothing in it.
   and `Alt+R` in the note opens a reply that is waiting. The check-in,
   autonomy and folders sheets' keys are in the keys sheet, and can be
   moved.
+- **Tables move by cells.** While you write in a table, `Tab` and
+  `Shift+Tab` go from cell to cell and `Enter` a row down. Past the last
+  cell or row a new row is added, and `Enter` on an empty last row leaves
+  the table.
+- **Paste a screenshot.** `Ctrl+V` with a picture on the clipboard, or a
+  picture dropped on the note, keeps it in your vault where Obsidian
+  would (its attachments folder, else `attachments` beside the note) and
+  puts it in the note on a line of its own.
+- **Paste a link over words.** A web address pasted over words you
+  selected makes them its link, `[words](address)`.
+- **Right click for more.** The note's menu offers bold, italic, code and
+  a link on words, and on a line its box, its date, private and undo, each
+  with its key, and only what applies there. A right click on a box or a
+  date gives tick, another date and clear the date.
+- **Quit where Longhand is a program of its own.** On Windows and on a
+  Linux desktop, Settings → Advanced → Quit ends Longhand; closing the
+  window leaves it running, and stock GNOME shows no tray icon to quit
+  from.
+- **Two more words for the terminal.** `longhand --version` (or `-V`)
+  says which Longhand this is, and `longhand doctor --summary` gives the
+  short summary an install ends with.
+- **The doctor checks your sign-ins.** It says whether Claude Code and
+  opencode are signed in, beside Codex, and on a Linux desktop whether
+  your terminal finds Longhand's commands.
+- **Add a task from the dashboard.** `Q` writes a box into today's note,
+  under the course you narrowed to. With nothing open, the dashboard says
+  where tasks come from.
+- **A week that got away, in one step.** `Alt+T` (`Ctrl+Alt+T` on a Mac)
+  brings every task shown whose day has gone by to today, and one
+  `Ctrl+Z` takes them all back. Today, tomorrow and next week are a click
+  each under a date field.
+- **The chat by mouse too.** An arrow sends; a failed answer can be tried
+  again, put back in the box, or its whole error read and copied; "↓
+  latest" brings you back down while an answer comes in; an answer or its
+  code copies from under it.
+- **The first note's welcome shows the marks.** `# ` a heading, `[]` a
+  to-do, `@` a project, `[@` a paper, and the key to the dashboard where
+  every to-do gathers.
+
+### Keys
+- **Both days of a task within reach.** On a pill that reads "do Tue · due
+  Fri", a click on "do" sets the day to do it, and `Ctrl+D` in "due?"
+  turns it into "do on?". A date lighting up as you type has a hint, and a
+  click on it opens "due?" with it. `Ctrl+L` makes a numbered item a
+  checkbox, and Hold Ctrl names it on a line that is not one yet.
+- **Find and replace.** `Ctrl+Alt+F` opens a replace box under find:
+  `Enter` replaces the match and goes on, `Ctrl+Alt+Enter` replaces every
+  one. Either is one step to undo.
+- **`Ctrl+Q` quits Longhand** on Windows and on a Linux desktop, as a
+  program there quits.
+- **`Enter` finds a moved notes folder.** When the page says your notes
+  folder is not there, `Enter` opens Choose notes folder….
+- **Rename or delete a theme of your own.** In Settings' themes, `F2`
+  names it anew and `Del` deletes it, asked first; its folder goes to
+  `themes-deleted`, beside your themes, never removed.
+- **Every block at once in the export.** `A` puts every block in (with
+  all in, all out), `R` goes back to the blocks as they were found, and
+  `O`, or a click on where it goes, opens the folder.
+- **On a Mac, `Cmd+W` closes the tab first.** With tabs open beside the
+  note it closes the one shown; with none it puts the page away.
+- **On a Mac, a project is `Ctrl+Opt` and its digit.** `Ctrl+1`…`9` are
+  Mission Control's desktops.
+- **Reset a key you found, on a Mac.** With words typed in the keys sheet,
+  `Cmd+⌫` gives the row back its own key and `Cmd+Shift+⌫` clears it.
+- **A PDF's contents.** `T` in a PDF lists its headings, as the PDF's
+  own outline gives them, narrowing as you type; Enter goes there. A PDF
+  with no outline says so.
+- **A double click selects a word.** In a PDF, a double click selects the
+  word under it, without its punctuation, and a triple click its line.
+- **Reset and skip can be taken back.** The timer says what a reset or a
+  skip did, and `u` (or a click) brings the session back, within two
+  minutes; `pomo undo` does the same from a terminal.
+- **Add another paper.** Once a paper is added, `Alt+N` empties the
+  add-paper card for the next one.
+- **`e` ticks in the deadlines popup, not `d`.** `d` is "due" on the
+  dashboard's cards. Space and `Ctrl+L` tick there too, `s` hides, as the
+  dashboard sets aside, and `m` opens the dashboard when "+N more" shows.
+  A right click on the deadlines' bar icon opens the dashboard.
+- **`Esc` stops a PDF being fetched** for Zotero, and the card's Stop
+  does too, until Zotero has been asked or something added.
+- **Space at the timer's idle time** starts the usual length, or what you
+  typed, as Enter does.
+- **To the latest answer, and copy it.** `Alt+End` in a chat goes to its
+  foot; `Ctrl+Alt+C` copies the last answer.
+- **Every kind back to ask me.** `R` twice in What the agent may do,
+  where the levels now line up in columns.
 
 ### Fixed
+- **Find, better.** It finds "Über" when you type "uber", and a citation
+  by what it shows ("Gero 1996"). `Esc` closes find even after you
+  clicked into the note. ↑ ↓ × beside the count for the mouse, and "in
+  folded lines" takes you there.
+- **Undo survives a link.** Following a link and coming back with
+  `Ctrl+[` keeps what `Ctrl+Z` can undo, for the last eight notes, unless
+  the note changed outside the page meanwhile.
+- **Links stay links.** A click to peek no longer opens the link up into
+  its long address behind the card, and `Ctrl+K` over several lines says
+  a link is one line's words instead of writing broken brackets.
+- **Smaller fixes in the note.** The first line of a note no longer draws
+  2 px tall after a note whose first line began in bold. `↑` in the right
+  click's menu reaches its last entry. Holding Ctrl no longer offers to
+  chat about a private block, or with no model chosen.
+- **The export says what it does.** It is "Export" wherever it is named
+  (PDF, Word or Overleaf where there is room), its look is "plain" as in
+  Settings, and its top line wraps on a narrow sheet.
+- **`Alt+Enter` everywhere a list has it.** A `?` hit in the switcher
+  opens in a tab at its line, as Enter lands on it here, and the files'
+  filter box opens the row picked in a tab.
+- **A save that did not land stays said.** With tabs open, "not saved
+  yet" stays at the right of the tabs until the write lands, rather than
+  passing where the tabs left no room.
+- **Many tabs scroll.** Past the bar's width the tabs scroll, the one
+  shown kept in view; at rest the bar names the key to the next tab.
+- **Quieter edges.** The sidebar's lists keep their height wherever the
+  keys are; a click in its find box keeps your letters, and ← or → no
+  longer drops them; the date hidden under the tabs is no longer a place
+  to click; one at a time, the chat's "the chat" goes to the middle, as
+  its tip says.
+- **Digit keys work on every layout.** A digit held with Ctrl, Alt or
+  Super is read from where the key sits: on Windows `Ctrl+Alt+1` and
+  `Ctrl+Alt+3` work with a German or French keyboard outside a box (in
+  one, AltGr still types its character), and a French `Alt+6` reaches the
+  sixth project again.
+- **Settings boxes wait for Enter.** Walking the settings with ↑↓ passes
+  the name, language and calendar boxes without typing into them or
+  saving; Enter (or a click, or a paste) goes in, Enter keeps, Esc goes
+  back as it was.
+- **Trying a theme needs a rest.** The mouse crossing the themes no longer
+  changes the page under it; resting on one a moment tries it, and "make
+  your own" names the theme it copies.
+- **No model chosen says where to choose one.** The chat's box, its
+  empty pane and Enter open Settings on The agent → Model, and every
+  pointer to Settings names its real place.
+- **The board keeps what the agent asks about no day.** It waits in the
+  rail, under From the agent, and `N` goes there.
+- **The dashboard says it one way.** Keep and undo for what the agent
+  did; the agent's mark and the lock say what they mean on hover; a task
+  card's Project, Takes and a deadline's Due no longer look like buttons.
+- **The weekly check-in can be clicked,** in a narrow window too, and
+  its steps are numbered, with what −3 to +3 mean.
+- **A paper with no marks yet** shows how to mark one, no longer pushed
+  off the day's pane.
 - **Writing on a new item no longer moves the page.** The first letter
   on a new bullet, checkbox, numbered line, quote or heading used to push
   every line below it down a little; an empty item is now as tall as a
@@ -185,7 +344,68 @@ a group with nothing in it.
   Space ticks the box as its line is now. An archive asked about in the
   sidebar is let go when you leave, so a later Enter no longer archives
   the project. A task's card opens on the id just written on its line.
-
+- **Private stays private, two more ways.** `Shift+Enter` under a private
+  block's title stays inside the block, and `Delete` at the end of the
+  line above a private block no longer takes its mark off. The lock beside
+  the block says what it is under the mouse.
+- **`@` finds more.** Accented names and several words find what you mean
+  ("@müller", "@moser 2026"). A citation written in the sentence no longer
+  opens the list again on itself, and a click on the second paper of
+  `[@a; @b]` shows that paper.
+- **Writing.** `Ctrl+B` at the end of a bold word says "bold off", since
+  the stars it steps over are hidden; emphasis keys no longer write into
+  code; `Enter` in code keeps the line's indentation; a table's column is
+  as wide as its words, not a link's address.
+- **A moved notes folder is asked for.** A notes folder moved or
+  renamed now asks where it is, instead of pointing you to config.json;
+  the doctor says the same.
+- **Another notes folder takes effect at once.** Choosing one in
+  Settings saves the open note to the old folder, then opens today's in
+  the new one. Obsidian's daily notes are changed only for a folder that
+  is Obsidian's.
+- **A model program off your PATH works.** Claude Code installed in its
+  own folder, found by the first run, is found by every run and by the
+  doctor too.
+- **First run, smoother.** A sign-in's address opens on a click and `C`
+  copies it; a copied install line says "copied"; a program you install
+  meanwhile is picked; the hint says what keys do when nothing is picked;
+  the page's header, the update line and the held `Ctrl`'s keys wait
+  until the last question is answered.
+- **Leaving a sign-in stops it.** Leaving Settings' model question mid
+  sign-in stops the sign-in, as `Esc` does.
+- **What's new behaves.** A key that moves you elsewhere, like `Ctrl+2`
+  or `Ctrl+,`, closes the card first. An update that did not start no
+  longer shows ticked steps.
+- **"Not now" means not now.** The update line's "not now" hides it
+  until tomorrow or the next start; the card's Skip this version still
+  skips it.
+- **The tray's key warning leads somewhere.** Its line for a key Windows
+  would not give opens the keys sheet, where the key is moved.
+- **A Longhand that does not answer is said.** Starting Longhand while
+  another hangs no longer waits in silence: it names the one that does
+  not answer and how to end it, and from a terminal offers to start
+  afresh.
+- **Keys bound on Linux desktops work.** The install's how-to names
+  `~/.local/bin/longhand` by its full path, which a key finds whatever
+  the session's PATH.
+- **The PDF's foot fits a narrow pane.** It drops the words you need
+  least first, and stays as it was while a mark is picked.
+- **Comments in a PDF.** What you write on a mark is called a comment
+  everywhere, in a box of up to six lines. The selection's pill offers
+  comment and copy beside highlight and question.
+- **Zotero's marks show their tip at the mark,** as Longhand's do, not in
+  the header.
+- **Find and go to page say why.** One letter in find asks for one more,
+  and a page that does not exist says the pages there are.
+- **Home in a paper's marks** goes to the paper as a whole, the first row.
+- **The peek scrolls with the wheel** and stops at its end, and for a
+  paper only in Zotero it says "show in Zotero", not "open here".
+- **The Zotero and add-paper cards fit the window** and scroll, and their
+  hints show.
+- **The timer's time field** shows a blinking caret while it takes
+  minutes.
+- **"… brings it back" in the deadlines popup** is a click as well as
+  `Ctrl+Z`.
 ## v0.8.0 — 2026-12-07
 
 Your Zotero library in your notes: read, cite and hand in

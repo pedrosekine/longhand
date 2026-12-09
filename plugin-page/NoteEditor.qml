@@ -73,7 +73,13 @@ Item {
   // Item from the page, as boxTip): lit and named as the dashboard's are.
   property int pillHover: -1
   // The pill under the mouse is a day to work on it, not a deadline.
-  readonly property bool pillDoOnly: pillHover >= 0 && !!rows[pillHover] && rows[pillHover].deadline <= 0
+  readonly property bool pillDoOnly: pillHover >= 0 && !!rows[pillHover] && rows[pillHover].deadline <= 0 && !pillPending
+  // …a deadline with a day to work on it too ("do Tue · due Fri"), each
+  // half its own click (2026-12-09);
+  readonly property bool pillDual: pillHover >= 0 && !!rows[pillHover] && rows[pillHover].deadline > 0 && rows[pillHover].doDay !== ""
+  // …or a date lit up as it is typed, not bound yet (`pillBad`: not read).
+  readonly property bool pillPending: pillHover >= 0 && !!rowItem(pillHover) && rowItem(pillHover).pending
+  readonly property bool pillBad: pillPending && !!rows[pillHover] && rows[pillHover].cueBad
   property Component pillTip: null
   // What shows of the note (the page's Flickable): a drag past its edge keeps selecting.
   property Item viewport: null
@@ -115,9 +121,23 @@ Item {
   signal boxClicked()
   // A deadline's date pill clicked: the page asks for its new day, as Ctrl+D.
   signal datePillClicked(int lineIndex)
+  // The "do …" half of a pill that has both days: the page asks "do on?".
+  signal doPillClicked(int lineIndex)
+  // A date lit up as it is typed, clicked: the page asks "due?" with it.
+  signal cuePillClicked(int lineIndex)
+  // An emphasis key at a word's edge stepped over markers drawn to nothing:
+  // what is typed next is in it (`inside`) or out of it. The page says so,
+  // since nothing on the line moves.
+  signal emphasisStepped(string kind, bool inside)
   // A right click on the lines (x, y in the editor's own coordinates): the
   // page's edit menu, its acts done by `editAct` as their keys do them.
   signal menuAsked(real x, real y)
+  // A right click on a line's box or its date pill (`what`: "box", "pill"):
+  // the page's menu for them, tick and date.
+  signal rowMenuAsked(int lineIndex, string what, real x, real y)
+  // Ctrl+V with no words on the clipboard: perhaps a picture (a screenshot),
+  // which the page keeps in the vault and writes in (Page.attachPicture).
+  signal pictureAsked()
 
   property string fontFamily: "sans-serif"
   property string fontStyle: ""        // the cut of the prose face (Page.qml)
@@ -254,7 +274,7 @@ Item {
       if (k === 1) continue
       var cs = Rows.cells(lines[k])
       for (var j = 0; j < n; j++)
-        natural[j] = Math.max(natural[j], (k === 0 ? headMetrics : cellMetrics).advanceWidth(cs[j] || "") + 2)
+        natural[j] = Math.max(natural[j], (k === 0 ? headMetrics : cellMetrics).advanceWidth(ed.cellShown(cs[j] || "")) + 2)
     }
     var room = Math.max(1, width - ed.cellGap * (n - 1))
     var widths = natural.slice()
@@ -300,6 +320,12 @@ Item {
       var t = x.text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
       return x.faint ? "<span style=\"color:" + String(ed.faint) + "\">" + t + "</span>" : t
     }).join("")
+  }
+  // A cell's words as drawn, for its column's width: not its markers, a
+  // link's address or a citation's key (Emph.shownText).
+  function cellShown(t) {
+    if (!/[*_`~\[@]/.test(t)) return t
+    return Emph.shownText(t, ed.citePaper ? function (l) { return Cites.shownText(Cites.shown(t, l, ed.citePaper)) } : null)
   }
   // A drawn table cell's citations, read in place of their letters
   // (Emph.citeHtml, citeReading): [{ at, end, len }], `len` what is drawn.
@@ -540,17 +566,24 @@ Item {
   // it, leaving every shortcut deaf until a click (2026-11-17). Keys asked
   // for before there were lines (`focusNote`) come now, unless something
   // shown was given them meanwhile.
-  function load(t) {
+  //
+  // `key` names the file (its path): its undo is kept when another note
+  // takes its place, and given back when it comes back as it was left
+  // (2026-12-09: a link followed and Ctrl+[ back had lost every step).
+  function load(t, key) {
     var held = ed.holdsFocus() || (ed.focusOwed && ed.keysUnclaimed())
     ed.focusOwed = false
+    ed.keepUndo()
+    var back = ed.keptUndo(key || "", t)
+    ed.undoKey = key || ""
     ed.loading = true
     ed.shown = null
     ed.clearSelection()
     pointer.clicks = 0
     ed.typedRaw = ""
     ed.freshCue = -1
-    ed.undoStack = []
-    ed.redoStack = []
+    ed.undoStack = back ? back.undo : []
+    ed.redoStack = back ? back.redo : []
     ed.undoRun = null
     ed.goal = null
     ed.escapeAt = -1
@@ -707,7 +740,13 @@ Item {
       while (a < b && /\s/.test(t.charAt(a))) a++
       while (b > a && /\s/.test(t.charAt(b - 1))) b--
       if (Rows.rowAt(ed.rows, a) !== Rows.rowAt(ed.rows, b)) { ed.emphasiseLines(marker, a, b); return }
-    } else {
+    }
+    // Code, front matter and a table's dashes are written as they are, as
+    // emphasiseLines passes them (2026-12-09: Ctrl+B in a block of code
+    // wrote `**` into the code).
+    var hr = ed.rows[Rows.rowAt(ed.rows, sel ? a : ed.cursorPosition)]
+    if (!hr || hr.kind === "code" || hr.kind === "front" || hr.kind === "image" || (hr.kind === "table" && hr.tableRow === 1)) return
+    if (!sel) {
       // At a word's edge, not in it: nothing to wrap, and the key says what
       // the next letters are — out of the emphasis that ends here, into the
       // one that starts here (as Google Docs does), else a pair written to
@@ -717,11 +756,13 @@ Item {
       var ecol = ed.cursorPosition - ebase
       var inLink = /[\[@]/.test(er.body) && !!Links.at(Emph.linksIn(er.body), ecol)
       if (!inLink && !ed.insideWord(er, ecol)) {
-        var to = Emph.stepFor(er.body, ecol, Emph.KIND[marker])
+        var step = Emph.stepTo(er.body, ecol, Emph.KIND[marker])
+        var to = step.to
         if (to >= 0) {
           ed.clearSelection()
           ed.escapeAt = ebase + to
           ed.setCursor(ebase + to, true)
+          ed.emphasisStepped(Emph.KIND[marker], step.inside)
           return
         }
         ed.snapshot(true)
@@ -834,21 +875,45 @@ Item {
   // Ctrl+K: a link, the way Obsidian writes one. Words selected become its
   // text and the cursor waits between the parentheses for the address;
   // with none, `[]()` and the cursor between the brackets for the words.
+  // A link is one line's words: over lines it writes nothing and says
+  // false (2026-12-09: it put `[` before the first line and `]()` after the
+  // last, which read as no link at all). A selection that ends at the next
+  // line's start is the line before it.
   function makeLink() {
-    if (ed.readOnly) return
-    ed.snapshot(true)
+    if (ed.readOnly) return true
     var sel = ed.selected()
     if (sel) {
       var a = sel.a, b = sel.b
+      while (b > a && ed.text.charAt(b - 1) === "\n") b--
+      if (ed.text.slice(a, b).indexOf("\n") >= 0) return false
+    }
+    ed.snapshot(true)
+    if (sel && b > a) {
       ed.insert(b, "]()")              // the far end first: the near offset holds
       ed.insert(a, "[")
       ed.clearSelection()
       ed.setCursor(b + 3, true)
     } else {
-      var c = ed.cursorPosition
+      ed.clearSelection()
+      var c = sel ? a : ed.cursorPosition
       ed.insert(c, "[]()")
       ed.setCursor(c + 1, true)
     }
+    return true
+  }
+
+  // A web address pasted over words of one line: they become its link,
+  // `[words](address)` (2026-12-09), as Obsidian, Notion and GitHub do.
+  // Over an address, over lines, or in code it replaces them as any paste
+  // does. What to put from `a` to `b`, or null for the paste as it is.
+  function linkPaste(a, b, t) {
+    var url = String(t).trim()
+    if (a >= b || ed.readOnly || !/^https?:\/\/\S+$/i.test(url)) return null
+    var words = ed.text.slice(a, b)
+    if (/[\n\[\]]/.test(words) || /^\s*[a-z][a-z0-9+.-]*:\/\//i.test(words)) return null
+    var r = ed.rows[Rows.rowAt(ed.rows, a)]
+    if (!r || r.kind === "code" || r.kind === "front") return null
+    return "[" + words + "](" + url + ")"
   }
 
   // Alt+Up / Alt+Down: the line the cursor is on — or every line a
@@ -995,6 +1060,29 @@ Item {
     if (join && ed.undoStack.length > 0) return
     ed.undoStack = ed.pushState(ed.undoStack.slice(Math.max(0, ed.undoStack.length - 299)), { text: ed.text, cursor: ed.cursorPosition })
     ed.redoStack = []
+  }
+
+  // The undo of the last few notes left, newest last (`load`): [{ key,
+  // text, undo, redo }]. Each is the text it was left as and its stacks
+  // as they were, so a note changed on disk since (Obsidian, the other
+  // machine) comes back with none: its steps would undo into words it no
+  // longer has. Only in memory, and only eight.
+  property string undoKey: ""
+  property var undoKept: []
+  readonly property int undoKeep: 8
+  function keepUndo() {
+    var key = ed.undoKey
+    if (key === "") return
+    var list = ed.undoKept.filter(function (k) { return k.key !== key })
+    if (ed.undoStack.length > 0 || ed.redoStack.length > 0)
+      list.push({ key: key, text: ed.text, undo: ed.undoStack, redo: ed.redoStack })
+    ed.undoKept = list.slice(Math.max(0, list.length - ed.undoKeep))
+  }
+  function keptUndo(key, t) {
+    if (key === "") return null
+    var hit = null
+    ed.undoKept = ed.undoKept.filter(function (k) { if (k.key === key) { hit = k; return false } return true })
+    return hit && hit.text === t ? hit : null
   }
 
   // The states kept for undo and redo (2026-12-09): the newest of each
@@ -1178,10 +1266,14 @@ Item {
   // link's hidden source left out — and the column of the body each drawn
   // character is (2026-11-27, for find: "read chapter" found nothing in
   // `read **chapter 3**`, and part of a link's hidden address was marked
-  // as a sliver nobody could read).
+  // as a sliver nobody could read). A citation drawn as its paper, or a
+  // note link drawn as one, reads as what it shows, "Gero 1996", and then
+  // its key, apart (2026-12-09: find missed what the page showed): each of
+  // those characters stands for the whole of it, from `at` to `to`.
   function drawnWords(i) {
     var r = ed.rows[i]
     var hide = ed.hiddenIn(i).slice()
+    var labels = []
     var prose = r.kind !== "code" && r.kind !== "front" && r.kind !== "image"
     if (prose && /[\[@]/.test(r.body)) {
       var item = ed.rowItem(i)
@@ -1189,18 +1281,31 @@ Item {
       var ls = Emph.linksIn(r.body)
       for (var k = 0; k < ls.length; k++) {
         if (ls[k].at === reveal) continue
+        var shown = item ? item.shownOf(ls[k]) : ""
+        if (shown !== "") {
+          labels.push({ a: ls[k].at, b: ls[k].end, text: shown + "\u0000" + r.body.substring(ls[k].at, ls[k].end) + "\u0000" })
+          continue
+        }
         if (ls[k].kind === "cite") for (var ck = 0; ck < ls[k].keys.length; ck++) hide.push({ a: ls[k].keys[ck].mark, b: ls[k].keys[ck].at })
         else hide.push({ a: ls[k].at, b: ls[k].inner[0] }, { a: ls[k].inner[1], b: ls[k].end })
       }
     }
-    if (hide.length === 0) return null       // drawn as written
-    var text = "", at = []
+    if (hide.length === 0 && labels.length === 0) return null       // drawn as written
+    var text = "", at = [], to = []
     for (var c = 0; c < r.body.length; c++) {
+      var lab = null
+      for (var l = 0; l < labels.length && !lab; l++) if (labels[l].a === c) lab = labels[l]
+      if (lab) {
+        for (var lc = 0; lc < lab.text.length; lc++) { at.push(lab.a); to.push(lab.b) }
+        text += lab.text
+        c = lab.b - 1
+        continue
+      }
       var gone = false
       for (var h = 0; h < hide.length && !gone; h++) gone = c >= hide[h].a && c < hide[h].b
-      if (!gone) { text += r.body.charAt(c); at.push(c) }
+      if (!gone) { text += r.body.charAt(c); at.push(c); to.push(c + 1) }
     }
-    return { text: text, at: at }
+    return { text: text, at: at, to: to }
   }
 
   // Its arrows (Emph.arrowsIn), each one character to the cursor.
@@ -1843,9 +1948,10 @@ Item {
       var pasted = ed.pasteText().replace(/\r/g, "")
       if (pasted !== "" && !ed.readOnly) {
         var pa = ed.selStart, pb = ed.selEnd
+        var linked = ed.linkPaste(pa, pb, pasted)
         ed.snapshot(true)
         ed.clearSelection()
-        ed.replace(pa, pb, ed.pasteShape(pa, pasted))
+        ed.replace(pa, pb, linked !== null ? linked : ed.pasteShape(pa, pasted))
         ed.placeCursor(true)
       }
       return true
@@ -1899,7 +2005,7 @@ Item {
     var box = r.kind === "task" && !!b && !ed.readOnly && x >= b.x - pad && x <= b.x + b.width + pad && ly >= b.y - pad && ly <= b.y + b.height + pad
     // A deadline's date pill takes its own click (its reschedule).
     var pl = item.pill
-    var pill = (r.deadline > 0 || r.doDay !== "") && !!pl && pl.visible && !ed.readOnly && x >= pl.x - pad && x <= pl.x + pl.width + pad && ly >= pl.y - pad && ly <= pl.y + pl.height + pad
+    var pill = (r.deadline > 0 || r.doDay !== "" || item.pending) && !!pl && pl.visible && !ed.readOnly && x >= pl.x - pad && x <= pl.x + pl.width + pad && ly >= pl.y - pad && ly <= pl.y + pl.height + pad
     var f = item.field
     var col = item.tableDrawn ? item.tableCol(x, ly) : f.positionAt(x - f.x, ly - f.y)
     // `raw`: where the mouse is, for a link under it (a citation is one
@@ -2073,13 +2179,18 @@ Item {
     // date, so the line keeps its deadline — and the cursor goes with it,
     // or it would stay behind on this line.
     if (r.suffix !== "" && pos >= r.bodyEnd) { pos = lineEnd; ed.cursorPosition = pos }
-    // A fence inside a quote carries the quote; elsewhere code carries nothing.
-    var carry = r.kind === "code" ? (r.quoteLead || "") : r.kind === "front" ? "" : Rows.continuation(r)
+    // A fence inside a quote carries the quote; a line of code carries its
+    // own indentation, as far as the cursor (2026-12-09: Enter in a block
+    // of code went back to its left edge).
+    var codeLead = r.kind === "code" ? (r.quoteLead || "") + /^[ \t]*/.exec(r.body.substring(0, Math.max(0, pos - r.start - r.prefixLen)))[0] : ""
+    var carry = r.kind === "code" ? codeLead : r.kind === "front" ? "" : Rows.continuation(r)
     if (soft) {
       // A new line in the same block: under a list item, indented to stay
-      // part of it; in a quote, still quoted.
+      // part of it; in a quote or under a callout's title, still quoted
+      // (2026-12-09: under `> [!private] Title` it was a bare line, outside
+      // the block and read by the agent).
       var under = (r.kind === "task" || r.kind === "bullet" || r.kind === "ordered") ? r.indent + "  "
-        : (r.kind === "quote" ? carry : r.indent)
+        : (r.kind === "quote" || r.kind === "calloutHead" || r.kind === "code" ? carry : r.indent)
       ed.insert(pos, "\n" + under)
       return
     }
@@ -2208,6 +2319,22 @@ Item {
     if (i + 1 >= ed.rows.length || !ed.isShown(i + 1)) return
     var r = ed.rows[i]
     var n = ed.rows[i + 1]
+    // The line above a private block (2026-12-09): the next line is the
+    // block's `> [!private]` mark, drawn as nothing, and pulling it up took
+    // the mark off — the whole block private no more, as Backspace once
+    // did from inside it. An empty line there goes itself; words stay
+    // where they are, and the page says why.
+    if (n.priv && (!r.priv || n.kind === "calloutHead")) {
+      if (!r.blank) { ed.privateKept(); return }
+      // The cursor goes to the block's first words, where it seems to be:
+      // never onto the mark itself when it is drawn as nothing.
+      var first = Rows.sunkHead(n) && i + 2 < ed.rows.length && ed.rows[i + 2].priv ? ed.rows[i + 2] : n
+      var to = r.start + (first.start - n.start) + first.prefixLen
+      ed.snapshot(true)
+      ed.remove(r.start, n.start)
+      ed.setCursor(to, true)
+      return
+    }
     ed.snapshot(true)
     if (r.suffix !== "") {
       var at = r.bodyEnd
@@ -2218,6 +2345,60 @@ Item {
     }
     ed.renumberAt(ed.cursorPosition)
     ed.placeCursor(true)
+  }
+
+  // Tab, Shift+Tab and Enter in a table being written (2026-12-09), as
+  // tables are edited elsewhere: Tab to the next cell (past the last, a new
+  // row), Shift+Tab back one, Enter to the same cell a row down (on the last
+  // row, a new one; on an empty last row, out of the table). The line of
+  // dashes is passed over. A tab or a new line written into a table's line
+  // broke it. True when the key was the table's.
+  function tableKey(i, k, shift) {
+    var r = ed.rows[i]
+    if (ed.readOnly || !r || r.kind !== "table") return false
+    var enter = k === Qt.Key_Return || k === Qt.Key_Enter
+    if (enter && shift) return false
+    var first = r.tableStart, last = r.tableStart + r.tableLen - 1
+    var col = ed.cursorPosition - r.start
+    var spans = Rows.cellSpans(r.raw)
+    var at = 0
+    for (var s = 0; s < spans.length; s++) if (col >= spans[s].from) at = s
+    var place = function (row, cell) {
+      var sp = Rows.cellSpans(ed.rows[row].raw)
+      var c = sp[Math.max(0, Math.min(cell, sp.length - 1))]
+      ed.setCursor(ed.rows[row].start + (c.b > c.a ? c.a : Math.min(c.from + 1, c.to)), true)
+    }
+    var step = function (row, d) { row += d; return row === first + 1 ? row + d : row }
+    // A row of empty cells after the table's last line, the cursor in `cell`.
+    var addRow = function (cell) {
+      var n = Rows.cellSpans(ed.rows[first].raw).length
+      var end = ed.rows[last].start + ed.rows[last].raw.length
+      ed.snapshot(true)
+      ed.insert(end, "\n|" + new Array(n + 1).join("   |"))
+      place(last + 1, cell)
+    }
+    if (k === Qt.Key_Tab) {
+      if (at + 1 < spans.length) place(i, at + 1)
+      else if (step(i, 1) <= last) place(step(i, 1), 0)
+      else addRow(0)
+      return true
+    }
+    if (k === Qt.Key_Backtab) {
+      if (at > 0) place(i, at - 1)
+      else if (step(i, -1) >= first) place(step(i, -1), Rows.cellSpans(ed.rows[step(i, -1)].raw).length - 1)
+      return true
+    }
+    if (!enter) return false
+    if (step(i, 1) <= last) { place(step(i, 1), at); return true }
+    // An empty last row: the table ends there, the row a line of its own.
+    if (i > first + 1 && spans.every(function (c) { return c.a === c.b })) {
+      ed.snapshot(true)
+      ed.replace(r.start, r.start + r.raw.length, "")
+      ed.setCursor(r.start, true)
+      return true
+    }
+    addRow(at)
+    return true
   }
 
   // One level of indentation off line i: a tab, or two spaces.
@@ -2265,6 +2446,11 @@ Item {
       ed.boxTicked(i, !r.checked)
     } else if (r.kind === "bullet") {
       ed.insert(r.start + r.prefixLen, "[ ] ")
+    } else if (r.kind === "ordered") {
+      // A numbered item becomes a box as a bullet does (2026-12-09: Ctrl+L
+      // did nothing on one). `1. [ ]` is a box to no reader of tasks, so
+      // the number goes; the other numbers stand, as Alt+Up leaves them.
+      ed.replace(r.start + r.indent.length, r.start + r.prefixLen, "- [ ] ")
     } else if (r.kind === "plain" || r.kind === "blank") {
       ed.insert(r.start + r.indent.length, "- [ ] ")
     } else if (r.kind === "quote") {
@@ -2650,15 +2836,18 @@ Item {
       if (pasted !== "" && !ed.readOnly) {
         var from = noSel ? ed.cursorPosition : ed.absOf(i, Math.min(f.selectionStart, f.selectionEnd))
         var to = noSel ? from : ed.absOf(i, Math.max(f.selectionStart, f.selectionEnd))
+        var asLink = ed.linkPaste(from, to, pasted)
         ed.snapshot(true)
-        ed.replace(from, to, ed.pasteShape(from, pasted))
+        ed.replace(from, to, asLink !== null ? asLink : ed.pasteShape(from, pasted))
         ed.placeCursor(true)
-      }
+      } else if (!ed.readOnly) ed.pictureAsked()
       event.accepted = true
       return
     }
 
     if (ed.emphKey(event, item)) { event.accepted = true; return }
+    if ((k === Qt.Key_Tab || k === Qt.Key_Backtab || k === Qt.Key_Return || k === Qt.Key_Enter) && !ctrl && !alt && noSel
+        && ed.tableKey(i, k, shift)) { event.accepted = true; return }
 
     if ((k === Qt.Key_Return || k === Qt.Key_Enter) && !ctrl && !alt) {
       ed.returnKey(item, shift)
@@ -3064,6 +3253,11 @@ Item {
           if (row.showLater) return
           var col = field.cursorPosition
           row.rendering = true
+          // Rich to plain: cleared first, or the plain words took the format
+          // the cursor last stood in — a hidden marker's, one pixel — and the
+          // line was drawn two pixels high (2026-12-09; setting the text to
+          // "" does not do it, clear() does).
+          if (field.textFormat === TextEdit.RichText && !row.richText) field.clear()
           field.textFormat = row.richText ? TextEdit.RichText : TextEdit.PlainText
           field.shown = want
           field.text = want
@@ -3477,7 +3671,9 @@ Item {
             // A day to work on it (⏳) with no deadline answers the mouse
             // too (2026-11-27): it reads as a date, and a click on it now asks
             // "do on?", as a deadline's asks for its new day.
-            readonly property bool clickable: row.deadline > 0 || row.doDay !== ""
+            // A date lit up as typed answers too (2026-12-09): a click asks
+            // "due?" with it, to put it right before it binds.
+            readonly property bool clickable: row.deadline > 0 || row.doDay !== "" || row.pending
             readonly property bool lit: ed.pillHover === row.index && clickable && ed.handOn
             border.width: row.deadline > 0 || row.pending || row.binding ? 1 : 0
             // A date meant but not read: the pill says so, quietly.
@@ -3498,10 +3694,21 @@ Item {
               id: dueArea
               anchors.fill: parent
               anchors.margins: -Math.round(ed.textSize * 0.2)
-              enabled: due.clickable && !row.pending && !ed.readOnly
+              enabled: due.clickable && !ed.readOnly
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
-              onClicked: ed.datePillClicked(row.index)
+              onClicked: function (mouse) {
+                if (row.pending) { ed.cuePillClicked(row.index); return }
+                // Both days: the "do …" half is the day to work on it.
+                var x = mouse.x + dueArea.anchors.margins
+                if (row.deadline > 0 && row.doDay !== "" && x < dueText.x + doHalf.advanceWidth) ed.doPillClicked(row.index)
+                else ed.datePillClicked(row.index)
+              }
+            }
+            TextMetrics {
+              id: doHalf
+              font: dueText.font
+              text: row.dueLabel.indexOf(" · ") >= 0 ? row.dueLabel.substring(0, row.dueLabel.indexOf(" · ") + 2) : ""
             }
             Loader { anchors.fill: parent; active: !!ed.pillTip && due.lit; sourceComponent: ed.pillTip }
           }
@@ -3715,12 +3922,20 @@ Item {
       }
       // The right button: the edit menu, on the selection if the click is
       // in it, else on the cursor put where it was clicked.
+      // On a box or its date pill: their own menu, the cursor at the
+      // line's end, as a click on the pill puts it (2026-12-09: nothing).
       if (mouse.button === Qt.RightButton) {
-        if (h.fold || h.box || h.pill) return
+        if (h.fold) return
+        var e = pointer.mapToItem(ed, mouse.x, mouse.y)
+        if (h.box || h.pill) {
+          ed.clearSelection()
+          ed.placeAt(h.i, ed.rows[h.i].body.length)
+          ed.rowMenuAsked(h.i, h.pill ? "pill" : "box", e.x, e.y)
+          return
+        }
         var at = ed.absOf(h.i, h.col)
         var sel = ed.selectedSpan()
         if (!sel || at < sel.a || at > sel.b) { ed.clearSelection(); ed.setCursor(at, true) }
-        var e = pointer.mapToItem(ed, mouse.x, mouse.y)
         ed.menuAsked(e.x, e.y)
         return
       }
@@ -3822,7 +4037,11 @@ Item {
     }
     onReleased: {
       pointer.downAt = -1
-      if (pointer.linkDown) { var d = pointer.linkDown; pointer.linkDown = null; ed.linkActivated(d.i, d.link, { pos: d.pos, ctrl: d.ctrl }) }
+      // `after`: the place just past the link, where a click to peek puts
+      // the cursor (2026-12-09): put where it landed, inside the link, it
+      // opened the link to be edited, its long address drawn out behind
+      // the card.
+      if (pointer.linkDown) { var d = pointer.linkDown; pointer.linkDown = null; ed.linkActivated(d.i, d.link, { pos: d.pos, after: ed.absOf(d.i, d.link.end), ctrl: d.ctrl }) }
     }
     onExited: { ed.linkHover = false; ed.hoverLink = null; ed.pillHover = -1; ed.boxHover = -1; ed.foldHot = "" }
   }

@@ -105,3 +105,20 @@ function paperFloor(span, pageW, px, pad) {
   } else reach = (pageW > 0 ? pageW : 612) / 2
   return Math.ceil(2 * reach * (px / typePt)) + pad
 }
+
+// A line of words in too little room (the PDF's foot, 2026-12-09): which
+// go, the least needed first, rather than the line's end being cut.
+// `words`: [wanted, width, rank], rank 99 never going; `gap` between two.
+// Returns the lowest rank kept: a word shows when wanted and its rank is
+// at least that.
+function keepFrom(words, room, gap) {
+  var shown = words.filter(function (w) { return w[0] })
+  var total = shown.reduce(function (n, w) { return n + w[1] + gap }, 0) - gap
+  var byRank = shown.filter(function (w) { return w[2] < 99 }).sort(function (a, b) { return a[2] - b[2] })
+  var from = 0
+  for (var i = 0; i < byRank.length && total > room; i++) {
+    total -= byRank[i][1] + gap
+    from = byRank[i][2] + 1
+  }
+  return from
+}

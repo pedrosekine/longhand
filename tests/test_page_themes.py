@@ -171,6 +171,39 @@ with tempfile.TemporaryDirectory() as tmp:
           f"make: a name with quotes or a line break written as a TOML string, a key that is no key left out ({odd['name']!r})")
     check({t["id"]: t for t in page_themes.catalogue(env)}["odd-mine"]["name"] == odd["name"], "…and read back whole")
 
+    # Your own named anew and put away (2026-12-09, the review: F2 and Del
+    # on it in Settings): each file's name, the folder kept; deleted, moved
+    # beside, never removed; nothing but your own.
+    two = page_themes.make("pair", "Pair", {"light": {"background": "#ffffff"}, "dark": {"background": "#000000"}}, env)
+    out = subprocess.run([sys.executable, "-I", str(HELPER), "rename", two["id"], 'Dusk "2"'], capture_output=True,
+                         text=True, env=env, timeout=20)
+    check(json.loads(out.stdout) == {"id": two["id"], "name": 'Dusk "2"'}, f"rename: says the new name ({out.stdout!r})")
+    for m in ("light", "dark"):
+        t = tomllib.loads(pathlib.Path(two["files"][m]).read_text())
+        check(t["name"] == 'Dusk "2"' and t["background"] in ("#ffffff", "#000000"), f"…in its {m}.toml, the colours as they were")
+    check({t["id"]: t for t in page_themes.catalogue(env)}[two["id"]]["name"] == 'Dusk "2"', "…and listed by it, under the same id")
+    noname = home / ".config" / "longhand" / "themes" / "noname" / "colors.toml"
+    noname.parent.mkdir(parents=True)
+    noname.write_text('# by hand\nbackground = "#101010"\n')
+    page_themes.rename("noname", "Hand", env)
+    check(tomllib.loads(noname.read_text())["name"] == "Hand" and noname.read_text().startswith("# by hand\n"),
+          "rename: a file with no name gets one under its comments")
+    for bad in ("../omarchy", "tokyo-night", "omarchy", ""):
+        try:
+            page_themes.rename(bad, "x", env)
+            check(False, f"rename refuses {bad!r}")
+        except ValueError:
+            check(True, f"rename refuses {bad!r}: not one of your own")
+    out = subprocess.run([sys.executable, "-I", str(HELPER), "delete", two["id"]], capture_output=True, text=True, env=env, timeout=20)
+    moved = pathlib.Path(json.loads(out.stdout)["moved"])
+    check(moved.parent.name == "themes-deleted" and (moved / "light.toml").is_file()
+          and two["id"] not in {t["id"] for t in page_themes.catalogue(env)}, "delete: moved to themes-deleted, out of the list")
+    again = page_themes.make("pair", "Pair", {"dark": {"background": "#000000"}}, env)
+    check(again["id"] == two["id"] and pathlib.Path(page_themes.delete(again["id"], env)["moved"]).name == two["id"] + "-2",
+          "…a second of that name moved beside the first, nothing over it")
+    out = subprocess.run([sys.executable, "-I", str(HELPER), "delete", "white-nope"], capture_output=True, text=True, env=env, timeout=20)
+    check(out.returncode == 1 and "error" in json.loads(out.stdout), "delete: one that is not there says so")
+
     # install-plugins carries Longhand's own theme beside the page.
     spec = importlib.util.spec_from_loader("install_plugins", loader=None)
     src = (ROOT / "tools" / "install-plugins").read_text()

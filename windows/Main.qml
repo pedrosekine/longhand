@@ -20,6 +20,10 @@ Item {
   QtObject {
     id: shell
     function hide(id) { page.close(); return true }
+    // The page's Quit (Ctrl+Q, Settings → Quit Longhand): where no tray
+    // icon shows (GNOME without its extension) the window's close left
+    // Longhand running with no way out but `longhand quit` (2026-12-09).
+    function quit() { host.leave(); return true }
   }
 
   Page {
@@ -121,6 +125,19 @@ Item {
     else host.open(payload || "{}")
   }
   function pinned() { host.summon(JSON.stringify({ shape: "alongside" })) }
+  // The menu's line for a key the system would not give: the window, with
+  // the keys sheet open on it, where the key is moved (it opened today's
+  // note, 2026-12-09). Once the page has its config and the window is up.
+  function keysSheet() { host.pinned(); keysLater.tries = 0; keysLater.restart() }
+  Timer {
+    id: keysLater
+    property int tries: 0
+    interval: 350
+    onTriggered: {
+      if (!host.configRead || !page.showing) { if (++tries < 20) restart(); return }
+      if (!page.keysOpen) page.toggleKeys()
+    }
+  }
 
   function ready() {
     if (host.configRead) return
@@ -330,7 +347,7 @@ Item {
     Platform.MenuItem { text: host.repliesLine; visible: host.repliesLine !== ""; onTriggered: host.pinned() }
     Platform.MenuItem { text: host.asksLine; visible: host.asksLine !== ""; onTriggered: host.dashboard() }
     Platform.MenuItem { text: "Quick overlay" + host.key("page"); onTriggered: host.toggle("{}") }
-    Platform.MenuItem { text: host.keyTrouble; visible: host.keyTrouble !== ""; onTriggered: host.pinned() }
+    Platform.MenuItem { text: host.keyTrouble; visible: host.keyTrouble !== ""; onTriggered: host.keysSheet() }
     Platform.MenuSeparator {}
     Platform.MenuItem { text: host.timerAction + host.key("pomoToggle"); onTriggered: pomo.toggle() }
     Platform.MenuItem { text: "Skip to the next" + host.key("pomoSkip"); visible: pomo.phase !== "idle"; onTriggered: pomo.skip() }

@@ -934,7 +934,9 @@ BorderSurface {
           textFormat: Text.PlainText
           text: page.tasksError !== "" ? "the list could not be read: " + page.tasksError + (page.taskRows.length > 0 ? "  ·  shown as last read" : "")
             : !page.tasksRead ? "reading the notes…"
-            : page.dashNarrowed ? "nothing matches  ·  " + page.keyName("dashAll") + " shows all" : "nothing open"
+            : page.dashNarrowed ? "nothing matches  ·  " + page.keyName("dashAll") + " shows all"
+            // Where the rows come from, said while there are none (2026-12-09).
+            : "nothing open  ·  a box in any note, [] at a line's start, comes here  ·  " + page.keyName("dashAdd") + " writes one into today's note"
           color: page.tasksError !== "" ? page.urgent : page.faint
           font.family: page.fontFamily
           font.styleName: page.fontStyle
@@ -1363,7 +1365,12 @@ BorderSurface {
                   cursorShape: Qt.PointingHandCursor
                   hoverEnabled: true
                   onClicked: { dashKeys.forceActiveFocus(); dash.pointAt(dashRow.index); page.tickFocused() }
-                  Tip { host: page; shown: parent.containsMouse; text: page.tip("Done (again: not done)", "dashDone") }
+                  // Who made it, said where its mark is (2026-12-09; docs/agent.md,
+                  // "Who made it": the diamond and the seal said nothing).
+                  Tip { host: page; shown: parent.containsMouse
+                        text: page.tips((dashRow.author === "agent" ? [["◇ The agent's: it wrote this box; the words are as it wrote them", ""]]
+                                         : dashRow.author === "together" ? [["Written together: the agent's box, in your words now", ""]] : [])
+                                        .concat([["Done (again: not done)", "dashDone"]])) }
                 }
               }
 
@@ -1511,6 +1518,13 @@ BorderSurface {
                   y: texts.y + Math.round((titleText.font.pixelSize * 1.3 - height) / 2)
                   width: page.sp(9)
                   color: page.magenta
+                  MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -page.sp(4)
+                    hoverEnabled: true
+                    acceptedButtons: Qt.NoButton
+                    Tip { host: page; shown: parent.containsMouse; text: "Private: the agent sees nothing of it, and offers nothing on it" }
+                  }
                 }
 
                 Text {
@@ -1608,7 +1622,9 @@ BorderSurface {
                     id: cardMark
                     visible: !!dashRow.chat && dashRow.chat.cards > 0
                     textFormat: Text.PlainText
-                    text: visible ? "◇ " + (dashRow.chat.cards === 1 ? "a card" : dashRow.chat.cards + " cards")
+                    // "proposal", the dashboard's word (2026-12-09: "card"
+                    // was the page's word for how one is drawn).
+                    text: visible ? "◇ " + dashRow.chat.cards + (dashRow.chat.cards === 1 ? " proposal" : " proposals")
                       + " in its chat · " + page.keyName("dashTalk") : ""
                     color: page.accent
                     font.family: page.fontFamily
@@ -1677,7 +1693,9 @@ BorderSurface {
                                                   || kind === "proposal" || kind === "question" || kind === "told" || (kind === "band" && dashRow.acts))
                 // The four a row is most used for, then the sheet for the rest
                 // (2026-10-30, the canvas's keycaps: ten lines hid the list).
-                text: kind === "task" ? page.tips((dashRow.chatCan ? [["Open task", "dashOpen"], ["Go to its line", "dashLine"]] : [["Go to its line", "dashOpen"]])
+                // A title cut at the row's end, whole first (2026-12-09).
+                text: (titleText.truncated && kind !== "band" ? titleText.text.replace(/ {3,}/g, "  ") + "\n—\n" : "") + keysTip
+                readonly property string keysTip: kind === "task" ? page.tips((dashRow.chatCan ? [["Open task", "dashOpen"], ["Go to its line", "dashLine"]] : [["Go to its line", "dashOpen"]])
                                                   .concat([["Done", "dashDone"], ["Reschedule", "dashWhen"], ["—"], ["Every key here", "keysHere"]]))
                   : kind === "deadline" ? page.tips((dashRow.deadline && dashRow.deadline.link === "" ? [["Write it into today's note", "dashOpen"]]
                                                      : dashRow.chatCan ? [["Open task", "dashOpen"], ["Go to its line", "dashLine"]]
@@ -1685,7 +1703,7 @@ BorderSurface {
                                                     .concat([["Done", "dashDone"]])
                                                     .concat(dashRow.line ? [["The day to work on it", "dashWhen"]] : [])
                                                     .concat([["—"], ["Every key here", "keysHere"]]))
-                  : kind === "told" ? page.tips([["Let it stand", "dashDone"], ["Undo it", "dashDrop"], ["Chat about it", "dashOpen"]])
+                  : kind === "told" ? page.tips([["Keep it", "dashDone"], ["Undo it", "dashDrop"], ["Chat about it", "dashOpen"]])
                   : kind === "proposal" && dashRow.modelData.item.kind === "file"
                     ? page.tips([["File it: moved from Downloads into the course's documents", "dashDone"], ["Decline", "dashDrop"], ["Open it first", "dashOpen"]])
                   : kind === "proposal" ? page.tips([["Accept", "dashDone"], ["Decline", "dashDrop"], ["Chat about it", "dashOpen"]])
@@ -1745,7 +1763,7 @@ BorderSurface {
         visible: dashHint.visible && dashHint.plain && text !== ""
         anchors.left: parent.left
         anchors.leftMargin: page.sp(10)
-        anchors.right: dashHint.left
+        anchors.right: checkinDoor.visible ? checkinDoor.left : dashHint.left
         anchors.rightMargin: page.sp(18)
         anchors.baseline: dashHint.baseline
         elide: Text.ElideRight
@@ -1793,14 +1811,39 @@ BorderSurface {
                                                                                     : " pick (shown at once) · " + page.keyName("stripAdd") + " keep it, to add another · ")
             + page.keyName("stripUnfold") + " unfold · " + page.keyName("stripDown") + " the list · " + page.keyName("dashOrder") + " order · "
             + page.keyName("stripClear") + " clear"
-          // The few keys the list is worked with, never clipped mid-key;
-          // the weekly check-in waits beside them whenever there is room.
-          : (showCheckin ? "how does Longhand feel this week?  " + page.keyName("dashCheckin") + "      " : "")
-          + (showLineKey ? fullKeys : coreKeys)
+          // The few keys the list is worked with, never clipped mid-key.
+          : (showLineKey ? fullKeys : coreKeys)
         color: page.faint
         font.family: page.fontFamily
         font.styleName: page.fontStyle
         font.pixelSize: page.fs(Style.font.caption)
+      }
+
+      // The weekly check-in, while it is due: a door of its own beside the
+      // keys, a click or its key (2026-12-09: it was words in the keys'
+      // line, no click, and gone under 820 px; shorter now where narrow).
+      Text {
+        id: checkinDoor
+        visible: dashHint.visible && dashHint.plain && page.checkinDue
+        anchors.right: dashHint.left
+        anchors.rightMargin: page.sp(18)
+        anchors.baseline: dashHint.baseline
+        textFormat: Text.PlainText
+        text: (dashHint.showCheckin ? "how does Longhand feel this week?" : dashFoot.width >= page.sp(520) ? "this week's check-in" : "check-in")
+          + "  " + page.keyName("dashCheckin")
+        color: checkinArea.containsMouse && page.handOn ? page.accent : page.dim
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.caption)
+        MouseArea {
+          id: checkinArea
+          anchors.fill: parent
+          anchors.margins: -page.sp(4)
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: page.openCheckin(true)
+          Tip { host: page; act: "dashCheckin"; shown: parent.containsMouse; text: page.tip("How Longhand felt this week: one minute, seven lines", "dashCheckin") }
+        }
       }
 
       Row {
@@ -1819,6 +1862,7 @@ BorderSurface {
           elide: Text.ElideRight
           textFormat: Text.PlainText
           text: !page.dashWhenFor ? ""
+            : page.dashFieldKind === "add" ? "a task, into today's note" + (page.dashLens.length === 1 && page.dashLens[0] !== "" ? " · #" + page.dashLens[0] : "")
             : page.dashFieldKind === "rename" ? "rename"
             : page.dashFieldKind === "grade" ? "grade · " + page.dashWhenFor.deadline.title
             : "do on · " + Say.taskTitle(page.dashWhenFor)
@@ -1831,10 +1875,12 @@ BorderSurface {
         TextField {
           FieldMenu { page: dash.page; field: parent }
           id: dashWhenField
-          width: Math.min(page.dashFieldKind === "rename" ? page.sp(460) : page.sp(220),
+          width: Math.min(page.dashFieldKind === "rename" || page.dashFieldKind === "add" ? page.sp(460) : page.sp(220),
                           Math.max(page.sp(120), dashWhenRow.width - dashWhenLabel.width - dashWhenRow.spacing
-                                   - (dashWhenPreview.visible ? dashWhenPreview.implicitWidth + dashWhenRow.spacing : 0)))
-          placeholderText: page.dashFieldKind === "rename" ? "its words"
+                                   - (dashWhenPreview.visible ? dashWhenPreview.implicitWidth + dashWhenRow.spacing : 0)
+                                   - (quickDays.visible ? quickDays.implicitWidth + dashWhenRow.spacing : 0)))
+          placeholderText: page.dashFieldKind === "add" ? "its words"
+            : page.dashFieldKind === "rename" ? "its words"
             : page.dashFieldKind === "grade" ? "7.5, A-… · empty clears"
             : "friday, tomorrow, 20 oct…"
           font.family: page.fontFamily
@@ -1865,6 +1911,36 @@ BorderSurface {
           font.family: page.fontFamily
           font.styleName: page.fontStyle
           font.pixelSize: page.fs(Style.font.bodySmall)
+        }
+
+        // The days asked for most, one click each (2026-12-09), for the
+        // hand on the mouse; the keys type them ("tom", Enter).
+        Row {
+          id: quickDays
+          visible: page.dashFieldKind === "when" && (dashWhenField.text.trim() === "" || dashWhenField.text === page.dashFieldStart) && page.handOn
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: page.sp(10)
+          Repeater {
+            model: ["today", "tomorrow", "next week"]
+            Text {
+              required property string modelData
+              textFormat: Text.PlainText
+              text: modelData
+              color: quickArea.containsMouse ? page.accent : page.dim
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.bodySmall)
+              font.underline: quickArea.containsMouse
+              MouseArea {
+                id: quickArea
+                anchors.fill: parent
+                anchors.margins: -page.sp(3)
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: { dashWhenField.text = modelData; page.dashWhenText = modelData; page.commitDashWhen() }
+              }
+            }
+          }
         }
       }
 

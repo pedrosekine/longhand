@@ -321,7 +321,40 @@ cmd_toggle() {
   esac
 }
 
+# Reset and skip can be taken back for two minutes (2026-12-09, the audit:
+# one press lost a session's time, with nothing to bring it back): the
+# state before is kept beside it, with how long the log was then.
+UNDO_FILE="$STATE_DIR/undo.json"
+keep_undo() {
+  ensure_state
+  local size=0
+  [ -f "$LOG_FILE" ] && size=$(wc -c < "$LOG_FILE" | tr -d ' ')
+  printf '%s\t%s\t%s\n' "$(now)" "$size" "$(head -1 "$STATE_FILE")" > "$UNDO_FILE"
+}
+
+cmd_undo() {
+  if [ ! -f "$UNDO_FILE" ]; then
+    echo "pomo: nothing to take back" >&2
+    exit 1
+  fi
+  local at size state
+  IFS="$TAB" read -r at size state < "$UNDO_FILE" || true
+  rm -f "$UNDO_FILE"
+  if [ -z "$state" ] || [ $(( $(now) - at )) -gt 120 ]; then
+    echo "pomo: too long ago to take back" >&2
+    exit 1
+  fi
+  # What the skip logged (a session counted) goes with it.
+  if [ -f "$LOG_FILE" ] && [ "$(wc -c < "$LOG_FILE" | tr -d ' ')" -gt "$size" ]; then
+    truncate -s "$size" "$LOG_FILE"
+  fi
+  printf '%s\n' "$state" > "$STATE_FILE.$$.tmp"
+  mv -f "$STATE_FILE.$$.tmp" "$STATE_FILE"
+  echo "pomo: taken back"
+}
+
 cmd_reset() {
+  keep_undo
   TOTAL=0
   FOR=0
   save "idle" "idle" 0 0 "" "false"
@@ -330,6 +363,7 @@ cmd_reset() {
 
 cmd_skip() {
   ensure_state
+  keep_undo
   if [ "$(get status "idle")" = "done" ]; then
     case "$(get phase "idle")" in
       focus) cmd_start "break" ;;
@@ -1182,12 +1216,12 @@ cmd_report() { # --json -> everything an agent needs in one call
 }
 
 usage() {
-  echo "usage: pomo start [focus|break|up] [minutes|up] [--for <deadline id>] | pause | resume | toggle | reset | skip | status | stats [day|week|month|--json] | bell | autostart [on|off|toggle] | expired | report --json" >&2
+  echo "usage: pomo start [focus|break|up] [minutes|up] [--for <deadline id>] | pause | resume | toggle | reset | skip | undo | status | stats [day|week|month|--json] | bell | autostart [on|off|toggle] | expired | report --json" >&2
   echo "       pomo deadline add|set|list|done|reopen|grade|hide|unhide|rm|next  (pomo deadline help)" >&2
 }
 
 case "${1:-}" in
-  start|pause|resume|toggle|reset|skip|autostart|expired)
+  start|pause|resume|toggle|reset|skip|undo|autostart|expired)
     # One writer of the timer at a time: the bar's tick (`expired`), a key
     # and the page can call at once, and two `expired` logged one session
     # twice (2026-12-09 review). The state is read again under the lock.
@@ -1196,7 +1230,10 @@ case "${1:-}" in
       echo "pomo: the timer is busy, try again" >&2
       exit 1
     fi
-    load_lengths ;;
+    load_lengths
+    # Anything else the timer does since a reset or a skip: that one can
+    # no longer be taken back.
+    case "$1" in reset|skip|undo) ;; *) rm -f "$UNDO_FILE" ;; esac ;;
 esac
 ensure_state
 case "${1:-}" in
@@ -1206,6 +1243,7 @@ case "${1:-}" in
   toggle) cmd_toggle ;;
   reset)  cmd_reset ;;
   skip)   cmd_skip ;;
+  undo)   cmd_undo ;;
   status) cmd_status ;;
   stats)  shift; cmd_stats "${1:-day}" ;;
   bell)   cmd_bell ;;

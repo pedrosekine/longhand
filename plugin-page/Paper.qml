@@ -233,7 +233,9 @@ Item {
     // The ends, and `?`, as in every list (2026-11-25): `?` was typed
     // into the paper's chat.
     var seq = Sc.fromEvent(event)
-    if (seq === "Home") { pp.pick(pp.rows.length > 0 ? 0 : -1); return true }
+    // Home is the very first row, the paper as a whole (2026-12-09, the
+    // audit: it went to the first mark, past it).
+    if (seq === "Home") { pp.pick(-1); return true }
     if (seq === "End") { pp.pick(pp.rows.length - 1); return true }
     if (Sc.hit(event, "keysHere")) { page.toggleKeys(); return true }
     if (Sc.hit(event, "paperKeep")) {

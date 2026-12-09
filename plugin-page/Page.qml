@@ -31,6 +31,7 @@ import "Links.js" as Links
 import "Cites.js" as Cites
 import "Mention.js" as Mention
 import "Outside.js" as Outside
+import "Find.js" as Find
 import "ProjectView.js" as PV
 import "Theme.js" as Theme
 
@@ -193,6 +194,12 @@ Item {
   function focusSetupKeys(which) { var s = root[which]; if (s && s.setupRef) s.setupRef.focusKeys() }
   function releaseSetupHold() { if (!root.setupSheet || !root.setupSheet.shown) root.setupHeld = false }
   property bool setupHeld: false
+  // The first run's sheet is up: with no config yet, and still once it is
+  // written while the keys' question is asked or `setup write` runs. The
+  // header's doors, the update line and the held Ctrl's strip wait for it
+  // (2026-12-09: they went by needsSetup alone, and showed around the
+  // sheet, clickable, for its last question).
+  readonly property bool inSetup: svc.needsSetup || (!!root.setupSheet && root.setupSheet.shown)
   property bool sidebarLoaded: false
   property bool marginLoaded: false
   property bool dayPaneLoaded: false
@@ -894,7 +901,7 @@ Item {
   }
   // What the split's word says on hover: its three ways.
   readonly property string paneTip: root.paneAlone
-    ? root.tips([[root.paneTucked ? "Show the chat: the paper waits in a strip" : "Show the middle: the chat waits in a strip", "paneFlip"]])
+    ? root.tips([["Show the middle: the chat waits in a strip", "paneLeft"]])
     : root.tips([[root.paneSplit === "reading" ? "To discussing: the chat wide, the middle at its least" : "Back to reading: the middle wide", "paneFlip"],
                  ["Nudge the edge", "paneWider"],
                  ["Drag the edge: any width, " + root.paneSplit + " remembers it", ""]])
@@ -1119,7 +1126,7 @@ Item {
   // what the sheet calls each.
   readonly property var exportKinds: ["pdf", "docx", "overleaf"]
   readonly property var exportKindWords: ({
-    pdf: { head: "EXPORT AS A PDF", file: "file: PDF", a: "A PDF", the: "the PDF", ext: "pdf",
+    pdf: { head: "EXPORT", file: "file: PDF", a: "A PDF", the: "the PDF", ext: "pdf",
            write: "write the PDF", tip: "Write the PDF and open it" },
     docx: { head: "EXPORT FOR WORD", file: "file: Word", a: "A Word file", the: "the Word file", ext: "docx",
             write: "write the Word file", tip: "Write the Word file and open it" },
@@ -1238,7 +1245,9 @@ Item {
   }
   readonly property string exportTarget: root.exportPlace.path
   readonly property bool exportReplaces: root.exportPlace.replaces
+  onPdfRelChanged: root.noteRecent(root.pdfRel)
   onNoteRelChanged: {
+    root.noteRecent(root.noteRel)
     if (root.exportOpen && root.noteRel !== root.exportFor) root.closeExport()
     root.noteRelMoved()
   }
@@ -1255,6 +1264,7 @@ Item {
   function exportToggle(i) { return exporter.exportToggle(i) }
   function exportSetLook(look) { return exporter.exportSetLook(look) }
   function exportSetTo(to) { return exporter.exportSetTo(to) }
+  function exportOpenFolder() { return exporter.exportOpenFolder() }
   function exportEditTitle() { return exporter.exportEditTitle() }
   function exportKey(event) { return exporter.exportKey(event) }
   function writeExport() { return exporter.writeExport() }
@@ -1504,8 +1514,38 @@ Item {
   }
   // A project's sections want more room than a month grid, but only where
   // the note can still have its full measure beside them.
-  readonly property int sidebarWidth: root.projectOpen && root.sidebarSpace === "time"
-    && content.width - root.sp(320) - root.marginGap >= root.sheetFor ? root.sp(320) : root.sp(236)
+  // Its edge dragged, the width the hand left, kept for this screen
+  // (pane-widths.json, "sidebar"; 2026-12-09, the review): a project's
+  // sections still widen it to 320 where there is room. A double click on
+  // the edge gives back the widths it starts at.
+  readonly property int sidebarWidth: {
+    var own = root.sidebarLive > 0 ? root.sidebarLive : root.sidebarKept
+    var base = own > 0 ? Math.max(root.sp(200), Math.min(own, Math.max(root.sp(236), Math.round(content.width * 0.4)))) : root.sp(236)
+    if (root.sidebarLive > 0) return base
+    return root.projectOpen && root.sidebarSpace === "time" && base < root.sp(320)
+      && content.width - root.sp(320) - root.marginGap >= root.sheetFor ? root.sp(320) : base
+  }
+  property int sidebarLive: 0
+  readonly property int sidebarKept: {
+    var s = root.paneWidths[root.paneScreen]
+    return s && s.sidebar > 0 ? s.sidebar : 0
+  }
+  function dragSidebar(x) { root.sidebarLive = Math.max(1, Math.round(x - root.edge)) }
+  function endSidebarDrag() {
+    if (root.sidebarLive <= 0) return
+    root.used("sidebar", "drag")
+    var w = root.sidebarWidth
+    root.sidebarLive = 0
+    root.keepSidebar(w)
+  }
+  function keepSidebar(w) {
+    var all = JSON.parse(JSON.stringify(root.paneWidths))
+    var scr = all[root.paneScreen] = all[root.paneScreen] || {}
+    if (w > 0) scr.sidebar = Math.round(w)
+    else delete scr.sidebar
+    root.paneWidths = all
+    paneWidthsFile.setText(JSON.stringify(all, null, 1) + "\n")
+  }
 
   // Deadlines by the day they fall on, for the calendar (hidden ones too:
   // the calendar is history), each day's in due order.
@@ -2907,6 +2947,15 @@ Item {
     root.used("chat", "chip")
     root.openRoom(root.currentHash, false)
   }
+  // Whether the block at the cursor can be talked about: what Ctrl+Enter
+  // (sendCurrent) and the two above refuse, asked before offering it (the
+  // Hold-Ctrl badge, the right click's menu).
+  function blockChatOpen() {
+    if (root.pdfShown || svc.notePrivate || !svc.agentModel) return false
+    if (!root.dayNote) return root.noteAskable
+    if (root.currentHash === "" || root.blockPrivate(root.currentHash)) return false
+    return !root.beforeHorizon || root.horizonAttach
+  }
 
   // "ask about this note" in the header, and the agent's pane on a file.
   function openRoom(block, note) {
@@ -3042,6 +3091,47 @@ Item {
       back = true
     }
     return back
+  }
+  // A turn that could not be answered (2026-12-09): its message sent again
+  // as it was ("try again"), or put back in the box to change first. The
+  // words only: what it pointed at went with the first sending.
+  function askedBack(pane, text) {
+    var field = pane === "day" ? dayPane.dayFieldRef : margin.chatFieldRef
+    if (!field || String(text || "").trim() === "") return
+    if (String(field.text).trim() === String(text).trim()) { field.forceActiveFocus(); return }
+    root.giveBackSent(pane === "day" ? "day" : "margin", { raw: String(text) })
+    field.forceActiveFocus()
+    root.showHint("back in the box · " + root.keyName("chatSend") + " sends it")
+    root.used("failed-turn", "back")
+  }
+  function retryAsked(pane, text) {
+    var field = pane === "day" ? dayPane.dayFieldRef : margin.chatFieldRef
+    var t = String(text || "")
+    if (!field || t.trim() === "") return
+    var had = String(field.text)
+    // Words of the person's own in the box: never sent in passing, never
+    // lost; the message goes in above them, to be sent with them or not.
+    if (had.trim() !== "" && had.trim() !== t.trim()) { root.askedBack(pane, t); return }
+    field.text = t
+    root.used("failed-turn", "retry")
+    if (pane === "day") { if (root.sendDay(field.text)) { field.text = ""; dayPane.toFoot() } }
+    else if (root.talkOpen) root.sendTalk()
+    else root.sendChat()
+    field.forceActiveFocus()
+  }
+  // The last answer of a chat onto the clipboard, as it was written
+  // (markdown), from the box's key (chatCopyLast) or a turn's "copy".
+  function copyLastAnswer(turns) {
+    var ts = turns || []
+    for (var i = ts.length - 1; i >= 0; i--) {
+      var t = ts[i] && ts[i].turn ? ts[i].turn : ts[i]
+      if (t && t.role === "agent" && !t.error && String(t.text || "").trim() !== "") {
+        root.copyPlain(String(t.text), "the last answer")
+        root.used("copy-answer", "key")
+        return
+      }
+    }
+    root.showHint("no answer here to copy yet")
   }
   // "thinking" is seen for a moment at least, however soon a run ends: a
   // message that failed in a second once looked as if it never went.
@@ -3666,7 +3756,7 @@ Item {
               act("dashNoDate", "Take its day off", root.noDateFocused, !shut && !!t.when),
               act("dashPriority", "Change its priority", root.cyclePriorityFocused, !shut), act("dashRename", "Rename", root.startDashRename),
               act("dashFollow", "Follow its link", root.followRowLink, root.rowLinks(row).length > 0),
-              act("dashExport", "Export its section as a PDF", root.exportFocused, !!t.project)])
+              act("dashExport", "Export its section", root.exportFocused, !!t.project)])
       if (t.life > 0 && !shut)
         list = list.concat([act("dashShelve", t.away ? "Bring it back" : "Set it aside", root.shelveFocused),
                             act("dashKeep", "Renew: its clock starts again", root.keepFocused)])
@@ -3686,17 +3776,17 @@ Item {
                             act("dashRename", "Rename", root.startDashRename),
                             act("dashGrade", d.grade !== "" ? "Change its grade" : "Grade it", root.startDashGrade),
                             act("dashFollow", "Follow its link", root.followRowLink, root.rowLinks(row).length > 0),
-                            act("dashExport", "Export its section as a PDF", root.exportFocused, !!d.project),
+                            act("dashExport", "Export its section", root.exportFocused, !!d.project),
                             act("dashDrop", "Cancel it", root.dropFocused)])
     } else if ((k === "proposal" || k === "told") && row.item.kind === "file") {
-      list = [act("dashDone", k === "told" ? "Let it stand" : "File it", root.tickFocused),
+      list = [act("dashDone", k === "told" ? "Keep it" : "File it", root.tickFocused),
               act("dashOpen", "Open it", root.activateTask),
               act("dashDrop", k === "told" ? "Put it back" : "Decline", root.dropFocused)]
     } else if (k === "proposal" || k === "question") {
       list = [act("dashDone", k === "question" ? "Accept the recommended answer" : "Accept", root.tickFocused),
               act("dashOpen", "Chat about it", root.activateTask), act("dashDrop", "Decline", root.dropFocused)]
     } else if (k === "told") {
-      list = [act("dashDone", "Let it stand", root.tickFocused), act("dashOpen", "Chat about it", root.activateTask),
+      list = [act("dashDone", "Keep it", root.tickFocused), act("dashOpen", "Chat about it", root.activateTask),
               act("dashDrop", "Undo it", root.dropFocused)]
     } else if (k === "raised") {
       list = [act("dashOpen", "Dismiss it", root.activateTask)]
@@ -3742,19 +3832,66 @@ Item {
   }
 
   // The note's, at (x, y) in the editor: its edits as their keys do them.
+  // Only what applies where it was clicked (2026-12-09): on words
+  // selected, the clipboard and their formatting; on a line, its box, its
+  // date, private and undo. Each says its key, so the menu teaches them.
   function noteMenu(x, y) {
     root.used("edit-menu", "note")
     var sel = editor.hasSelection(), ro = editor.readOnly
-    editMenu.openAt(editor, x, y, [
-      { text: "Cut", key: Sc.show("Ctrl+X"), enabled: sel && !ro, run: function () { editor.editAct(Qt.Key_X) } },
-      { text: "Copy", key: Sc.show("Ctrl+C"), enabled: sel, run: function () { editor.editAct(Qt.Key_C) } },
-      { text: "Paste", key: Sc.show("Ctrl+V"), enabled: !ro && editor.pasteText() !== "", run: function () { editor.editAct(Qt.Key_V) } },
-      { text: "Select more", key: Sc.show("Ctrl+A"), run: function () { editor.editAct(Qt.Key_A) } },
-      // The mouse's way to Ctrl+Enter since the header's "chat" went
-      // (2026-12-02): the block the click put the cursor in.
-      { text: "Chat about this block", key: root.keyName("ask"), enabled: root.agentOn && !ro && root.currentHash !== "" && !root.pdfShown,
-        run: function () { root.sendCurrent() } }
-    ])
+    var i = root.lineIndexAt(editor.cursorPosition), r = editor.rows[i]
+    var act = function (text, id, run) { return { text: text, key: root.keyName(id), run: run } }
+    var list = []
+    if (sel) list.push({ text: "Cut", key: Sc.show("Ctrl+X"), enabled: !ro, run: function () { editor.editAct(Qt.Key_X) } },
+                       { text: "Copy", key: Sc.show("Ctrl+C"), run: function () { editor.editAct(Qt.Key_C) } })
+    if (!ro) list.push({ text: "Paste", key: Sc.show("Ctrl+V"), enabled: editor.pasteText() !== "", run: function () { editor.editAct(Qt.Key_V) } })
+    if (sel && !ro) list.push(act("Bold", "bold", function () { editor.emphasise("**") }),
+                              act("Italic", "italic", function () { editor.emphasise("*") }),
+                              act("Code", "code", function () { editor.emphasise("`") }),
+                              act("Link", "link", function () { if (!editor.makeLink()) root.showHint("a link is one line's words: select them in one line") }))
+    if (!sel && !ro && r && !r.blank) root.lineMenu(list, i, r)
+    if (!ro && r && !r.blank && !root.pdfShown)
+      list.push(act(r.priv ? "Not private" : sel ? "Make them private" : "Make it private", "privateBlock", root.togglePrivateBlock))
+    if (!ro && editor.undoStack.length > 0) list.push(act("Undo", "undo", editor.undo))
+    list.push({ text: "Select more", key: Sc.show("Ctrl+A"), run: function () { editor.editAct(Qt.Key_A) } })
+    // The mouse's way to Ctrl+Enter since the header's "chat" went
+    // (2026-12-02): the block the click put the cursor in.
+    if (root.blockChatOpen()) list.push(act("Chat about this block", "ask", root.sendCurrent))
+    editMenu.openAt(editor, x, y, list)
+  }
+  // A line's box and its date, for its menu: tick or untick, make it a
+  // box, a date for it or another.
+  function lineMenu(list, i, r) {
+    var act = function (text, id, run) { return { text: text, key: id ? root.keyName(id) : "", run: run } }
+    if (r.kind === "task") list.push(act(r.cancelled ? "Bring it back" : r.checked ? "Untick it" : "Tick it", "checkbox", function () { editor.toggleCheckbox(i) }))
+    else if (r.kind === "bullet" || r.kind === "plain") list.push(act("Make it a box", "checkbox", function () { editor.toggleCheckbox(i) }))
+    if (!root.dayNote || r.priv || (r.kind !== "task" && r.kind !== "bullet" && r.kind !== "plain")) return
+    list.push(act(r.deadline > 0 ? "Change its date" : "A date for it", "deadline", function () { editor.setCursor(r.start + r.prefixLen + r.body.length, true); root.deadlineKey() }))
+    if (r.deadline > 0) list.push(act("Clear its date", "", function () { root.clearDate(i, "deadline") }))
+  }
+  // A right click on a line's box or its date (NoteEditor.rowMenuAsked).
+  function rowMenu(i, what, x, y) {
+    var r = editor.rows[i]
+    if (!r) return
+    root.used("edit-menu", what)
+    var list = []
+    if (what === "pill" && r.deadline <= 0 && r.doDay !== "") {
+      list.push({ text: "Another day to work on it", key: "", run: function () { root.openDoOn(r) } },
+                { text: "Take its day off", key: "", run: function () { root.clearDate(i, "do") } })
+      list.push({ text: r.checked ? "Untick it" : "Tick it", key: root.keyName("checkbox"), run: function () { editor.toggleCheckbox(i) } })
+    } else root.lineMenu(list, i, r)
+    if (root.blockChatOpen()) list.push({ text: "Chat about this block", key: root.keyName("ask"), run: root.sendCurrent })
+    editMenu.openAt(editor, x, y, list)
+  }
+  // A line's date gone, as an emptied "when?" takes it (submitWhen): the
+  // deadline's, asked about as a deleted line's is, or the day to work on it.
+  function clearDate(i, which) {
+    var r = editor.rows[i]
+    if (!r) return
+    if (which === "deadline" && r.deadline > 0) root.whenFor = { raw: r.raw, id: r.deadline, head: "" }
+    else if (which === "do" && r.doDay !== "") root.whenFor = { raw: r.raw, id: 0, doOn: true }
+    else return
+    whenField.text = ""
+    root.submitWhen()
   }
   function copyChatSelection(event, box) {
     if (event.key !== Qt.Key_C || (event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier)) !== Qt.ControlModifier) return false
@@ -3841,7 +3978,11 @@ Item {
     // A paper's chat: its marks, then Esc there closes, two at most.
     if (root.paper.room && Sc.hit(event, "marginBack")) { root.paper.showList(); return true }
     if (Sc.hit(event, "marginBack")) { root.closeDay(); return true }
+    // No model: Enter is the way to one, as the box says (2026-12-09).
+    if (root.agentOffNow && Sc.hit(event, "chatSend")) { root.openSettingsAt("model"); return true }
     if (Sc.hit(event, "chatSend")) { if (root.sendDay(dayPane.dayFieldRef.text)) { dayPane.dayFieldRef.text = ""; dayPane.toFoot() } return true }
+    if (Sc.hit(event, "chatLatest")) { dayPane.toFoot(); return true }
+    if (Sc.hit(event, "chatCopyLast")) { root.copyLastAnswer(root.dayTurns); return true }
     // Backspace at the box's start lets go of the last chip shown (chipKey),
     // then in a paper's room the last mark attached above it.
     if (root.chipKey("day", event, dayPane.dayFieldRef, root.dayChipsShown.length,
@@ -3967,6 +4108,7 @@ Item {
   property var mention: null           // { start, query, items } while an `@` is being written
   property int mentionFocus: 0
   property bool searchOpen: false
+  property bool replaceOpen: false     // find's second box, what a match becomes (Ctrl+Alt+F)
   // The keys sheet (Ctrl+/). `keysVersion` moves whenever a key does, so
   // every hint that names one is redrawn.
   property bool keysOpen: false
@@ -4094,6 +4236,15 @@ Item {
   }
   function whatsNewKey(event) {
     if (Sc.hit(event, "whatsNew")) { root.closeWhatsNew(); return true }
+    // A key that takes the keys elsewhere, or opens something over the
+    // middle, closes the card first: Ctrl+1, Ctrl+2 and Ctrl+, moved them
+    // behind it, the card still over them (2026-12-09). Zoom, save and the
+    // like act with it open.
+    var pressed = Sc.fromEvent(event)
+    var away = ["keys", "settings", "pane1", "sideSpace", "pane2", "dashGo", "pane3", "roomSwap", "sidebar", "dayChat", "tabNext",
+                "tabPrev", "linkBack", "linkForward", "day", "paneLeft", "paneRight", "paneFlip", "today", "switcher", "findAll", "projectKey"]
+    for (var a = 0; a < away.length && pressed !== ""; a++)
+      if (Sc.keysOf(away[a]).indexOf(pressed) >= 0) { root.closeWhatsNew(); root.anywhereKey(event); return true }
     if (root.anywhereKey(event)) return true
     var seq = Sc.fromEvent(event)
     if (seq === "Esc") { root.closeWhatsNew(); return true }
@@ -4118,7 +4269,7 @@ Item {
   function updateLineDo(act) {
     if (act === "whatsNew") root.showWhatsNew("release")
     else if (act === "update") root.startUpdate()
-    else if (act === "hide") updater.dismiss()
+    else if (act === "hide") updater.putOff()      // until tomorrow or the next start; the card's Del skips the version
     else if (act === "log") Qt.openUrlExternally(Links.fileUrl(String(updater.lastUpdate.log)))
     else if (act === "ack") updater.ack()
   }
@@ -4463,7 +4614,11 @@ Item {
     }
     root.dashKeys = mk
   }
-  Component.onCompleted: { Sc.useDesktop(root.linuxDesktop); root.syncDash(); root.loadOmarchyThemes() }
+  Component.onCompleted: {
+    Sc.useDesktop(root.linuxDesktop); root.syncDash(); root.loadOmarchyThemes()
+    // A box that takes typing has the keys (Shortcuts.js, chordDigit).
+    Sc.useBox(function () { var f = root.Window.activeFocusItem; return !!f && f.cursorPosition !== undefined && !f.readOnly })
+  }
   onDashNarrowedChanged: if (!root.dashNarrowed) Qt.callLater(root.syncDash)
   onTaskRowsChanged: {
     root.syncDash()
@@ -4516,7 +4671,11 @@ Item {
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i]
       if (r.kind === "band") { cur = { id: String(r.id), items: [] }; groups.push(cur); continue }
-      if (r.kind === "head") { cur = null; continue }       // as the board draws it (WeekBoard.groups)
+      if (r.kind === "head") {                               // as the board draws it (WeekBoard.groups)
+        cur = r.text === "FROM THE AGENT" ? { id: "agent", items: [] } : null
+        if (cur) groups.push(cur)
+        continue
+      }
       if (!cur || !root.rowActs(r)) continue
       if (root.dashOrder === "board" && r.kind !== "task" && r.kind !== "deadline" && r.kind !== "proposal" && r.kind !== "question" && r.kind !== "told") continue
       cur.items.push(i)
@@ -4525,7 +4684,10 @@ Item {
     var none = groups.filter(function (g) { return g.id === "none" })
     var after = groups.filter(function (g) { return g.id === "later" })
     if (root.dashOrder !== "board") return days.concat(none, after).map(function (g) { return g.items })
-    return (dash && dash.boardRail ? none : []).concat(days, after).map(function (g) { return g.items })
+    // The rail one column: Unplanned, then what the agent asks about no day.
+    var rail = groups.filter(function (g) { return g.id === "none" || g.id === "agent" })
+      .reduce(function (a, g) { return a.concat(g.items) }, [])
+    return (dash && dash.boardRail && rail.length > 0 ? [rail] : []).concat(days.concat(after).map(function (g) { return g.items }))
   }
   // ← → to the day before or after (its first row in the week; on the
   // board, the row as far down); ↑ ↓ on the board stay in the day.
@@ -4623,6 +4785,33 @@ Item {
     root.hypr(["state"])
   }
 
+  // Another notes folder, chosen in Settings (Service.notesMoved,
+  // 2026-12-09): the page was set up already, so afterSetup never ran, and
+  // what was typed went on into the old folder's note while the projects,
+  // the tasks and the files stayed the old folder's until a restart. What
+  // was typed is written first, to the note it was typed in (its file is
+  // the old folder's still); the sheets beside, the way back and a paper
+  // in the middle were the old folder's, and go; then all that is read
+  // from the folder is read again, and today's note opened in the new one
+  // (once the write in flight has landed, as openNote waits).
+  function notesMoved() {
+    if (root.setupPending || !svc.configured) return
+    root.flush()
+    while (root.dropBeside()) {}
+    root.backStack = []
+    root.foreStack = []
+    if (pdfPane) pdfPane.keep()
+    root.pdfRel = ""
+    if (root.projectOpen) { root.projectOpen = false; root.sections = [] }
+    root.refreshProjects()
+    root.loadHorizon()
+    agent.reload()
+    root.refreshTasks()
+    root.pendingFile = null
+    if (svc.saving) root.pendingStamp = svc.todayStamp()
+    else { root.pendingStamp = ""; svc.openToday() }
+  }
+
   // The first note's welcome (2026-11-29, the first five minutes): faint
   // words where the empty note is, on today's note after the first run,
   // until the first thing is typed (kept in page.json, so it outlasts a
@@ -4636,14 +4825,19 @@ Item {
   readonly property bool welcomeShown: root.welcome && !svc.needsSetup && svc.ready && svc.isToday && root.dayNote
     && !svc.readOnly && !root.pdfShown && editor.text.trim() === ""
   readonly property string welcomeWrite: "Write anything. It is saved as you type."
+  // The four marks a line can start with, in as few words as they take
+  // (2026-12-09). Still gone with the first key, as decided on 2026-11-29
+  // (docs/install.md, "a first-day guide that stays": looked at and left).
+  readonly property string welcomeMarks: "# a heading · [] a to-do, every one gathered in the dashboard ("
+    + root.keyName("pane2") + ") · @ a project · [@ a paper from your library"
   // With a model: how to ask, that the agent knows Longhand itself
   // (agent/manual.md goes with a block that asks how), and what asking
   // sends. Without one: that it is off, and where it is turned on.
-  readonly property string welcomeAsk: !svc.agentModel ? "The agent is off; Settings → the model turns it on."
+  readonly property string welcomeAsk: !svc.agentModel ? "The agent is off; Settings → The agent → Model turns it on."
     : root.keyName("ask") + " asks the agent about a line; a question or a to-do gets its answer beside the note. "
       + "Ask it how anything in Longhand works."
   readonly property string welcomePrivate: !svc.agentModel ? ""
-    : "Asking, and opening the page, sends today's note (not its private parts); what it learns about you is in Settings → what it knows."
+    : "Asking, and opening the page, sends today's note (not its private parts); what it learns about you is in Settings → The agent → What it knows."
   // The keyboard's own help (KeyBadge.qml), once, where it waits to be read.
   readonly property string welcomeHold: "Hold " + (root.onMac ? "Cmd" : "Ctrl") + " to see the keys on everything; "
     + root.keyName("keys") + " lists them all."
@@ -4677,6 +4871,7 @@ Item {
     if (root.editMenuKey(event)) return true
     root.keysTook(event)
     if (Sc.hit(event, "closeWindow")) { root.putAway(); return true }
+    if (Sc.hit(event, "quit")) { root.quitApp(); return true }
     if (root.onMac && Sc.fromEvent(event) === "Ctrl+M") { root.minimizeWindow(); return true }
     if (Sc.hit(event, "zoomIn")) { root.zoomBy(1); return true }
     if (Sc.hit(event, "zoomOut")) { root.zoomBy(-1); return true }
@@ -4836,6 +5031,60 @@ Item {
     return true
   }
 
+  // A picture pasted (Ctrl+V with no words on the clipboard: a screenshot)
+  // or dropped on the note (2026-12-09): kept in the vault where Obsidian
+  // would keep it (page_fs.py attach: the vault's attachment folder, else
+  // `attachments` beside the note) and written into the note on a line of
+  // its own, `![](attachments/Pasted image ….png)`, where the page draws it.
+  // `path` is the dropped file; "" is the clipboard's.
+  function pictureFits() {
+    return svc.ready && svc.configured && !svc.readOnly && !editor.readOnly && root.centerView === "note" && !root.pdfShown
+  }
+  function attachPicture(path) {
+    if (!root.pictureFits()) return false
+    if (attachProc.running) { root.showHint("still keeping the last picture"); return true }
+    attachProc.how = path === "" ? "paste" : "drop"
+    attachProc.note = svc.notePath
+    attachProc.command = ["python3", root.pageFsPy, "attach", svc.config.vault, svc.notePath,
+                          path === "" ? "--clipboard" : path, Qt.formatDateTime(new Date(), "yyyyMMddHHmmss")]
+    attachProc.running = true
+    return true
+  }
+  Process {
+    id: attachProc
+    property string how: ""
+    property string note: ""
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var parts = String(text).trim().split("\t")
+        if (parts[0] !== "ok") {
+          // A paste with nothing on the clipboard says nothing: it was no picture.
+          if (attachProc.how === "drop" || parts[1] !== "no picture on the clipboard")
+            root.showHint("the picture was not kept: " + (parts[1] || "no answer"))
+          return
+        }
+        if (svc.notePath !== attachProc.note || !root.pictureFits()) return
+        root.putPicture(parts[1])
+        root.used("picture", attachProc.how)
+      }
+    }
+  }
+  // `![](link)` on the cursor's line when it is empty, else on a line of
+  // its own after it; one step to undo.
+  function putPicture(link) {
+    var md = "![](" + link + ")"
+    var r = editor.rows[root.lineIndexAt(editor.cursorPosition)]
+    editor.snapshot(true)
+    if (r && r.raw.trim() === "") {
+      editor.replace(r.start, r.start + r.raw.length, md)
+      editor.setCursor(r.start + md.length, true)
+    } else {
+      var end = r ? r.start + r.raw.length : editor.text.length
+      editor.insert(end, "\n" + md)
+      editor.setCursor(end + 1 + md.length, true)
+    }
+  }
+
   // ------------------------------------------------------------ usage
 
   // What the page is used for, for judging it after a stretch of real use
@@ -4902,6 +5151,7 @@ Item {
                                       dashLens: root.dashLens, dashOrder: root.dashOrder, dashFolds: root.dashFolds, dashViews: 1,
                                       railBeside: root.railBeside ? true : undefined,
                                       railFolded: root.railFolded ? true : undefined,
+                                      recent: root.recentRels.length > 0 ? root.recentRels : undefined,
                                       welcome: root.welcome ? true : undefined }) + "\n")
   }
 
@@ -4916,7 +5166,8 @@ Item {
   function anywhereKey(event) {
     if (root.editMenuKey(event)) return true
     root.keysTook(event)   // every pane's keys come through here first
-    if (Sc.hit(event, "closeWindow")) { root.putAway(); return true }
+    if (Sc.hit(event, "closeWindow")) { root.closeWindowKey(); return true }
+    if (Sc.hit(event, "quit")) { root.quitApp(); return true }
     if (root.onMac && Sc.fromEvent(event) === "Ctrl+M") { root.minimizeWindow(); return true }
     if (Sc.hit(event, "zoomIn")) { root.zoomBy(1); return true }
     if (Sc.hit(event, "zoomOut")) { root.zoomBy(-1); return true }
@@ -5301,8 +5552,11 @@ Item {
   property var caretAt: null        // where the note's cursor was when they showed
   function ctrlLetGo() { ctrlWait.stop(); root.ctrlShown = false }
   function ctrlShow() {
+    if (root.inSetup) return
     root.caretAt = null
-    if (root.centerView === "note" && editor.focusedRow >= 0) {
+    // Only where Ctrl+Enter would chat (2026-12-09): not in a private note
+    // or block, nor with no model chosen.
+    if (root.centerView === "note" && editor.focusedRow >= 0 && root.blockChatOpen()) {
       var r = editor.cursorRect
       root.caretAt = editor.mapToItem(content, editor.width, r.y + r.height / 2)
     }
@@ -5325,8 +5579,13 @@ Item {
   }
   // What Ctrl does here that no badge shows, most used first.
   readonly property var ctrlStripItems: {
+    if (!root.ctrlShown) return []
     var v = root.centerView
-    var rest = v === "note" ? [["pane2", "dashboard"], ["bold", "bold"], ["italic", "italic"], ["link", "link"], ["deadline", "a date"], ["privateBlock", "private"], ["find", "find"], ["undo", "undo"]]
+    // Ctrl+L on a line that is not a box yet makes it one (2026-12-09): said
+    // here, since its badge stands on a box and there is none to stand on.
+    var cr = v === "note" ? editor.rows[root.lineIndexAt(editor.cursorPosition)] : null
+    var boxes = !!cr && /^(plain|blank|bullet|ordered|quote)$/.test(cr.kind) ? [["checkbox", "checkbox"]] : []
+    var rest = v === "note" ? [["pane2", "dashboard"], ["bold", "bold"], ["italic", "italic"], ["link", "link"]].concat(boxes, [["deadline", "a date"], ["privateBlock", "private"], ["find", "find"], ["undo", "undo"]])
       : v === "dash" ? [["pane2", "note"], ["dashPlan", "plan now"], ["dashUndo", "undo"]]
       : []
     return rest.concat([["switcher", "find anything"], ["linkBack", "back"], ["keys", "every key"]])
@@ -5486,7 +5745,7 @@ Item {
   }
 
   function boxes() {
-    var list = [searchField, whenField, nameField]
+    var list = [searchField, replaceField, whenField, nameField]
     if (sidebar) list.push(sidebar.projectFieldRef)
     if (margin) list.push(margin.chatFieldRef)
     if (dayPane) list.push(dayPane.dayFieldRef)
@@ -5780,6 +6039,62 @@ Item {
     root.used("theme-make", got.id)
     root.showHint("made " + got.name + ": its colours are yours to change")
     root.editTheme(got.id)
+  }
+
+  // Your own theme named anew (F2) or deleted (Del, asked first), by
+  // page_themes.py rename / delete (2026-12-09, the review). Deleted, its
+  // folder goes to themes-deleted beside your themes, never removed; one
+  // in use leaves the page on the first of the list.
+  property bool themeRenaming: false
+  property bool themeDeleting: false
+  function renameTheme() {
+    var t = root.themeAtFocus
+    if (!root.themeMine(t)) { root.showHint("only a theme of your own is renamed here"); return }
+    root.themeTrying = ""
+    root.themeRenaming = true
+  }
+  function themeRenameDone(name) {
+    var t = root.themeAtFocus
+    root.themeRenaming = false
+    if (root.themeSheet) root.themeSheet.themeKeysRef.forceActiveFocus()
+    name = String(name || "").trim()
+    if (!t || name === "" || name === t.name || themeFileProc.running) return
+    themeFileProc.said = "renamed to " + name
+    themeFileProc.command = ["python3", root.pageThemesPy, "rename", t.id, name]
+    themeFileProc.running = true
+  }
+  function deleteTheme() {
+    var t = root.themeAtFocus
+    if (!root.themeMine(t)) { root.showHint("only a theme of your own is deleted here"); return }
+    root.themeDeleting = true
+  }
+  function themeDeleteKey(seq) {
+    var t = root.themeAtFocus
+    root.themeDeleting = false
+    if (seq !== "Enter" || !t || themeFileProc.running) return
+    if (t.id === root.themeKept || t.id === root.themeTrying) {
+      root.themeTrying = ""
+      var cur = root.readSettings()
+      cur.theme = root.themeDefault
+      root.saveSettings(cur)
+    }
+    themeFileProc.said = t.name + " deleted: its folder is in themes-deleted, beside your themes"
+    themeFileProc.command = ["python3", root.pageThemesPy, "delete", t.id]
+    themeFileProc.running = true
+  }
+  Process {
+    id: themeFileProc
+    property string said: ""
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var got = null
+        try { got = JSON.parse(text) } catch (e) {}
+        root.showHint(!got || got.error ? "not done" + (got && got.error ? ": " + got.error : "") : themeFileProc.said)
+        if (root.themesHere) Commons.Color.reloadThemes()
+        else root.loadOmarchyThemes()
+        root.themeFocus = Math.max(0, Math.min(root.themeFocus, root.themeList.length - 1))
+      }
+    }
   }
 
   // Your own theme's colours, edited here (2026-12-09; themes/README.md,
@@ -6106,7 +6421,10 @@ Item {
     if (root.anywhereKey(event)) return true
     if (root.themeEditing) return root.themeEditKey(event)
     var seq = Sc.fromEvent(event)
+    if (root.themeDeleting) { if (seq !== "") root.themeDeleteKey(seq); return true }
     if (seq === "Esc") { root.closeTheme(); return true }
+    if (Sc.hit(event, "themeRename")) { root.renameTheme(); return true }
+    if (Sc.hit(event, "themeDelete")) { root.deleteTheme(); return true }
     if (Sc.hit(event, "themeFlip")) { if (root.themeBoth) root.themeFlip = !root.themeFlip; return true }
     if (Sc.hit(event, "themeMake")) { root.makeTheme(); return true }
     var to = root.listStep(seq, root.themeFocus, 0, Math.max(0, root.themeList.length - 1), null, 4)
@@ -6190,6 +6508,25 @@ Item {
   // window's own place (FloatingWindow.keep). Full screen, it comes out of
   // full screen first: a full-screen window hidden left its Space behind,
   // black (2026-11-29).
+  // Quit Longhand (Ctrl+Q, Settings → Quit Longhand; Shortcuts.js
+  // hostActions): where it is a program of its own, the host's leave,
+  // which lets the last save land first (windows/Main.qml). Under
+  // Omarchy's shell there is no such program: nothing is offered.
+  readonly property bool canQuit: !!root.shell && typeof root.shell.quit === "function"
+  function quitApp() {
+    if (!root.canQuit) return
+    root.used("quit")
+    root.flush()
+    root.shell.quit()
+  }
+  // Cmd+W itself (2026-12-09, the review: it hid the window from inside
+  // a tab): as a browser's, it closes a tab while one is open beside the
+  // note, the one the keys are in or else the one shown, and puts the page
+  // away only once none is.
+  function closeWindowKey() {
+    if (root.besideOn && root.besides.length > 0 && root.beside) { root.closeBeside(""); return }
+    root.putAway()
+  }
   function putAway() {
     if (root.overlayOpen) { root.dismiss(); return }
     if (!root.windowOpen) return
@@ -6287,7 +6624,7 @@ Item {
   function applyText(t, keepCursor) {
     var at = editor.cursorPosition
     root.applying = true
-    editor.load(t)
+    editor.load(t, svc.notePath)     // its undo kept, for coming back to it (NoteEditor.load)
     root.applying = false
     // A bare @key is a citation only once the library is read (Cites.knowKeys).
     if (t.indexOf("@") >= 0) root.loadCites()
@@ -6693,15 +7030,30 @@ Item {
   // exist, so a new tag is a choice and not a typo — once a letter follows
   // it, so starting a heading never flashes a list, and never once what is
   // written is a tag already.
+  // A citation just written in the text (`@key`, Shift+Enter): its box is
+  // not opened on it again until its letters change (2026-12-09: the box
+  // came back on `@gero1996`, and Enter made it `[@gero1996]`).
+  property var mentionSettled: null   // { start, query }
   function updateMention() {
     if (!svc.ready || !root.showing) { root.mention = null; return }
     var pos = editor.cursorPosition
     var text = editor.text
     var before = text.substring(text.lastIndexOf("\n", pos - 1) + 1, pos)
+    var typed = root.citeTyped
     if (root.updateCiteMention(text, pos)) return
-    // Only at a word's start, so an address ("a@b") is never a call.
-    var m = before.match(/(^|\s)([@#])([\w\/-]*)$/)
-    if (!m) { root.mention = null; return }
+    // `@` past a space (Mention.typed) only while its box is open: a space
+    // after a call the box has closed on is the sentence going on.
+    var typedNow = Mention.typed(before)
+    if (!typedNow) { root.mention = null; return }
+    var m = [null, typedNow.lead, typedNow.sign, typedNow.query]
+    var several = typedNow.several
+    if (several && !(root.mention && !root.mention.cite && root.mention.start === pos - m[3].length - 1)) { root.mention = null; return }
+    if (m[2] === "@") {
+      var settled = root.mentionSettled
+      if (settled && settled.start === pos - m[3].length - 1 && settled.query === m[3]) { root.mention = null; return }
+      // A paper's key already written, walked into: what it names, not a list.
+      if (!typed && m[3] !== "" && Object.prototype.hasOwnProperty.call(root.citeIndex, m[3])) { root.mention = null; return }
+    }
     var q = m[3].toLowerCase()
     var items = []
     // Making a project (2026-10-22): when nothing matches, a tag nothing
@@ -6725,6 +7077,9 @@ Item {
       // [[note]]) in one list, ranked by Mention.js. The file keeps them
       // apart; the hand types one key.
       items = root.mentionRanked(m[3], 8)
+      // Past a space only what matches every word well: a space closes the
+      // box once nothing does, rather than letters scattered in a title.
+      if (several) items = items.filter(function (x) { return !x.loose })
       // With nothing typed, after what this moment points at, the projects
       // as the sidebar orders them (what `@` always offered).
       if (q === "") {
@@ -6965,6 +7320,7 @@ Item {
       if (open >= 0 && shut >= 0) {
         editor.snapshot(true)
         editor.replace(open, shut, "@" + pick.paper.key)
+        root.mentionSettled = { start: open, query: pick.paper.key }
         editor.setCursor(open + 1 + pick.paper.key.length, true)
         root.used("cite", "text")
         root.mentionUsed("@" + pick.paper.key)
@@ -6989,6 +7345,23 @@ Item {
   // A citation followed (Alt+Enter, or a click): the key the cursor or the
   // click is on, its PDF opened here at the page the citation names, else
   // the paper shown in Zotero.
+  // A citation's paper from where no line is under the cursor (the note
+  // beside, BesideSheet.follow; 2026-12-09): its PDF, else its notes, else
+  // Zotero, as followCite.
+  function followCiteKey(key) {
+    if (root.cites === null) { root.loadCites(); root.showHint("reading the library…"); return }
+    var p = root.citeIndex[key]
+    if (!p) { root.showHint("no paper has the key “" + key + "”"); return }
+    if (p.state === "here" && p.path) { root.used("cite", "open"); root.openPdf(p.path, null); return }
+    if (!p.select) {
+      if (p.note) { root.openFile(p.note, false); return }
+      root.showHint((p.label || p.key) + " · " + (p.say || "no PDF here"))
+      return
+    }
+    Qt.openUrlExternally(p.select)
+    root.showHint((p.label || p.key) + " · " + (p.say || "shown in Zotero") + " · shown in Zotero")
+    root.used("cite", "zotero")
+  }
   function followCite(l, col) {
     var r = editor.rows[root.lineIndexAt(editor.cursorPosition)]
     var c = col !== undefined ? col : r ? editor.cursorPosition - r.start - r.prefixLen : -1
@@ -7031,9 +7404,11 @@ Item {
   // What a link leads to, for a card or the sheet beside; null when it is
   // nothing to show (a web address, this note's heading, a missing note:
   // following it says why).
-  function linkTarget(l, col) {
+  // `col` and `line`: where a click landed, the key it hit (2026-12-09: a
+  // click on @b in `[@a; @b]` peeked @a, the cursor never inside a citation).
+  function linkTarget(l, col, line) {
     if (l.kind === "cite") {
-      var r = editor.rows[root.lineIndexAt(editor.cursorPosition)]
+      var r = editor.rows[line !== undefined ? line : root.lineIndexAt(editor.cursorPosition)]
       var c = col !== undefined ? col : r ? editor.cursorPosition - r.start - r.prefixLen : -1
       var k = Cites.keyAt(l, c)
       if (root.cites === null) { root.loadCites(); root.showHint("reading the library…"); return { wait: true } }
@@ -7079,7 +7454,7 @@ Item {
       root.peek = null
       // Ctrl+click, as in a browser: straight to a tab, a note's as a
       // paper's (2026-12-07); a web address or a heading here followed.
-      var ct = root.linkTarget(l)
+      var ct = root.linkTarget(l, l.col, how.pos !== undefined ? root.lineIndexAt(how.pos) : undefined)
       if (ct && ct.wait) return
       if (ct && ct.rel && !root.shownHere(ct.rel)) { ct.link = l; root.used("tab", "ctrl-click"); root.openBeside(ct); return }
       root.followLink(l)
@@ -7087,7 +7462,7 @@ Item {
     }
     // The card already open on it: again opens it here.
     if (root.peek && root.peek.line === line && root.sameLink(root.peek.link, l)) { root.peekGo(false); return }
-    var t = root.linkTarget(l)
+    var t = root.linkTarget(l, l.col)
     if (t && t.wait) return
     if (!t) { root.peek = null; root.followLink(l); return }
     t.link = l
@@ -7177,7 +7552,7 @@ Item {
     if (Sc.hit(event, "peekBeside")) { root.peekGo(true); return true }
     if (Sc.hit(event, "peekHere")) { root.peekGo(false); return true }
     if (Sc.hit(event, "peekUp")) { root.peekScroll = Math.max(0, root.peekScroll - root.sp(40)); return true }
-    if (Sc.hit(event, "peekDown")) { root.peekScroll += root.sp(40); return true }
+    if (Sc.hit(event, "peekDown")) { root.peekScroll = Math.min(peekCard.scrollMax, root.peekScroll + root.sp(40)); return true }
     if (Sc.hit(event, "peekClose")) { root.peek = null; return true }
     if (Sc.hit(event, "citeEdit") && root.peek.link && root.peek.link.kind === "cite") { root.peekEditCite(); return true }
     var mod = event.key === Qt.Key_Shift || event.key === Qt.Key_Control || event.key === Qt.Key_Alt || event.key === Qt.Key_Meta
@@ -7783,6 +8158,7 @@ Item {
       var inText = pr.paper && shift
       var put = pr.paper ? (inText ? "@" + pr.paper.key : "[@" + pr.paper.key + (page ? ", p. " : "") + "]") : root.noteLink(pr.rel)
       editor.replace(m.start, to, put)
+      if (inText) root.mentionSettled = { start: m.start, query: pr.paper.key }
       if (pr.paper && page && !inText) editor.openCite = m.start
       editor.setCursor(m.start + put.length - (pr.paper && page && !inText ? 1 : 0), true)
       root.used("mention", pr.paper ? (inText ? "cite-text" : page ? "cite-page" : "cite") : "note")
@@ -7838,7 +8214,10 @@ Item {
     if (Sc.hit(event, "cueAccept") && root.acceptCue()) return true
     if (Sc.hit(event, "menu")) { root.menuKey(); return true }
     if (Sc.hit(event, "close")) {
-      if (editor.focusTag !== "") root.unfocus()
+      // Find still open after a click into the note (to write at a match):
+      // Esc closes find first, the cursor left where the click put it.
+      if (root.searchOpen) root.closeSearch("here")
+      else if (editor.focusTag !== "") root.unfocus()
       else if (!root.alongside) root.dismiss()
       // The window stays (it is tiled beside your work), so Esc there
       // closes the sidebar left open by what was opened from it
@@ -7859,6 +8238,7 @@ Item {
     if (Sc.hit(event, "dayPrev")) { root.stepDay(-1); return true }
     if (Sc.hit(event, "dayNext")) { root.stepDay(1); return true }
     if (Sc.hit(event, "find")) { root.openSearch(); return true }
+    if (Sc.hit(event, "replace")) { if (editor.readOnly) root.showHint("read only: nothing here is replaced"); else root.openReplace(); return true }
     if (Sc.hit(event, "followLink")) {
       var l = editor.linkAtCursor()
       if (!l) { root.showHint("no link here"); return true }
@@ -7875,7 +8255,7 @@ Item {
     if (Sc.hit(event, "italic")) { editor.emphasise("*"); return true }
     if (Sc.hit(event, "code")) { editor.emphasise("`"); return true }
     if (Sc.hit(event, "strike")) { editor.emphasise("~~"); return true }
-    if (Sc.hit(event, "link")) { editor.makeLink(); return true }
+    if (Sc.hit(event, "link")) { if (!editor.makeLink()) root.showHint("a link is one line's words: select them in one line"); return true }
     if (Sc.hit(event, "deadline")) {
       var dr = editor.rows[root.lineIndexAt(editor.cursorPosition)]
       if (dr && dr.priv) root.showHint("private: a box here never becomes a deadline")
@@ -8160,6 +8540,19 @@ Item {
     if (root.settingsOpen && root.keysOpen) root.toggleKeys()
     if (root.settingsOpen) root.toggleSettings()
   }
+  // Settings opened on one setting (`kind`, settingsMeta's), its section
+  // shown: a pointer that names a place in Settings takes you there
+  // (2026-12-09: "Settings → the model" opened on General).
+  function openSettingsAt(kind) {
+    if (!root.settingsOpen) root.toggleSettings()
+    else if (root.keysOpen) root.toggleKeys()
+    root.settingsToMain()
+    if (root.settingsFilter !== "") settingsSheet.findFieldRef.text = ""
+    root.settingsFinding = false
+    root.settingsFocus = root.settingsAt(kind)
+    root.used("settings-at", kind)
+    Qt.callLater(root.focusSettingsSheet)
+  }
 
   // Settings as a list (2026-10-28, docs/keys-proposal.md): ↑↓ walk every
   // setting in the order the sheet draws them, and Space or Enter changes
@@ -8225,12 +8618,13 @@ Item {
     keys: { sec: "keys", label: "Every key", words: "keys shortcuts keyboard bindings remap change hotkey cheat sheet hyprland" },
     languages: { sec: "advanced", label: "Languages you write in", words: "languages language english german stats detection" },
     shareProposals: { sec: "advanced", label: "Proposals on every machine", words: "proposals sync share machines vault" },
-    files: { sec: "advanced", label: "The files behind these", words: "config json settings file edit advanced folder" }
+    files: { sec: "advanced", label: "The files behind these", words: "config json settings file edit advanced folder" },
+    quit: { sec: "advanced", label: "Quit Longhand", words: "quit exit close stop leave tray background running" }
   })
   readonly property var settingsKinds: ["sound", "pointer", "weekStart", "theme", "zoom", "font", "codeFont",
     "notes", "inbox", "inboxDir", "zotero", "zoteroWrite", "exportAuthor", "exportLook", "exportDir", "field",
     "model", "effort", "fallback", "notebook", "autonomy", "search", "checkin", "review", "keys",
-    "version", "updateMode", "updateCheck", "history", "languages", "shareProposals", "files"]
+    "version", "updateMode", "updateCheck", "history", "languages", "shareProposals", "files", "quit"]
   // The rows that type: the keys go to their field while one is picked.
   readonly property var settingsTextKinds: ["field", "exportAuthor", "languages"]
   readonly property int calendarCount: root.settingsState && root.settingsState.configured ? root.settingsState.calendars.length : 0
@@ -8268,6 +8662,7 @@ Item {
     if (kind === "effort") return svc.agentModel && root.modelEfforts.length > 0
     if (kind === "fallback") return svc.agentModel
     if (kind === "inboxDir") return root.inboxFolder !== ""
+    if (kind === "quit") return root.canQuit
     return true
   }
   function settingsSectionTitle(sec) {
@@ -8393,11 +8788,18 @@ Item {
   property int settingsAsking: -1      // the calendar Del asked about, until Enter or Esc
   property int settingsRenaming: -1    // the calendar the field renames, while it does
   property string settingsDraft: ""    // an address typed before a rename took the field, given back after
+  // A row with a box to type in (the name on exports, the languages, a
+  // calendar's address) is walked past like any other: its box takes the
+  // keys only once Enter (or a click in it) says so (2026-12-09, the
+  // review: j walked onto the name, the next j was typed into it, and
+  // walking on kept it).
+  property bool settingsTyping: false
   // A question or a rename is about one calendar: picking another, by key
   // or click, lets it go. Enter on the next row removed or renamed the
   // first one (2026-11-28, the settings pass). A name or languages typed
   // and left are kept, as Enter would.
   onSettingsFocusChanged: {
+    root.settingsTyping = false
     if (root.settingsAsking >= 0 && root.settingsAsking !== root.settingsFocus) root.settingsAsking = -1
     if (root.settingsFieldKind === "rename" && root.settingsRenaming !== root.settingsFocus) root.endRename()
     var was = root.settingsWasKind
@@ -8441,7 +8843,8 @@ Item {
     else if (kind === "shareProposals") root.toggleShareProposals()
     else if (kind === "zoteroWrite") root.toggleZoteroWrite()
     else if (kind === "files") root.openSettingsFolder()
-    else if (root.settingsTextKinds.indexOf(kind) >= 0) settingsSheet.focusActive()
+    else if (kind === "quit") root.quitApp()
+    else if (root.settingsTextKinds.indexOf(kind) >= 0) root.startSettingsTyping(false)
   }
 
   // ←→ on a row with a few choices: the one before or after.
@@ -8701,6 +9104,19 @@ Item {
   function openSettingsFolder() { root.used("settings-files"); Qt.openUrlExternally(Links.fileUrl(root.configFolder)) }
   function openSettingsFile(name) { root.used("settings-files", name); Qt.openUrlExternally(Links.fileUrl(root.configFolder + "/" + name)) }
 
+  // Into a row's box (Enter on it, or a paste): the cursor at the end of
+  // its words, or what was copied put in.
+  function startSettingsTyping(paste) {
+    root.settingsTyping = true
+    Qt.callLater(function () {
+      if (!settingsSheet) return
+      var f = settingsSheet.activeInput()
+      if (!f || f.cursorPosition === undefined) return
+      f.forceActiveFocus()
+      f.cursorPosition = f.text.length
+      if (paste) f.paste()
+    })
+  }
   // What was typed in a row that types, kept when the row is left or
   // Enter pressed: the name on exports, the languages.
   function keepTyped(kind) {
@@ -8764,8 +9180,12 @@ Item {
       if (seq !== "Up" && seq !== "Down" && seq !== "K" && seq !== "J") return true
     }
     if (root.fontPicking !== "" && root.fontKey(event)) return true      // the faces' list, open under its row
+    var kind = root.settingsPicked()
+    var typeRow = root.settingsTextKinds.indexOf(kind) >= 0
     if (seq === "Esc") {
       if (root.settingsFieldKind === "rename") root.endRename()
+      // Typing in a row's box: out of it, the words as they were kept.
+      else if (typeRow && root.settingsTyping) { root.settingsTyping = false; if (kind !== "field") root.fillTyped() }
       else if (root.settingsFilter !== "") root.clearSettingsFind()
       else root.toggleSettings()
       return true
@@ -8774,8 +9194,14 @@ Item {
       if (seq === "Enter") { root.renameCalendar(settingsSheet.settingsFieldRef.text); return true }
       return false
     }
-    var kind = root.settingsPicked()
-    var typing = root.settingsTextKinds.indexOf(kind) >= 0
+    // A row with a box, walked onto: Enter (or Space) goes into its box,
+    // the words kept there; a paste goes in with what was copied.
+    if (typeRow && !root.settingsTyping && root.settingsLive(root.settingsFocus)
+        && (Sc.hit(event, "settingsChange") || (event.matches && event.matches(StandardKey.Paste)))) {
+      root.startSettingsTyping(!!(event.matches && event.matches(StandardKey.Paste)))
+      return true
+    }
+    var typing = typeRow && root.settingsTyping
     // A section at a time, and the find box, from any row.
     if (Sc.hit(event, "settingsSection")) { root.settingsSectionStep(1); return true }
     if (Sc.hit(event, "settingsSectionBack")) { root.settingsSectionStep(-1); return true }
@@ -8791,6 +9217,8 @@ Item {
       if (seq !== "Enter") return false
       if (kind === "field") root.addCalendar(settingsSheet.settingsFieldRef.text)
       else { root.keepTyped(kind); root.settingsNote = kind === "languages" ? "kept: " + (root.languagesNow.join(", ") || "the config's") : "kept" }
+      // Kept: the keys back on the list, j and k walking again.
+      root.settingsTyping = false
       return true
     }
     if (Sc.hit(event, "settingsOpenFolder")) {
@@ -8865,6 +9293,7 @@ Item {
       root.settingsFinding = false
       var kind = root.settingsPicked()
       if (root.settingsTextKinds.indexOf(kind) < 0) root.changeSetting(kind)
+      else root.settingsTyping = true            // found to be typed in: into its box
       if (root.settingsView === "main" && !root.whatsNewOpen && !root.keysOpen) Qt.callLater(root.focusSettingsSheet)
       return true
     }
@@ -9061,6 +9490,12 @@ Item {
     Qt.callLater(root.focusSetupKeys, "notesSheet")
   }
   function closeNotes() { root.closeModel() }
+  // The notes folder not there (a moved or renamed folder, the problem's
+  // card): the same question, in Settings, from the card's button or key.
+  function chooseNotes() {
+    if (!root.settingsOpen) root.toggleSettings()
+    root.openNotes()
+  }
   function openNotesFolder() {
     if (!svc.config || !svc.config.vault) return
     root.used("notes-folder", "open")
@@ -9124,6 +9559,30 @@ Item {
     if (next !== k.level) root.setAutonomy(k.kind, next)
   }
 
+  // Every kind back to ask me (2026-12-09): asked twice, the second within
+  // a few seconds, since nothing undoes it but setting each again.
+  property double autonomyResetAsked: 0
+  readonly property bool autonomyRaised: !!root.autonomyData && root.autonomyData.kinds.some(function (x) { return x.level !== "ask" })
+  function resetAutonomy() {
+    if (!root.autonomyRaised) { root.showHint("every kind is at ask me already"); return }
+    if (Date.now() - root.autonomyResetAsked > 4000) {
+      root.autonomyResetAsked = Date.now()
+      root.showHint("every kind back to ask me? · " + root.keyName("autonomyReset") + " again")
+      return
+    }
+    root.autonomyResetAsked = 0
+    var cur = root.readSettings()
+    var a = {}
+    var d = JSON.parse(JSON.stringify(root.autonomyData))
+    d.kinds.forEach(function (x) { a[x.kind] = "ask"; x.level = "ask" })
+    cur.autonomy = a
+    root.used("autonomy", "reset")
+    root.autonomyData = d
+    if (autonomyProc.running) autonomyProc.again = true
+    root.saveSettings(cur, root.loadAutonomy)
+    root.showHint("every kind is at ask me")
+  }
+
   function autonomyKey(event) {
     if (root.anywhereKey(event)) return true
     var seq = Sc.fromEvent(event)
@@ -9137,6 +9596,7 @@ Item {
     // Space and Enter go round, as on the pointer's row: at never they
     // did nothing (2026-11-28).
     if (Sc.hit(event, "autonomyNext")) { root.stepAutonomy(1, true); return true }
+    if (Sc.hit(event, "autonomyReset")) { root.resetAutonomy(); return true }
     return false
   }
 
@@ -10010,6 +10470,46 @@ Item {
     var f = keysSheet.keysFieldRef
     return f.selectionStart === f.selectionEnd && f.cursorPosition === f.text.length
   }
+  // The group the cursor is in (its heading's row), and Tab / Shift+Tab
+  // to the next or the one before, from the sheet's rail too
+  // (2026-12-09, the review: a long list had no way to jump).
+  function keyGroupAt() {
+    var rows = root.keyRows, at = -1
+    for (var i = 0; i <= root.keysFocus && i < rows.length; i++) if (rows[i].kind === "head") at = i
+    return at
+  }
+  function keyGroupGo(head) {
+    var first = root.nextKeyRow(head, 1)
+    if (first < 0 || first === head) return
+    root.moveKeyFocus(first)
+    Qt.callLater(function () { if (keysSheet) keysSheet.revealGroup() })
+  }
+  function keyGroupStep(d) {
+    var rows = root.keyRows, at = root.keyGroupAt()
+    for (var i = at + d; i >= 0 && i < rows.length; i += d)
+      if (rows[i].kind === "head") { root.keyGroupGo(i); return }
+    if (d < 0 && at > 0) return
+    root.showHint(d > 0 ? "the last group" : "the first group")
+  }
+  // Every key of the page back to its own, asked first (2026-12-09, the
+  // review): Ctrl+Shift+R, or "reset all" in the title. Ctrl+Z undoes it.
+  // The system's keys (Hyprland's, Windows', macOS's) stay as they are.
+  property bool keysResetAsking: false
+  function askResetAllKeys() {
+    root.stopListening()
+    if (Object.keys(Sc.save()).length === 0) { root.keysNote = "every key of the page is its own already"; return }
+    root.keysResetAsking = true
+    root.keysNote = "every key of the page back to its own? Enter resets them · Esc keeps them"
+  }
+  function resetAllKeys() {
+    root.keysResetAsking = false
+    var prev = root.keysSnap()
+    Sc.load({})
+    root.pushKeysUndo({ kind: "page", snap: prev })
+    root.keysNote = "every key of the page is its own again · " + Sc.show("Ctrl+Z") + " undoes"
+    root.used("keys", "reset-all")
+    root.saveKeys()
+  }
 
   // Keys while the sheet has them. Its own keys are fixed: a sheet whose
   // way out could be moved could lock the student in.
@@ -10021,6 +10521,12 @@ Item {
       if (root.keysListen.hypr) root.offerHyprKey(seq)
       else root.offerKey(seq)
       return true
+    }
+    if (root.keysResetAsking) {
+      root.keysResetAsking = false
+      if (seq === "Enter") { root.resetAllKeys(); return true }
+      root.keysNote = ""
+      if (seq === "Esc") return true
     }
     if (root.anywhereKey(event)) return true
     var row = root.keyRows[root.keysFocus]
@@ -10044,12 +10550,20 @@ Item {
     else if (seq === "Home" && keysSheet.keysFieldRef.text === "") root.moveKeyFocus(root.nextKeyRow(-1, 1))
     else if (seq === "End" && keysSheet.keysFieldRef.text === "") root.moveKeyFocus(root.lastKeyRow())
     else if (seq === "Enter" || seq === "Shift+Enter") root.listenFor(row, seq === "Shift+Enter")
+    else if (seq === "Tab") root.keyGroupStep(1)
+    else if (seq === "Shift+Tab") root.keyGroupStep(-1)
+    else if (seq === "Ctrl+Shift+R") root.askResetAllKeys()
     else if (seq === "Del" && root.keysFieldAtEnd()) root.resetKey(row)
     else if (seq === "Shift+Del" && root.keysFieldAtEnd()) root.clearKey(row)
     // A MacBook's delete key is Backspace (Del is Fn+⌫): with nothing typed
-    // to find, it resets and clears as Del does.
+    // to find, it resets and clears as Del does. With words typed it is the
+    // field's; Cmd+⌫ resets there (2026-12-09, the review: a row found
+    // could not be reset from the keys), as it moves a file to the Trash
+    // in Finder, and Cmd+Shift+⌫ clears.
     else if (root.onMac && seq === "Backspace" && keysSheet.keysFieldRef.text === "") root.resetKey(row)
     else if (root.onMac && seq === "Shift+Backspace" && keysSheet.keysFieldRef.text === "") root.clearKey(row)
+    else if (root.onMac && seq === "Ctrl+Backspace") root.resetKey(row)
+    else if (root.onMac && seq === "Ctrl+Shift+Backspace") root.clearKey(row)
     else if (seq === "Ctrl+Z" && root.keysUndo.length > 0 && (keysSheet.keysFieldRef.text === "" || !keysSheet.keysFieldRef.canUndo)) root.undoKey()
     else return false                               // typing: it finds
     return true
@@ -11134,6 +11648,10 @@ Item {
       return true
     }
     if (!mods && ch === "#") return true
+    // ← → Home End move in a box: here there is nothing to move through,
+    // and the letters are kept rather than lost (2026-12-09, the review).
+    if (root.sideTyped !== "" && (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) === 0
+        && [Qt.Key_Left, Qt.Key_Right, Qt.Key_Home, Qt.Key_End].indexOf(event.key) >= 0) return true
     if (Sc.lone[event.key]) return false
     // Anything else ends the typing and is the key it always was.
     root.sideTyping = false
@@ -11157,6 +11675,16 @@ Item {
   property bool switcherFinding: false    // a search for the words typed is waiting or running
   property string switcherFindError: ""
   property bool switcherGoWhenFound: false
+  property string switcherLastWords: ""   // the last `?` words that found something, offered again
+  // The notes and papers opened last, newest first, kept in page.json:
+  // the empty switcher lists them under the projects (2026-12-09).
+  property var recentRels: []
+  function noteRecent(rel) {
+    if (!rel || rel.indexOf("zotero:") === 0) return
+    if (root.recentRels[0] === rel) return
+    root.recentRels = [rel].concat(root.recentRels.filter(function (r) { return r !== rel })).slice(0, 12)
+    root.savePageState()
+  }
   readonly property bool switcherAsking: root.switcherText.trim().charAt(0) === "?"
   readonly property string switcherWords: root.switcherAsking ? root.switcherText.trim().slice(1).trim() : ""
   // The hits on screen were found for other words (typing goes on): Enter
@@ -11218,6 +11746,7 @@ Item {
       }
     })
     root.switcherFindTotal = parsed.total !== undefined ? parsed.total : root.switcherFindHits.length
+    if (root.switcherFindHits.length > 0) root.switcherLastWords = q
     root.switcherPick = 0
     root.switcherPickKey = ""
     if (root.switcherGoWhenFound) {
@@ -11255,10 +11784,13 @@ Item {
       { kind: "view", id: "today", tag: "", title: "today's note", sub: "back to today", keywords: "today home daily note", hint: root.keyName("today") },
       { kind: "view", id: "settings", tag: "", title: "settings", sub: "calendars, autonomy, search, sound, the pointer", keywords: "settings preferences calendar autonomy sound pointer", hint: root.keyName("settings") },
       { kind: "view", id: "keys", tag: "", title: "keys", sub: "every key the page answers to, and moving one", keywords: "keys shortcuts bindings help", hint: root.keyName("keys") },
-      { kind: "view", id: "export", tag: "", title: "export as a PDF", sub: "this section, or what is selected; on the dashboard, the deadline's", keywords: "export pdf print hand in", hint: root.keyName("exportPdf") },
+      { kind: "view", id: "export", tag: "", title: "export", sub: "this section, or what is selected, as PDF, Word or Overleaf; on the dashboard, the deadline's", keywords: "export pdf print hand in word docx overleaf latex zip", hint: root.keyName("exportPdf") },
       { kind: "view", id: "files", tag: "", title: "files", sub: "your notes and papers, as folders in the sidebar", keywords: "files folders vault sidebar", hint: root.keyName("sideSpace") },
       { kind: "view", id: "time", tag: "", title: "calendar and projects", sub: "the sidebar's time space", keywords: "calendar time sidebar projects", hint: root.keyName("pane1") },
-      { kind: "view", id: "agent", tag: "", title: "the agent", sub: "the day's conversation (beside a note from Files, the note's)", keywords: "agent chat day conversation", hint: root.keyName("dayChat") || root.keyName("pane3") }
+      { kind: "view", id: "agent", tag: "", title: "the agent", sub: "the day's conversation (beside a note from Files, the note's)", keywords: "agent chat day conversation", hint: root.keyName("dayChat") || root.keyName("pane3") },
+      { kind: "view", id: "theme", tag: "", title: "theme", sub: "the page's colours, light and dark, and your own", keywords: "theme colours colors dark light look appearance", hint: "" },
+      { kind: "view", id: "newProject", tag: "", title: "new project", sub: "name it in the sidebar", keywords: "new project add course create", hint: "" },
+      { kind: "view", id: "whatsNew", tag: "", title: "what's new", sub: "in this version, and the update when one is out", keywords: "whats new what's changelog update version release", hint: root.keyName("whatsNew") }
     ]
   }
 
@@ -11272,7 +11804,7 @@ Item {
     }
     return out
   }
-  function switcherFileMatches(q) {
+  function switcherFileMatches(q, out) {
     var _v = root.vaultIndexVersion
     if (!root.vaultIndex || !root.vaultIndex.paths) return []
     var fmt = svc.configured ? svc.dailyFormat() : ""
@@ -11282,26 +11814,39 @@ Item {
       names: root.switcherNames,
       // A note in the daily folder is a day when its name is one (a README there is a note).
       isDay: function (stem) { return fmt !== "" && !!Days.parse(stem, fmt) },
-      max: 6
+      max: 6, out: out
     })
   }
 
-  readonly property var switcherMatches: {
-    if (!root.switcherOpen) return []
+  // The rows, and how many more matched than are shown ("+N more").
+  readonly property var switcherResult: {
+    if (!root.switcherOpen) return { list: [], more: 0 }
     var raw = root.switcherText.trim()
-    // Empty query: projects only (clean open, exact Alt+1..9 order).
+    // Empty query: the projects in their exact Alt+1..9 order, then the
+    // notes and papers opened last (2026-12-09).
     if (raw === "") {
-      return Tags.reach(root.projects, "").map(function (p) {
+      var _v = root.vaultIndexVersion
+      var fmt0 = svc.configured ? svc.dailyFormat() : ""
+      return { more: 0, list: Tags.reach(root.projects, "").map(function (p) {
         return Object.assign({ kind: "project" }, p)
-      })
+      }).concat(Switch.recent(root.recentRels, root.vaultIndex ? root.vaultIndex.paths : null, {
+        daily: svc.config && svc.config.daily ? String(svc.config.daily.dir || "").replace(/^\/+|\/+$/g, "") : "",
+        names: root.switcherNames, skip: root.pdfRel !== "" ? root.pdfRel : root.noteRel,
+        isDay: function (stem) { return fmt0 !== "" && !!Days.parse(stem, fmt0) }, max: 5
+      })) }
     }
     // Full-text search across all user notes (`? <words>`).
-    if (raw.charAt(0) === "?") return root.switcherFindHits
+    if (raw.charAt(0) === "?") return { list: root.switcherFindHits, more: 0 }
+    // `@`: the note's headings, to jump to one (2026-12-09).
+    if (raw.charAt(0) === "@") {
+      var shown = svc.ready && root.pdfRel === "" && !root.dashOpen
+      return { more: 0, list: shown ? Switch.headings(editor.rows.map(function (r) { return r.raw }), raw.slice(1)) : [] }
+    }
     // `#` prefix: projects only; the archived after the current (2026-12-06).
     if (raw.charAt(0) === "#") {
-      return Tags.reach(root.projects, raw).concat(raw.length > 1 ? Tags.reach(root.archivedProjects, raw) : []).map(function (p) {
+      return { more: 0, list: Tags.reach(root.projects, raw).concat(raw.length > 1 ? Tags.reach(root.archivedProjects, raw) : []).map(function (p) {
         return Object.assign({ kind: "project" }, p)
-      })
+      }) }
     }
     var out = []
     var projs = Tags.reach(root.projects, raw).concat(Tags.reach(root.archivedProjects, raw))
@@ -11311,7 +11856,8 @@ Item {
     for (var j = 0; j < views.length && vcount < 4; j++) {
       if (Switch.viewMatches(views[j], raw)) { out.push(views[j]); vcount++ }
     }
-    var files = root.switcherFileMatches(raw)
+    var counted = {}
+    var files = root.switcherFileMatches(raw, counted)
     for (var k = 0; k < files.length; k++) out.push(files[k])
     out.push({
       kind: "search", tag: "", query: raw,
@@ -11319,8 +11865,10 @@ Item {
       sub: "full-text across every note, including private",
       hint: "? " + raw
     })
-    return out
+    return { list: out, more: Math.max(0, projs.length - 6) + (counted.more || 0) }
   }
+  readonly property var switcherMatches: root.switcherResult.list
+  readonly property int switcherMore: root.switcherResult.more
   function switcherKeyOf(it) {
     return it ? [it.kind || "project", it.tag || it.id || it.path || "", it.line || "", it.query || ""].join("\u0001") : ""
   }
@@ -11384,7 +11932,13 @@ Item {
   // Ctrl+Shift+O: the switcher on `?`. Over it on `?` already, it closes,
   // as Ctrl+O does over its own; over other letters, they become the words.
   function findAll() {
-    if (!root.switcherOpen) { root.openSwitcher("? "); return }
+    // The last words searched come back selected: Enter finds them again,
+    // a letter types over them (2026-12-09).
+    if (!root.switcherOpen) {
+      root.openSwitcher("? " + root.switcherLastWords)
+      if (root.switcherLastWords !== "") switcherBox.fieldRef.select(2, switcherBox.fieldRef.text.length)
+      return
+    }
     if (root.switcherAsking) { root.closeSwitcher(); return }
     var w = root.switcherText.trim().replace(/^#/, "")
     switcherBox.fieldRef.text = "? " + w
@@ -11413,7 +11967,9 @@ Item {
     if (root.exportOpen) { root.exportFromDash = false; root.closeExport() }
     if (/\.pdf$/i.test(item.path || "")) { root.openPdf(item.path); return }
     var same = svc.ready && (item.date ? item.date === svc.noteDate && root.dayNote : item.path === svc.filePath)
-    if (root.toTab(item.date ? root.dayRel(item.date) : item.path, { line: line, words: line > 0 ? (words || "") : "" })) return
+    // A tab reads the file whole: a hit's line there is the file's, not
+    // the body's under its header.
+    if (root.toTab(item.date ? root.dayRel(item.date) : item.path, { line: line > 0 && item.kind === "hit" ? item.line || line : line, words: line > 0 ? (words || "") : "" })) return
     root.pendingLine = line
     root.pendingWords = line > 0 ? (words || "") : ""
     if (same && line > 0) root.remember()
@@ -11462,6 +12018,18 @@ Item {
       }
       else if (item.id === "files" || item.id === "time") root.setSpace(item.id)
       else if (item.id === "agent") root.openDay("")
+      else if (item.id === "theme") { if (!root.settingsOpen) root.toggleSettings(); root.openTheme() }
+      else if (item.id === "newProject") { root.setSpace("time"); root.sidePut("proj", root.projects.length); root.openSidebarProject("") }
+      else if (item.id === "whatsNew") { if (!root.whatsNewOpen) root.toggleWhatsNew() }
+      return
+    }
+    if (item.kind === "heading") {
+      root.closeSwitcher()
+      root.remember()
+      root.pendingLine = item.line
+      root.pendingWords = ""
+      root.showNote()
+      root.landOnLine()
       return
     }
     if (item.kind === "file") {
@@ -11482,8 +12050,12 @@ Item {
     var item = root.switcherMatches[root.switcherPick]
     if (!item || (item.kind !== "file" && item.kind !== "hit") || (root.switcherAsking && root.switcherStale)) { root.switcherGo(false); return }
     var rel = item.path || (item.date ? root.dayRel(item.date) : "")
+    var words = root.switcherWords
     root.closeSwitcher()
-    root.openInTab(rel)
+    // A hit keeps its line in the tab, as Enter keeps it here (2026-12-09,
+    // the review); the note shown here already: to its line here.
+    if (item.kind === "hit" && root.shownHere(rel)) { root.switcherLand(item, item.bodyLine || item.line || 1, words); return }
+    if (root.openInTab(rel) && item.kind === "hit" && root.besideSheetRef) root.besideSheetRef.landAt(rel, { line: item.line || 1 })
   }
   // Ctrl+Shift+C over the switcher: the path of the row picked (a hit's
   // with its line), not of what is behind it.
@@ -11707,6 +12279,8 @@ Item {
     zoteroGetProc.running = true
   }
   function zoteroGot(item, r) {
+    // Stopped by the person (stopZoteroGet): its end says nothing.
+    if (item !== "" && item === root.zoteroStopped) { root.zoteroStopped = ""; return }
     if (!r || !r.state) r = { state: "failed", say: "Longhand could not do it" }
     root.addPaperGot(item, r)
     if (r.state === "here") {
@@ -11787,6 +12361,26 @@ Item {
   function stopZoteroWait(p) {
     var g = root.zoteroGetOf(p)
     if (g && g.state === "waiting") { root.setZoteroGet(p.zotero.item, null); root.showHint("stopped waiting for it") }
+  }
+  // The card's PDF being got, stopped: Esc in the list, or its Stop
+  // (2026-12-09, the audit: a slow fetch could not be called off). Not
+  // once Zotero is asked or the file is going in: never stopped halfway.
+  // True when the key was this one's.
+  property string zoteroStopped: ""
+  function stopZoteroGet() {
+    var p = root.zoteroCardPaper, g = root.zoteroGetOf(p)
+    if (!g || g.state !== "getting" || !zoteroGetProc.running || root.zoteroGetting !== p.zotero.item) return false
+    var seen = (g.steps || []).map(function (s) { return s.step })
+    if (seen.indexOf("ask") >= 0 || seen.indexOf("add") >= 0 || seen.indexOf("open") >= 0) {
+      root.showHint("it is going into Zotero now: not stopped halfway")
+      return true
+    }
+    root.used("project-paper", "zotero-stop")
+    root.zoteroStopped = p.zotero.item
+    root.setZoteroGet(p.zotero.item, null)
+    zoteroGetProc.running = false
+    root.showHint("stopped getting it · " + root.keyName("listOpen") + " tries again")
+    return true
   }
   function zoteroBrowser(p) {
     if (!p || !p.zotero) return
@@ -11897,6 +12491,15 @@ Item {
     if (!root.addOpen) return
     root.addOpen = false
     addPaperLook.stop()
+    // A look still under way is called off (2026-12-09, the audit: a slow
+    // one went on after Esc); it writes nothing, so nothing is left half
+    // done. An add goes on, as the card says.
+    if (zoteroAddProc.running && zoteroAddProc.mode === "look" && !zoteroAddProc.next) {
+      zoteroAddProc.ended = true
+      zoteroAddProc.running = false
+      root.addPhase = ""
+      root.addLook = null
+    }
     if (quietly) return
     if (!root.pdfShown && !root.focusPane(root.addFrom)) root.focusCenter()
   }
@@ -11960,7 +12563,25 @@ Item {
     var seq = Sc.fromEvent(event)
     if (seq === "Esc") { root.closeAddPaper(); return true }
     if (seq === "Enter") { root.addPaperGo(); return true }
+    if (Sc.hit(event, "listAddPaper")) { root.addAnother(); return true }
     return false                           // the field takes the rest (Ctrl+V pastes)
+  }
+  // Another paper, from the card once one is in (2026-12-09, the audit:
+  // the card stayed on the one added, with no way on but Esc and Alt+N
+  // again): the field emptied for the next. Not while one is going in.
+  function addAnother() {
+    if (["adding", "getting"].indexOf(root.addPhase) >= 0) { root.showHint("still adding the last one: the next once it is in"); return }
+    root.used("project-paper", "zotero-add-another")
+    addPaperLook.stop()
+    root.addPhase = ""
+    root.addLook = null
+    root.addResult = null
+    root.addSay = ""
+    root.addSteps = []
+    root.addText = ""
+    root.addLooked = ""
+    root.addTag = root.projectTag
+    if (root.addCard) root.addCard.fieldRef.forceActiveFocus()
   }
   function zoteroAddLine(r) {
     if (!r) return
@@ -13939,7 +14560,55 @@ Item {
     root.used("rename")
   }
 
+  // Q on the dashboard (2026-12-09, Todoist's quick add): a box written into
+  // today's note, where a step's line goes (addToToday). The note is where a
+  // task lives (docs/tasks.md), so it is the person's line, and nothing
+  // else holds it. Narrowed to one course, the box is that course's.
+  function startDashAdd() {
+    if (root.dashWhenFor) { root.dashWhenFor = null; root.dashWhenText = "" }
+    root.dashFieldKind = "add"
+    root.dashFieldStart = ""
+    root.dashWhenText = ""
+    root.dashWhenFor = { add: true }
+  }
+  function commitDashAdd() {
+    var words = root.dashWhenText.replace(/\s+/g, " ").trim()
+    root.dashWhenFor = null
+    root.dashWhenText = ""
+    if (words === "") return
+    var tag = root.dashLens.length === 1 ? String(root.dashLens[0]).replace(/^#/, "") : ""
+    if (!/^[\w\/-]+$/.test(tag)) tag = ""
+    var line = "- [ ] " + words + (tag !== "" && !/(^|\s)#[\w\/-]/.test(words) ? " #" + tag : "")
+    root.addToToday(line, tag)
+    Qt.callLater(root.refreshTasks)
+    root.showHint("written into today's note" + (tag !== "" ? ", under #" + tag : ""))
+    root.used("dash-add")
+  }
+  // Every do-on day gone by, on the rows shown, to today, in one step that
+  // one Ctrl+Z takes back (2026-12-09, for a week that got away). A
+  // deadline's own date is not moved: it is the store's, changed on its line.
+  function lateToToday() {
+    var now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+    var iso = Qt.formatDate(now, "yyyy-MM-dd")
+    var seen = {}, moved = []
+    root.taskRows.forEach(function (r) {
+      var t = r.kind === "task" ? r.task : r.kind === "deadline" ? root.lineTaskOf(r.deadline) : null
+      if (!t || !t.when || t.done || t.cancelled || t.ghost || Say.taskMs({ when: t.when }) >= today) return
+      var k = root.rowKey({ kind: "task", task: t })
+      if (seen[k]) return
+      seen[k] = true
+      moved.push({ task: t, arg: t.when })
+    })
+    if (moved.length === 0) { root.showHint("nothing late to bring to today"); return }
+    root.rememberUndo({ batch: moved, say: "bringing " + moved.length + (moved.length === 1 ? " task" : " tasks") + " to today" })
+    moved.forEach(function (m) { root.editTask(m.task, "when", iso) })
+    root.showHint(moved.length + (moved.length === 1 ? " late task is" : " late tasks are") + " on today now · "
+      + root.keyName("dashUndo") + " takes them back")
+    root.used("late-to-today", String(moved.length))
+  }
+
   function commitDashWhen() {
+    if (root.dashFieldKind === "add") { root.commitDashAdd(); return }
     if (root.dashFieldKind === "rename") { root.commitDashRename(); return }
     if (root.dashFieldKind === "due") { root.commitCardDue(); return }
     if (root.dashFieldKind === "under") { root.commitCardLine(); return }
@@ -14117,6 +14786,8 @@ Item {
     if (Sc.hit(e, "dashPriority")) { root.cyclePriorityFocused(); return true }
     if (Sc.hit(e, "dashWhen")) { root.startDashWhen(); return true }
     if (Sc.hit(e, "dashNoDate")) { root.noDateFocused(); return true }
+    if (Sc.hit(e, "dashAdd")) { root.startDashAdd(); return true }
+    if (Sc.hit(e, "dashLateToday")) { root.lateToToday(); return true }
     if (Sc.hit(e, "dashRename")) { root.startDashRename(); return true }
     if (Sc.hit(e, "dashShelve")) { root.shelveFocused(); return true }
     if (Sc.hit(e, "dashKeep")) { root.keepFocused(); return true }
@@ -14434,8 +15105,9 @@ Item {
             if (rows[b].kind === "band") { band = String(rows[b].id); break }
             if (rows[b].kind === "head") { band = "head"; break }
           }
-          if (band === "none" && dash && !dash.boardRail) root.toggleRail(true)
-          else if (band === "head" || band === "") {
+          // Under From the agent: in the rail on the board (2026-12-09).
+          if ((band === "none" || band === "head") && dash && !dash.boardRail) root.toggleRail(true)
+          else if (band === "") {
             root.dashOrder = "week"
             root.savePageState()
             root.showHint("week view: this item is under From the agent")
@@ -14633,6 +15305,7 @@ Item {
     if (t.unfile) { root.unfile(t.unfile); return }
     if (t.box) { root.touchBox(t.box, t.how); return }
     if (t.field) { root.editTask(t.task, t.field, t.arg); return }
+    if (t.batch) { t.batch.forEach(function (b) { root.editTask(b.task, "when", b.arg) }); return }
     if (t.retitle) { dl.set(t.retitle, ["--title", t.arg]); return }
     if (t.regrade) { dl.grade(t.regrade, t.arg); return }
     if (t.shelfRestore) { root.restoreRemovedDoc(t.shelfRestore); return }
@@ -14976,7 +15649,7 @@ Item {
     var r = editor.rows[i]
     if (!r) return
     if (r.kind !== "task") {
-      if (r.kind !== "plain" && r.kind !== "bullet" && r.kind !== "blank") return
+      if (r.kind !== "plain" && r.kind !== "bullet" && r.kind !== "ordered" && r.kind !== "blank") return
       editor.toggleCheckbox(i)
       r = editor.rows[i]
     }
@@ -14995,7 +15668,12 @@ Item {
       if (!w) { root.openWhen(r.raw, 0, c.phrase, c.head); return }
       // Lit up while being written: Ctrl+D keeps it words. Otherwise (an
       // old line, or one kept as words): it becomes the deadline now.
-      if (r.raw === editor.typedRaw && !root.declined[r.raw]) { root.decline(r.raw); root.used("cue", "kept"); return }
+      // Said (2026-12-09: the pill went, and nothing said why).
+      if (r.raw === editor.typedRaw && !root.declined[r.raw]) {
+        root.decline(r.raw); root.used("cue", "kept")
+        root.showHint("kept as words · " + root.keyName("deadline") + " again makes it the deadline")
+        return
+      }
       root.undecline(r.raw)
       root.bindCue(r.raw, c, w, false)
       return
@@ -15011,6 +15689,27 @@ Item {
     whenField.text = r.doDay
     whenField.forceActiveFocus()
     whenField.selectAll()
+  }
+
+  // Ctrl+D in "due?" asks "do on?" for the same box, and back (2026-12-09):
+  // once a box had a deadline, nothing in the note reached its ⏳ day.
+  // Only where a day to do it can be: a deadline, or a ⏳ already there.
+  readonly property bool whenFlips: {
+    var a = root.whenFor
+    if (!a || a.doOn || a.id > 0) return !!a
+    var r = root.rowByRaw(a.raw)
+    return !!r && r.doDay !== ""
+  }
+  function flipWhen() {
+    var a = root.whenFor
+    if (!root.whenFlips) return
+    var r = a.id > 0 ? root.rowByDeadline(a.id) : root.rowByRaw(a.raw)
+    if (!r) return
+    if (!a.doOn) { root.openDoOn(r); return }
+    var d = r.deadline > 0 ? dl.byId[r.deadline] : null
+    var at = d ? new Date(d.due * 1000) : null
+    var timed = at && !(at.getHours() === 23 && at.getMinutes() === 59)
+    root.openWhen(r.raw, r.deadline > 0 ? r.deadline : 0, at ? Qt.formatDateTime(at, timed ? "yyyy-MM-dd HH:mm" : "yyyy-MM-dd") : "")
   }
 
   function openWhen(raw, id, text, head) {
@@ -15531,7 +16230,7 @@ Item {
   // the middle. The agent's pane has its own door at the line's right end
   // (PaneIcon), so the seal no longer opens it (it did from 2026-10-21).
   function sealClicked() {
-    if (svc.needsSetup) return
+    if (root.inSetup) return
     root.used("seal")
     if (root.dashOpen && !root.keysOpen && !root.settingsOpen) root.toggleDash()
     else root.showDash()
@@ -15541,13 +16240,13 @@ Item {
   // The date, at the left, is the door to the left sidebar (2026-10-21):
   // a click lands on the side where the thing appears.
   function sideDoorClicked() {
-    if (svc.needsSetup) return
+    if (root.inSetup) return
     root.used("side-door")
     root.toggleSidebar()
   }
 
   function dateClicked() {
-    if (svc.needsSetup) return
+    if (root.inSetup) return
     root.used("date")
     // The date clicked asks for the calendar, not the row the keys were on.
     root.sideLast = null
@@ -15861,39 +16560,100 @@ Item {
   }
 
   property int matchesFolded: 0     // matches in lines folded away (Focus.js), not stepped to
+  property int firstFolded: -1      // where the first of them is, for "in folded lines" to go to
+  property int matchFrom: -1        // after a replace: the next match is the one from here on
 
-  // Every case-insensitive occurrence in the words as drawn: emphasis
-  // markers and a link's hidden address are not in them, so "read chapter"
-  // finds `read **chapter 3**` (editor.drawnWords). The current match starts
-  // as the first one at or after where the search began. With one project's
-  // lines shown, those folded away are counted, not stepped to: a match
-  // there was scrolled to as a fold's seam, with nothing to see (2026-11-27).
+  // Every occurrence in the words as drawn: emphasis markers and a link's
+  // hidden address are not in them, so "read chapter" finds `read
+  // **chapter 3**` (editor.drawnWords), and a citation is found by what it
+  // shows, "Gero 1996", as well as by its key. Case and accents aside
+  // (Find.js): "uber" finds "Über". The current match starts as the first
+  // one at or after where the search began. With one project's lines
+  // shown, those folded away are counted, not stepped to: a match there
+  // was scrolled to as a fold's seam, with nothing to see (2026-11-27).
   function runSearch() {
-    var q = searchField.text.toLowerCase()
+    var q = searchField.text
     var out = []
-    var folded = 0
-    if (q !== "") {
+    var folded = 0, firstFolded = -1
+    if (Find.folded(q) !== "") {
       var rows = editor.rows
       for (var i = 0; i < rows.length; i++) {
         var r = rows[i]
         if (r.blank) continue
-        var d = editor.drawnWords(i)
-        var body = (d ? d.text : r.body).toLowerCase()
+        var hits = Find.inWords(editor.drawnWords(i) || { text: r.body }, q)
         var base = r.start + r.prefixLen
-        for (var at = body.indexOf(q); at >= 0; at = body.indexOf(q, at + q.length)) {
-          if (!editor.isShown(i)) { folded++; continue }
-          out.push(d ? { start: base + d.at[at], end: base + d.at[at + q.length - 1] + 1 }
-                     : { start: base + at, end: base + at + q.length })
+        for (var h = 0; h < hits.length; h++) {
+          if (!editor.isShown(i)) { folded++; if (firstFolded < 0) firstFolded = base + hits[h].a; continue }
+          out.push({ start: base + hits[h].a, end: base + hits[h].b })
         }
       }
     }
+    var from = root.matchFrom >= 0 ? root.matchFrom : root.searchFrom
     var idx = -1
-    for (var k = 0; k < out.length; k++) if (out[k].start >= root.searchFrom) { idx = k; break }
+    for (var k = 0; k < out.length; k++) if (out[k].start >= from) { idx = k; break }
     if (idx < 0 && out.length > 0) idx = 0
     root.matches = out
     root.matchesFolded = folded
+    root.firstFolded = firstFolded
     root.matchIndex = idx
     root.revealMatch()
+  }
+
+  // "3 in folded lines", clicked: the whole day again, on the first of them.
+  function showFolded() {
+    var at = root.firstFolded
+    if (at < 0) return
+    root.unfocus()
+    root.matchFrom = at
+    root.runSearch()
+  }
+
+  // Find and replace (2026-12-09): a second box under find's, what each
+  // match becomes. Only a match whose text is the words looked for is
+  // replaced (Find.plain): one across a bold word's markers or behind a
+  // citation's label is stepped over and said, so a replace never breaks
+  // the formatting or a link. Each replace is one step to undo, all of
+  // them at once too.
+  function openReplace() {
+    if (!root.searchOpen) root.openSearch()
+    root.replaceOpen = true
+    replaceField.forceActiveFocus()
+    replaceField.selectAll()
+  }
+  function replaceOne() {
+    if (editor.readOnly) { root.showHint("read only: nothing here is replaced"); return }
+    var m = root.matches[root.matchIndex]
+    if (!m) return
+    var q = searchField.text, w = replaceField.text
+    if (!Find.plain(editor.text, m.start, m.end, q)) {
+      root.showHint("this one crosses formatting or a link: change it in the note")
+      root.stepMatch(1)
+      return
+    }
+    root.used("find", "replace")
+    editor.snapshot(true)
+    editor.replace(m.start, m.end, w)
+    root.matchFrom = m.start + w.length
+    root.runSearch()
+  }
+  function replaceAll() {
+    if (editor.readOnly) { root.showHint("read only: nothing here is replaced"); return }
+    var q = searchField.text, w = replaceField.text
+    var edits = [], left = 0
+    for (var k = 0; k < root.matches.length; k++) {
+      var m = root.matches[k]
+      if (Find.plain(editor.text, m.start, m.end, q)) edits.push({ a: m.start, b: m.end, s: w })
+      else left++
+    }
+    var folded = root.matchesFolded
+    if (edits.length === 0) { root.showHint(root.matches.length === 0 ? "no match" : "each one crosses formatting or a link: change them in the note"); return }
+    root.used("find", "replace-all")
+    editor.snapshot(true)
+    editor.applyEdits(edits)
+    root.matchFrom = -1
+    root.runSearch()
+    root.showHint(edits.length + " replaced" + (left > 0 ? " · " + left + " left, across formatting or a link" : "")
+      + (folded > 0 ? " · " + folded + " in folded lines left" : "") + " · " + root.keyName("undo") + " takes it back")
   }
 
   function stepMatch(d) {
@@ -15916,12 +16676,18 @@ Item {
   // `how`: "select" lands on the match selected (Ctrl+Enter), "stay" with
   // the cursor at it (Esc, as browsers and editors leave you), "back" where
   // the search began (Shift+Esc). Without a match every way goes back.
+  // "here" leaves the cursor alone: Esc from the note, after a click into
+  // it while find was open.
   function closeSearch(how) {
     var m = root.matches[root.matchIndex]
     root.searchOpen = false
+    root.replaceOpen = false
     root.matches = []
     root.matchesFolded = 0
+    root.firstFolded = -1
+    root.matchFrom = -1
     root.matchIndex = -1
+    if (how === "here") return
     if (how === "select" && m) editor.select(m.start, m.end)
     else if (how === "stay" && m) editor.setCursor(m.start, true)
     else editor.setCursor(root.searchFrom, true)
@@ -16010,6 +16776,7 @@ Item {
   Service {
     id: svc
     onConfiguredChanged: root.afterSetup()
+    onNotesMoved: root.notesMoved()
     // A model chosen in Settings after "not now" (it is open only then, not
     // while the page starts): what the agent's side reads at the start, read now.
     onAgentModelChanged: if (agentModel && root.settingsOpen) { agent.reload(); root.loadHorizon() }
@@ -16742,6 +17509,7 @@ Item {
         if (st.welcome === true) root.welcome = true     // never put out by a read: only by typing
         root.railBeside = st.railBeside === true
         root.railFolded = st.railFolded === true
+        if (Array.isArray(st.recent)) root.recentRels = st.recent.filter(function (r) { return typeof r === "string" }).slice(0, 12)
         // A month gone by takes its band's fold with it.
         if (st.dashFolds && typeof st.dashFolds === "object") {
           var folds = {}, month = "m" + Qt.formatDate(new Date(), "yyyy-MM")
@@ -16870,12 +17638,18 @@ Item {
 
     // A PDF or a Markdown note dragged from Finder, Explorer or a file
     // manager onto the page: opened as the page opens a file given to it
-    // (openGiven). Anything else is not taken, and the pointer says so.
+    // (openGiven). A picture dropped on a note goes into it
+    // (attachPicture, 2026-12-09), at the line it was dropped on. Anything
+    // else is not taken, and the pointer says so.
     DropArea {
       id: fileDrop
       anchors.fill: parent
       z: 1000
       property string kind: ""
+      function kindOf(path) {
+        if (/\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(path)) return root.pictureFits() ? "picture" : ""
+        return root.givenKind(path)
+      }
       function given(drag) {
         var urls = drag.urls || []
         for (var i = 0; i < urls.length; i++) {
@@ -16883,23 +17657,30 @@ Item {
           if (u.indexOf("file:") !== 0) continue
           var path = decodeURIComponent(u.replace(/^file:\/\/(localhost)?/, ""))
           if (/^\/[A-Za-z]:\//.test(path)) path = path.slice(1)          // file:///C:/…
-          if (root.givenKind(path) !== "") return path
+          if (fileDrop.kindOf(path) !== "") return path
         }
         return ""
       }
       onEntered: function (drag) {
         var path = fileDrop.given(drag)
-        fileDrop.kind = root.givenKind(path)
+        fileDrop.kind = fileDrop.kindOf(path)
         drag.accepted = path !== ""
         if (path !== "") drag.acceptProposedAction()
       }
       onExited: fileDrop.kind = ""
       onDropped: function (drop) {
         var path = fileDrop.given(drop)
+        var kind = fileDrop.kindOf(path)
         fileDrop.kind = ""
         if (path === "") return
         drop.acceptProposedAction()
-        root.openGiven(path)
+        if (kind !== "picture") { root.openGiven(path); return }
+        var p = fileDrop.mapToItem(editor, drop.x, drop.y)
+        if (p.y >= 0 && p.y < editor.height) {
+          var h = editor.hitTest(p.x, p.y)
+          if (editor.rows[h.i]) editor.placeAt(h.i, editor.rows[h.i].body.length)
+        }
+        root.attachPicture(path)
       }
       Rectangle {
         anchors.fill: parent
@@ -16912,7 +17693,7 @@ Item {
         Text {
           anchors.centerIn: parent
           textFormat: Text.PlainText
-          text: fileDrop.kind === "pdf" ? "open this PDF" : "open this note"
+          text: fileDrop.kind === "pdf" ? "open this PDF" : fileDrop.kind === "picture" ? "put this picture in the note" : "open this note"
           color: root.accent
           font.family: root.fontFamily
           font.styleName: root.fontStyle
@@ -17065,20 +17846,20 @@ Item {
           anchors.topMargin: root.searchOpen ? root.sp(16) : 0
           anchors.left: parent.left
           anchors.right: parent.right
-          height: root.searchOpen ? searchField.implicitHeight : 0
+          height: root.searchOpen ? searchField.implicitHeight + (root.replaceOpen ? root.sp(6) + replaceField.implicitHeight : 0) : 0
 
           TextField {
             FieldMenu { page: root; field: parent }
             id: searchField
             anchors.left: parent.left
-            anchors.right: searchCount.left
+            anchors.right: findTools.left
             anchors.rightMargin: root.sp(12)
             placeholderText: svc.filePath !== "" ? "find in this file" : svc.isToday ? "find in today's note" : "find in this day's note"
             font.family: root.fontFamily
             font.styleName: root.fontStyle
             font.pixelSize: root.fs(Style.font.body)
             foreground: root.foreground
-            onTextChanged: if (root.searchOpen) root.runSearch()
+            onTextChanged: if (root.searchOpen) { root.matchFrom = -1; root.runSearch() }
             Keys.onPressed: function (event) {
               if (root.anywhereKey(event)) { event.accepted = true; return }
               if (Sc.hit(event, "findGo")) root.closeSearch("select")
@@ -17087,23 +17868,129 @@ Item {
               else if (Sc.hit(event, "findClose")) root.closeSearch("stay")
               else if (Sc.hit(event, "findBack")) root.closeSearch("back")
               else if (Sc.hit(event, "find")) searchField.selectAll()
+              else if (Sc.hit(event, "replace")) root.openReplace()
+              else if (event.key === Qt.Key_Tab && root.replaceOpen) replaceField.forceActiveFocus()
               else return
               event.accepted = true
             }
           }
 
-          Text {
-            id: searchCount
+          // The count, and the mouse's ways to do what the keys do: the
+          // match before, the next, close (2026-12-09). Each names its key
+          // when the hand is on it.
+          Row {
+            id: findTools
             anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            textFormat: Text.PlainText
-            text: searchField.text === "" ? root.keyName("findNext") + " next · " + root.keyName("findPrev") + " back · " + root.keyName("findGo") + " go"
-              : (root.matches.length === 0 ? "no match" : (root.matchIndex + 1) + " / " + root.matches.length)
-                + (root.matchesFolded > 0 ? " · " + root.matchesFolded + " in folded lines" : "")
-            color: root.dim
+            anchors.verticalCenter: searchField.verticalCenter
+            spacing: root.sp(4)
+            Text {
+              id: searchCount
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: searchField.text === "" ? root.keyName("findNext") + " next · " + root.keyName("findPrev") + " back · " + root.keyName("findGo") + " go"
+                : (root.matches.length === 0 ? "no match" : (root.matchIndex + 1) + " / " + root.matches.length)
+              color: root.dim
+              font.family: root.fontFamily
+              font.styleName: root.fontStyle
+              font.pixelSize: root.fs(Style.font.bodySmall)
+            }
+            // Matches in the lines folded away: a click shows the whole day,
+            // on the first of them.
+            Text {
+              anchors.verticalCenter: parent.verticalCenter
+              visible: searchField.text !== "" && root.matchesFolded > 0
+              textFormat: Text.PlainText
+              text: "· " + root.matchesFolded + " in folded lines"
+              color: foldedArea.containsMouse && root.handOn ? root.accent : root.dim
+              font.family: root.fontFamily
+              font.styleName: root.fontStyle
+              font.pixelSize: root.fs(Style.font.bodySmall)
+              MouseArea {
+                id: foldedArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.showFolded()
+                Tip { host: root; shown: parent.containsMouse; text: root.tip("Show the whole day, on the first of them", "focusSection") }
+              }
+            }
+            Item { width: root.sp(4); height: 1 }
+            PageButton {
+              page: root; quiet: true; small: true
+              anchors.verticalCenter: parent.verticalCenter
+              visible: root.matches.length > 1
+              text: "↑"
+              tip: root.tip("Previous match", "findPrev")
+              onClicked: root.stepMatch(-1)
+            }
+            PageButton {
+              page: root; quiet: true; small: true
+              anchors.verticalCenter: parent.verticalCenter
+              visible: root.matches.length > 1
+              text: "↓"
+              tip: root.tip("Next match", "findNext")
+              onClicked: root.stepMatch(1)
+            }
+            PageButton {
+              page: root; quiet: true; small: true
+              anchors.verticalCenter: parent.verticalCenter
+              text: "×"
+              tip: root.tip("Close find, on the match", "findClose")
+              onClicked: { root.closeSearch("stay"); root.focusCenter() }
+            }
+          }
+
+          // What a match becomes (Ctrl+Alt+F): Enter replaces this one and
+          // goes on, Ctrl+Alt+Enter every one, each one step to undo.
+          TextField {
+            FieldMenu { page: root; field: parent }
+            id: replaceField
+            visible: root.replaceOpen
+            anchors.top: searchField.bottom
+            anchors.topMargin: root.sp(6)
+            anchors.left: parent.left
+            anchors.right: replaceTools.left
+            anchors.rightMargin: root.sp(12)
+            placeholderText: "replace with"
             font.family: root.fontFamily
             font.styleName: root.fontStyle
-            font.pixelSize: root.fs(Style.font.bodySmall)
+            font.pixelSize: root.fs(Style.font.body)
+            foreground: root.foreground
+            Keys.onPressed: function (event) {
+              if (root.anywhereKey(event)) { event.accepted = true; return }
+              if (Sc.hit(event, "replaceAll")) root.replaceAll()
+              else if (Sc.hit(event, "replaceOne")) root.replaceOne()
+              else if (Sc.hit(event, "replace")) { root.replaceOpen = false; searchField.forceActiveFocus() }
+              else if (Sc.hit(event, "findClose")) root.closeSearch("stay")
+              else if (Sc.hit(event, "findBack")) root.closeSearch("back")
+              else if (Sc.hit(event, "findPrev")) root.stepMatch(-1)
+              else if (Sc.hit(event, "findNext")) root.stepMatch(1)
+              else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) searchField.forceActiveFocus()
+              else if (Sc.hit(event, "find")) { searchField.forceActiveFocus(); searchField.selectAll() }
+              else return
+              event.accepted = true
+            }
+          }
+          Row {
+            id: replaceTools
+            visible: root.replaceOpen
+            anchors.right: parent.right
+            anchors.verticalCenter: replaceField.verticalCenter
+            spacing: root.sp(4)
+            PageButton {
+              page: root; quiet: true; small: true
+              anchors.verticalCenter: parent.verticalCenter
+              text: "replace"
+              tip: root.tip("Replace this match, and on to the next", "replaceOne")
+              onClicked: root.replaceOne()
+            }
+            PageButton {
+              page: root; quiet: true; small: true
+              anchors.verticalCenter: parent.verticalCenter
+              text: "all"
+              tip: root.tip("Replace every match", "replaceAll")
+              onClicked: root.replaceAll()
+            }
           }
         }
 
@@ -17121,7 +18008,10 @@ Item {
           onVisibleChanged: if (visible && root.showing) Qt.callLater(problemCard.forceActiveFocus)
           // The page's own keys work here too (2026-11-25): settings, the
           // keys, the zoom, the window's shape.
-          Keys.onPressed: function (event) { if (root.anywhereKey(event)) event.accepted = true }
+          Keys.onPressed: function (event) {
+            if (root.anywhereKey(event)) { event.accepted = true; return }
+            if (svc.vaultMissing !== "" && Sc.hit(event, "problemNotes")) { root.chooseNotes(); event.accepted = true }
+          }
           Keys.onEscapePressed: if (root.overlayOpen) root.dismiss()
           Column {
             id: problemCol
@@ -17137,16 +18027,30 @@ Item {
               font.styleName: root.fontStyle
               font.pixelSize: root.fs(Style.font.body)
             }
+            // What to do about it, in the page (2026-12-09: it said to copy
+            // config.example.json, a path only a clone has, and to edit
+            // JSON). A folder moved or renamed: where it is now, chosen as
+            // Settings → Your notes chooses it. Anything else wrong with the
+            // config: where it is, and that Settings opens it.
             Text {
               visible: svc.configError !== ""
               width: parent.width
               textFormat: Text.PlainText
               wrapMode: Text.WordWrap
-              text: "Copy config.example.json to " + svc.configPath + ", set \"vault\" to your Obsidian folder, and run `longhand-agent install`."
+              text: svc.vaultMissing !== "" ? "Moved or renamed? Choose where your notes are now; nothing in them changes."
+                : "It is " + svc.configPath + ": Settings → Advanced opens it."
               color: root.dim
               font.family: root.fontFamily
               font.styleName: root.fontStyle
               font.pixelSize: root.fs(Style.font.bodySmall)
+            }
+            PageButton {
+              visible: svc.vaultMissing !== ""
+              page: root
+              primary: true
+              text: "Choose notes folder…"
+              key: root.keyName("problemNotes")
+              onClicked: root.chooseNotes()
             }
             Text {
               visible: root.overlayOpen
@@ -17524,9 +18428,10 @@ Item {
             citePaper: root.citePaper
             linkLabel: root.linkLabel
             onLinkActivated: function (i, l, how) {
-              // A click puts the cursor where it landed, so the card opens
-              // under its line (Ctrl and a click opens straight away).
-              if (how && !how.ctrl && how.pos !== undefined) editor.setCursor(how.pos, true)
+              // A click puts the cursor on its line, just past the link, so
+              // the card opens under the line and the link stays drawn
+              // (Ctrl and a click opens straight away).
+              if (how && !how.ctrl && how.pos !== undefined) editor.setCursor(how.after !== undefined ? how.after : how.pos, true)
               root.peekOrFollow(l, how)
             }
             onFoldClicked: root.scheduleRepaint()
@@ -17540,7 +18445,12 @@ Item {
             roomRow: whenBox.visible || mentionBox.visible || nameBox.visible || peekCard.visible ? root.lineIndexAt(root.newProject ? root.newProject.end : editor.cursorPosition) : -1
             roomHeight: (whenBox.visible ? whenBox.height : mentionBox.visible ? mentionBox.height : nameBox.visible ? nameBox.height : peekCard.visible ? peekCard.height : 0) + root.sp(12)
             boxTip: Component { Item { Tip { host: root; shown: true; text: root.tip("Tick or untick it", "checkbox") } } }
-            pillTip: Component { Item { Tip { host: root; shown: true; text: editor.pillDoOnly ? root.tip("Another day to do it", "") : root.tip("Its new day", "deadline") } } }
+            pillTip: Component { Item { Tip { host: root; shown: true
+              text: editor.pillBad ? root.tip("Write its date", "deadline")
+                : editor.pillPending ? root.tips([["Its date, to change it", ""], ["Bind it now", "cueAccept"], ["Keep it as words", "deadline"]])
+                : editor.pillDoOnly ? root.tip("Another day to do it", "")
+                : editor.pillDual ? root.tips([["Its new day", "deadline"], ["On “do”: another day to do it (" + root.keyName("deadline") + " twice)", ""]])
+                : root.tip("Its new day", "deadline") } } }
             // A link's hint: where it goes, and how to edit it instead
             // (2026-11-25, the mouse pass: a click always followed it).
             linkTip: Component {
@@ -17586,6 +18496,19 @@ Item {
               root.deadlineKey()
               root.mouseDid("deadline")
             }
+            onDoPillClicked: function (i) {
+              var r = editor.rows[i]
+              if (!r) return
+              editor.setCursor(r.start + r.prefixLen + r.body.length, true)
+              root.openDoOn(r)
+            }
+            onCuePillClicked: function (i) {
+              var r = editor.rows[i]
+              var c = r ? Bound.cue(r.body) : null
+              if (!c) return
+              editor.setCursor(r.start + r.prefixLen + r.body.length, true)
+              root.openWhen(r.raw, 0, c.phrase, c.head)
+            }
             authors: root.shownAuthors
             x: root.gutter
             width: flick.width - root.gutter - root.barLane
@@ -17625,11 +18548,17 @@ Item {
             }
             viewport: flick
             onMenuAsked: function (x, y) { root.noteMenu(x, y) }
+            onRowMenuAsked: function (i, what, x, y) { root.rowMenu(i, what, x, y) }
+            onPictureAsked: root.attachPicture("")
             onCursorRectChanged: flick.keepCursor()
             onRoomHeightChanged: Qt.callLater(flick.keepCursor)
             onRoomTopChanged: Qt.callLater(flick.keepCursor)
             onDeclineCarried: function (was, now) { root.decline(now) }
             onPrivateKept: root.showHint("a private line stays in its block · cut and paste moves it out")
+            // Ctrl+B at a bold word's end steps past its hidden `**`, and
+            // nothing on the line moves: said, so a second press is not
+            // made to see it work (2026-12-09).
+            onEmphasisStepped: function (kind, inside) { root.showHint((kind === "strike" ? "strikethrough" : kind) + (inside ? " on" : " off")) }
             // Which line the cursor is on is read once the edit is whole: the
             // editor moves the cursor a moment before its text catches up, and
             // read then, a keystroke at a line's end looked like leaving it.
@@ -17690,7 +18619,7 @@ Item {
               font.pixelSize: root.textSize
             }
             Repeater {
-              model: [root.welcomeAsk, root.welcomePrivate, root.welcomeHold, root.welcomeKeys].filter(function (t) { return t !== "" })
+              model: [root.welcomeMarks, root.welcomeAsk, root.welcomePrivate, root.welcomeHold, root.welcomeKeys].filter(function (t) { return t !== "" })
               Text {
                 required property string modelData
                 width: welcomeNote.width
@@ -17791,6 +18720,7 @@ Item {
                 foreground: root.foreground
                 Keys.onPressed: function (event) {
                   if (root.anywhereKey(event)) { event.accepted = true; return }
+                  if (Sc.hit(event, "deadline")) { root.flipWhen(); event.accepted = true; return }
                   if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { root.submitWhen(); event.accepted = true }
                   else if (event.key === Qt.Key_Escape) { root.closeWhen(); event.accepted = true }
                 }
@@ -17821,6 +18751,7 @@ Item {
               text: !root.whenFor ? ""
                 : "Enter " + (root.whenFor.doOn ? "sets the day" : root.whenFor.id > 0 ? "moves it" : "makes it a deadline")
                   + (root.whenFor.id > 0 || root.whenFor.doOn ? " · empty takes it off" : "") + " · Esc leaves it as it is"
+                  + (root.whenFlips ? " · " + root.keyName("deadline") + (root.whenFor.doOn ? " due?" : " do on?") : "")
               color: root.faint
               font.family: root.fontFamily
               font.styleName: root.fontStyle
@@ -17932,6 +18863,45 @@ Item {
 
     // Tabs above the sheet, over the pane they share. (TabsBar.qml)
     TabsBar { id: tabsBar; page: root }
+
+    // The sidebar's right edge (2026-12-09, the review): dragged, its
+    // width as the hand leaves it, kept for this screen; a double click
+    // gives back the widths it starts at. Lit under the hand, as the
+    // other edges.
+    Item {
+      id: sidebarEdge
+      objectName: "sidebarEdge"
+      visible: root.sideSpace > 0 && !!root.sidebar && root.sidebar.visible
+      x: root.edge + root.sidebarWidth + Math.round(root.marginGap / 2) - root.sp(5)
+      y: root.alongside ? 0 : root.sheetMargin
+      width: root.sp(10)
+      height: root.alongside ? content.height : content.height - root.sheetMargin * 2
+      z: 46
+      Rectangle {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: root.sp(3)
+        color: root.accent
+        opacity: sidebarEdgeArea.pressed ? 0.9 : sidebarEdgeArea.containsMouse && root.handOn ? 0.6 : 0
+        Behavior on opacity { NumberAnimation { duration: 120 } }
+      }
+      MouseArea {
+        id: sidebarEdgeArea
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.SizeHorCursor
+        preventStealing: true
+        onPositionChanged: function (mouse) {
+          if (!pressed) return
+          var pt = mapToItem(content, mouse.x, mouse.y)
+          root.dragSidebar(pt.x - root.marginGap / 2)
+        }
+        onReleased: root.endSidebarDrag()
+        onCanceled: root.endSidebarDrag()
+        onDoubleClicked: root.keepSidebar(0)
+      }
+    }
 
     // The edge between the note and the sheet beside it, side by side:
     // dragged, the note takes what the hand leaves (kept for this screen);

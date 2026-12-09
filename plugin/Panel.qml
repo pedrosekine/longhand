@@ -56,6 +56,26 @@ Panel {
     root.entryDigits = ""
   }
 
+  property bool caretOn: true
+
+  // A reset or a skip is said for a while, with the key that takes it
+  // back (2026-12-09 audit: one press lost a session's time, for good).
+  // The key works as long as pomo keeps the state before: two minutes.
+  property bool undoSaid: false
+  Timer { id: undoSaying; interval: 8000; onTriggered: root.undoSaid = false }
+  Connections {
+    target: svc
+    function onUndoableChanged() {
+      root.undoSaid = svc.undoable !== ""
+      if (root.undoSaid) undoSaying.restart()
+    }
+  }
+  function takeBack() {
+    if (!svc.undo()) return false
+    root.undoSaid = false
+    return true
+  }
+
   // The first Esc lets go of what was typed; the next closes.
   function escapeEntry() {
     if (root.entryDigits !== "") root.entryDigits = ""
@@ -377,7 +397,12 @@ Panel {
       }
       // Every key passes here first (both handlers run), the hand's
       // marks go away with it.
-      Keys.onPressed: function (event) { root.keysTook(event) }
+      Keys.onPressed: function (event) {
+        root.keysTook(event)
+        var mods = event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)
+        if ((event.key === Qt.Key_U && mods === 0) || (event.key === Qt.Key_Z && mods === Qt.ControlModifier))
+          if (root.takeBack()) event.accepted = true
+      }
 
       HoverHandler {
         onPointChanged: if (hovered) root.handMoved(point.scenePosition)
@@ -437,7 +462,7 @@ Panel {
           PanelToolTip {
             width: Math.min(implicitWidth, 360)
             visible: timerMouse.containsMouse && root.handOn
-            text: svc.phase === "idle" ? "Type the minutes · Enter starts" : root.playTip
+            text: svc.phase === "idle" ? "Type the minutes · Enter or Space starts" : root.playTip
             fontFamily: root.fontFamily
           }
 
@@ -463,11 +488,34 @@ Panel {
               } else if (event.key === Qt.Key_Backspace) {
                 root.entryDigits = root.entryDigits.slice(0, -1)
                 event.accepted = true
+              } else if (event.key === Qt.Key_Space) {
+                // As Enter: what is typed, or the usual length (the audit,
+                // 2026-12-09: Space only showed the keys' cursor here).
+                root.startFromEntry()
+                event.accepted = true
               }
             }
             Keys.onReturnPressed: root.startFromEntry()
             Keys.onEnterPressed: root.startFromEntry()
             Keys.onEscapePressed: root.escapeEntry()
+          }
+
+          // Where the minutes go, blinking while the keys are on it: that
+          // they can be typed was found by no one (2026-12-09 audit).
+          Rectangle {
+            visible: idleTimer.visible && idleTimer.activeFocus && root.caretOn
+            x: idleTimer.x + idleTimer.width + Style.space(2)
+            anchors.verticalCenter: idleTimer.verticalCenter
+            width: Math.max(1, Style.space(2))
+            height: Math.round(idleTimer.font.pixelSize * 0.9)
+            color: root.foreground
+          }
+          Timer {
+            interval: 530
+            repeat: true
+            running: idleTimer.visible && idleTimer.activeFocus && root.opened
+            onRunningChanged: root.caretOn = true
+            onTriggered: root.caretOn = !root.caretOn
           }
 
           Text {
@@ -511,6 +559,21 @@ Panel {
             tooltipText: root.resetTip
             onClicked: { root.pickCursor(0, 3); svc.reset() }
             KeyMark { visible: root.cellHot(0, 3) }
+          }
+        }
+
+        Text {
+          visible: root.undoSaid
+          width: parent.width
+          textFormat: Text.PlainText
+          text: (svc.undoable === "reset" ? "Reset" : "Skipped") + " · u takes it back"
+          color: root.dim
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.takeBack()
           }
         }
 

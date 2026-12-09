@@ -180,7 +180,7 @@ def run(app, engine, box, args, warnings):
     def tick():
         w = popup("longhand.deadline")
         first = ev("deadlinePanel.shown[0].title")
-        key(w, Qt.Key.Key_D, "d")
+        key(w, Qt.Key.Key_E, "e")
         # The store's file, not the popup's list: the list shows a tick at
         # once, before it is written (2026-11-26, plugin-deadline/Service.qml).
         wait(lambda: store_done() == 1, lambda: ticked(first), "the deadline under the cursor ticked, in the store", 15.0)

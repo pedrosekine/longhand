@@ -416,6 +416,18 @@ at the column's width, never wider than it is.
   within a screen of the view, and let go of further away.
 - With the cursor on the line, its source shows above it, dim.
 - A picture the vault does not have says so in a faint line.
+- A picture pasted (`Ctrl+V` with a screenshot on the clipboard) or dropped
+  on the note (2026-12-09) is kept where Obsidian would keep it: the
+  vault's "Default location for new attachments" (`attachmentFolderPath`
+  in `.obsidian/app.json`: `/` the vault, `./` beside the note, `./x` a
+  folder beside it, `x` the vault's folder), else a folder `attachments`
+  beside the note. A pasted one is named "Pasted image <time>.png", as
+  Obsidian names it; a dropped one keeps its name (" 1" added when another
+  file has it), and one already in the vault is linked where it is. The
+  note gets `![](attachments/Pasted%20image%20….png)` on a line of its
+  own, relative to the note. `page_fs.py attach` does the keeping, with
+  the system's own clipboard tools (`wl-paste`, `xclip`, macOS's,
+  PowerShell on Windows); `tests/test_page_fs.py` covers it.
 
 **Links.**
 - Drawn in the theme's blue and underlined. The brackets and the target
@@ -445,8 +457,14 @@ block, `table` rows.
   every row together, by a sideways swipe or Shift and the wheel; the paper
   fades in at the edge it goes on past. A plain wheel still scrolls the
   note.
-- Cells draw emphasis and links.
-- With the cursor anywhere in it, every line shows as written.
+- Cells draw emphasis and links. A column is measured by its words as
+  drawn, not their markdown (2026-12-09: a link's address made its column
+  as wide as the address).
+- With the cursor anywhere in it, every line shows as written, and the
+  keys move by cells (2026-12-09): Tab to the next cell and Shift+Tab back,
+  past the line of dashes; Enter to the same cell a row down. Tab past the
+  last cell, or Enter on the last row, adds a row; Enter on an empty last
+  row leaves the table.
 
 **Not yet.** Ideas from the research, in the order they seem worth doing:
 - `Space` on a picture's line for a lightbox, and arrows between the
@@ -757,6 +775,37 @@ block, `table` rows.
   read, the day's READ list and the project's papers; the agent is told it
   beside the path. Files are never renamed. Turns said before keep the
   name they were said with.
+
+- **The reader's widgets, audited** (2026-12-09):
+  - **The foot keeps its words by need.** In a narrow pane the words a
+    reader needs least go first: the "a" for acronyms, dark, fit, find,
+    then the marks' count. The page number and a warning stay
+    (`Layout.keepFrom`). A mark picked by a click has its pill, so the
+    foot stays as it was; it used to give way to the mark's keys.
+  - **Comment, not note.** What is written on a mark is a comment
+    everywhere it is named. Its field is a box of up to six lines: Enter
+    keeps it, Shift+Enter starts a line. A comment of several lines is
+    written under its mark (a line starting with `>` or `#` gets a `\` so
+    it stays text). The selection's pill offers highlight, question,
+    comment and copy (`Ctrl+C`), each with its key.
+  - **Zotero's marks say what they are at the mark.** The pointer on one
+    shows its tip there, as a Longhand mark's does: its comment or its
+    words, "marked in Zotero", read-only here. Before, it was a line in the
+    header.
+  - **Find and go to page say what they did not do.** One letter typed in
+    find is "one more letter: two or more are looked for". A page that
+    does not exist keeps the field open, "no page 40: pages 1 to 12".
+  - **A double click selects a word, a triple click its line.** Qt's
+    selection knows no words, so `longhand-read word` finds the one under
+    the click (or its line) among the words it already reads, and the page
+    selects from its start to its end, as a drag would. Punctuation round
+    a word is left out. Not on a mark: a click there picks it.
+  - **`T`, the contents.** The PDF's outline, as its own bookmarks list it,
+    indented by depth, narrowing as words are typed; Enter goes to the
+    heading and the back key returns. It is read the first time it is
+    asked for (`Places.outline` over a `PdfBookmarkModel` made for the
+    moment). A PDF with no outline says "this PDF lists no contents of its
+    own".
 
 **Not yet:** a two-column paper fitted one column at a time; a reading view
 (its text reflowed in the page's own face).

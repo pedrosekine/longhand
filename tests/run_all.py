@@ -295,6 +295,14 @@ def main() -> int:
                 print(f"skip {j[0]}: {NOT_ON_MACOS[j[0]]}", flush=True)
         known = [j for j in known if j[0] not in NOT_ON_MACOS]
 
+    # A PDF's contents need QtQuick.Pdf, which the system's Qt on Linux has
+    # only with qt6-webengine (Arch's CI container has none; PySide6 brings it).
+    if not (WINDOWS or MACOS) and os.path.isfile(QMLTEST) and not os.path.isdir("/usr/lib/qt6/qml/QtQuick/Pdf"):
+        for j in known:
+            if j[0] == "tst_pdfoutline.qml":
+                print(f"skip {j[0]}: this Qt has no QtQuick.Pdf (qt6-webengine)", flush=True)
+        known = [j for j in known if j[0] != "tst_pdfoutline.qml"]
+
     together = [j for j in known if j[0] not in SERIAL]
     alone = [j for j in known if j[0] in SERIAL]
     if a.page:

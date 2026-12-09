@@ -26,7 +26,7 @@ Item {
   LogoMark {
     id: seal
     objectName: "seal"
-    visible: !page.noteService.needsSetup && !(page.setupSheet && page.setupSheet.visible)     // the sheet has its own, over its name
+    visible: !page.inSetup && !(page.setupSheet && page.setupSheet.visible)     // the sheet has its own, over its name
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.verticalCenter: dateText.verticalCenter
     width: Math.round(dateText.implicitHeight * 1.05)
@@ -59,7 +59,7 @@ Item {
     host: page
     act: "pane2"
     words: "dashboard"
-    place: !page.noteService.needsSetup
+    place: !page.inSetup
     anchors.top: seal.bottom
     anchors.topMargin: page.sp(6)
     anchors.horizontalCenter: seal.horizontalCenter
@@ -73,7 +73,7 @@ Item {
     id: sideDoor
     page: header.page
     side: "left"
-    visible: !page.noteService.needsSetup
+    visible: !page.inSetup
     open: page.sidebarOpen
     act: "sidebar"
     anchors.left: parent.left
@@ -86,7 +86,7 @@ Item {
     id: agentDoor
     page: header.page
     side: "right"
-    visible: !page.noteService.needsSetup
+    visible: !page.inSetup
     open: page.rightView !== ""
     act: "day"
     anchors.right: parent.right
@@ -94,7 +94,7 @@ Item {
     // Both of the pane's keys, so the pair is remembered (2026-10-27).
     tip: page.tips([[page.rightView !== "" ? "Close the agent's pane" : "The agent's pane: the day's chat", "day"],
                     ["Go there; in it, close it", "pane3"], ["The day's chat ↔ this one", "roomSwap"]])
-    onClicked: { if (!page.noteService.needsSetup) { page.used("agent-door"); page.toggleRight() } }
+    onClicked: { if (!page.inSetup) { page.used("agent-door"); page.toggleRight() } }
   }
   KeyBadge {
     host: page
@@ -113,7 +113,7 @@ Item {
   Rectangle {
     id: backChip
     objectName: "backChip"
-    visible: page.backStack.length > 0 && page.status === "" && !page.noteService.needsSetup
+    visible: page.backStack.length > 0 && page.status === "" && !page.inSetup
     anchors.left: sideDoor.visible ? sideDoor.right : parent.left
     anchors.leftMargin: sideDoor.visible ? page.sp(10) : 0
     anchors.verticalCenter: dateText.verticalCenter
@@ -236,7 +236,7 @@ Item {
       host: page
       act: "sidebar"
       words: "sidebar"
-      place: !page.noteService.needsSetup
+      place: !page.inSetup
       anchors.top: parent.bottom
       anchors.topMargin: page.sp(6)
       anchors.horizontalCenter: parent.horizontalCenter
@@ -247,7 +247,9 @@ Item {
       // Wider than the word, so it is easy to hit (2026-11-25, the mouse pass).
       anchors.topMargin: -page.sp(5); anchors.bottomMargin: -page.sp(5)
       anchors.leftMargin: -page.sp(3); anchors.rightMargin: -page.sp(3)
-      enabled: page.status === ""
+      // Only while the date is shown: under the tabs it was an unseen
+      // place to click (2026-12-09, the review).
+      enabled: dateText.opacity > 0
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       onClicked: page.dateClicked()
@@ -371,6 +373,8 @@ Item {
     readonly property bool askFits: askWanted && kept + noteAskFull.width + gap <= room
     readonly property real asked: askFits ? noteAskFull.width + gap : 0
     readonly property bool pinFits: !page.alongside && kept + asked + pinWord.implicitWidth + gap <= room
+    // The switcher's door gives way first.
+    readonly property bool findFits: kept + asked + (pinFits ? pinWord.implicitWidth + gap : 0) + findDoor.implicitWidth + gap <= room
     anchors.right: agentDoor.visible ? agentDoor.left : parent.right
     anchors.rightMargin: agentDoor.visible ? gap : 0
     anchors.verticalCenter: parent.verticalCenter
@@ -386,6 +390,34 @@ Item {
       font.family: page.fontFamily
       font.styleName: page.fontStyle
       font.pixelSize: page.fs(Style.font.bodySmall)
+    }
+
+    // The switcher's door, faint (2026-12-09, the review: Ctrl+O was
+    // found only in the keys sheet). The glyph is the sidebar find's.
+    Text {
+      id: findDoor
+      objectName: "findDoor"
+      readonly property string winIcons: {
+        var f = Qt.fontFamilies()
+        return f.indexOf("Segoe Fluent Icons") >= 0 ? "Segoe Fluent Icons"
+          : f.indexOf("Segoe MDL2 Assets") >= 0 ? "Segoe MDL2 Assets" : ""
+      }
+      visible: headerRight.findFits
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: winIcons !== "" ? "\ue721" : page.onMac ? "\u2315" : "\uf002"
+      color: findArea.containsMouse && page.handOn ? page.accent : page.faint
+      font.family: winIcons !== "" ? winIcons : page.onMac ? "Apple Symbols" : Style.font.family
+      font.pixelSize: Math.round(page.fs(Style.font.bodySmall) * 0.95)
+      MouseArea {
+        id: findArea
+        anchors.fill: parent
+        anchors.margins: -page.sp(5)
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: page.toggleSwitcher()
+        Tip { host: page; act: "switcher"; shown: parent.containsMouse; text: page.tip("Find anything: projects, notes, papers, views; ? searches every note", "switcher") }
+      }
     }
 
     // On the overlay, "window": keep this sheet as a window beside
@@ -448,15 +480,18 @@ Item {
           font.pixelSize: page.fs(Style.font.bodySmall)
         }
       }
+      // A click opens Settings on it (2026-12-09: the hint named a place
+      // Settings did not open on).
       MouseArea {
         anchors.fill: parent
         hoverEnabled: true
-        acceptedButtons: Qt.NoButton
+        cursorShape: Qt.PointingHandCursor
+        onClicked: page.openSettingsAt("search")
         Tip {
           host: page
           shown: parent.containsMouse
           text: page.tips([["The agent sees daily notes from " + page.sayHorizon(page.horizonData ? page.horizonData.horizon : "") + " on", ""],
-                           ["Settings, what the agent may search, moves it", "settings"]])
+                           ["Settings → The agent → What it may search moves it", "settings"]])
         }
       }
     }

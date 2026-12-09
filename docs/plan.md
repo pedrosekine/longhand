@@ -650,6 +650,10 @@ gaps here are theirs.
     byline; a section's last picks come back this session; going to the
     note lets the sheet go, and a deadline's PDF goes back to the
     dashboard.
+    **The review** (2026-12-09): `A` every block in (all in: all out),
+    `R` the blocks as found, `O` (or a click on where it goes) the
+    folder; "Export" wherever it is named, its look "plain" as in
+    Settings; the top line wraps on a narrow sheet.
     Waiting inside it: remembering per project what was left out (the
     diary repeats ten times), once the sheet is in use.
 14. **A `/` menu in the note** (2026-11-04, asked with item 13): `/` at a
@@ -859,6 +863,12 @@ gaps here are theirs.
     - **The switcher (`Ctrl+O`)** is built for projects only: Enter its
       notes, Shift+Enter its page. Notes, tasks and actions (the "find
       anything" of keys-proposal.md) and the `/` menu are still a task.
+      (*2026-12-09, the review:* empty, it lists the notes and papers
+      opened last under the projects, kept in `page.json`; `@` lists the
+      note's headings to jump to; `Ctrl+Shift+O` offers the last `?`
+      words again, selected; "+N more" when rows were cut; the theme, a
+      new project and what's new are among its views, and Word, docx and
+      Overleaf find the export. A `?` hit's `Alt+Enter` keeps its line.)
     - **The order is by use:** the projects reached most in the last four
       weeks first (`projects-used.json` in the state folder), ties as the
       runner lists them (soonest session). It moves when the sidebar
@@ -1132,7 +1142,14 @@ gaps here are theirs.
     that copy, they swap in the newest release, its Python kept.
     *Next:* the first release, then signed downloads. (*2026-12-09:* the
     first release was v0.1.0, 2026-11-29; signed downloads wait,
-    `docs/install.md` → Next.)
+    `docs/install.md` → Next.) *2026-12-09, the setup and host audit:* the
+    notes folder changed in Settings taken at once, a moved one asked
+    for; a model program off PATH found at run time; Quit (Ctrl+Q) where
+    Longhand is a program of its own; `--version`, `doctor --summary`;
+    the doctor's sign-ins and PATH; an unanswering Longhand said; "not
+    now" a deferral. The Mac's seal opening its menu on a left click: not
+    built, on purpose (`macos/README.md`, menu bar: a click is the item's
+    own; the Dock's menu and Cmd+Q quit).
 
 28. **One chat, a paper's room, and sittings** (2026-12-01, the student:
     "I am confused" by the chats; the design is `docs/agent.md`, "One chat,
@@ -1156,6 +1173,33 @@ gaps here are theirs.
     line crowd a clean sitting.
 
 *Item 29: built, in the record below.*
+
+30. **A heavy week on the board, what is left** (2026-12-09, the UX audit
+    of the agent and the dashboard; its first part built the same day:
+    `Alt+T` brings every late do-on day to today in one undo, today,
+    tomorrow and next week a click under a date field, a title cut on a
+    card whole on hover). Waiting: *stepping the board a week on* —
+    `Next.byWeek` draws seven days from today (`N`); an offset of whole
+    weeks would start the bands there, what is late staying in today only
+    at offset 0, on two keys beside `dashFold`/`dashUnfold`, the first
+    day's date in the heading. *Dragging a card* onto a day sets its ⏳
+    (`editTask(t, "when", iso)`), onto Unplanned takes it off, `Ctrl+Z` as
+    for the keys; a `DragHandler` on `WeekBoard`'s Card, a `DropArea` on
+    each column and the rail; the agent's rows, copies (`ghost`) and a
+    private box not dragged. Needs: a week that is in fact heavy, to tell
+    whether the keys are not enough.
+
+31. **A paper added by its title** (2026-12-09, the widget audit: the
+    add-paper card takes a DOI, an arXiv id or a link, never a title).
+    Needs a search service (Crossref's `/works?query.bibliographic=`),
+    and so far only the DOI goes to doi.org, on purpose
+    (`docs/zotero.md`, "Adding a paper"). Five found, picked with ↑↓;
+    Settings would say that the words typed go to Crossref. The rest of
+    the audit (the PDF reader's foot, comments, tips, find, double click,
+    contents; the peek; the Zotero and add-paper cards; the timer's undo;
+    the deadlines popup's keys) ~~was open~~: built 2026-12-09
+    (`docs/files.md`, "The reader's widgets, audited"; `docs/zotero.md`;
+    `docs/navigation.md`, "The popups, once more").
 
 Later, by the student's own word (2026-09-17: "explicitly later"):
 **study mode** (14.8; the Anki hook of GitHub issue #7 belongs here — it
@@ -1206,6 +1250,10 @@ this list, with *Open, in order* above. Each says why it waits.
   Antigravity CLI on the Google AI Pro plan (`antigravity/<model>`)
   2026-11-19.
 - **Autonomy per project** — per kind of action only, for now.
+- **A count on the dashboard's seal** (asked 2026-12-09, the UX audit):
+  the seal in the note's header never says that something waits
+  (`docs/brand/README.md`); its hover says what it opens and its key, and
+  the first day's welcome names that key.
 - **Mermaid diagrams through Pele** (parked 2026-10-27, the student's call):
   no note in the vault has a diagram yet. Pele is written in a newer
   JavaScript than the engine inside Qt understands, so it would run through
@@ -1234,6 +1282,28 @@ this list, with *Open, in order* above. Each says why it waits.
 
 No work unless they bite; each says what would tell. The first four came
 from 2026-09/10 and still stand.
+
+- **Find and replace, pictures pasted, the fuller right click** (built
+  2026-12-09, the UX audit's editor items; docs/navigation.md "One find",
+  docs/files.md "Images"). Replace is `Ctrl+Alt+F` (Ctrl+H is today's
+  note) and replaces only a match that is the words themselves, never one
+  across markers or behind a citation's label. A picture with no folder of
+  Obsidian's set goes to `attachments` beside the note, where Obsidian's
+  own default is the vault's top. What would tell: `usage.tsv`'s `find
+  replace` / `replace-all` and `picture paste` / `drop`, and whether
+  pictures end up where the vault keeps the rest of them.
+
+- **The agent and the dashboard, by hand and by mouse** (built
+  2026-12-09, the UX audit's agent-dashboard stream): no model chosen is
+  a door to Settings → The agent → Model (Enter in the box opens it); a
+  send arrow; a failed turn tried again, put back, or its error copied;
+  "↓ latest"; copy an answer or its code (`Ctrl+Alt+C`); `Q` adds a task
+  to today's note; the agent's asks about no day in the board's rail;
+  What the agent may do in columns, `R` twice back to ask me; the first
+  note's welcome names `# `, `[]`, `@` and `[@` (still gone with the first
+  key: `docs/install.md`, "a first-day guide that stays", looked at and
+  left). What would tell: `settings-at`, `dash-add`, `late-to-today` and
+  `autonomy reset` in the usage log.
 
 - **A wider page, its scroll bar at the edge** (built 2026-11-30, from "is
   the size of the main page appropriate? … the scroll bar feels too close

@@ -364,6 +364,7 @@ Item {
       else if (seq === "Down") { files.move(1); event.accepted = true }
       else if (Sc.hit(event, "listScreenUp")) { files.move(-files.screenRows()); event.accepted = true }
       else if (Sc.hit(event, "listScreenDown")) { files.move(files.screenRows()); event.accepted = true }
+      else if (Sc.hit(event, "openTab")) { files.actTab(files.pick); event.accepted = true }   // as on the list (2026-12-09, the review)
       else if (seq === "Enter") { files.act(files.pick); event.accepted = true }
     }
   }

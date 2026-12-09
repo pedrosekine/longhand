@@ -4,6 +4,7 @@ import "../plugin-page"
 import "../plugin-page/Rows.js" as Rows
 import "../plugin-page/Say.js" as Say
 import "../plugin-page/Cites.js" as Cites
+import "../plugin-page/Find.js" as Find
 
 // The page's editor, driven by keys, offscreen.
 // Run: QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input tests/tst_editor.qml
@@ -34,7 +35,8 @@ Item {
   SignalSpy { id: carried; target: ed; signalName: "declineCarried" }
   SignalSpy { id: stayed; target: ed; signalName: "privateKept" }
   SignalSpy { id: pillClicked; target: ed; signalName: "datePillClicked" }
-  // What shows of a long note: the page's Flickable, 200 px tall.
+  SignalSpy { id: linkHit; target: ed; signalName: "linkActivated" }
+  SignalSpy { id: rowMenu; target: ed; signalName: "rowMenuAsked" }  // What shows of a long note: the page's Flickable, 200 px tall.
   Flickable { id: shown; x: 595; width: 5; height: 200; contentHeight: ed.height }
 
   TestCase {
@@ -678,10 +680,38 @@ after")
       compare(ed.rows[1].kind, "plain")
     }
 
+    // A row drawn rich, the cursor in its hidden marker, then plain: the
+    // words kept the marker's one-pixel format and the line was two pixels
+    // high (2026-12-09, found by the lit-date test running after this one).
+    function test_a_row_drawn_rich_then_plain_keeps_its_height() {
+      start("\n**bold** item", 1)
+      var tall = ed.rowItem(1).field.contentHeight
+      ed.load("\nessay")
+      compare(ed.rowItem(1).field.textFormat, TextEdit.PlainText)
+      verify(ed.rowItem(1).field.contentHeight >= tall - 1, ed.rowItem(1).field.contentHeight + " < " + tall)
+    }
+
     function test_a_code_line_keeps_its_markdown() {
       start("\n```\na **b** c\n```")
       compare(ed.rows[2].kind, "code")
       compare(ed.rowItem(2).rich, false)
+    }
+
+    // Enter in a block of code keeps the line's indentation (2026-12-09),
+    // as far as the cursor; inside a quote, the quote too.
+    function test_enter_in_code_keeps_the_indentation() {
+      start("```\nif x:\n    y = 1\n```", "```\nif x:\n    y = 1".length)
+      keyClick(Qt.Key_Return)
+      compare(JSON.stringify(ed.text), JSON.stringify("```\nif x:\n    y = 1\n    \n```"))
+      start("```\n\tdeep\n```", "```\n\tdeep".length)
+      keyClick(Qt.Key_Return, Qt.ShiftModifier)
+      compare(JSON.stringify(ed.text), JSON.stringify("```\n\tdeep\n\t\n```"), "Shift+Enter too")
+      start("> ```\n>   a\n> ```", "> ```\n>   a".length)
+      keyClick(Qt.Key_Return)
+      compare(JSON.stringify(ed.text), JSON.stringify("> ```\n>   a\n>   \n> ```"))
+      start("```\n  ab\n```", "```\n ".length)
+      keyClick(Qt.Key_Return)
+      compare(JSON.stringify(ed.text), JSON.stringify("```\n \n  ab\n```"), "only the indentation before the cursor")
     }
 
     function test_typing_writes_through() {
@@ -797,6 +827,39 @@ after")
       compare(asked, 1, "on the first line the block's mark goes, by the page")
       compare(ed.text, "> [!private]\n> onetwo\n> three", "…nothing written here")
       ed.privateUnwrap.disconnect(conn)
+    }
+
+    // Shift+Enter under a callout's title stays in the callout (2026-12-09):
+    // a bare new line there was outside the private block, read by the agent.
+    function test_shift_enter_under_a_callout_title_stays_in_it() {
+      start("> [!private] Tonight")
+      keyClick(Qt.Key_Return, Qt.ShiftModifier)
+      compare(ed.text, "> [!private] Tonight\n> ")
+      compare(ed.rows[1].priv, true)
+      start("> [!private]\n> one")
+      keyClick(Qt.Key_Return, Qt.ShiftModifier)
+      compare(ed.text, "> [!private]\n> one\n> ", "a quoted line, as before")
+    }
+
+    // Delete at the end of the line above a private block (2026-12-09): it
+    // took the block's mark off, and the block was private no more.
+    function test_delete_above_a_private_block_keeps_its_mark() {
+      stayed.clear()
+      start("before\n> [!private]\n> mine", "before".length)
+      keyClick(Qt.Key_Delete)
+      compare(ed.text, "before\n> [!private]\n> mine", "words: nothing joins")
+      compare(stayed.count, 1, "…and the page says why")
+      start("before\n> [!private] Title\n> mine", "before".length)
+      keyClick(Qt.Key_Delete)
+      compare(ed.text, "before\n> [!private] Title\n> mine", "a titled mark too")
+      start("before\n\n> [!private]\n> mine", "before\n".length)
+      keyClick(Qt.Key_Delete)
+      compare(ed.text, "before\n> [!private]\n> mine", "an empty line above goes itself")
+      compare(ed.rows[2].priv, true)
+      compare(ed.cursorPosition, "before\n> [!private]\n> ".length, "…the cursor at the block's first words")
+      start("> [!private]\n> one\n> two", "> [!private]\n> one".length)
+      keyClick(Qt.Key_Delete)
+      compare(ed.text, "> [!private]\n> onetwo", "inside the block a line still joins")
     }
 
     function test_arrows_pass_over_the_private_mark() {
@@ -1030,6 +1093,18 @@ after")
       start("\nplain")
       keyClick(Qt.Key_L, Qt.ControlModifier)
       compare(ed.text, "\n- [ ] plain")
+    }
+
+    // A numbered item becomes a box too (2026-12-09).
+    function test_ctrl_l_on_a_numbered_item() {
+      start("\n1. a\n2. b\n3. c", "\n1. a\n2. b".length)
+      keyClick(Qt.Key_L, Qt.ControlModifier)
+      compare(ed.rows[2].kind, "task")
+      compare(ed.rows[2].body, "b")
+      compare(ed.text, "\n1. a\n- [ ] b\n3. c", "the other numbers stand")
+      start("> 1. one", "> 1. one".length)
+      keyClick(Qt.Key_L, Qt.ControlModifier)
+      compare(ed.text, "> - [ ] one", "inside a quote, the quote stays")
     }
 
     function test_click_ticks() {
@@ -2196,6 +2271,50 @@ after")
       compare(head.tableShiftNow, 0)
     }
 
+    // Keys in a table being written (2026-12-09): Tab and Shift+Tab from
+    // cell to cell, past the dashes; Tab past the last cell and Enter on the
+    // last row add a row; Enter on an empty last row leaves the table.
+    function test_tab_and_enter_in_a_table() {
+      var t = "| a | b |\n| --- | --- |\n| one | two |"
+      start(t, 1)                                       // in "a"
+      keyClick(Qt.Key_Tab)
+      compare(ed.cursorPosition, "| a | ".length, "to b")
+      keyClick(Qt.Key_Tab)
+      compare(ed.cursorPosition, "| a | b |\n| --- | --- |\n| ".length, "past the dashes, to one")
+      keyClick(Qt.Key_Backtab)
+      compare(ed.cursorPosition, "| a | ".length, "Shift+Tab: back to b")
+      ed.setCursor(t.length - 2, true)                  // in "two"
+      keyClick(Qt.Key_Tab)
+      compare(ed.text, t + "\n|   |   |", "past the last cell: a row")
+      compare(ed.cursorPosition, (t + "\n| ").length, "…the cursor in its first cell")
+      type("x")
+      compare(ed.rows[3].kind, "table")
+      keyClick(Qt.Key_Return)
+      compare(JSON.stringify(ed.text), JSON.stringify(t + "\n| x  |   |\n|   |   |"), "Enter on the last row: a row")
+      keyClick(Qt.Key_Return)
+      compare(ed.text, t + "\n| x  |   |\n", "Enter on an empty last row: out of the table")
+      compare(ed.cursorPosition, ed.text.length)
+      start(t, "| a | b |\n| --- | --- |\n| one | t".length)
+      keyClick(Qt.Key_Return)
+      compare(ed.cursorPosition, (t + "\n|   | ").length, "Enter: the same cell, a row down")
+      start(t, 2)
+      keyClick(Qt.Key_Return)
+      compare(ed.text, t, "Enter on the header: down, nothing written")
+      compare(ed.cursorPosition, "| a | b |\n| --- | --- |\n| ".length)
+    }
+
+    // A column is as wide as its words read, not as their markdown: a link's
+    // address, a citation's key and bold's stars are not drawn (2026-12-09).
+    function test_a_table_column_is_measured_as_drawn() {
+      var url = "[site](https://example.org/a/very/long/path/that/goes/on/and/on/and/on)"
+      start("above\n\n| a | b |\n| --- | --- |\n| " + url + " | x |\n\nbelow", 2)
+      wait(50)
+      var withLink = ed.rowItem(2).tinfo.widths[0]
+      start("above\n\n| a | b |\n| --- | --- |\n| site | x |\n\nbelow", 2)
+      wait(50)
+      compare(Math.round(withLink), Math.round(ed.rowItem(2).tinfo.widths[0]), "as wide as “site”")
+    }
+
     function test_a_table_that_fits_does_not_scroll() {
       start("above\n\n| a | b |\n| --- | --- |\n| one | two |\n\nbelow", 2)
       wait(50)
@@ -2596,6 +2715,50 @@ after")
       compare(ed.rows[1].doDay, "", "a ticked box has no day to do it")
     }
 
+    // Both days on one pill, "do Mon · due Fri" (2026-12-09): each half is
+    // its own click, so the day to do it is reached once there is a deadline.
+    function test_both_days_each_take_their_click() {
+      var dos = 0, dues = 0
+      var onDo = function () { dos++ }, onDue = function () { dues++ }
+      ed.doPillClicked.connect(onDo)
+      ed.datePillClicked.connect(onDue)
+      start("\n- [ ] read ⏳ 2099-01-05 📅 2099-01-09 ^d7\nafter")
+      verify(ed.rows[1].deadline > 0 && ed.rows[1].doDay !== "")
+      verify(ed.rows[1].dueLabel.indexOf(" · ") > 0, ed.rows[1].dueLabel)
+      var pill = ed.rowItem(1).pill
+      tryVerify(function () { return pill.visible && pill.width > 0 })
+      var p = pill.mapToItem(ed, pill.width / 2, pill.height / 2)
+      mouseMove(ed, p.x, p.y)
+      verify(ed.pillDual, "both days under the hand")
+      mouseClick(pill, 3, pill.height / 2)
+      compare(dos, 1, "the do half asks do on?")
+      mouseClick(pill, pill.width - 3, pill.height / 2)
+      compare(dues, 1, "the due half asks its new day")
+      ed.doPillClicked.disconnect(onDo)
+      ed.datePillClicked.disconnect(onDue)
+    }
+
+    // A date lit up as it is typed answers the mouse too (2026-12-09): a
+    // click asks "due?" with it.
+    function test_a_lit_date_answers_a_click() {
+      var asked = -1
+      var conn = function (i) { asked = i }
+      ed.cuePillClicked.connect(conn)
+      start("\n- [ ] essay")
+      type(" by friday")
+      verify(ed.rowItem(1).pending)
+      var pill = ed.rowItem(1).pill
+      tryVerify(function () { return pill.visible && pill.width > 0 })
+      var p = pill.mapToItem(ed, pill.width / 2, pill.height / 2)
+      verify(ed.hitTest(p.x, p.y).pill, "the lit pill takes its own click")
+      mouseMove(ed, 2, 2)
+      mouseMove(ed, p.x, p.y)
+      verify(ed.pillPending && !ed.pillDoOnly)
+      mouseClick(pill, pill.width / 2, pill.height / 2)
+      compare(asked, 1)
+      ed.cuePillClicked.disconnect(conn)
+    }
+
     // Google Docs' rule: what is typed takes the emphasis of the letter on
     // its left. Before a bold word it is plain, after it bold.
     function test_typing_takes_the_emphasis_on_its_left() {
@@ -2646,6 +2809,38 @@ after")
       ed.emphasise("*")
       type("this")
       compare(ed.text, "\nsay *this*", "at a word's edge with no emphasis: a pair to type into")
+    }
+
+    // A step past hidden markers is told, since nothing on the line moves
+    // (2026-12-09): out of the bold, then back into it.
+    function test_a_step_over_the_markers_is_told() {
+      var got = []
+      var conn = function (kind, inside) { got.push(kind + (inside ? " on" : " off")) }
+      ed.emphasisStepped.connect(conn)
+      start("\nhello **world** today", 1 + 13)
+      ed.emphasise("**")
+      ed.emphasise("**")
+      start("\nhello **world** today", 1 + 6)
+      ed.emphasise("**")
+      ed.emphasisStepped.disconnect(conn)
+      compare(got.join(", "), "bold off, bold on, bold on")
+    }
+
+    // In code, front matter and a table's dashes an emphasis key writes
+    // nothing (2026-12-09: Ctrl+B wrote `**` into a block of code).
+    function test_no_emphasis_written_in_code() {
+      start("```\nlet x = y\n```", "```\nlet x".length)
+      ed.emphasise("**")
+      compare(ed.text, "```\nlet x = y\n```", "the word in code")
+      start("```\nlet x = y\n```", "```\nlet x = y".length)
+      ed.emphasise("*")
+      compare(ed.text, "```\nlet x = y\n```", "a pair at its end")
+      start("---\ntitle: a\n---\nwords", "---\ntitle".length)
+      ed.emphasise("**")
+      compare(ed.text, "---\ntitle: a\n---\nwords", "front matter")
+      start("\nwords here", 3)
+      ed.emphasise("**")
+      compare(ed.text, "\n**words** here", "prose as before")
     }
 
     // The same for italic, struck and code.
@@ -2752,6 +2947,134 @@ after")
       } finally {
         ed.citePaper = null
       }
+    }
+
+    // Find reads a citation as it is drawn, "(Gero 1996)", and by its key
+    // (2026-12-09): each of those letters stands for the whole citation.
+    function test_find_reads_a_citation_as_drawn() {
+      ed.citePaper = function (k) { return k === "gero1996" ? { label: "Gero 1996", authors: "Gero", year: "1996" } : null }
+      Cites.knowKeys(function (k) { return k === "gero1996" })
+      try {
+        start("\nas [@gero1996] said\nafter", 0)
+        var d = ed.drawnWords(1)
+        verify(d.text.indexOf("(Gero 1996)") > 0, d.text)
+        var body = ed.rows[1].body
+        var at = body.indexOf("[@"), end = body.indexOf("]") + 1
+        var hits = Find.inWords(d, "gero 1996")
+        compare(hits.length, 1)
+        compare(hits[0].a, at); compare(hits[0].b, end)
+        hits = Find.inWords(d, "gero")
+        compare(hits.length, 1, "the label and the key: one match")
+        hits = Find.inWords(d, "said")
+        compare(body.slice(hits[0].a, hits[0].b), "said")
+      } finally {
+        Cites.knowKeys(null)
+        ed.resolveVersion++
+        ed.citePaper = null
+      }
+    }
+
+    // A click on a link to peek leaves the cursor just past it, so it
+    // stays drawn under the card (2026-12-09: the cursor inside opened it,
+    // its address drawn out).
+    function test_a_click_on_a_link_leaves_it_drawn() {
+      linkHit.clear()
+      start("\nsee [the site](https://example.org/a/very/long/path) here\nafter", 0)
+      var body = ed.rows[1].body
+      var p = spot(1, body.indexOf("site") + 1)
+      mouseClick(ed, p.x, p.y)
+      compare(linkHit.count, 1)
+      var how = linkHit.signalArguments[0][2]
+      compare(how.after, ed.rows[1].start + ed.rows[1].prefixLen + body.indexOf(" here"))
+      ed.setCursor(how.after, true)
+      compare(ed.rowItem(1).revealLink, -1, "the link stays drawn")
+    }
+
+    // A web address pasted over words makes them its link (2026-12-09);
+    // over an address, or with nothing selected, it is pasted as it is.
+    function test_an_address_pasted_over_words_links_them() {
+      start("\nread the docs today", 1)
+      var f = ed.rowItem(1).field
+      f.select(5, 13)
+      ed.copyText("https://example.org/docs")
+      keyClick(Qt.Key_V, Qt.ControlModifier)
+      compare(ed.text, "\nread [the docs](https://example.org/docs) today")
+      ed.undo()
+      compare(ed.text, "\nread the docs today")
+      start("\nhttps://old.example.org", 1)
+      ed.rowItem(1).field.select(0, ed.rows[1].body.length)
+      keyClick(Qt.Key_V, Qt.ControlModifier)
+      compare(ed.text, "\nhttps://example.org/docs", "an address over an address replaces it")
+      start("\nplain", 6)
+      keyClick(Qt.Key_V, Qt.ControlModifier)
+      compare(ed.text, "\nplainhttps://example.org/docs")
+    }
+
+    // Ctrl+K over lines writes nothing and says so (2026-12-09); a
+    // selection ending at the next line's start is the line before.
+    function test_a_link_is_one_lines_words() {
+      start("\none\ntwo\nthree", 1)
+      ed.selectSpan(1, 8)
+      verify(!ed.makeLink(), "over two lines: refused")
+      compare(ed.text, "\none\ntwo\nthree")
+      ed.selectSpan(1, 5)
+      verify(ed.makeLink())
+      compare(ed.text, "\n[one]()\ntwo\nthree")
+    }
+
+    // A note's undo outlives a visit elsewhere (2026-12-09): kept for the
+    // last eight notes left, given back when it comes back as it was left,
+    // dropped when it changed on disk meanwhile.
+    function test_undo_is_kept_across_notes() {
+      ed.undoKept = []
+      ed.load("\nalpha", "/v/a.md")
+      ed.setCursor(6, true)
+      type(" one")
+      compare(ed.text, "\nalpha one")
+      ed.load("\nbeta", "/v/b.md")
+      compare(ed.undoStack.length, 0, "another note: its own undo")
+      ed.load("\nalpha one", "/v/a.md")
+      verify(ed.undoStack.length > 0, "back: the steps are there")
+      ed.undo()
+      compare(ed.text, "\nalpha")
+      ed.load("\nbeta", "/v/b.md")
+      ed.load("\nalpha changed outside", "/v/a.md")
+      compare(ed.undoStack.length, 0, "changed on disk: none")
+      compare(ed.redoStack.length, 0)
+      for (var k = 0; k < 10; k++) { ed.load("\nn" + k, "/v/n" + k + ".md"); ed.setCursor(3, true); type("x") }
+      ed.load("\nx", "/v/last.md")
+      verify(ed.undoKept.length <= 8, "eight at most: " + ed.undoKept.length)
+      ed.undoKept = []
+      ed.load("", "")
+    }
+
+    // A line that began in bold, and another note in its place: the new
+    // line is drawn at its own size, not 2 px tall in the hidden marker's
+    // face (2026-12-09).
+    function test_a_line_after_a_bold_start_keeps_its_height() {
+      start("\n**world** today", 1)
+      start("\nplain words\nafter", 0)
+      verify(ed.rowItem(1).height > ed.textSize, "height " + ed.rowItem(1).height)
+    }
+
+    // A right click on a box or its date: their own menu (2026-12-09).
+    function test_a_right_click_on_a_box_asks_for_its_menu() {
+      rowMenu.clear()
+      start("\n- [ ] read ⏳ 2099-01-05\nafter", 0)
+      var b = ed.rowItem(1).box
+      var p = b.mapToItem(ed, b.width / 2, b.height / 2)
+      verify(ed.hitTest(p.x, p.y).box, "on the box")
+      mouseClick(ed, p.x, p.y, Qt.RightButton)
+      compare(rowMenu.count, 1)
+      compare(rowMenu.signalArguments[0][0], 1)
+      compare(rowMenu.signalArguments[0][1], "box")
+      var pill = ed.rowItem(1).pill
+      tryVerify(function () { return pill.visible && pill.width > 0 })
+      p = pill.mapToItem(ed, pill.width / 2, pill.height / 2)
+      mouseClick(ed, p.x, p.y, Qt.RightButton)
+      compare(rowMenu.count, 2)
+      compare(rowMenu.signalArguments[1][1], "pill")
+      compare(ed.text, "\n- [ ] read ⏳ 2099-01-05\nafter", "nothing ticked")
     }
   }
 }

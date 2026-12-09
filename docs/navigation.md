@@ -184,7 +184,11 @@ longer only what the note leaves:
   says so. (The carousel of 2026-12-06 stood here for a day; see below.)
 - **Kept per screen width** (`pane-widths.json` in the state folder), and
   beside a paper apart from beside a note, so the laptop and the big screen
-  each keep their own.
+  each keep their own. The sidebar's right edge is dragged the same way
+  since 2026-12-09 (`sidebar` there; a project's sections still widen it
+  to 320 where there is room), a double click giving its widths back.
+- **One at a time, the split's word** goes to the middle when clicked, as
+  its tip says (2026-12-09): Alt+Z there only says the way.
 - **Seen in the header:** the mode drawn and its word, an open book and
   *reading* or two speech bubbles and *discussing* (2026-12-02; until then a
   small window with the chat's share filled, which looked like the agent's
@@ -270,7 +274,11 @@ always:
   the editor, and what the note's tab had (a note, a day, a paper) takes
   its tab where it was. No step in Back's history (both stay open); Enter
   in that tab swaps them back. One editor, so the first tab is where
-  writing happens, and any tab can become it.
+  writing happens, and any tab can become it. To read, a note's tab draws
+  it as it reads (2026-12-09, `Links.readable`): no front matter or
+  `^ids`, its links and citations drawn as links, followed when clicked
+  (a note to its tab or here, a heading of its own, a citation's paper),
+  its words selected with the mouse and copied with Ctrl+C.
 - **The carousel is gone**: a narrow window is one at a time (above).
   Not built: a two-finger swipe between tabs; tabs sliding in.
 
@@ -422,13 +430,21 @@ it, besides the clicks above and the hover marks in [hints.md](hints.md):
   paste and "select more" (Ctrl+A's ladder); on a chat's words, copy,
   reply and select all. Each with its key beside it, so it teaches the keys
   as the hints do; it never takes the keys, so the selection stays, and a
-  key puts it away.
+  key puts it away. Since 2026-12-09 the note's offers only what applies
+  where it was clicked: on words selected, also bold, italic, code and a
+  link; on a line, its box (tick, untick, make it one), its date, private,
+  and undo while there is something to undo; the block's chat only where
+  Ctrl+Enter would chat. A right click on a box or its date pill gives
+  their own: tick, another date, clear the date (for a day to work on it,
+  another day, take it off).
 - **Words selected in a chat** copy with `Ctrl+C` (and reply with
   `Ctrl+R`) wherever the keys are: the note, the dashboard (where `Ctrl+R`
   stays its plan) and the sidebar too, as from a PDF since 2026-11-19.
 - **A drag past the note's edge** keeps selecting, faster the further out.
 - **A link in the note** says where it goes under the hand; Alt and a click
-  puts the cursor in it to edit it, where a click always followed it.
+  puts the cursor in it to edit it, where a click always followed it. A
+  click to peek leaves the cursor just past the link (2026-12-09), so it
+  stays drawn under the card instead of opening to its address.
 - **What looked clickable is**: an answered block's bar in the note's
   gutter opens its chat (as the dashboard's does); a deadline's date pill,
   in the note and on the dashboard, asks for its new day (`Ctrl+D`, `D`);
@@ -514,7 +530,16 @@ nothing. The rule since:
 - **One find:** `Enter`, `↓` or `F3` for the next match, and `Shift+Enter`,
   `↑` or `Shift+F3` for the one before, in the note's find and a PDF's. A
   PDF's find read its keys itself, so a key moved in the sheet did not
-  reach it.
+  reach it. The note's find (2026-12-09) lets go of case and accents
+  ("uber" finds "Über"), finds a citation or a paper's link by what it
+  shows ("Gero 1996") as well as by its key, and has ↑ ↓ × for the mouse
+  beside its count, each naming its key; "N in folded lines" is a click to
+  the whole day, on the first of them. `Esc` in the note closes find first,
+  after a click into the note at a match. `Ctrl+Alt+F` opens a replace box
+  under it (`Ctrl+H`, most editors' key, is today's note here): `Enter`
+  replaces the match and goes on, `Ctrl+Alt+Enter` replaces every one, each
+  one step to undo. A match across a bold word's markers or behind a
+  citation's label is stepped over and said, never cut.
 - **Keys Windows and GTK programs share:** `PgUp`/`PgDn` move a screen in
   the note, and with Shift they select. The note is a column of one-line
   fields, so no field could do it, and the keys did nothing. `Ctrl+Del` at
@@ -534,6 +559,20 @@ nothing. The rule since:
   deadlines' does. They follow the shell's grammar (Enter and Space act,
   `x` cancels, Tab goes to the other popup), since on Omarchy the popups
   are the shell's, not the page's. They are not in the keys sheet.
+- **The popups, once more** (2026-12-09, the widget audit):
+  - the deadlines popup ticks with `e`, Space or `Ctrl+L`. It had `d` too,
+    which is "due" on the dashboard's cards, so `d` went. `s` hides, as the
+    dashboard's `S` sets aside, and `m` opens the dashboard when "+N more"
+    shows (the line names it). "… brings it back" is a click as well as
+    `Ctrl+Z`, and the right button on its bar icon opens the dashboard, as
+    the page's own icon does;
+  - the timer's time field, at idle, shows a blinking caret while it takes
+    minutes, and Space starts what is typed or the usual length, as Enter
+    does. A reset or a skip is said for eight seconds, "Reset · u takes it
+    back". `u` or `Ctrl+Z` (or a click on the line) brings the session
+    back, as `pomo undo` does from a terminal: within two minutes, and
+    until the timer does anything else. A skip that counted a session
+    takes that back too.
 
 ### Omarchy and Windows
 
@@ -556,11 +595,17 @@ These differences remain:
   be pressed on Windows with such a layout:
   - `Ctrl+\` and `Ctrl+|`, the side panes' toggles. `Ctrl+1` and `Ctrl+3`
     open a side pane and go there, and `Esc` closes it.
-  - `Ctrl+Alt+2`, the dashboard. Windows types `²` for it. `Ctrl+2` from
-    the note flips to the dashboard.
+  - `Ctrl+Alt+2`, the dashboard, in a box that takes typing (the note,
+    a chat). Windows types `²` for it there. `Ctrl+2` from the note flips
+    to the dashboard.
 
   Either can be moved in the keys sheet. On Omarchy, AltGr is a key of
-  its own, and both work.
+  its own, and both work. Since 2026-12-09 a digit key held with Ctrl,
+  Alt or Super is read from where it sits (its scan code), not from what
+  the layout types for it: outside a box `Ctrl+Alt+1`…`3` work on a
+  German or French keyboard, and a French `Alt+-` is `Alt+6` everywhere
+  but the agent's pane, where it rates the answer. In a box the
+  character still types (a French `#` is AltGr and the 3 key).
 - **The deadlines popup** is `Super+Alt+U` and `Win+Alt+U` since
   2026-11-25. Windows 11 keeps `Win+Alt+D` for its clock and never hands
   it over, so `D` was dead on every fresh Windows install. `U` is free on

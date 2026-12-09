@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as QC
 import qs.Commons
 
 // A Zotero paper's card (2026-12-06, Pedro's pick D on the design canvas):
@@ -27,7 +28,10 @@ Rectangle {
   width: Math.min(page.sp(600), parent.width - page.sp(32))
   x: Math.round((parent.width - width) / 2)
   y: Math.max(page.sp(8), Math.min(page.sp(64), Math.round(parent.height * 0.09)))
-  height: col.implicitHeight + page.sp(40)
+  // No taller than the room under it: a long one scrolls inside, the
+  // wheel or its bar (2026-12-09, the audit: its foot, and the buttons,
+  // ran off the window's bottom on a short screen).
+  height: Math.min(col.implicitHeight + page.sp(40), Math.max(page.sp(160), (parent ? parent.height : 0) - y - page.sp(16)))
   radius: page.overlayRadius
   color: page.background
   border.width: 1
@@ -131,8 +135,10 @@ Rectangle {
   // Longhand could not get it, or the person is getting it themself: the
   // ways to find it by hand are buttons too.
   readonly property bool byHand: ["waiting", "failed", "no", "refused", "browser"].indexOf(card.gotState) >= 0
-  // The buttons; the first is Enter's (Page.openInProject).
-  readonly property var acts: [
+  // The buttons; the first is Enter's (Page.openInProject). While it is
+  // being got, one: stop it (2026-12-09, the audit: a slow fetch could not
+  // be called off), Esc as in the list.
+  readonly property var acts: card.busy ? [{ act: "calBack", words: "Stop", quiet: true, run: function () { page.stopZoteroGet() } }] : [
     { act: "listOpen", words: card.enterSaid, primary: true, run: function () { page.openInProject() } },
     { act: "", words: "Look at it first", shown: card.gotState === "unsure",
       run: function () { page.openOutside(card.got.file) } },
@@ -149,155 +155,167 @@ Rectangle {
     // The whole of To get from any of its papers (2026-12-08).
     { act: "listGetAll", words: "Get all of To get", quiet: true, shown: card.zo.group === "get" && card.gotState === "",
       run: function () { page.zoteroGetAll() } }
-  ].filter(function (a) { return a.shown !== false && !card.busy })
+  ].filter(function (a) { return a.shown !== false })
 
-  Column {
-    id: col
-    x: page.sp(22)
-    y: page.sp(20)
-    width: card.width - page.sp(44)
-    spacing: page.sp(6)
-    Text {
-      width: parent.width
-      textFormat: Text.PlainText
-      elide: Text.ElideRight
-      text: (card.zo.group === "get" ? "TO GET" : "REFERENCE") + "  ·  " + card.head
-      color: page.dim
-      font.family: page.fontFamily
-      font.styleName: page.fontStyle
-      font.pixelSize: page.fs(Style.font.caption)
-    }
-    Text {
-      width: parent.width
-      textFormat: Text.PlainText
-      wrapMode: Text.WordWrap
-      maximumLineCount: 3
-      elide: Text.ElideRight
-      text: card.title
-      color: titleArea.containsMouse ? page.accent : page.foreground
-      // A click copies it (Alt+T), to search for it anywhere.
-      MouseArea {
-        id: titleArea
-        anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onClicked: page.copyZoteroTitle(card.paper)
-      }
-      font.family: page.fontFamily
-      font.styleName: page.fontStyle
-      font.pixelSize: page.fs(Style.font.title)
-    }
-    Text {
-      width: parent.width
-      visible: text !== ""
-      textFormat: Text.PlainText
-      elide: Text.ElideRight
-      text: card.keyLine
-      color: page.faint
-      font.family: page.fontFamily
-      font.styleName: page.fontStyle
-      font.pixelSize: page.fs(Style.font.caption)
-    }
-    Item { width: 1; height: page.sp(8) }
-    Repeater {
-      model: card.facts
-      delegate: Row {
-        required property var modelData
-        width: col.width
-        spacing: page.sp(12)
-        Text {
-          width: page.sp(96)
-          textFormat: Text.PlainText
-          text: modelData.label
-          color: page.dim
-          font.family: page.fontFamily
-          font.styleName: page.fontStyle
-          font.pixelSize: page.fs(Style.font.bodySmall)
-        }
-        Text {
-          width: col.width - page.sp(108)
-          textFormat: Text.PlainText
-          wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-          maximumLineCount: 4
-          elide: Text.ElideRight
-          text: modelData.value
-          color: modelData.url && factArea.containsMouse ? page.accent : page.foreground
-          font.underline: !!modelData.url && factArea.containsMouse
-          font.family: page.fontFamily
-          font.styleName: page.fontStyle
-          font.pixelSize: page.fs(Style.font.bodySmall)
-          // An address or a DOI opens with a click, and Downloads is
-          // watched for what comes of it.
-          MouseArea {
-            id: factArea
-            anchors.fill: parent
-            enabled: !!modelData.url
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: { Qt.openUrlExternally(modelData.url); page.zoteroWatch(card.paper, "opened in your browser: download it there, and Longhand takes it from Downloads") }
-          }
-        }
-      }
-    }
-    Text {
-      width: parent.width
-      visible: card.gotSaid !== ""
-      topPadding: page.sp(8)
-      textFormat: Text.PlainText
-      wrapMode: Text.WordWrap
-      text: card.gotSaid
-      color: card.gotState === "failed" || card.gotState === "refused" || card.gotState === "no" ? page.urgent : page.accent
-      font.family: page.fontFamily
-      font.styleName: page.fontStyle
-      font.pixelSize: page.fs(Style.font.bodySmall)
-    }
+  Flickable {
+    id: scroller
+    anchors.fill: parent
+    acceptedButtons: Qt.NoButton
+    QC.ScrollBar.vertical: ScrollMark { page: card.page }
+    contentWidth: width
+    contentHeight: col.implicitHeight + page.sp(40)
+    boundsBehavior: Flickable.StopAtBounds
+    clip: true
     Column {
-      width: parent.width
-      visible: card.busy
-      topPadding: page.sp(10)
+      id: col
+      x: page.sp(22)
+      y: page.sp(20)
+      width: card.width - page.sp(44)
       spacing: page.sp(6)
+      Text {
+        width: parent.width
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        text: (card.zo.group === "get" ? "TO GET" : "REFERENCE") + "  ·  " + card.head
+        color: page.dim
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.caption)
+      }
+      Text {
+        width: parent.width
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        maximumLineCount: 3
+        elide: Text.ElideRight
+        text: card.title
+        color: titleArea.containsMouse ? page.accent : page.foreground
+        // A click copies it (Alt+T), to search for it anywhere.
+        MouseArea {
+          id: titleArea
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: page.copyZoteroTitle(card.paper)
+        }
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.title)
+      }
+      Text {
+        width: parent.width
+        visible: text !== ""
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        text: card.keyLine
+        color: page.faint
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.caption)
+      }
+      Item { width: 1; height: page.sp(8) }
       Repeater {
-        model: card.stepRows
+        model: card.facts
         delegate: Row {
           required property var modelData
           width: col.width
-          spacing: page.sp(10)
+          spacing: page.sp(12)
           Text {
-            width: page.sp(16)
+            width: page.sp(96)
             textFormat: Text.PlainText
-            text: modelData.mark
-            color: modelData.mark === "○" ? page.faint : page.accent
+            text: modelData.label
+            color: page.dim
             font.family: page.fontFamily
+            font.styleName: page.fontStyle
             font.pixelSize: page.fs(Style.font.bodySmall)
           }
           Text {
-            width: col.width - page.sp(26)
+            width: col.width - page.sp(108)
             textFormat: Text.PlainText
-            wrapMode: Text.WordWrap
-            text: modelData.words + (modelData.now && modelData.step !== "ask" ? "…" : "")
-            color: modelData.step === "ask" && modelData.now ? page.urgent : modelData.now ? page.foreground : page.dim
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+            maximumLineCount: 4
+            elide: Text.ElideRight
+            text: modelData.value
+            color: modelData.url && factArea.containsMouse ? page.accent : page.foreground
+            font.underline: !!modelData.url && factArea.containsMouse
             font.family: page.fontFamily
             font.styleName: page.fontStyle
-            font.weight: modelData.step === "ask" && modelData.now ? Font.DemiBold : Font.Normal
-            font.pixelSize: page.fs(modelData.step === "ask" && modelData.now ? Style.font.body : Style.font.bodySmall)
+            font.pixelSize: page.fs(Style.font.bodySmall)
+            // An address or a DOI opens with a click, and Downloads is
+            // watched for what comes of it.
+            MouseArea {
+              id: factArea
+              anchors.fill: parent
+              enabled: !!modelData.url
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: { Qt.openUrlExternally(modelData.url); page.zoteroWatch(card.paper, "opened in your browser: download it there, and Longhand takes it from Downloads") }
+              // Its hint, which was written and never shown (2026-12-09).
+              Tip { host: card.page; shown: parent.containsMouse && !!modelData.tip; text: modelData.tip || "" }
+            }
           }
         }
       }
-    }
-    Item { width: 1; height: page.sp(10) }
-    Flow {
-      width: parent.width
-      spacing: page.sp(10)
-      Repeater {
-        model: card.acts
-        delegate: PageButton {
-          required property var modelData
-          page: card.page
-          text: modelData.words
-          key: { card.page.keysVersion; return modelData.act ? card.page.keyName(modelData.act) : "" }
-          primary: !!modelData.primary
-          quiet: !!modelData.quiet
-          onClicked: modelData.run()
+      Text {
+        width: parent.width
+        visible: card.gotSaid !== ""
+        topPadding: page.sp(8)
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        text: card.gotSaid
+        color: card.gotState === "failed" || card.gotState === "refused" || card.gotState === "no" ? page.urgent : page.accent
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.bodySmall)
+      }
+      Column {
+        width: parent.width
+        visible: card.busy
+        topPadding: page.sp(10)
+        spacing: page.sp(6)
+        Repeater {
+          model: card.stepRows
+          delegate: Row {
+            required property var modelData
+            width: col.width
+            spacing: page.sp(10)
+            Text {
+              width: page.sp(16)
+              textFormat: Text.PlainText
+              text: modelData.mark
+              color: modelData.mark === "○" ? page.faint : page.accent
+              font.family: page.fontFamily
+              font.pixelSize: page.fs(Style.font.bodySmall)
+            }
+            Text {
+              width: col.width - page.sp(26)
+              textFormat: Text.PlainText
+              wrapMode: Text.WordWrap
+              text: modelData.words + (modelData.now && modelData.step !== "ask" ? "…" : "")
+              color: modelData.step === "ask" && modelData.now ? page.urgent : modelData.now ? page.foreground : page.dim
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.weight: modelData.step === "ask" && modelData.now ? Font.DemiBold : Font.Normal
+              font.pixelSize: page.fs(modelData.step === "ask" && modelData.now ? Style.font.body : Style.font.bodySmall)
+            }
+          }
+        }
+      }
+      Item { width: 1; height: page.sp(10) }
+      Flow {
+        width: parent.width
+        spacing: page.sp(10)
+        Repeater {
+          model: card.acts
+          delegate: PageButton {
+            required property var modelData
+            page: card.page
+            text: modelData.words
+            key: { card.page.keysVersion; return modelData.act ? card.page.keyName(modelData.act) : "" }
+            primary: !!modelData.primary
+            quiet: !!modelData.quiet
+            onClicked: modelData.run()
+          }
         }
       }
     }

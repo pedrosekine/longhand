@@ -106,7 +106,7 @@ Rectangle {
               ? (matchRow.place >= 0 && matchRow.place < 9 ? (page.keysVersion, Sc.projectKeyLabel(matchRow.place + 1)) : "")
               : (modelData.hint || "")
             // A key on the right is a key; a file's kind (note, day, pdf) is not one.
-            readonly property bool rightIsKind: kind === "file" || kind === "hit"
+            readonly property bool rightIsKind: kind === "file" || kind === "hit" || kind === "heading"
             width: listCol.width
             height: matchCol.implicitHeight + page.sp(6)
             radius: Style.cornerRadius
@@ -202,7 +202,7 @@ Rectangle {
       text: page.switcherAsking
         ? page.keyName("switchUp") + page.keyName("switchDown") + " pick · " + page.keyName("switchGo") + " jump to line · " + page.keyName("switchClose") + " back"
         : page.keyName("switchUp") + page.keyName("switchDown") + " pick · " + page.keyName("switchGo") + " open · " + page.keyName("openTab") + " in a tab · "
-          + (sw.pickedProject ? page.keyName("switchPage") + " project page · " : "") + "? search all notes · " + page.keyName("switchClose") + " back"
+          + (sw.pickedProject ? page.keyName("switchPage") + " project page · " : "") + "? search all notes · @ a heading · " + page.keyName("switchClose") + " back"
       color: page.faint
       font.family: page.fontFamily
       font.styleName: page.fontStyle
@@ -221,7 +221,7 @@ Rectangle {
   readonly property var picked: page.switcherMatches[page.switcherPick]
   readonly property bool pickedProject: !!sw.picked && (sw.picked.kind || "project") === "project"
   // The words to mark in the rows: `? words`, else what is typed (a `#` is the key, not a letter).
-  readonly property string words: page.switcherAsking ? page.switcherWords : page.switcherText.trim().replace(/^#/, "")
+  readonly property string words: page.switcherAsking ? page.switcherWords : page.switcherText.trim().replace(/^[#@]/, "")
   readonly property string statusText: {
     var raw = page.switcherText.trim()
     var n = page.switcherMatches.length
@@ -234,10 +234,13 @@ Rectangle {
       if (page.switcherFindTotal > n) return "the best " + n + " of " + page.switcherFindTotal + " lines · more words narrow it"
       return ""
     }
+    if (raw.charAt(0) === "@" && n === 0)
+      return page.pdfRel !== "" || page.dashOpen || !page.noteService.ready ? "@ lists the headings of the note shown" : raw.length > 1 ? "no heading holds “" + raw.slice(1).trim() + "”" : "this note has no headings"
     if (n === 0) {
-      if (page.projects.length === 0 && raw === "") return "type a note, paper or view, or ? words to search all notes"
+      if (page.projects.length === 0 && raw === "") return "type a note, paper or view, ? words to search all notes, or @ a heading"
       return "no match for “" + raw.replace(/^#/, "") + "”"
     }
+    if (page.switcherMore > 0) return "+" + page.switcherMore + " more · more words narrow it"
     if (raw !== "" && raw.charAt(0) !== "#" && page.vaultIndex === null && page.vaultIndexReading) return "reading the names of your notes…"
     return ""
   }

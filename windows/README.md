@@ -165,8 +165,8 @@ the name the running Longhand gives itself to Windows, so the taskbar shows
 one button for both, and pinning it pins Longhand, not Python.
 
 Longhand stays by the clock once started: closing the page's window puts
-the page away, and Quit in the tray's menu ends it, once the last save has
-landed. Signing out, restarting or shutting down does the same: asked by
+the page away, and Quit in the tray's menu (or Ctrl+Q in the page, or
+Settings → Advanced → Quit) ends it, once the last save has landed. Signing out, restarting or shutting down does the same: asked by
 Windows whether the session may end, Longhand saves what is typed first
 (`save_at_session_end` in `longhand_host.py`). One runs at a time; a
 second `longhand` tells the first what was asked (`summon` and `toggle` take
@@ -243,7 +243,7 @@ hold Win, and one Windows or another program has is refused, saying so.
 A key the running Longhand could not take when it started (another program
 held it first) does nothing when pressed; the keys sheet says so as it
 opens, naming what is left without a key, and so does a line in the tray's
-menu, where the console Longhand was started from would otherwise have been
+menu (chosen, it opens the window on the keys sheet), where the console Longhand was started from would otherwise have been
 the only place it was said (`windows-keys-problems.json` in the state
 folder, written each time the keys are taken, gone when Longhand quits).
 The agent's manual says these keys, as Windows writes them.

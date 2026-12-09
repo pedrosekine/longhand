@@ -37,6 +37,22 @@ function useDesktop(name) {
   desktop = name || ""
   if (desktop === "") return
   systemName = ({ gnome: "GNOME", kde: "KDE", sway: "Sway", hyprland: "Hyprland" })[desktop] || "your desktop"
+  hostActions()
+}
+
+// Where Longhand is a program of its own (Windows, a Linux desktop without
+// Omarchy: the host), closing its window leaves it running, by the clock or
+// in the tray; on GNOME no tray icon shows without an extension, and only
+// `longhand quit` in a terminal ended it (2026-12-09). Ctrl+Q quits it, as
+// a desktop program quits. Not on a Mac, whose app menu has Cmd+Q already
+// (macOwn), nor on Omarchy, where the page is the shell's.
+function hostActions() {
+  if (onMac || byId.quit) return
+  var q = { id: "quit", group: "page", places: ["any"], keys: ["Ctrl+Q"],
+            does: "Quit Longhand (closing the window leaves it running; the app menu starts it again)" }
+  actions.push(q)
+  byId.quit = q
+  omarchyKeys.quit = q.keys.slice()
 }
 
 // Where an action works. "any" is everywhere in the page; the typing ones
@@ -50,6 +66,7 @@ var places = {
   beside: "in the sheet beside the note",
   cue: "while a box's date lights up as it is typed",
   search: "in find (the note's, or a PDF's)",
+  replace: "in find's replace box (the note's)",
   switcher: "in the switcher",
   dash: "in the dashboard",
   strip: "on the dashboard's course strip",
@@ -69,15 +86,16 @@ var places = {
   folders: "in the folders the agent may search",
   checkin: "in the check-in",
   whatsnew: "in what's new",
-  theme: "in Settings → Theme",
-  themeEdit: "in your own theme's colours (Settings → Theme)",
+  theme: "in Settings → Appearance → Theme",
+  themeEdit: "in your own theme's colours (Settings → Appearance → Theme)",
   setup: "in the first run's questions, and the model's from Settings",
+  problem: "while the page says your notes folder is not there",
   daytasks: "in the day's tasks (For today, above the note)"
 }
 // Settings is not one of them since it became a list (2026-10-28): its
 // field types only while its own row is picked, and the list's keys wait
 // until then (Page.qml, settingsKey).
-var typing = { note: true, mention: true, cite: true, peek: true, cue: true, search: true, chat: true, switcher: true, setup: true }
+var typing = { note: true, mention: true, cite: true, peek: true, cue: true, search: true, replace: true, chat: true, switcher: true, setup: true }
 
 var groups = [
   { id: "page", title: "The page" },
@@ -95,7 +113,7 @@ var groups = [
   { id: "files", title: "Files in the sidebar" },
   { id: "pdf", title: "A PDF" },
   { id: "paper", title: "A paper's marks and chat" },
-  { id: "export", title: "Export as a PDF" },
+  { id: "export", title: "Export as PDF, Word or Overleaf" },
   { id: "margin", title: "The margin" },
   { id: "settings", title: "Settings" },
   { id: "setup", title: "The first run" },
@@ -186,7 +204,7 @@ var actions = [
   { id: "privateBlock", group: "page", places: ["note"], does: "Make the block private, or the blocks selected (again: not private)", keys: ["Ctrl+P"] },
   // A section of the note as a PDF to hand in (2026-11-04, ExportSheet.qml):
   // E for export, with Shift as Ctrl+Shift+P is the note's larger Ctrl+P.
-  { id: "exportPdf", group: "page", places: ["note"], does: "Export as a PDF: the section you are in, or the blocks selected", keys: ["Ctrl+Shift+E"] },
+  { id: "exportPdf", group: "page", places: ["note"], does: "Export: the section you are in, or the blocks selected, as PDF, Word or Overleaf", keys: ["Ctrl+Shift+E"] },
   // One project's part of the day (2026-11-11, Focus.js): F for focus;
   // Esc gives the whole day back too.
   { id: "focusSection", group: "page", places: ["note"], does: "Only this project's part of the day: the section you are in (again: the whole day)", keys: ["Ctrl+Shift+F"] },
@@ -204,8 +222,8 @@ var actions = [
   { id: "strike", group: "write", places: ["note"], does: "Strikethrough", keys: ["Ctrl+Shift+S"] },
   // Notion's, Craft's and Obsidian's key for it (2026-10-27).
   { id: "link", group: "write", places: ["note"], does: "Make a link (with words selected: they are its text)", keys: ["Ctrl+K"] },
-  { id: "checkbox", group: "write", places: ["note"], does: "Tick or untick a checkbox", keys: ["Ctrl+L"] },
-  { id: "deadline", group: "write", places: ["note"], does: "Bind a checkbox's date, reschedule or unbind it", keys: ["Ctrl+D"] },
+  { id: "checkbox", group: "write", places: ["note"], does: "Tick or untick a checkbox; on a line, a bullet or a number, make it one", keys: ["Ctrl+L"] },
+  { id: "deadline", group: "write", places: ["note"], does: "Bind a checkbox's date, reschedule or unbind it (again in “due?”: the day to do it, ⏳)", keys: ["Ctrl+D"] },
   // Tab takes the date and keeps you on the line, the way it takes an @
   // or # suggestion (2026-10-27); Enter is a new line, binding it as the
   // line is left.
@@ -275,6 +293,10 @@ var actions = [
   // A long answer read from the box (2026-11-28): PgUp went to the box.
   { id: "chatPageUp", group: "agent", places: ["chat"], does: "In the agent's pane: a screen of the conversation up", keys: ["PgUp"] },
   { id: "chatPageDown", group: "agent", places: ["chat"], does: "In the agent's pane: a screen of the conversation down", keys: ["PgDn"] },
+  // Scrolled up to read when an answer came (2026-12-09): its "↓ latest".
+  { id: "chatLatest", group: "agent", places: ["chat"], does: "In the agent's pane: down to the latest turn", keys: ["Alt+End"] },
+  // An answer whole, as written (markdown), without selecting it (2026-12-09).
+  { id: "chatCopyLast", group: "agent", places: ["chat"], does: "In the agent's pane: copy its last answer, as written (markdown)", keys: ["Ctrl+Alt+C"] },
 
   { id: "switchUp", group: "switcher", places: ["switcher"], does: "The match above", keys: ["Up", "Shift+Tab"] },
   { id: "switchDown", group: "switcher", places: ["switcher"], does: "The match below", keys: ["Down", "Tab"] },
@@ -333,6 +355,13 @@ var actions = [
   // back to where the search began is its own key.
   { id: "findClose", group: "find", places: ["search"], does: "Close find, on the match", keys: ["Esc"] },
   { id: "findBack", group: "find", places: ["search"], does: "Close find, back where you were", keys: ["Shift+Esc"] },
+  // Find and replace (2026-12-09). Ctrl+H, most editors' key for it, is
+  // today's note here; Ctrl+Alt+F is VS Code's on a Mac (Cmd+Opt+F). In
+  // the replace box Enter and Ctrl+Alt+Enter are VS Code's too, and find's
+  // other keys (Esc, the arrows) still work.
+  { id: "replace", group: "find", places: ["note", "search", "replace"], does: "Find and replace in the note (in it: back to find)", keys: ["Ctrl+Alt+F"] },
+  { id: "replaceOne", group: "find", places: ["replace"], does: "Replace this match, and on to the next", keys: ["Enter"] },
+  { id: "replaceAll", group: "find", places: ["replace"], does: "Replace every match (one step to undo)", keys: ["Ctrl+Alt+Enter"] },
 
   // The list keys of Todoist, Gmail and vim beside the arrows; and the
   // note's own keys for the same acts (Ctrl+L ticks, Ctrl+D asks when).
@@ -352,6 +381,11 @@ var actions = [
   { id: "dashDone", group: "dash", places: ["dash", "card"], does: "Done (again: not done); on the agent's proposal, accept", keys: ["Space", "E", "Ctrl+L"] },
   { id: "dashWhen", group: "dash", places: ["dash", "card"], does: "Do on: set the day you mean to work on it (⏳)", keys: ["T", "Ctrl+D"] },
   { id: "dashNoDate", group: "dash", places: ["dash", "card"], does: "Take its date off (the day to work on it)", keys: ["Shift+T"] },
+  // A week that got away (2026-12-09): every do-on day gone by, to today,
+  // one Ctrl+Z taking them all back.
+  { id: "dashLateToday", group: "dash", places: ["dash"], does: "Every task shown whose day to work on it has gone by: to today (one Ctrl+Z takes them all back)", keys: ["Alt+T"] },
+  // Todoist's quick add (2026-12-09): a box written into today's note.
+  { id: "dashAdd", group: "dash", places: ["dash"], does: "Add a task: a box written into today's note (narrowed to one course, under it)", keys: ["Q"] },
   { id: "dashPriority", group: "dash", places: ["dash", "card"], does: "Cycle its priority", keys: ["P"] },
   { id: "dashRename", group: "dash", places: ["dash", "card"], does: "Rename it (its line's words)", keys: ["Ctrl+E", "F2"] },
   { id: "dashDrop", group: "dash", places: ["dash"], does: "Cancel it (the line stays, as cancelled); on the agent's proposal, decline", keys: ["Del", "Backspace"] },
@@ -368,6 +402,9 @@ var actions = [
   { id: "settingsSectionBack", group: "settings", places: ["settings"], does: "The section before", keys: ["Shift+Tab"] },
   { id: "themeFlip", group: "settings", places: ["theme", "themeEdit"], does: "The sample note in the theme's other mode, light or dark (in its colours: that mode's colours)", keys: ["Tab"] },
   { id: "themeMake", group: "settings", places: ["theme"], does: "Change your own theme's colours, here; on another theme, make your own from it first", keys: ["Ctrl+E"] },
+  // Your own themes named anew or put away (2026-12-09, the review).
+  { id: "themeRename", group: "settings", places: ["theme"], does: "On a theme of your own: name it anew", keys: ["F2"] },
+  { id: "themeDelete", group: "settings", places: ["theme"], does: "On a theme of your own: delete it, asked first (its folder goes to themes-deleted, beside your themes)", keys: ["Del", "Backspace"] },
   // Your own theme's colours (2026-12-09): ↑↓ pick one, Enter opens its
   // sliders (↑↓ between them, ←→ move one, Shift by ten), Esc back.
   { id: "themeEditHex", group: "settings", places: ["themeEdit"], does: "Type the colour's hex (#a1b2c3), or paste one", keys: ["#"] },
@@ -407,6 +444,8 @@ var actions = [
   { id: "autonomyLess", group: "settings", places: ["autonomy"], does: "What the agent may do: the picked kind's level to the left (ask me · do it and tell me · never)", keys: ["Left"] },
   { id: "autonomyMore", group: "settings", places: ["autonomy"], does: "What the agent may do: the picked kind's level to the right", keys: ["Right"] },
   { id: "autonomyNext", group: "settings", places: ["autonomy"], does: "What the agent may do: the picked kind's next level, round", keys: ["Space", "Enter"] },
+  // Back to where everything starts (2026-12-09), pressed twice.
+  { id: "autonomyReset", group: "settings", places: ["autonomy"], does: "What the agent may do: every kind back to ask me (press it twice)", keys: ["R"] },
   { id: "foldersSwitch", group: "settings", places: ["folders"], does: "The folders the agent may search: switch the picked one; on how far back it reads, whether a day before it may still be attached to a message", keys: ["Space", "Enter"] },
   { id: "horizonEarlier", group: "settings", places: ["folders"], does: "How far back the agent reads: a month earlier", keys: ["Left"] },
   { id: "horizonLater", group: "settings", places: ["folders"], does: "How far back the agent reads: a month later", keys: ["Right"] },
@@ -417,6 +456,7 @@ var actions = [
   // shell completes one, or picked where the system has a picker of its own.
   { id: "setupComplete", group: "setup", places: ["setup"], does: "In the folder's path: complete the folder's name (several: they are listed)", keys: ["Tab"] },
   { id: "setupPick", group: "setup", places: ["setup"], does: "In the folder's path: choose it in " + (onMac ? "Finder" : onWindows ? "Explorer" : "the file chooser") + (onMac || onWindows ? "" : " (not on Omarchy)"), keys: ["Ctrl+B"] },
+  { id: "problemNotes", group: "setup", places: ["problem"], does: "Your notes folder not there (moved, renamed): choose where it is now", keys: ["Enter"] },
   // The note's key for talking about a block, on a row (2026-10-20; Alt+→
   // until 2026-10-23, now the panes'): the agent summoned to think the
   // task through.
@@ -446,7 +486,7 @@ var actions = [
   { id: "dayToCard", group: "dash", places: ["chat"], does: "In today's chat, one task attached: its card, what you wrote sent there", keys: ["Ctrl+Enter"] },
   // Its section found among its course's, the PDF named after it; the
   // deadline stays open — handing it in is the person's (plan.md item 13).
-  { id: "dashExport", group: "dash", places: ["dash"], does: "Export its section as a PDF, named after it (it stays open)", keys: ["Ctrl+Shift+E"] },
+  { id: "dashExport", group: "dash", places: ["dash"], does: "Export its section, named after it (it stays open)", keys: ["Ctrl+Shift+E"] },
   { id: "dashUndo", group: "dash", places: ["dash", "card", "lists"], does: "Take back the last change made here (it says which); in the sidebar, a deadline ticked or a project archived", keys: ["Ctrl+Z"] },
   { id: "dashBack", group: "dash", places: ["dash"], does: "Clear the search; then back to the note", keys: ["Esc"] },
   // The course strip above the list (2026-11-03): ↑ from the first row
@@ -489,7 +529,7 @@ var actions = [
   // inside it is ← and Backspace, so the sidebar's depth never adds an Esc.
   // In the lists it went back one list at a time until then, and the
   // sidebar opened again where it was left, so it took up to four.
-  { id: "calBack", group: "calendar", places: ["calendar", "lists"], does: "Close the sidebar (back where you were; letters being typed stop first)", keys: ["Esc"] },
+  { id: "calBack", group: "calendar", places: ["calendar", "lists"], does: "Close the sidebar (back where you were; letters being typed stop first, and a Zotero paper's PDF being got on its card is stopped first)", keys: ["Esc"] },
 
   // One walk under the calendar (plan.md item 19, 2026-11-17): the arrows
   // go on from one list into the next; Tab only skips a list.
@@ -524,7 +564,7 @@ var actions = [
   // docs/zotero.md, Next 1): each paper got as Enter gets one, several at
   // once, nothing opened; what only the person can get waits for them.
   { id: "listGetAll", group: "lists", places: ["lists"], does: "Inside a project: get every PDF of To get into Zotero at once (those that need your browser wait for Enter)", keys: ["Alt+A"] },
-  { id: "listAddPaper", group: "lists", places: ["lists"], does: "Inside a project: add the paper whose DOI or link you copied to its Zotero collection, and get its PDF", keys: ["Alt+N"] },
+  { id: "listAddPaper", group: "lists", places: ["lists"], does: "Inside a project: add the paper whose DOI or link you copied to its Zotero collection, and get its PDF (on its card, once one is in: another)", keys: ["Alt+N"] },
   { id: "listScholar", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: search Google Scholar for its title, and take its PDF from Downloads", keys: ["Alt+G"] },
   { id: "listCopyTitle", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: copy its title", keys: ["Alt+T"] },
   { id: "listCopyDoi", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: copy its DOI", keys: ["Alt+D"] },
@@ -576,9 +616,12 @@ var actions = [
   // comment, that gets no agent response, but is recorded nevertheless").
   // The id stays pdfNote, so a key moved in keys.json still applies.
   { id: "pdfNote", group: "pdf", places: ["pdf"], does: "Comment: on the words selected (kept as a highlight), else on the mark clicked or the last one made; kept in the reading note, never sent to the agent to answer", keys: ["C"] },
-  { id: "pdfRemove", group: "pdf", places: ["pdf"], does: "Remove the mark clicked, and its note", keys: ["X", "Del", "Backspace"] },
-  { id: "pdfUndo", group: "pdf", places: ["pdf"], does: "Bring back the mark just removed, with its note and name", keys: ["U", "Ctrl+Z"] },
+  { id: "pdfRemove", group: "pdf", places: ["pdf"], does: "Remove the mark clicked, and its comment", keys: ["X", "Del", "Backspace"] },
+  { id: "pdfUndo", group: "pdf", places: ["pdf"], does: "Bring back the mark just removed, with its comment and name", keys: ["U", "Ctrl+Z"] },
   { id: "pdfAcronyms", group: "pdf", places: ["pdf"], does: "The paper's acronyms: each underlined on the pages, and a list to find one by its letters or words", keys: ["A"] },
+  // The paper's own table of contents (2026-12-09, the audit), read only
+  // when it is asked for.
+  { id: "pdfContents", group: "pdf", places: ["pdf"], does: "Its contents, as the PDF lists them: a list to go to a heading from (as it is typed, it narrows)", keys: ["T"] },
   { id: "pdfGo", group: "pdf", places: ["pdf"], does: "On what is under the pointer (or the mark clicked): an acronym, to where the paper spells it out (back: the back key); a question, its answer in the paper's chat; else (a highlight, a question not asked) the paper's chat with it attached", keys: ["Enter"] },
   { id: "pdfClose", group: "pdf", places: ["pdf"], does: "Let go of the mark clicked (a click on the page away from it does too) or the words selected; then close it, back to the note (beside the note: back to the note, the paper kept as its tab)", keys: ["Esc"] },
   { id: "paperUp", group: "paper", places: ["paper"], does: "The mark above (the PDF goes to it)", keys: ["Up", "K"] },
@@ -598,12 +641,16 @@ var actions = [
   { id: "exportPageDown", group: "export", places: ["export"], does: "A screenful of blocks down", keys: ["PgDn"] },
   { id: "exportPageUp", group: "export", places: ["export"], does: "A screenful of blocks up", keys: ["PgUp"] },
   { id: "exportPick", group: "export", places: ["export"], does: "Put the block in, or leave it out", keys: ["Space"] },
+  // Every block at once, and back to what was found (2026-12-09, the review).
+  { id: "exportAll", group: "export", places: ["export"], does: "Every block in; with every one in, all out", keys: ["A"] },
+  { id: "exportReset", group: "export", places: ["export"], does: "The blocks as they were found for this section", keys: ["R"] },
   { id: "exportPrevSection", group: "export", places: ["export"], does: "From a deadline: the section found before (its likelier one)", keys: ["Left"] },
   { id: "exportNextSection", group: "export", places: ["export"], does: "From a deadline: the next section found", keys: ["Right"] },
-  { id: "exportLook", group: "export", places: ["export"], does: "The look: minimal or your " + (onWindows ? "Windows colours" : onMac ? "macOS colours" : "Omarchy theme"), keys: ["L"] },
+  { id: "exportLook", group: "export", places: ["export"], does: "The look: plain or your " + (onWindows ? "Windows colours" : onMac ? "macOS colours" : "Omarchy theme"), keys: ["L"] },
   { id: "exportFormat", group: "export", places: ["export"], does: "The file: a PDF to hand in, Word (its citations set, for whoever edits in Word), or a .zip for Overleaf (main.tex citing with \\cite, references.bib)", keys: ["W"] },
   { id: "exportTitle", group: "export", places: ["export"], does: "Edit the title (Tab: on to your name; Enter: back to the blocks; Esc: as it was)", keys: ["Tab"] },
   { id: "exportWrite", group: "export", places: ["export"], does: "Write the PDF and open it", keys: ["Enter"] },
+  { id: "exportFolder", group: "export", places: ["export"], does: "Open the folder it is written to", keys: ["O"] },
   { id: "exportClose", group: "export", places: ["export"], does: "Close it, back to the note (or the dashboard it came from)", keys: ["Esc"] },
 
   { id: "marginUp", group: "margin", places: ["margin", "chat"], does: "Previous proposal (from an empty box: into the proposals, or the other chats' lines)", keys: ["Up"] },
@@ -659,6 +706,8 @@ var fixed = [
     show: onMac ? ["Backspace", "Del", "Alt+Backspace", "Ctrl+Backspace"] : ["Backspace", "Del", "Ctrl+Backspace"],
     keys: ["Backspace", "Del", "Ctrl+Backspace", "Ctrl+Del"].concat(onMac ? ["Alt+Backspace", "Alt+Del"] : []) },
   { group: "typing", places: [], does: "In a box that asks \"when?\": confirm, or leave it", show: ["Enter", "Esc"], keys: [] },
+  // A table being written moves by its cells (NoteEditor.tableKey, 2026-12-09).
+  { group: "typing", places: ["note"], does: "In a table being written: the next cell, the one before, the same cell a row down (on the last row, a new one)", show: ["Tab", "Shift+Tab", "Enter"], keys: [] },
   // Every list in the page answers to the same few keys (2026-11-25, the
   // keyboard pass): the dashboard, the files, a paper's marks, the export,
   // settings and its sheets. The sidebar's lists keep ↑↓ only, since a
@@ -810,8 +859,10 @@ function show(seq) {
 // A Mac's Cmd+W: the window put away, as every Mac app closes one, with
 // Longhand still in the menu bar (and on the overlay, the overlay). Only
 // there: elsewhere the window is closed as the system closes windows.
+// With a tab open beside the note it closes that tab first, as a
+// browser's Cmd+W does (2026-12-09, Page.closeWindowKey).
 if (onMac)
-  actions.push({ id: "closeWindow", group: "page", places: ["any"], does: "Put the page away (Longhand stays in the menu bar)", keys: ["Ctrl+W"], macOnly: true })
+  actions.push({ id: "closeWindow", group: "page", places: ["any"], does: "Close the tab beside the note; with none open, put the page away (Longhand stays in the menu bar)", keys: ["Ctrl+W"], macOnly: true })
 
 // ------------------------------------------------------------ state
 
@@ -823,6 +874,7 @@ for (var a = 0; a < actions.length; a++) {
   byId[act.id] = act
   if (!act.macOnly) omarchyKeys[act.id] = act.keys.slice()
 }
+if (onWindows) hostActions()
 for (var f = 0; f < fixed.length; f++)
   for (var q = 0; q < fixed[f].keys.length; q++) fixed[f].keys[q] = canonical(fixed[f].keys[q])
 
@@ -860,16 +912,19 @@ var macDefaults = {
   noteEnd: ["Ctrl+Down", "Ctrl+End"],
   // Option with a letter, a digit or a symbol types on a Mac (`types`):
   // Opt+3 is # on a British keyboard, Opt+5…9 [ ] | { } on a German one.
-  // The page's Alt keys that are characters move off it (2026-11-29): a
-  // project is the Control key and its digit, as Mission Control numbers
-  // its desktops; the rest take Cmd beside Opt, which types nothing.
-  projectKey: ["Super+1", "Super+2", "Super+3", "Super+4", "Super+5", "Super+6", "Super+7", "Super+8", "Super+9"],
+  // The page's Alt keys that are characters move off it (2026-11-29); the
+  // rest take Cmd beside Opt, which types nothing. A project is Control
+  // and Option with its digit (2026-12-09, the review): Control and the
+  // digit alone, its key until then, is Mission Control's switch to that
+  // desktop once a Mac has several, and Cmd+Opt's digits are the panes'.
+  projectKey: ["Alt+Super+1", "Alt+Super+2", "Alt+Super+3", "Alt+Super+4", "Alt+Super+5", "Alt+Super+6", "Alt+Super+7", "Alt+Super+8", "Alt+Super+9"],
   paneFlip: ["Ctrl+Alt+Z"],
   listZotero: ["Ctrl+Alt+O"],
   listCite: ["Ctrl+Alt+C"],
   listBrowser: ["Ctrl+Alt+B"],
   listScholar: ["Ctrl+Alt+G"],
   listCopyTitle: ["Ctrl+Alt+T"],
+  dashLateToday: ["Ctrl+Alt+T"],
   listCopyDoi: ["Ctrl+Alt+I"],
   // Cmd+Opt+P is the window's pin there: the project's page takes Shift too.
   listPage: ["Ctrl+Alt+Shift+P"],
@@ -910,6 +965,10 @@ var macOwn = {
   "Super+Left": "moves to the Space on the left",
   "Super+Right": "moves to the Space on the right",
   "Super+Up": "shows Mission Control",
+  // Mission Control's "Switch to Desktop 1…9", once a Mac has several.
+  "Super+1": "switches to desktop 1", "Super+2": "switches to desktop 2", "Super+3": "switches to desktop 3",
+  "Super+4": "switches to desktop 4", "Super+5": "switches to desktop 5", "Super+6": "switches to desktop 6",
+  "Super+7": "switches to desktop 7", "Super+8": "switches to desktop 8", "Super+9": "switches to desktop 9",
   "Super+Down": "shows the app's windows",
   // Not here: Cmd+Shift+3, 4, 5 (the screenshots). macOS takes them before
   // any app, so the sheet is never pressed them, and a Shift with a digit
@@ -991,9 +1050,9 @@ function hit(event, id) {
   if (s === "") return false
   var ks = keysOf(id)
   if (ks.indexOf(s) < 0) {
-    // A French keyboard's digit row (digitRow): its digit, when what it
-    // types is no key of any action.
-    var d = digitReading(s)
+    // A digit key in a chord (chordDigit): its digit, when what it types
+    // is no key of an action of every place.
+    var d = chordDigit(event, s)
     if (d === "" || ks.indexOf(d) < 0 || boundAnywhere(s)) return false
   }
   byKey[id] = (byKey[id] || 0) + 1
@@ -1011,17 +1070,43 @@ function digitReading(s) {
   if (digitRow[last] === undefined || !parts.some(function (m) { return m === "Ctrl" || m === "Alt" || m === "Super" })) return ""
   return canonical(parts.concat([digitRow[last]]).join("+"))
 }
+// A key an action of every place has (Ctrl+- zooms out) is never read as
+// a digit. One kept for some places only (Alt+- rates an answer in the
+// agent's pane) is read there first, and is a digit everywhere else
+// (2026-12-09, the review: Alt+- had taken Alt+6 from a French keyboard).
 function boundAnywhere(s) {
-  for (var id in byId) if (keysOf(id).indexOf(s) >= 0) return true
+  for (var id in byId) if (byId[id].places.indexOf("any") >= 0 && keysOf(id).indexOf(s) >= 0) return true
   return false
 }
+// The digit of a digit key held with Ctrl, Alt or Super, whatever it
+// types (2026-12-09, the review). Read from where the key sits, its scan
+// code (2–11 on Windows, 10–19 on Linux), so it is right on every layout:
+// on Windows a layout's AltGr is Ctrl+Alt, and Ctrl+Alt+3 came as
+// Ctrl+Alt+³ on a German keyboard and Ctrl+Alt+# on a French one. A Mac
+// gives no scan code; there the French digit row is read (digitRow). No
+// digit with Shift, and none in a box where the key types: there AltGr+3
+// is how a French keyboard writes #, and Ctrl+Alt cannot be told from it
+// (docs/navigation.md, AltGr). The page says what a box is (useBox).
+var inBox = function () { return true }
+function useBox(f) { inBox = f }
+function chordDigit(event, s) {
+  var code = event.nativeScanCode || 0
+  if (onMac || code === 0) return digitReading(s)
+  var base = onWindows ? 2 : 10
+  if (code < base || code > base + 9 || (event.modifiers & SHIFT)) return ""
+  var parts = String(s).split("+")
+  if (/^[0-9]$/.test(parts.pop())) return ""
+  if (!parts.some(function (m) { return m === "Ctrl" || m === "Alt" || m === "Super" })) return ""
+  if (types(event) && inBox()) return ""
+  return canonical(parts.concat([String((code - base + 1) % 10)]).join("+"))
+}
 // The digit a key event stands for (0–9; -1 for none): a digit key, or a
-// French keyboard's digit row in a chord (digitRow).
+// digit key in a chord whatever it types (chordDigit).
 function digitOf(event) {
   var s = fromEvent(event)
   var last = s.split("+").pop()
   if (/^[0-9]$/.test(last)) return parseInt(last, 10)
-  var d = digitReading(s)
+  var d = chordDigit(event, s)
   return d === "" ? -1 : parseInt(d.split("+").pop(), 10)
 }
 
@@ -1161,7 +1246,7 @@ function check(id, seq) {
   var seqs = [seq]
   if (id === "projectKey") {
     var fam = digitFamily(seq)
-    if (!fam) return { ok: false, reason: "project keys end in a digit 1–9 (" + (onMac ? "Ctrl+1…9, Cmd+Opt+1…9" : "Alt+1…9, Ctrl+Alt+1…9") + ")", taken: [] }
+    if (!fam) return { ok: false, reason: "project keys end in a digit 1–9 (" + (onMac ? "Ctrl+Opt+1…9" : "Alt+1…9, Ctrl+Alt+1…9") + ")", taken: [] }
     seqs = fam
   }
   var taken = []

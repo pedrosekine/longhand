@@ -30,6 +30,20 @@ Rectangle {
     : paper && paper.state === "here" && paper.path ? page.absPath(paper.path) : ""
   readonly property var marks: page.peekMarks || []
   readonly property int small: page.fs(Style.font.caption)
+  // How far what is beside the first page scrolls: ↓ stops there, so ↑
+  // comes back at once (2026-12-09, the audit: ↓ ran on past the end).
+  readonly property real scrollMax: Math.max(0, inner.implicitHeight - room.height)
+  // What Enter does, said as it is: a paper with no PDF here is shown in
+  // Zotero, or its reading notes open, or there is nothing to open
+  // (2026-12-09, the audit: "open here" said the same for each).
+  readonly property string hereSays: {
+    var t = card.t
+    if (!t) return ""
+    if (t.kind === "paper" && t.rel !== "") return "open in a tab"
+    if (!t.link || t.link.kind !== "cite" || t.kind !== "paper") return "open here"
+    var p = card.paper || {}
+    return p.select ? "show in Zotero" : p.note ? "open its reading notes" : ""
+  }
   visible: !!t
   width: Math.min(parent ? parent.width : page.sp(600), page.sp(620))
   height: column.implicitHeight + page.sp(22)
@@ -53,7 +67,7 @@ Rectangle {
     if (tags.length) out.push("in " + tags.map(function (x) { return "#" + x }).join(" "))
     if (p) {
       out.push(p.state === "here" ? "PDF here" + (t.page > 0 ? " · opens at p. " + t.page : "")
-                                  : (p.say || "a reference only") + (p.select ? " · opening it shows it in Zotero" : ""))
+                                  : (p.say || "a reference only"))
     }
     var h = p ? p.h || 0 : 0, q = p ? p.q || 0 : 0
     if (h > 0 || q > 0)
@@ -165,9 +179,20 @@ Rectangle {
         width: parent.width - thumb.width - (thumb.visible ? parent.spacing : 0)
         height: Math.max(thumb.visible ? thumb.height : 0, Math.min(page.sp(150), inner.implicitHeight))
         clip: true
+        // The wheel scrolls it too, as far as it goes (2026-12-09, the
+        // audit: only ↑↓ did).
+        MouseArea {
+          anchors.fill: parent
+          acceptedButtons: Qt.NoButton
+          onWheel: function (w) {
+            if (card.scrollMax <= 0) { w.accepted = false; return }
+            var by = w.pixelDelta.y !== 0 ? -w.pixelDelta.y : -w.angleDelta.y / 120 * page.sp(40)
+            page.peekScroll = Math.max(0, Math.min(card.scrollMax, page.peekScroll + by))
+          }
+        }
         Column {
           id: inner
-          y: -Math.min(page.peekScroll, Math.max(0, implicitHeight - room.height))
+          y: -Math.min(page.peekScroll, card.scrollMax)
           width: parent.width
           spacing: page.sp(6)
           Text {
@@ -249,7 +274,7 @@ Rectangle {
           var paperHere = !!card.t && card.t.kind === "paper" && card.t.rel !== ""
           // One verb for a sheet beside the note, a tab (2026-12-07, the
           // review: "as a tab", "beside" and "here" named the same thing).
-          var out = [{ act: "peekHere", words: paperHere ? "open in a tab" : "open here" }]
+          var out = card.hereSays !== "" ? [{ act: "peekHere", words: card.hereSays }] : []
           if (!paperHere && (!card.t || card.t.kind !== "paper")) out.push({ act: "peekBeside", words: "open in a tab" })
           // A citation's card: the way to edit it (it is one piece to the arrows).
           if (card.t && card.t.link && card.t.link.kind === "cite") out.push({ act: "citeEdit", words: "edit" })

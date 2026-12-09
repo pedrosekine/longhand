@@ -109,5 +109,18 @@ TestCase {
     // No words: the page's width at 10 pt.
     compare(Layout.paperFloor(null, 612, 11, 0), 674)
   }
-}
 
+  // The PDF's foot in a narrow pane: the least needed go first; what
+  // warns and the way back (99) never go.
+  function test_foot_words_go_by_rank() {
+    var words = [[true, 60, 9], [true, 40, 0], [true, 40, 2], [false, 300, 1], [true, 50, 99], [true, 30, 5]]
+    // All fit (60 + 40 + 40 + 50 + 30 and four gaps of 10): nothing goes.
+    compare(Layout.keepFrom(words, 260, 10), 0)
+    // 10 short: the rank-0 word goes (the unwanted one counts for nothing).
+    compare(Layout.keepFrom(words, 250, 10), 1)
+    // Room for one word and the back: all go but it and rank 9.
+    compare(Layout.keepFrom(words, 120, 10), 6)
+    // No room at all: everything that may go goes, 99 stays.
+    compare(Layout.keepFrom(words, 0, 10), 10)
+  }
+}
