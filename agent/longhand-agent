@@ -179,6 +179,7 @@ def day_stamp(cfg: dict, date: dt.date) -> str:
 
 class Paths:
     def __init__(self, cfg: dict, date: dt.date):
+        self.cfg = cfg
         self.vault = Path(cfg["vault"])
         self.stamp = day_stamp(cfg, date)
         self.daily_dir = self.vault / cfg["daily"]["dir"]
@@ -327,9 +328,13 @@ BRIEF_CHARS = 1500
 
 
 def brief_parts(paths: Paths) -> list[str]:
+    """The last few briefs. Never one of a day marked private, or put
+    before the horizon, since it was written (2026-12-09): what was said
+    there stops travelling as the day does."""
     folder = paths.knowledge / BRIEFS_DIR
     today = dt.date.today().isoformat()
-    files = sorted(f for f in folder.glob("????-??-??.md") if f.stem < today) if folder.is_dir() else []
+    files = sorted(f for f in folder.glob("????-??-??.md") if f.stem < today
+                   and not day_closed(paths.cfg, f.stem)) if folder.is_dir() else []
     if not files:
         return []
     parts = ["", "# The last days, in brief (what each day's conversation came to, written the morning after; "
@@ -396,6 +401,21 @@ def stamp_date(cfg: dict, stamp: str) -> dt.date | None:
         except ValueError:
             continue
     return None
+
+
+def day_closed(cfg: dict, iso: str) -> bool:
+    """Whether a day (an ISO date) is out of the agent's reach: before the
+    horizon, or its note marked private."""
+    try:
+        date = dt.date.fromisoformat(iso)
+    except ValueError:
+        return False
+    if before_horizon(cfg, date):
+        return True
+    try:
+        return note_is_private(blocklib.split(Paths(cfg, date).note.read_text(errors="replace")))
+    except OSError:
+        return False
 
 
 def before_horizon(cfg: dict, day: dt.date | str | None) -> bool:
@@ -689,15 +709,21 @@ def is_known(text: str, known: list[str]) -> bool:
     return any(similar(text, k) for k in known)
 
 
-def earlier_today(paths: Paths, fired: list[dict]) -> list[str]:
+def earlier_today(paths: Paths, fired: list[dict], visible: list[dict]) -> list[str]:
     """What the agent already said today, compact: one line of the block,
-    then the reply. Lets the next call refer back instead of repeating."""
+    then the reply. Lets the next call refer back instead of repeating.
+    Only about blocks still visible: one made private since it was answered
+    (or a day marked private, `visible` empty) is left out, its words and
+    the reply with them (2026-12-09)."""
     state = load_state(paths)
     skip = {b["hash"] for b in fired}
+    carried = carried_threads(paths, visible) if visible else {}
     seen_groups: set[str] = set()
     out = []
     for h, rec in state.get("blocks", {}).items():
-        if rec.get("state") != "reply" or not rec.get("reply") or h in skip:
+        if not isinstance(rec, dict) or rec.get("state") != "reply" or not rec.get("reply") or h in skip:
+            continue
+        if not block_present(paths, visible, h, rec, carried):
             continue
         key = ",".join(rec["group"]) if isinstance(rec.get("group"), list) else h
         if key in seen_groups:
@@ -710,7 +736,10 @@ def earlier_today(paths: Paths, fired: list[dict]) -> list[str]:
         out.append(f"- {rec.get('at', '')[11:16]} on \"{head[:80]}\": {reply}"
                    + (f" [then a chat of {len(rec['chat'])} turns]" if rec.get("chat") else ""))
     raised: list[str] = []
-    for x in state.get("suggestions", []) + state.get("observations", []):
+    for x in state.get("suggestions", []) + (state.get("observations", []) if visible else []):
+        if x.get("block") and not block_present(paths, visible, x["block"],
+                                                       (state.get("blocks") or {}).get(x["block"]), carried):
+            continue
         text = " ".join(str(x.get("text", "")).split())
         if text and not is_known(text, raised):
             raised.append(text[:160])
@@ -788,7 +817,7 @@ def build_payload(paths: Paths, trigger: str, fired: list[dict], visible: list[d
         for name, text in curriculum:
             parts += [f"## {name}", "", text.rstrip(), ""]
 
-    earlier = earlier_today(paths, fired)
+    earlier = earlier_today(paths, fired, visible)
     if earlier:
         parts += ["", "# What you already said today (refer back, do not repeat)", ""] + earlier
 
@@ -5425,6 +5454,69 @@ def convo_merge(cfg: dict, everything: bool = False) -> int:
         return 0
 
 
+def block_present(paths: Paths, visible: list[dict], h: str, rec: dict | None = None,
+                  carried: dict | None = None) -> bool:
+    """Whether the block a record or a turn was kept for is still one the
+    agent may see: by its hash, else (its words moved on) by its task's
+    lasting id, its words, or the line the page carried its conversation
+    on. A block made private since — wrapped in a private callout, its
+    day marked — is none of the visible ones."""
+    if any(b["hash"] == h for b in visible):
+        return True
+    rec = rec or {}
+    if rec.get("tid") and any(block_tid(b["text"]) == rec["tid"] for b in visible):
+        return True
+    if rec.get("key") and any(block_key(b["text"]) == rec["key"] for b in visible):
+        return True
+    return h in (carried_threads(paths, visible) if carried is None else carried).values()
+
+
+def convo_hidden(cfg: dict):
+    """For convo.memory and recall: whether a turn's subject is out of
+    reach now (2026-12-09). Decided as the log is read, not when a turn was
+    kept: a note, a block or a day the student made private after talking
+    about it is not carried, though its turns were kept open. A note or a
+    paper: not one the agent may see anyway (`note_shared`); a block: not
+    among its day's visible blocks; a day: marked private, or before the
+    horizon."""
+    paths = Paths(cfg, dt.date.today())
+    notes: dict = {}
+    days: dict = {}
+    seen: dict = {}
+
+    def day(stamp: str) -> tuple | None:
+        """A day's visible blocks, its margin's records, and its carried
+        lines; None when the agent may not see the day."""
+        if stamp not in days:
+            blks, _, hidden = stamp_note(cfg, stamp, notes)
+            date = stamp_date(cfg, stamp)
+            if hidden or date is None:
+                days[stamp] = None
+            else:
+                p = Paths(cfg, date)
+                vis = visible_blocks(blks)
+                days[stamp] = (vis, load_state(p).get("blocks") or {}, carried_threads(p, vis), p)
+        return days[stamp]
+
+    def hidden(s: str) -> bool:
+        if s not in seen:
+            kind, _, rest = s.partition(":")
+            if kind == "day":
+                blks, _, _ = stamp_note(cfg, rest, notes)
+                seen[s] = note_is_private(blks) or before_horizon(cfg, rest)
+            elif kind == "block":
+                stamp, _, h = rest.partition(":")
+                d = day(stamp)
+                seen[s] = d is None or not block_present(d[3], d[0], h, d[1].get(h) if isinstance(d[1].get(h), dict)
+                                                         else None, d[2])
+            elif kind in ("note", "paper"):
+                seen[s] = not note_shared(cfg, paths, rest)
+            else:
+                seen[s] = False
+        return seen[s]
+    return hidden
+
+
 def convo_memory(cfg: dict, subjects: list[str], thread: str, carried: list[str] | None = None,
                  again: bool = False) -> tuple[list[str], list[str]]:
     """What a message carries from the rest of the conversation (the
@@ -5434,7 +5526,7 @@ def convo_memory(cfg: dict, subjects: list[str], thread: str, carried: list[str]
         convo_merge(cfg)
         turns = convo_log(cfg).read()
         today = dt.date.today().isoformat()
-        groups, rest = convolib.memory(turns, subjects, thread, today, carried)
+        groups, rest = convolib.memory(turns, subjects, thread, today, carried, convo_hidden(cfg))
         return convolib.lines(turns, groups, rest, today, again), convolib.ids(groups, rest)
     except Exception as e:  # noqa: BLE001
         print(f"warning: the conversation's memory was not read: {e}", file=sys.stderr)
@@ -6041,11 +6133,12 @@ def day_fetch(cfg: dict, paths: Paths, tag: str, reply: dict, paper: dict | None
             print(f"warning: the conversation was not read: {e}", file=sys.stderr)
             turns = []
         today = dt.date.today().isoformat()
+        hide = convo_hidden(cfg)
         for q in asked:
             day = str(q.get("day") or "").strip() if re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(q.get("day") or "").strip()) else ""
             words = str(q.get("words") or "").strip()[:200]
             emit_status("looking back" + (f" at {day}" if day else "") + (f" for “{words[:30]}”" if words else ""))
-            found = convolib.recall(turns, day, words, lambda d: before_horizon(cfg, d))
+            found = convolib.recall(turns, day, words, hide, lambda d: before_horizon(cfg, d))
             rec["recalled"].append({"day": day, "words": words, "turns": len(found)})
             parts += convolib.recall_lines(turns, found, today, day, words)
     for q in (reply.get("search") or [])[:3]:

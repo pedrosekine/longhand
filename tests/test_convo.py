@@ -31,6 +31,8 @@ The runner, against a stub model and a throwaway vault:
   chat)
 - slice 3: a block's chat is the one agent's; what planning proposed is a
   line of "everything"
+- what is private is decided as the log is read (2026-12-09): a note, a
+  block, a day made private after a chat about it carries none of it
 - recall (2026-11-21): a day's turns or the turns with some words, each
   with its neighbour, never closed, never past the horizon; asked for by
   the agent, given in the same session, kept on its answer; the payload
@@ -131,9 +133,17 @@ def store(tmp: pathlib.Path) -> None:
           f"…or the turns with these words, each with the one before it, so the answer comes with its question ({[x['text'] for x in found]})")
     check(convo.recall(turns, words="private thing") == [] and convo.recall(turns, day="2026-11-18")[0]["text"] == "what first?",
           "…never a closed turn")
-    check(convo.recall(turns, day="2026-11-16", hidden=lambda d: d < "2026-11-17") == []
+    check(convo.recall(turns, day="2026-11-16", before=lambda d: d < "2026-11-17") == []
           and convo.recall(turns, words="sample", day="2026-11-16") == [],
           "…never what the horizon hides, and a day narrows the words")
+    # Privacy is decided again as the log is read (2026-12-09): a subject
+    # made private since a turn was said carries none of its turns.
+    gone = {"block:2026-11-16:aa", "paper:papers/smith.pdf", "day:2026-11-18"}
+    groups, rest = convo.memory(turns, [task, paper], "day:2026-11-19", "2026-11-18", hidden=gone.__contains__)
+    check(groups == [] and rest == [], "memory: never a turn about a block, a paper or a day out of reach now")
+    check(convo.recall(turns, words="second paragraph", hidden=gone.__contains__) == []
+          and convo.recall(turns, day="2026-11-18", hidden=gone.__contains__) == [],
+          "…nor does recall give one")
     lots = [t("margin", "margin:2026-11-09:cc", "student", f"line {i}", f"2026-11-09T10:{i:02d}:00", [task]) for i in range(60)]
     check(len(convo.recall(lots, words="line")) == convo.RECALL_TURNS and convo.recall(lots, words="line")[-1]["text"] == "line 59"
           and convo.recall(turns) == [],
@@ -432,11 +442,87 @@ def runner(tmp: pathlib.Path) -> None:
           f"a private note has no chat: the runner refuses it ({(r.stderr + r.stdout).strip()[:80]})")
 
 
+def made_private(tmp: pathlib.Path) -> None:
+    """A note, a block and a day the student makes private after talking
+    about them: from then on nothing said about them is carried, though
+    the turns were kept open (the review of 2026-12-09)."""
+    vault = tmp / "vault"
+    daily = vault / "human" / "Daily"
+    daily.mkdir(parents=True)
+    today = dt.date.today()
+    note = daily / f"{today}.md"
+    note.write_text("# Day\n\nBLOCK-SECRET my worry about the advisor?\n\nAnother line here?\n")
+    studies = vault / "human" / "Studies"
+    studies.mkdir(parents=True)
+    diary = studies / "diary.md"
+    diary.write_text("# Diary\n\nNOTE-SECRET about the thesis.\n")
+    cfgdir = tmp / "config"
+    (cfgdir / "longhand").mkdir(parents=True)
+    cfg = cfgdir / "longhand" / "config.json"
+    cfg.write_text(json.dumps({"vault": str(vault), "daily": {"dir": "human/Daily", "format": "YYYY-MM-DD"},
+                               "agentDir": "agents/longhand", "model": "stub/m", "search": {"human/Studies": True}}))
+    bindir = tmp / "bin"
+    bindir.mkdir()
+    (bindir / "opencode").write_text(STUB)
+    (bindir / "opencode").chmod(0o755)
+    stub = tmp / "stub"
+    stub.mkdir()
+    st = tmp / "state"
+    (st / "longhand").mkdir(parents=True)
+    env = dict(os.environ, LONGHAND_CONFIG=str(cfg), XDG_STATE_HOME=str(st), XDG_CONFIG_HOME=str(cfgdir),
+               STUB_DIR=str(stub), PATH=f"{bindir}{os.pathsep}{os.environ['PATH']}", LONGHAND_HOST="here")
+
+    def agent(*args):
+        r = subprocess.run([sys.executable, str(AGENT), *args], capture_output=True, text=True, env=env,
+                           stdin=subprocess.DEVNULL)
+        assert r.returncode == 0, r.stderr + r.stdout
+        return r
+
+    def last():
+        c = json.loads(sorted(stub.glob("call-*.json"), key=lambda f: int(f.stem[5:]))[-1].read_text())
+        return c["stdin"] + "\n".join(c["argv"])
+
+    agent("install")
+    yday = today - dt.timedelta(days=1)
+    (daily / f"{yday}.md").write_text("# Yesterday\n\nA line.\n")
+    briefs = vault / "agents" / "longhand" / "knowledge" / "days"
+    briefs.mkdir(parents=True)
+    (briefs / f"{yday}.md").write_text("# the day in brief\n\n- BRIEF-SECRET was decided.\n")
+    (vault / "agents" / "longhand" / "daily").mkdir(parents=True, exist_ok=True)
+    (vault / "agents" / "longhand" / "daily" / f"{yday - dt.timedelta(days=30)}.json").write_text("{}")  # the horizon
+    agent("note", "--file", "human/Studies/diary.md", "--message", "what is NOTE-WORRY really about?")
+    check("BRIEF-SECRET" in last(), "(before: yesterday's brief is carried)")
+    (daily / f"{yday}.md").write_text("---\nagent: false\n---\n# Yesterday\n\nA line.\n")
+    h = next(b for b in blocks.split(note.read_text()) if "BLOCK-SECRET" in b["text"])["hash"]
+    agent("run", "--trigger", "question", "--hash", h)
+    agent("chat", "--hash", h, "--message", "CHAT-SECRET tell me more")
+    agent("day", "--message", "DAY-SECRET is today heavy?")
+    agent("note", "--file", "human/Studies/diary.md", "--message", "and now?")
+    check("CHAT-SECRET" in last() and "DAY-SECRET" in last(), "(before: the note's chat is told the margin's and the day's)")
+    diary.write_text("---\nagent: false\n---\n" + diary.read_text())
+    note.write_text("# Day\n\n> [!private]\n> BLOCK-SECRET my worry about the advisor?\n\nAnother line here?\n")
+    h2 = next(b for b in blocks.split(note.read_text()) if "Another" in b["text"])["hash"]
+    agent("run", "--trigger", "question", "--hash", h2)
+    pay = last()
+    check("NOTE-WORRY" not in pay, "a note marked private after its chat: what was said there is carried no more")
+    check("BRIEF-SECRET" not in pay, "a day marked private after its brief was written: the brief is carried no more")
+    check("SECRET" not in pay.replace("DAY-SECRET", ""),
+          "a block made private after its chat: neither its chat nor its first reply is carried (memory, earlier today)")
+    note.write_text("---\nagent: false\n---\n" + note.read_text())
+    (studies / "open.md").write_text("# Methods\n\nInterviews.\n")
+    agent("note", "--file", "human/Studies/open.md", "--message", "how many?")
+    pay = last()
+    check("SECRET" not in pay and "NOTE-WORRY" not in pay,
+          "a day marked private after its chat: nothing said in it or its margin is carried")
+
+
 def main() -> int:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="convo-test-"))
     try:
         store(tmp)
         runner(tmp)
+        (tmp / "private").mkdir()
+        made_private(tmp / "private")
     finally:
         shutil.rmtree(tmp)
     print("FAIL" if FAILS else "PASS")

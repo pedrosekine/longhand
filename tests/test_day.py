@@ -70,8 +70,10 @@ def main() -> int:
     day = dt.date.today().isoformat()
     note = vault / "Daily" / f"{day}.md"
     due = (dt.date.today() + dt.timedelta(days=10)).isoformat()
-    note.write_text(f"# Research Proficiency #respro\n\nShortlist: Frauenberger or Neffke.\n\n- [ ] email the supervisor 📅 {due}\n")
     q = "Should I buy an e-scooter?"
+    # The block asked about is in the note: a margin's talk about one no
+    # longer there (deleted, made private) is carried nowhere (2026-12-09).
+    note.write_text(f"# Research Proficiency #respro\n\nShortlist: Frauenberger or Neffke.\n\n- [ ] email the supervisor 📅 {due}\n\n{q}\n")
     qh = blocks.split(q)[0]["hash"]
     daily = vault / "agents/longhand/daily"
     daily.mkdir(parents=True)
