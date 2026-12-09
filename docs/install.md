@@ -912,6 +912,16 @@ own menu bar items. The check was asked before the act, on every host.
 - **A Longhand that crashed** leaves its lock: stale, since its process is
   gone (QLockFile looks; never stale for its age, a Longhand runs for
   days), and taken over by the next.
+- **A Longhand that holds the lock and does not answer** (hung before it
+  listens; 2026-12-09, the next said nothing for 30 s and ended): in a
+  terminal "waiting…" after 3 s; at 30 s which one (its pid), how to end
+  it and what that may lose, in the terminal or as a notification off one
+  (`unanswered`). From a terminal on a Mac or Linux it asks first whether
+  to ask that one to quit (SIGTERM, which a Longhand answers by saving and
+  quitting) and starts afresh once it has (`start_fresh`); never a kill
+  outright, and not on Windows, where that is the only way. One that
+  hangs after it listens still takes the message (the socket's backlog)
+  and is not told apart.
 - **From a terminal on a Mac** `longhand` lets go of the lock before it
   becomes Longhand.app (`through_app`), which takes it itself; a Longhand
   starting already gets the page instead, and no app is opened.
@@ -926,8 +936,10 @@ own menu bar items. The check was asked before the act, on every host.
   sandbox (`--tray`, `longhand`, `longhand summon`), offscreen, no keys from
   anywhere: one stays, handed both pages (`LONGHAND_HEARD_LOG`, what the
   host acts on), the others end with 0; a `longhand` told; `longhand
-  quit`, its lock and socket gone; `quit` with none running; a Longhand
-  killed, its lock taken over. On the code before, all three stayed.
+  quit`, its lock and socket gone; `quit` with none running; a lock
+  held by a process that never answers (said with its pid; from a pty,
+  asked, it quits and a new one starts); a Longhand killed, its lock
+  taken over. On the code before, all three stayed.
 
 ## Built: buttons for the mouse (2026-11-29)
 

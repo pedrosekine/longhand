@@ -196,6 +196,48 @@ def main() -> int:
         check(code == 0 and len(heard(log)) == before and not os.path.exists(lock_file),
               f"`longhand quit` with none running ends, starting none ({code}, {len(heard(log)) - before} heard)")
 
+        # A Longhand that holds the lock and never answers (hung): the next
+        # said nothing for 30 s and ended (2026-12-09). Now it says which,
+        # and how to end it; from a terminal on a Mac or Linux it asks
+        # whether to ask it to quit, and starts afresh once it has.
+        hold = subprocess.Popen([sys.executable, "-c", "import sys, time\nfrom PySide6.QtCore import QLockFile\n"
+                                 "l = QLockFile(sys.argv[1]); l.setStaleLockTime(0)\n"
+                                 "print('held' if l.tryLock(0) else 'not held', flush=True); time.sleep(600)", lock_file],
+                                env=env, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True)
+        procs.append(hold)
+        check(hold.stdout.readline().strip() == "held", "(a hung Longhand holds the lock)")
+        env["LONGHAND_STARTING"] = "2"
+        stuck = start("summon", "alongside")
+        code = stuck.wait(60)
+        check(code == 1 and f"(pid {hold.pid}) does not answer" in said(len(errs) - 1) and hold.poll() is None,
+              f"one held by a Longhand that does not answer: said, with its pid, and left running ({code} {said(len(errs) - 1)})")
+        if os.name != "nt":
+            import pty
+            leader, follower = pty.openpty()
+            fresh = subprocess.Popen([sys.executable, str(HOST), "--sandbox", str(box), "--tray"], env=env,
+                                     stdin=follower, stdout=follower, stderr=follower)
+            os.close(follower)
+            procs.append(fresh)
+            heard_tty = b""
+            end = time.monotonic() + 30
+            while time.monotonic() < end and b"[y/N]" not in heard_tty:
+                try:
+                    heard_tty += os.read(leader, 1024)
+                except OSError:
+                    break
+            os.write(leader, b"y\n")
+            check(b"does not answer" in heard_tty and wait_for(lambda: hold.poll() is not None, 20),
+                  f"…from a terminal, asked, and the hung one asked to quit ({heard_tty[-200:]!r})")
+            up = wait_for(lambda: longhand_host_answers(env, box), 60) and fresh.poll() is None
+            check(up and lock_pid(lock_file) not in (None, hold.pid), "…and a new one started in its place")
+            start("quit").wait(60)
+            wait_for(lambda: fresh.poll() is not None, 30)
+            os.close(leader)
+        else:
+            hold.kill()
+            hold.wait(30)
+        env.pop("LONGHAND_STARTING")
+
         # A Longhand that crashed leaves its lock (and on a Mac or Linux its
         # socket): the next takes them over.
         crashed = start("--tray")
