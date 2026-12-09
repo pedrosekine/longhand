@@ -418,6 +418,8 @@ var actions = [
   { id: "autonomyLess", group: "settings", places: ["autonomy"], does: "What the agent may do: the picked kind's level to the left (ask me · do it and tell me · never)", keys: ["Left"] },
   { id: "autonomyMore", group: "settings", places: ["autonomy"], does: "What the agent may do: the picked kind's level to the right", keys: ["Right"] },
   { id: "autonomyNext", group: "settings", places: ["autonomy"], does: "What the agent may do: the picked kind's next level, round", keys: ["Space", "Enter"] },
+  // Back to where everything starts (2026-12-09), pressed twice.
+  { id: "autonomyReset", group: "settings", places: ["autonomy"], does: "What the agent may do: every kind back to ask me (press it twice)", keys: ["R"] },
   { id: "foldersSwitch", group: "settings", places: ["folders"], does: "The folders the agent may search: switch the picked one; on how far back it reads, whether a day before it may still be attached to a message", keys: ["Space", "Enter"] },
   { id: "horizonEarlier", group: "settings", places: ["folders"], does: "How far back the agent reads: a month earlier", keys: ["Left"] },
   { id: "horizonLater", group: "settings", places: ["folders"], does: "How far back the agent reads: a month later", keys: ["Right"] },

@@ -416,6 +416,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | What the agent may do: the picked kind's level to the left (ask me · do it and tell me · never) | `←` | in what the agent may do |
 | What the agent may do: the picked kind's level to the right | `→` | in what the agent may do |
 | What the agent may do: the picked kind's next level, round | `Space` · `Enter` | in what the agent may do |
+| What the agent may do: every kind back to ask me (press it twice) | `r` | in what the agent may do |
 | The folders the agent may search: switch the picked one; on how far back it reads, whether a day before it may still be attached to a message | `Space` · `Enter` | in the folders the agent may search |
 | How far back the agent reads: a month earlier | `←` | in the folders the agent may search |
 | How far back the agent reads: a month later | `→` | in the folders the agent may search |

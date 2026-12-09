@@ -9201,6 +9201,30 @@ Item {
     if (next !== k.level) root.setAutonomy(k.kind, next)
   }
 
+  // Every kind back to ask me (2026-12-09): asked twice, the second within
+  // a few seconds, since nothing undoes it but setting each again.
+  property double autonomyResetAsked: 0
+  readonly property bool autonomyRaised: !!root.autonomyData && root.autonomyData.kinds.some(function (x) { return x.level !== "ask" })
+  function resetAutonomy() {
+    if (!root.autonomyRaised) { root.showHint("every kind is at ask me already"); return }
+    if (Date.now() - root.autonomyResetAsked > 4000) {
+      root.autonomyResetAsked = Date.now()
+      root.showHint("every kind back to ask me? · " + root.keyName("autonomyReset") + " again")
+      return
+    }
+    root.autonomyResetAsked = 0
+    var cur = root.readSettings()
+    var a = {}
+    var d = JSON.parse(JSON.stringify(root.autonomyData))
+    d.kinds.forEach(function (x) { a[x.kind] = "ask"; x.level = "ask" })
+    cur.autonomy = a
+    root.used("autonomy", "reset")
+    root.autonomyData = d
+    if (autonomyProc.running) autonomyProc.again = true
+    root.saveSettings(cur, root.loadAutonomy)
+    root.showHint("every kind is at ask me")
+  }
+
   function autonomyKey(event) {
     if (root.anywhereKey(event)) return true
     var seq = Sc.fromEvent(event)
@@ -9214,6 +9238,7 @@ Item {
     // Space and Enter go round, as on the pointer's row: at never they
     // did nothing (2026-11-28).
     if (Sc.hit(event, "autonomyNext")) { root.stepAutonomy(1, true); return true }
+    if (Sc.hit(event, "autonomyReset")) { root.resetAutonomy(); return true }
     return false
   }
 
