@@ -325,7 +325,7 @@ ShellRoot {
     }
     function beside(): string {
       var b = page.beside
-      return JSON.stringify(b ? { kind: b.kind, rel: b.rel, on: page.besideOn, place: page.besidePlace, keys: page.besideKeys,
+      return JSON.stringify(b ? { kind: b.kind, rel: b.rel, heading: b.heading || "", on: page.besideOn, place: page.besidePlace, keys: page.besideKeys,
                                   shown: !!page.besideSheetRef && page.besideSheetRef.visible, text: page.besideText.length } : null)
     }
     function movePane(d: int): void { page.movePane(d) }
@@ -333,6 +333,18 @@ ShellRoot {
     function showBeside(rel: string): void { page.showBeside(rel, true) }
     function freshIndex(): void { page.vaultIndex = null; page.needIndex() }
     function openInTab(rel: string): bool { return page.openInTab(rel) }
+    // Opening what has a tab (Page.toTab): here, by a link, over a PDF, from the calendar.
+    function openRelHere(rel: string, heading: string): void { page.openRelHere(rel, heading) }
+    function followTo(target: string, heading: string): void { page.followLink({ kind: "wiki", url: "", target: target, heading: heading }, "") }
+    function openPdfHere(rel: string): void { page.openPdf(rel) }
+    function calendarOpen(y: int, m: int, d: int): void { page.openCalendarDay(new Date(y, m - 1, d)) }
+    // What the note's place waits to land on, and Back's last step.
+    function pendings(): string {
+      var last = page.backStack[page.backStack.length - 1]
+      return JSON.stringify({ link: page.pendingLink, line: page.pendingLine, words: page.pendingWords,
+                              pageAfter: page.pdfPane ? page.pdfPane.pageAfter : null, back: page.backStack.length,
+                              backPdf: last ? last.pdf || "" : "", besidePage: page.besideSheetRef ? page.besideSheetRef.currentPage() : 0 })
+    }
     function closeTab(rel: string): void { page.closeBeside(rel) }
     function paneStrip(): int { return page.paneStrip }
     function besides(): string { return JSON.stringify({ list: page.besides.map(function (b) { return b.rel }), pages: page.besides.map(function (b) { return b.page }), shown: page.beside ? page.beside.rel : "",

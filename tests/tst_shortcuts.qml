@@ -142,6 +142,42 @@ TestCase {
     compare(Sc.systemName, Qt.platform.os === "windows" ? "Windows" : Qt.platform.os === "osx" ? "macOS" : "Hyprland")
   }
 
+  // The review of 2026-12-09: a click and a place in the system's words,
+  // the sheets' keys movable, and ⌫ wherever Del removes (a MacBook's Del
+  // is Fn+⌫).
+  function test_said_here_and_reachable() {
+    var onMac = Qt.platform.os === "osx"
+    compare(Sc.ctrlClick(), onMac ? "Cmd+click" : "Ctrl+click")
+    verify(Sc.byId.openTab.does.indexOf(Sc.ctrlClick()) >= 0, Sc.byId.openTab.does)
+    compare(Sc.placeName("switcher"), "in the switcher (" + Sc.label("switcher") + ")")
+    Sc.load({ switcher: ["Ctrl+P"] })
+    compare(Sc.placeName("switcher"), "in the switcher (" + Sc.show("Ctrl+P") + ")")
+    Sc.load({})
+    var named = ["pdfReadingNote", "openReply", "checkinSkip", "checkinClear", "autonomyNext", "foldersSwitch", "horizonDefault"]
+    for (var i = 0; i < named.length; i++) verify(Sc.keysOf(named[i]).length > 0, named[i] + " has a key")
+    verify(Sc.keysOf("checkinSkip").indexOf("Shift+Backspace") >= 0)
+    verify(Sc.keysOf("horizonDefault").indexOf("Backspace") >= 0)
+    compare(Sc.keysOf("listArchive").indexOf("Ctrl+Backspace") >= 0, onMac)
+    verify(Sc.rows("check-in").some(function (r) { return r.id === "checkinSkip" }))
+  }
+
+  // A French keyboard's digit row types & é " ' ( - è _ ç à: in a chord
+  // it is its digit too, unless the key is an action's own.
+  function test_azerty_digits() {
+    verify(Sc.hit(ev(Qt.Key_Ampersand, Qt.ControlModifier), "pane1"))
+    verify(Sc.hit(ev(Qt.Key_Eacute, Qt.ControlModifier), "pane2"))
+    verify(Sc.hit(ev(Qt.Key_QuoteDbl, Qt.ControlModifier), "pane3"))
+    var proj = Qt.platform.os === "osx" ? Qt.MetaModifier : Qt.AltModifier
+    verify(Sc.hit(ev(Qt.Key_Ccedilla, proj), "projectKey"))
+    compare(Sc.digitOf(ev(Qt.Key_Ccedilla, proj)), 9)
+    compare(Sc.digitOf(ev(Qt.Key_7, proj)), 7)
+    compare(Sc.digitOf(ev(Qt.Key_A, proj)), -1)
+    // Ctrl+- zooms out, as it says; a bare & stays a &.
+    verify(Sc.hit(ev(Qt.Key_Minus, Qt.ControlModifier), "zoomOut"))
+    if (Qt.platform.os !== "osx") verify(!Sc.hit(ev(Qt.Key_Minus, Qt.AltModifier), "projectKey"))   // Alt+- is dayNotHelpful
+    verify(!Sc.hit(ev(Qt.Key_Ampersand), "dashCourse"))
+  }
+
   // No two actions that can be pressed in the same place share a key.
   function test_no_default_collides() {
     for (var i = 0; i < Sc.actions.length; i++) {

@@ -427,7 +427,7 @@ Item {
           host: page
           shown: parent.containsMouse && !row.modelData.none && !row.modelData.head
           text: row.modelData.dir ? page.tip(row.modelData.open ? "Fold it" : "Open it", "filesOpen")
-            : page.tips([[row.modelData.side === "agent" ? "Open it, to read" : "Open it in the sheet", "filesOpen"], ["In a tab (Ctrl+click, middle click)", "openTab"]])
+            : page.tips([[row.modelData.side === "agent" ? "Open it, to read" : "Open it here", "filesOpen"], ["In a tab (" + Sc.ctrlClick() + ", middle click)", "openTab"]])
         }
       }
       // The file in the middle: a bar at its left, as the calendar outlines

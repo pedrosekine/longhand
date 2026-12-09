@@ -1748,6 +1748,7 @@ Item {
     else if (Sc.hit(event, "pdfFit")) pane.fitToggle()
     else if (Sc.hit(event, "pdfFind")) pane.openFind()
     else if (Sc.hit(event, "pdfOpen")) { page.used("pdf", "open-elsewhere"); Qt.openUrlExternally(pane.url()) }
+    else if (Sc.hit(event, "pdfReadingNote")) noteBtnArea.go()
     else if (Sc.hit(event, "pdfClose")) { if (pane.beside) page.besideOut(); else page.closePdf() }
     else return false
     return true
@@ -2812,9 +2813,14 @@ Item {
           anchors.margins: -page.sp(4)
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
-          onClicked: page.openFile(pane.read.note, false)
-          // No key opens the reading note; the back key returns from it.
-          Tip { host: page; shown: parent.containsMouse; text: page.tips([["Open this paper's reading note", ""], ["Back here from it", "linkBack"]]) }
+          onClicked: go()
+          // Its key too (pdfReadingNote); the back key returns from it.
+          function go() {
+            if (!pane.read || !pane.read.note) { page.showHint("no reading note for this paper yet"); return }
+            page.used("pdf", "reading-note")
+            page.openFile(pane.read.note, false)
+          }
+          Tip { host: page; act: "pdfReadingNote"; shown: parent.containsMouse; text: page.tips([["Open this paper's reading note", "pdfReadingNote"], ["Back here from it", "linkBack"]]) }
         }
       }
     }

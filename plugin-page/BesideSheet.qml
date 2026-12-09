@@ -3,6 +3,7 @@ import QtQuick.Controls as QC
 import qs.Commons
 import qs.Ui
 import "Shortcuts.js" as Sc
+import "Links.js" as Links
 
 // The sheet beside the note (2026-12-06, Pedro's pick 2A on the canvas,
 // docs/explorations/peek-beside): a paper or a note opened from a peek
@@ -51,6 +52,52 @@ BorderSurface {
     }
   }
   property string noteWas: ""
+  // Where a tab shown again was opened for (Page.toTab; a paper's page is
+  // its tab's own): a paper's words lit or its mark shown; a note's
+  // heading, block or line at the top, once its words are read.
+  property var paperNext: null         // { rel, flash, mark }
+  property var landing: null           // { rel, heading, block, line }
+  function landAt(rel, at) {
+    if (!at) return
+    if (/\.pdf$/i.test(rel)) {
+      bs.paperNext = at.flash || at.mark ? { rel: rel, flash: at.flash || null, mark: at.mark || "" } : null
+      bs.paperLand()
+      return
+    }
+    bs.landing = at.heading || at.block || at.line > 0 ? { rel: rel, heading: at.heading || "", block: at.block || "", line: at.line || -1 } : null
+    if (bs.landing) later.call(bs.noteLand)
+  }
+  function paperLand() {
+    var n = bs.paperNext, it = pdfLoader.item
+    if (!n || !it || !bs.b || bs.b.rel !== n.rel) return
+    bs.paperNext = null
+    if (n.flash) it.flashAfter = n.flash
+    if (n.mark) it.showAfter = n.mark
+  }
+  Connections {
+    target: bs.page
+    function onBesideTextChanged() { if (bs.landing) later.call(bs.noteLand) }
+  }
+  function noteLand() {
+    var l = bs.landing
+    if (!l || !bs.b || bs.b.kind !== "note" || bs.b.rel !== l.rel) { bs.landing = null; return }
+    if (bs.page.besideText === "") return
+    bs.landing = null
+    var lines = bs.page.besideText.split("\n"), at = -1
+    var want = Links.headingKey(l.heading), last = Links.headingKey(String(l.heading).split("#").pop())
+    var block = l.block ? new RegExp("\\s\\^" + l.block.replace(/[^\w-]/g, "") + "\\s*$") : null
+    for (var i = 0; i < lines.length && at < 0 && (want !== "" || block); i++) {
+      var h = /^#{1,6}\s+(.*)$/.exec(lines[i])
+      if (want !== "" ? !!h && (Links.headingKey(h[1]) === want || Links.headingKey(h[1]) === last) : block.test(lines[i])) at = i
+    }
+    if (want === "" && !block && l.line > 0) at = Math.min(l.line, lines.length) - 1
+    if (at < 0) { if (want !== "" || block) bs.page.showHint("“" + (l.heading || "^" + l.block) + "” is not in this note"); return }
+    // The height of the words above it, laid out as the note's are.
+    measure.text = lines.slice(0, at).join("\n")
+    var y = at > 0 ? measure.implicitHeight : 0
+    measure.text = ""
+    noteFlick.contentY = Math.max(0, Math.min(y, noteFlick.contentHeight - noteFlick.height))
+  }
   function backToNote() {
     if (bs.page.here === "center") bs.front = false
   }
@@ -173,7 +220,10 @@ BorderSurface {
         beside: true
       }
     }
-    onLoaded: if (bs.b && bs.b.page > 0) item.pageAfter = { page: bs.b.page - 1, y: 0 }
+    onLoaded: {
+      if (bs.b && bs.b.page > 0) item.pageAfter = { page: bs.b.page - 1, y: 0 }
+      bs.paperLand()
+    }
   }
 
   // A note: its words, to read.
@@ -204,6 +254,17 @@ BorderSurface {
       font.styleName: page.fontStyle
       font.pixelSize: page.fs(Style.font.body)
     }
+  }
+  // The words above where a tab opens, laid out to be measured (noteLand);
+  // empty, and drawn nowhere, the rest of the time.
+  Text {
+    id: measure
+    visible: false
+    width: noteFlick.width
+    textFormat: Text.MarkdownText
+    wrapMode: Text.Wrap
+    lineHeight: 1.35
+    font: noteText.font
   }
   // The sheet's keys, wherever they are in it (the live test sends them here).
   function key(event) {
