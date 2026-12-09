@@ -396,7 +396,7 @@ Item {
     if (root.placeGone(place)) {
       if (!retried) { root.goAgain = d; root.vaultIndex = null; root.needIndex(); return }
       if (d < 0) root.backStack = from.slice(0, -1); else root.foreStack = from.slice(0, -1)
-      root.showHint("“" + Links.baseOf(place.pdf || place.file) + "” is no longer in the vault: passed over")
+      root.showHint("“" + Links.baseOf(place.beside ? place.beside.rel : place.pdf || place.file) + "” is no longer in the vault: passed over")
       if (from.length > 1) root.goBack(d, true)
       return
     }
@@ -5034,7 +5034,7 @@ Item {
     // one unseen.
     if (root.cardOpen) {
       var pressed = Sc.fromEvent(event)
-      var away = ["whatsNew", "pane1", "sideSpace", "pane2", "dashGo", "pane3", "roomSwap", "sidebar", "dayChat", "linkBack", "linkForward", "day",
+      var away = ["whatsNew", "pane1", "sideSpace", "pane2", "dashGo", "pane3", "roomSwap", "sidebar", "dayChat", "tabNext", "tabPrev", "linkBack", "linkForward", "day",
                   "paneLeft", "paneRight", "paneFlip", "today", "switcher", "findAll", "projectKey"]
       for (var a = 0; a < away.length && pressed !== ""; a++) {
         if (Sc.keysOf(away[a]).indexOf(pressed) < 0) continue
@@ -5088,6 +5088,11 @@ Item {
       var fp = sidebar.filesPaneRef
       var r = fp.shown[fp.pick]
       return r && !r.none && vault !== "" ? vault + "/" + r.rel.replace(/\/$/, "") : ""
+    }
+    // The sheet beside the note, its tab's: what is read there.
+    if (root.here === "beside" && root.beside) {
+      var br = root.beside.rel
+      return Links.isAbs(br) ? br : vault !== "" ? vault + "/" + br : ""
     }
     if (root.cardOpen) {
       if (root.cardDoc && root.cardDoc.rel) return vault !== "" ? vault + "/" + root.cardDoc.rel : root.cardDoc.rel
@@ -7497,7 +7502,9 @@ Item {
       : { kind: kind, rel: t.rel, name: t.name, page: t.page || 0, heading: t.heading || "" }
     if (have) root.besides = root.besides.map(function (x) { return x.rel === b.rel ? b : x })
     else root.besides = root.besides.concat([b])
-    root.besideText = ""
+    // The same note shown again keeps its words: its file is not read
+    // again (the same path), so they would stay "…".
+    if (!root.beside || root.beside.rel !== b.rel) root.besideText = ""
     root.beside = b
     root.used("beside", kind)
     // As tabs the note's tab hides it: the keys go to it, so it shows.
@@ -7518,6 +7525,9 @@ Item {
   function cycleTab(d) {
     var list = root.tabsList
     if (list.length < 2) { root.showHint("one tab open · " + root.keyName("paneRight") + " moves between panes"); return }
+    // The tabs are the note's: over the dashboard, a PDF or a sheet they
+    // are hidden, and the keys would go into a sheet not shown.
+    if (!root.besideOn) { root.showHint("the tabs show with the note"); return }
     var cur = root.here === "beside" && root.beside ? root.beside.rel
       : root.here === "center" ? "middle"
       : root.chatSide === "beside" && root.beside ? root.beside.rel : "middle"
