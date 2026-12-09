@@ -471,6 +471,18 @@ def make_config(vault: str, daily: dict, model: str, env: dict | None = None) ->
     return cfg
 
 
+def write_private(cfg_path: Path, text: str) -> None:
+    """config.json written whole (a file beside it, then put in its place),
+    readable by its owner only: it can hold a calendar's address with its
+    token in it (`timetable`). Until 2026-12-09 it was the umask's 0644."""
+    tmp = cfg_path.with_name(cfg_path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.chmod(tmp, 0o600)            # a .tmp left by a run before keeps its own mode through os.open
+    os.replace(tmp, cfg_path)
+
+
 def write(cfg_path: Path, vault: str, daily: dict, model: str, create: bool = False,
           obsidian: bool = False) -> dict:
     """Write the config, never over one that is there. `create` makes the
@@ -493,10 +505,8 @@ def write(cfg_path: Path, vault: str, daily: dict, model: str, create: bool = Fa
     cfg = make_config(vault, daily, model)
     if obsidian:
         point_obsidian(vp, cfg["daily"])
-    cfg_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = cfg_path.with_name(cfg_path.name + ".tmp")
-    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, cfg_path)
+    cfg_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    write_private(cfg_path, json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
     return cfg
 
 
@@ -585,10 +595,9 @@ def set_model(cfg_path: Path, model: str, agent_dir: str | None = None) -> dict:
             daily["template"] = out["template"] = f"{agent}/templates/daily"
     bak = cfg_path.with_name(cfg_path.name + ".bak")
     shutil.copy2(cfg_path, bak)
+    os.chmod(bak, 0o600)
     out["backup"] = str(bak)
-    tmp = cfg_path.with_name(cfg_path.name + ".tmp")
-    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, cfg_path)
+    write_private(cfg_path, json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
     return out
 
 
@@ -647,10 +656,9 @@ def set_key(cfg_path: Path, key: str, value: str) -> dict:
         cfg.pop(key, None)
     bak = cfg_path.with_name(cfg_path.name + ".bak")
     shutil.copy2(cfg_path, bak)
+    os.chmod(bak, 0o600)
     out["backup"] = str(bak)
-    tmp = cfg_path.with_name(cfg_path.name + ".tmp")
-    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, cfg_path)
+    write_private(cfg_path, json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
     return out
 
 
@@ -699,10 +707,9 @@ def set_vault(cfg_path: Path, vault: str, daily: dict, create: bool = False, obs
     cfg["vault"], cfg["daily"] = new_vault, new_daily
     bak = cfg_path.with_name(cfg_path.name + ".bak")
     shutil.copy2(cfg_path, bak)
+    os.chmod(bak, 0o600)
     out["backup"] = str(bak)
-    tmp = cfg_path.with_name(cfg_path.name + ".tmp")
-    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, cfg_path)
+    write_private(cfg_path, json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
     return out
 
 
