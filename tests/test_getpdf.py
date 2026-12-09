@@ -310,6 +310,8 @@ def main() -> int:
     got = run("zotero-get", "--item", "ITEMSCAN")
     kept = pathlib.Path(got.get("file", ""))
     check(got["state"] == "unsure" and kept.is_file(), f"a scan with no words: asked first, kept meanwhile ({got['state']})")
+    check(kept.parent == tmp / "state" / "longhand" / "unsure" and (kept.parent.stat().st_mode & 0o077) == 0,
+          f"…in Longhand's own folder only the person reads, not a name guessed in /tmp ({kept})")
     got = run("zotero-get", "--item", "ITEMSCAN", "--file", str(kept), "--sure")
     check(got["state"] == "here" and not kept.exists(), f"…said to be it: in Zotero, the kept one gone ({got['state']})")
 
@@ -423,6 +425,19 @@ def main() -> int:
     check(any(p["pdf"] == "projects/adapt/papers/jensen2021bib.pdf" for p in papers)
           and not any((p.get("zotero") or {}).get("item") == "bib:jensen2021bib" for p in papers),
           "…then it is one of the folder's PDFs, on the Shelf")
+
+    # A key that names another folder is not followed out of the vault (2026-12-09 review).
+    stray = tmp / "t" / "stray.pdf"
+    stray.write_bytes(web["bibok.pdf"])
+    for ck in ("../../../escaped", "a/b"):
+        try:
+            getpdf.into_vault(cfg, {"citekey": ck, "bib": "projects/adapt/references.bib"}, stray)
+            moved = True
+        except getpdf.Failed:
+            moved = False
+        check(not moved and stray.is_file() and not (tmp / "escaped.pdf").exists(), f"a .bib key {ck!r}: no PDF written outside its folder")
+    check(getpdf.file_name({"authors": "../Evil/Author et al.", "year": "2021", "title": "A/B: c"}, stray) == "Evil Author - 2021 - A B c.pdf",
+          "a PDF's name for Zotero: no folder in it, from its author or its title")
 
     # ------------------------------------------------ Zotero says no
     (tmp / "state" / "longhand" / "zotero-key.json").unlink()

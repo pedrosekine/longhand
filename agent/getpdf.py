@@ -232,12 +232,18 @@ def _write(cfg: dict, sid: str, key: str, method: str, path: str, data: bytes, h
                  {"Zotero-API-Version": "3", "Zotero-Server-ID": sid, "Zotero-API-Key": key, **heads})
 
 
+def _plain(s: str) -> str:
+    """Words as a file's name may have them: no folder, no character a
+    system forbids, no leading dot."""
+    return re.sub(r"[\\/:*?\"<>|\s\x00-\x1f]+", " ", s).strip().lstrip(".").strip()
+
+
 def file_name(item: dict, path: Path) -> str:
     """"Surname - Year - Title.pdf", as Zotero names a PDF it renames."""
-    title = re.sub(r"[\\/:*?\"<>|\s]+", " ", str(item.get("title") or "")).strip()[:80].strip()
-    who = str(item.get("authors") or "").replace(" et al.", "").split(" and ")[0].strip()
-    parts = [p for p in (who, str(item.get("year") or ""), title) if p]
-    return (" - ".join(parts) or path.stem) + ".pdf"
+    title = _plain(str(item.get("title") or ""))[:80].strip()
+    who = _plain(str(item.get("authors") or "").replace(" et al.", "").split(" and ")[0])[:60].strip()
+    parts = [p for p in (who, _plain(str(item.get("year") or "")), title) if p]
+    return (" - ".join(parts) or _plain(path.stem) or "paper") + ".pdf"
 
 
 # One write to Zotero at a time (get_all gets several papers at once): its
@@ -327,7 +333,18 @@ def into_vault(cfg: dict, item: dict, path: Path, keep: bool = False) -> str:
             d = str(Path(b["pdf"]).parent)
             homes[d] = homes.get(d, 0) + 1
     folder = max(homes, key=lambda d: (homes[d], -len(d))) if homes else str(Path(item["bib"]).parent)
-    dest = vault / folder / f"{item['citekey']}.pdf"
+    # Named by its key, which the .bib gives as it likes: one that names
+    # another folder (`../x`, `a/b`) or that this system cannot have as a
+    # file's name is not followed out of the vault (2026-12-09 review).
+    ck = str(item["citekey"])
+    bad = r'[\\/\x00-\x1f]' + (r'|[:*?"<>|]' if os.name == "nt" else "")
+    if not ck.strip(". ") or ck.startswith(".") or re.search(bad, ck):
+        raise Failed(f"its key ({ck}) cannot be a file's name: save its PDF by hand", "failed")
+    dest = vault / folder / f"{ck}.pdf"
+    try:
+        dest.resolve().relative_to(vault.resolve())
+    except (ValueError, OSError):
+        raise Failed("its bibliography is outside the vault: save its PDF by hand", "failed") from None
     if dest.exists():
         raise Failed(f"{dest.relative_to(vault).as_posix()} is already there: open it from the project's folder", "failed")
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -448,6 +465,44 @@ def addresses(lib: dict, item: dict) -> list[str]:
     return ok
 
 
+# A PDF Longhand cannot tell is the paper, kept while the person is asked
+# (2026-12-09 review): in Longhand's own state folder, which only the
+# person can read, not a name anyone can guess in the shared /tmp; one
+# never answered is let go after a week.
+KEPT_DAYS = 7
+
+
+def kept_dir() -> Path:
+    return zot.cache_file().with_name("unsure")
+
+
+def kept_file(item_key: str) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9_-]+", "-", item_key)[:60]
+    return kept_dir() / f"{safe}-{hashlib.sha1(item_key.encode('utf-8')).hexdigest()[:8]}.pdf"
+
+
+def is_kept(file: str, item_key: str) -> bool:
+    try:
+        return bool(file) and Path(file).resolve() == kept_file(item_key).resolve()
+    except OSError:
+        return False
+
+
+def keep_unsure(item_key: str, path: Path) -> Path:
+    d = kept_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(d, 0o700)
+        for old in d.glob("*.pdf"):
+            if time.time() - old.stat().st_mtime > KEPT_DAYS * 86400:
+                old.unlink()
+    except OSError:
+        pass
+    keep = kept_file(item_key)
+    shutil.move(str(path), keep)
+    return keep
+
+
 def done(cfg: dict, item_key: str, att: str) -> dict:
     lib, item = paper(cfg, item_key)
     p = (lib["pdfs"].get(att) or {}).get("path", "")
@@ -527,23 +582,20 @@ def get(cfg: dict, item_key: str, file: str = "", sure: bool = False, move: bool
         if said == "no":
             return {"state": "no", "say": "the PDF there is another paper's", "file": file, "url": url, "page": page_of(lib, item)}
         if said == "unsure" and not sure:
-            keep = path
-            if not file:
-                keep = Path(tempfile.gettempdir()) / f"longhand-{item_key.replace(':', '-')}.pdf"
-                shutil.move(str(path), keep)
+            keep = path if file else keep_unsure(item_key, path)
             return {"state": "unsure", "say": "Longhand cannot tell from its words whether it is this paper", "file": str(keep), "url": url}
         if item_key.startswith("bib:"):
             # Not Zotero's: the vault's, beside its bibliography. A file of
             # the person's own (not Downloads, not one kept while asking)
             # is copied; any other is moved there.
-            mine = bool(file) and not move and Path(file).name != f"longhand-{item_key.replace(':', '-')}.pdf"
+            mine = bool(file) and not move and not is_kept(file, item_key)
             progress("add")
             rel = into_vault(cfg, item, path, keep=mine)
             return {"state": "here", "pdf": rel, "say": "saved beside its bibliography, as " + rel}
         att = attach(cfg, item, lost, path, url)
         # Moved, not copied (Pedro, 2026-12-06): a PDF taken from Downloads,
         # or the one kept while asking, is gone from there once Zotero has it.
-        if file and (move or Path(file).name == f"longhand-{item_key.replace(':', '-')}.pdf"):
+        if file and (move or is_kept(file, item_key)):
             try:
                 Path(file).unlink()
             except OSError:
