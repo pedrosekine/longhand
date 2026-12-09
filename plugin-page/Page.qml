@@ -8427,14 +8427,14 @@ Item {
   property int fontFocus: 0
   readonly property string chosenFont: String(root.settingsData.font || svc.pageFont || "")
   readonly property string chosenCodeFont: String(root.settingsData.codeFont || svc.pageCodeFont || "")
+  // The faces installed, a row a family: asked of Qt and grouped once, as
+  // the list opens, not again at each letter typed to find one.
+  property var fontFams: []
   // One row a family, "System" first (Faces.js).
   readonly property var fontList: {
     if (root.fontPicking === "") return []
-    var all = Qt.fontFamilies().filter(function (f) {
-      return f && f.charAt(0) !== "." && !/emoji|symbols?\b|icons?\b|awesome|dingbat|webdings|wingdings|math|braille/i.test(f)
-    })
     var code = root.fontPicking === "codeFont"
-    return Faces.rows(all, {
+    return Faces.rowsOf(root.fontFams, {
       query: root.fontQuery,
       inUse: root.fontInUse(root.fontPicking),
       // The code font's own is the system's monospace, unless config.json names one.
@@ -8453,6 +8453,9 @@ Item {
   readonly property string fontShown: root.fontInUse("font") === Faces.SYSTEM ? "System · " + root.systemFaceName : root.fontFamily
   readonly property string codeFontShown: root.fontInUse("codeFont") === Faces.SYSTEM ? "System · " + root.systemCodeFaceName : root.codeFamily
   function openFontPick(kind) {
+    root.fontFams = Faces.families(Qt.fontFamilies().filter(function (f) {
+      return f && f.charAt(0) !== "." && !/emoji|symbols?\b|icons?\b|awesome|dingbat|webdings|wingdings|math|braille/i.test(f)
+    }))
     root.fontPicking = kind
     root.fontQuery = ""
     settingsSheet.fontFieldRef.text = ""
@@ -8462,6 +8465,7 @@ Item {
   }
   function closeFontPick() {
     root.fontPicking = ""
+    root.fontFams = []
     Qt.callLater(root.focusSettingsSheet)
   }
   function setFont(kind, family) {
@@ -8471,10 +8475,15 @@ Item {
     root.saveSettings(cur)
     root.used(kind, family === "" ? "default" : family === Faces.SYSTEM ? "system" : "chosen")
     root.fontPicking = ""
+    root.fontFams = []
     root.scheduleRepaint()
     Qt.callLater(root.focusSettingsSheet)
   }
   function fontKey(event) {
+    // From its find box (FontPick.qml), the page's own keys first, as in
+    // every box; Settings' keys (settingsKey) have asked them already.
+    var fromBox = !!(settingsSheet && settingsSheet.fontFieldRef && settingsSheet.fontFieldRef.activeFocus)
+    if (fromBox && root.anywhereKey(event)) return true
     var seq = Sc.fromEvent(event)
     var n = root.fontList.length
     if (seq === "Esc") { root.closeFontPick(); return true }

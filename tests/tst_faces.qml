@@ -71,10 +71,26 @@ TestCase {
   function test_the_variant_in_use_is_kept() {
     var r = Faces.rows(faces, { inUse: "CaskaydiaMono NFM" })
     var i = Faces.indexOf(r, "CaskaydiaMono NFM")
-    compare(r[i].label, "CaskaydiaMono Nerd Font")
+    compare(r[i].label, "CaskaydiaMono NFM")               // a row of its own, where the list opens
     compare(r[i].face, "CaskaydiaMono NFM")               // Enter on the row changes nothing
+    compare(r[i - 1].label, "CaskaydiaMono Nerd Font")     // its family's just above it…
+    compare(r[i - 1].face, "CaskaydiaMono Nerd Font")      // …which takes the family's own face
     compare(Faces.indexOf(r, Faces.SYSTEM), 0)
     compare(Faces.indexOf(r, ""), 1)
     compare(Faces.indexOf(r, "Not Installed"), -1)
+  }
+
+  // A variant in use never hides its family's own face (2026-12-09: with
+  // "Segoe UI Light" in use, "Segoe UI" could not be had, even by name).
+  function test_the_family_s_own_face_is_still_there() {
+    var r = Faces.rows(faces, { inUse: "Segoe UI Light", query: "segoe ui" })
+    var faces_ = r.map(function (x) { return x.face })
+    verify(faces_.indexOf("Segoe UI") >= 0)
+    verify(faces_.indexOf("Segoe UI Light") >= 0)
+    var d = Faces.rows(faces, { inUse: "Inter Display" })
+    verify(d.map(function (x) { return x.face }).indexOf("Inter") >= 0)
+    compare(d[Faces.indexOf(d, "Inter Display")].face, "Inter Display")
+    // Grouped once, the rows the same.
+    compare(names(Faces.rowsOf(Faces.families(faces), { query: "segoe" })), names(Faces.rows(faces, { query: "segoe" })))
   }
 }
