@@ -40,7 +40,10 @@ SUFFIX = "/.local/state/omarchy/current/theme/colors.toml"
 # how often a writing app offers them, not by name.
 ORDER = ["longhand", "system", "catppuccin", "rose-pine", "gruvbox", "tokyo-night", "everforest", "kanagawa", "nord"]
 KEY = re.compile(r'^\s*([A-Za-z0-9_-]+)\s*=\s*["\']?(#[0-9A-Fa-f]{6})', re.M)
-NAME = re.compile(r'^\s*name\s*=\s*"([^"]+)"', re.M)
+NAME = re.compile(r'^\s*name\s*=\s*"((?:[^"\\\n]|\\.)+)"', re.M)
+# The paper's luminance where black and white ink read the same (WCAG;
+# plugin-page/page_themes.py, CROSSOVER): above it the paper is light.
+CROSSOVER = 0.1791
 
 # What the host shows now, preview included (Settings walks the list and
 # each row is shown at once), and in which mode: set by the shell's Color
@@ -93,26 +96,86 @@ def _variants(folder: Path) -> dict:
     paper."""
     out = {m: folder / f"{m}.toml" for m in ("light", "dark") if (folder / f"{m}.toml").is_file()}
     if not out and (folder / "colors.toml").is_file():
-        bg = keys(_read(folder / "colors.toml")).get("background")
-        if bg:
-            out["dark" if _lum(bg) < 0.5 else "light"] = folder / "colors.toml"
+        out[_mode(keys(_read(folder / "colors.toml")))] = folder / "colors.toml"
     return out
+
+
+def _mode(colours: dict) -> str:
+    """"light" or "dark" by the paper; with no paper (taken out by hand, or
+    once by Settings' editor) by the ink, else dark: a theme is never
+    dropped from the list for want of one."""
+    bg, fg = colours.get("background"), colours.get("foreground")
+    if bg:
+        return "dark" if _lum(bg) < CROSSOVER else "light"
+    if fg:
+        return "light" if _lum(fg) < CROSSOVER else "dark"
+    return "dark"
+
+
+def _name(text: str) -> str:
+    m = NAME.search(text or "")
+    if not m:
+        return ""
+    try:
+        return json.loads(f'"{m.group(1)}"')
+    except ValueError:
+        return m.group(1)
 
 
 def _entry(tid: str, folder: Path, own: bool) -> dict | None:
     v = _variants(folder)
     if not v:
         return None
-    m = NAME.search(_read(next(iter(v.values()))))
-    name = m.group(1) if m else tid.replace("-", " ").replace("_", " ").title()
+    name = _name(_read(next(iter(v.values())))) or tid.replace("-", " ").replace("_", " ").title()
     return {"id": tid, "name": name, "light": "light" in v, "dark": "dark" in v, "own": own,
             "files": {k: str(p) for k, p in v.items()}}
+
+
+# The list as last read, and what its folders were then (_seen): asked again
+# for every row of Settings' list, the shell's colours and the colors.toml
+# the page reads, each time the colour editor writes (2026-12-09), it was
+# read from the disk whole each time, N+2 times a quarter of a second.
+_CACHE: dict = {}
+
+
+def _seen(folder: Path) -> tuple:
+    """What tells a change in a themes folder: its own time, and each
+    theme folder's and its files' (an edit in place changes only the file's)."""
+    out = []
+    try:
+        top = folder.stat()
+        out.append((top.st_mtime_ns,))
+        with os.scandir(folder) as dirs:
+            for d in dirs:
+                if not d.is_dir():
+                    continue
+                with os.scandir(d.path) as files:
+                    marks = sorted((f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in files
+                                   if f.name.endswith(".toml"))
+                out.append((d.name, d.stat().st_mtime_ns, tuple(marks)))
+    except OSError:
+        pass
+    return tuple(out)
 
 
 def catalogue(env: dict | None = None) -> list[dict]:
     """Every theme the list offers, in its order: Longhand's and the
     system's, the shipped palettes, then the person's own (a folder of
-    theirs named as a shipped one stands in its place)."""
+    theirs named as a shipped one stands in its place). Read again only
+    when a themes folder or a file in it has changed."""
+    own = user_dir(env)
+    key = (str(SHIPPED), str(own))
+    seen = (_seen(SHIPPED), _seen(own))
+    hit = _CACHE.get(key)
+    if hit and hit[0] == seen:
+        return [dict(e) for e in hit[1]]
+    out = _catalogue(env)
+    _CACHE.clear()
+    _CACHE[key] = (seen, out)
+    return [dict(e) for e in out]
+
+
+def _catalogue(env: dict | None = None) -> list[dict]:
     found: dict = {}
     if SHIPPED.is_dir():
         for d in sorted(SHIPPED.iterdir()):

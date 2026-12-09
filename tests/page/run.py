@@ -1436,7 +1436,9 @@ def updates_pass() -> None:
         check(x["acts"] == ["whatsNewUpdate", "Esc", "whatsNewHide", "whatsNewRelease"], f"…every button with a key, Update now first ({x['acts']})")
         check(not x["all"] and x["highlights"] == 2, f"…the highlights shown, the rest folded ({x['all']}, {x['highlights']})")
         shot("whats-new-release")
+        check(x["url"] == "https://example.invalid/v9.0.0", f"…GitHub: the release's page ({x['url']})")
         check(p.call("whatsNewKey", 0x01000001, 0) == "true" and p.wait(lambda: u()["all"], 2), "Tab: every change")    # Tab
+        check(p.wait(lambda: u()["fits"], 2), "…the card, its foot too, inside the page")
         shot("whats-new-release-all")
         p.call("whatsNewKey", 0x01000001, 0)
         check(p.call("whatsNewKey", 0x01000007, 0) == "true", "Del in the card")      # Del: not this version
@@ -1450,8 +1452,11 @@ def updates_pass() -> None:
             shown = u()["shown"]
             p.call("whatsNewKey", 0x01000014, 0)                               # →: the version after (not installed yet)
             check(p.wait(lambda: u()["shown"] not in ("", shown), 2), f"→ steps to the version after ({shown} → {u()['shown']})")
+            check(u()["url"].endswith(u()["shown"]), f"…GitHub: that version's page ({u()['url']})")
             p.call("whatsNewKey", 0x01000012, 0)                               # ←: back
             check(p.wait(lambda: u()["shown"] == shown, 2), f"…← back ({u()['shown']})")
+            check(u()["url"].endswith(shown) and u()["url"] != u()["status"]["url"],
+                  f"…GitHub: this version's page, not the newest's ({u()['url']})")
         if mine["base"]:
             laid = upd.outline(upd.section(upd.changelog(), mine["base"]))
             first = laid["groups"][0]["items"][0]
@@ -1527,7 +1532,19 @@ def updates_pass() -> None:
               f"an update on its way: the card says the step it is on ({u()['headline']!r}, {u()['step']!r})")
         shot("update-progress")
         p.call("updatesWorking", "false")
+        # Another started: the step before is not shown, even for a moment.
+        (p.state / "longhand" / "update-progress.json").unlink()
+        p.call("updatesBegun", json.dumps({"started": True}))
+        check(u()["updating"] and u()["step"] == "", f"…another started: the steps start over at once ({u()['step']!r})")
+        p.call("updatesWorking", "false")
         p.call("whatsNewKey", 0x01000000, 0)
+        # One that did not start: said in the card, and not again once closed.
+        p.call("updatesBegun", json.dumps({"error": "an update is on its way already"}))
+        p.call("whatsNew", "release")
+        check(p.wait(lambda: u()["cardShown"] and u()["standing"].startswith("It did not start: an update is on its way"), 3),
+              f"an update that did not start: the card says why ({u()['standing']!r})")
+        p.call("whatsNewKey", 0x01000000, 0)
+        check(p.wait(lambda: not u()["card"], 2) and u()["startError"] == "", "…closed, it is not said again")
 
         # How it updates (2026-12-09, Settings → Updates): get it ready
         # downloads the newer release in the background (the test's own
@@ -2042,11 +2059,20 @@ def theme_edit_pass() -> None:
               f"…again: the keys moved while it was open, one step; the accent as it was, in the file too ({filed(mode).get('accent')})")
         # # types its hex.
         check(key(0x23, 0, "#") and st()["part"] == 3 and p.wait(lambda: st()["fieldFocus"], 2), "# goes to its hex, the box typed in")
+        p.call("themeEditType", "#2a5bd7")
+        check(st()["keys"]["accent"] == "#2a5bd7", f"…six digits typed are taken as they are typed ({st()['keys']['accent']})")
         p.call("themeEditType", "#36c")
-        check(st()["keys"]["accent"] == "#3366cc", f"…a colour typed is taken as it is typed ({st()['keys']['accent']})")
+        check(st()["keys"]["accent"] == "#2a5bd7", "…three, maybe the start of six, wait for Enter")
         shot("4-hex")
-        check(p.call("themeEditFieldKey", ENTER, 0) == "true" and not st()["open"], "…Enter takes it and closes the colour")
+        check(p.call("themeEditFieldKey", ENTER, 0) == "true" and not st()["open"] and st()["keys"]["accent"] == "#3366cc",
+              "…Enter takes them (#3366cc) and closes the colour")
         check(p.wait(lambda: filed(mode).get("accent") == "#3366cc", 4), "…into the file")
+        # Enter on what is not a colour: said, the colour still open to put it right.
+        key(0x23, 0, "#")
+        p.call("themeEditType", "#zz")
+        check(p.call("themeEditFieldKey", ENTER, 0) == "true" and st()["open"] and st()["keys"]["accent"] == "#3366cc",
+              "Enter on what is no colour: nothing taken, the colour still open")
+        check(p.call("themeEditFieldKey", ESC, 0) == "true" and not st()["open"], "…Esc closes it as it was")
         # Del: the page's own.
         key(DOWN); key(DOWN)
         check(st()["key"] == "dark_foreground", f"↓↓: the faint words ({st()['key']})")
@@ -2060,6 +2086,8 @@ def theme_edit_pass() -> None:
               f"Tab: the {other} colours, the note beside in them ({st()['sampleBg']})")
         p.call("themeEditClick", 0)
         check(st()["open"] and st()["key"] == "background", "a click on Paper opens it")
+        check(key(DEL) and "background" in st()["keys"] and filed(other).get("background"),
+              "Del on Paper: the paper stays (a theme of one colors.toml left the list without it)")
         key(DOWN); key(DOWN)
         key(RIGHT, SHIFT)
         check(p.wait(lambda: filed(other).get("background") not in (None, before_other["background"]), 4)

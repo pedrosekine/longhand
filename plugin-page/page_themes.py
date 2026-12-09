@@ -50,9 +50,15 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 KEY = re.compile(r'^\s*([A-Za-z0-9_-]+)\s*=\s*["\']?(#[0-9A-Fa-f]{6})', re.M)
-NAME = re.compile(r'^\s*name\s*=\s*"([^"]+)"', re.M)
+NAME = re.compile(r'^\s*name\s*=\s*"((?:[^"\\\n]|\\.)+)"', re.M)
 FOLLOW = "omarchy"
 HOUSE = "longhand"
+# The paper's luminance where black and white ink read the same (WCAG:
+# (L + 0.05)² = 1.05 × 0.05): above it dark ink reads better, and the paper
+# is light. Until 2026-12-09 it was 0.5, and a mid-light paper (#b5ad9e,
+# 0.42) was taken for a dark one (ThemeColors.toward gave it white words,
+# 2.2:1).
+CROSSOVER = 0.1791
 
 
 def _home(env: dict) -> Path:
@@ -110,20 +116,41 @@ def _title(tid: str) -> str:
     return tid.replace("-", " ").replace("_", " ").title()
 
 
+def _name(text: str) -> str:
+    """The theme's `name = "…"`, its escapes read; "" when it has none."""
+    m = NAME.search(text or "")
+    if not m:
+        return ""
+    try:
+        return json.loads(f'"{m.group(1)}"')
+    except ValueError:
+        return m.group(1)
+
+
+def mode_of(colours: dict) -> str:
+    """"light" or "dark", by the paper; a file with no paper (taken out by
+    hand, or once by Settings' editor) by its ink, else dark, as most of
+    Omarchy's are: a theme is never dropped from the list for want of one."""
+    bg, fg = colours.get("background"), colours.get("foreground")
+    if bg:
+        return "dark" if _lum(bg) < CROSSOVER else "light"
+    if fg:
+        return "light" if _lum(fg) < CROSSOVER else "dark"
+    return "dark"
+
+
 def entry(tid: str, folder: Path, source: str, own: bool) -> dict | None:
     """A folder as the list shows it: light.toml and dark.toml, or one
     colors.toml light or dark by its paper. None when it has neither (an
     Omarchy theme from before colors.toml)."""
     files = {m: folder / f"{m}.toml" for m in ("light", "dark") if (folder / f"{m}.toml").is_file()}
     if not files and (folder / "colors.toml").is_file():
-        bg = keys(_read(folder / "colors.toml")).get("background")
-        if bg:
-            files["dark" if _lum(bg) < 0.5 else "light"] = folder / "colors.toml"
+        files[mode_of(keys(_read(folder / "colors.toml")))] = folder / "colors.toml"
     if not files:
         return None
     texts = {m: _read(p) for m, p in files.items()}
-    m = NAME.search(next(iter(texts.values())))
-    return {"id": tid, "name": m.group(1) if m else _title(tid), "source": source, "own": own,
+    named = _name(next(iter(texts.values())))
+    return {"id": tid, "name": named or _title(tid), "source": source, "own": own,
             "light": "light" in files, "dark": "dark" in files,
             "files": {k: str(p) for k, p in files.items()},
             "keys": {k: keys(t) for k, t in texts.items()}}
@@ -197,13 +224,21 @@ ROLES = [
 ]
 
 
+def _line(text: str) -> str:
+    """Words kept to one line: nothing in them that ends a comment."""
+    return re.sub(r"[\x00-\x1f\x7f]+", " ", str(text or "")).strip()
+
+
 def toml_of(name: str, base: str, mode: str, colours: dict) -> str:
+    # The name a TOML string, its quotes and backslashes escaped (JSON's
+    # escapes are TOML's too); in the comment, on one line.
+    name, base = _line(name), _line(base)
     out = [f"# {name}: your own theme for Longhand, {mode}, made from {base}.",
            "# Change its colours in Settings → Appearance → Theme (Ctrl+E on it), or",
            "# here and save: the page shows it at once on Omarchy (off Omarchy, when",
            "# the theme is picked again). Keys as Omarchy's colors.toml; one left out",
            "# falls back to the page's own choice. themes/README.md says more.",
-           "", f'name = "{name}"', ""]
+           "", f"name = {json.dumps(name, ensure_ascii=False)}", ""]
     seen = set()
     for k, what in ROLES:
         if k in colours:
@@ -229,9 +264,10 @@ def make(base: str, base_name: str, modes: dict, env: dict | None = None) -> dic
     while (own / tid).exists() or tid in (FOLLOW, HOUSE):
         n += 1
         tid = f"{stem}-mine-{n}"
-    plain = re.sub(r"\s*\(mine\)(\s+\d+)?$", "", base_name or "") or _title(stem)
+    plain = re.sub(r"\s*\(mine\)(\s+\d+)?$", "", _line(base_name)) or _title(stem)
     name = f"{plain} (mine)" + (f" {n}" if n > 1 else "")
-    modes = {m: {k: v.lower() for k, v in (c or {}).items() if re.fullmatch(r"#[0-9A-Fa-f]{6}", str(v))}
+    modes = {m: {k: v.lower() for k, v in (c or {}).items()
+                 if re.fullmatch(r"[A-Za-z0-9_-]+", str(k)) and re.fullmatch(r"#[0-9A-Fa-f]{6}", str(v))}
              for m, c in (modes or {}).items() if m in ("light", "dark")}
     modes = {m: c for m, c in modes.items() if c}
     if not modes:
@@ -251,6 +287,9 @@ def make(base: str, base_name: str, modes: dict, env: dict | None = None) -> dic
 
 
 HEX = re.compile(r"#[0-9a-f]{6}")
+# A key's line and its whole value: a quoted string (escapes and all), else
+# a bare word up to a space or a comment.
+VALUE = re.compile(r"""^(\s*[A-Za-z0-9_-]+\s*=\s*)("(?:[^"\\]|\\.)*"|'[^']*'|[^\s#]*)""")
 
 
 def own_file(tid: str, mode: str, env: dict | None = None) -> Path:
@@ -284,8 +323,10 @@ def set_keys(text: str, colours: dict) -> str:
         if not HEX.fullmatch(v):
             raise ValueError(f"not a colour: {k} = {v!r}")
         if at:
+            # The whole value replaced, whatever it was (a colour, or a word
+            # typed by hand: `accent = "blue"`), what follows it kept.
             for i in at:
-                lines[i] = re.sub(r'^(\s*[A-Za-z0-9_-]+\s*=\s*)["\']?#?[0-9A-Fa-f]{0,8}["\']?', lambda m: f'{m.group(1)}"{v}"', lines[i], count=1)
+                lines[i] = VALUE.sub(lambda m: f'{m.group(1)}"{v}"', lines[i], count=1)
             continue
         what = dict(ROLES).get(k)
         new = f'{k} = "{v}"'.ljust(30) + f"# {what}" if what else f'{k} = "{v}"'

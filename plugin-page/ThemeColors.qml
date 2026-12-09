@@ -130,10 +130,14 @@ Item {
   // black on a light one — until it reads at `target`. Moving to the extreme
   // rather than to the foreground keeps the hue: a theme's foreground is
   // itself often tinted (ethereal's peach), and mixing into it turns a blue
-  // to mauve on the way.
+  // to mauve on the way. Which of the two: the one that reads better on
+  // both grounds. A paper is light from a luminance of about 0.18, where
+  // black and white read alike, not 0.5: on #b5ad9e (0.42) white can never
+  // reach 4.5:1 (2.2:1 at most), and the words were drawn white (2026-12-09).
   function toward(c, target) {
     if (root.minContrast(c) >= target) return c
-    var end = root.luminance(root.background) > 0.5 ? Qt.rgba(0, 0, 0, 1) : Qt.rgba(1, 1, 1, 1)
+    var black = Qt.rgba(0, 0, 0, 1), white = Qt.rgba(1, 1, 1, 1)
+    var end = root.minContrast(black) >= root.minContrast(white) ? black : white
     var lo = 0, hi = 1
     for (var k = 0; k < 16; k++) {
       var mid = (lo + hi) / 2

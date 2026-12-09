@@ -99,8 +99,16 @@ function matches(text, words) {
 // keeps in settings.json: SYSTEM, "" (the page's own), or a family's face.
 // Nothing typed: System, the page's own (when `own`), then a row a family.
 // Typed: a family whose name has every word, else each of its faces that
-// has them. `inUse` stands in for its family, so taking the row keeps it.
-function rows(faces, opts) {
+// has them. A variant in use ("Segoe UI Light") has a row of its own under
+// its family's, where the list opens, so Enter there keeps it and the
+// family's own face ("Segoe UI") is still a row away. Until 2026-12-09 it
+// stood in for its family, and the family's own face could not be had
+// again, not even by its name.
+function rows(faces, opts) { return rowsOf(families(faces), opts) }
+
+// The same from families() already made: the page groups the faces once,
+// as the list opens, not at every letter typed.
+function rowsOf(groups, opts) {
   opts = opts || {}
   var words = String(opts.query || "").toLowerCase().split(/\s+/).filter(function (w) { return w !== "" })
   var out = []
@@ -108,7 +116,7 @@ function rows(faces, opts) {
     out.push({ face: SYSTEM, label: "System", more: 0, members: [] })
     if (opts.own !== false) out.push({ face: "", label: "The page's own", more: 0, members: [] })
   } else if (matches("System", words)) out.push({ face: SYSTEM, label: "System", more: 0, members: [] })
-  var fams = families(faces)
+  var fams = groups || []
   if (opts.mono) {
     var isMono = function (g) { return opts.mono.test(g.name) || g.members.some(function (m) { return opts.mono.test(m) }) }
     fams = fams.filter(isMono).concat(fams.filter(function (g) { return !isMono(g) }))
@@ -116,9 +124,10 @@ function rows(faces, opts) {
   var limit = opts.limit || 400
   for (var i = 0; i < fams.length && out.length < limit; i++) {
     var g = fams[i]
-    var face = g.members.indexOf(opts.inUse) >= 0 ? opts.inUse : g.face
     if (words.length === 0 || matches(g.name, words)) {
-      out.push({ face: face, label: g.name, more: g.members.length - 1, members: g.members })
+      out.push({ face: g.face, label: g.name, more: g.members.length - 1, members: g.members })
+      if (opts.inUse && opts.inUse !== g.face && g.members.indexOf(opts.inUse) >= 0 && out.length < limit)
+        out.push({ face: opts.inUse, label: opts.inUse, more: 0, members: [opts.inUse] })
       continue
     }
     for (var j = 0; j < g.members.length && out.length < limit; j++)
@@ -127,9 +136,12 @@ function rows(faces, opts) {
   return out
 }
 
-// Where the list opens: on the row that holds the face in use.
+// Where the list opens: on the row that is the face in use, else the one
+// that holds it.
 function indexOf(list, face) {
   for (var i = 0; i < list.length; i++)
-    if (list[i].face === face || list[i].members.indexOf(face) >= 0) return i
+    if (list[i].face === face) return i
+  for (var j = 0; j < list.length; j++)
+    if (list[j].members.indexOf(face) >= 0) return j
   return -1
 }

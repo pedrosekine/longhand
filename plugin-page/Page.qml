@@ -4203,6 +4203,7 @@ Item {
     if (!root.whatsNewOpen) return
     root.whatsNewOpen = false
     root.whatsNewLooking = false
+    updater.startError = ""               // said once: closed, it is not the card's next time
     if (!root.focusPane(root.whatsNewFrom)) root.focusCenter()
   }
   // The menu's Check for Updates… and Settings' look now: the card, saying what it found.
@@ -4230,9 +4231,15 @@ Item {
     root.whatsNewAll = false
     root.whatsNewUpdated = false
   }
+  // GitHub's page for the version the card shows: an earlier one's own, not the newest's.
+  function whatsNewUrl() {
+    var shown = whatsNewCard ? whatsNewCard.shown : null
+    if (shown && shown.url) return String(shown.url)
+    return updater.newer && updater.status.url ? String(updater.status.url) : "https://github.com/pedrosekine/longhand/releases"
+  }
   function whatsNewDo(act) {
     if (act === "whatsNewUpdate") root.startUpdate()
-    else if (act === "whatsNewRelease") Qt.openUrlExternally(updater.newer && updater.status.url ? updater.status.url : "https://github.com/pedrosekine/longhand/releases")
+    else if (act === "whatsNewRelease") Qt.openUrlExternally(root.whatsNewUrl())
     else if (act === "whatsNewHide") { updater.dismiss(); root.closeWhatsNew() }
     else if (act === "whatsNewLook") root.lookForUpdate()
     else if (act === "whatsNewAll") {
@@ -5923,6 +5930,8 @@ Item {
   property var themeEditUndo: []         // [{id, dark, key, was}], the last on top
   property bool themeEditFresh: true     // the next change starts a new step of undo
   property var themeEditPending: ({})    // {"<id>|<mode>": {key: hex or null}}: not yet written
+  // Colours still to be written: the host waits for them as it quits (windows/Main.qml, leaving).
+  readonly property bool themeEditSaving: themeEditProc.running || themeEditSaveTimer.running || Object.keys(root.themeEditPending).length > 0
   property int themeRev: 0               // a theme's file written: the list's marks are read again
   property alias themeEditPal: editPal
   ThemeColors {
@@ -6055,13 +6064,16 @@ Item {
   }
   function themeEditSetPart(part, value) {
     var h = root.themeEditHsl.slice()
-    h[part] = part === 0 ? ((value % 360) + 360) % 360 : Math.max(0, Math.min(100, value))
+    // The hue held at its ends as the others are (dragged to the right
+    // end it is 360°, red as 0° is, and the knob stays where the hand is).
+    h[part] = Math.max(0, Math.min(part === 0 ? 360 : 100, value))
     root.themeEditSetHsl(h)
   }
-  // Typed in its hex box: taken as soon as it is a colour.
-  function themeEditTyped(text) {
+  // Typed in its hex box: taken as soon as it is six digits; three
+  // (#36c) only on Enter (`done`), being the start of six as often.
+  function themeEditTyped(text, done) {
     var hex = Theme.cleanHex(text)
-    if (hex === "") return false
+    if (hex === "" || (!done && String(text).trim().replace(/^#/, "").length !== 6)) return false
     root.themeEditHsl = Theme.hsl(hex)
     root.themeEditSet(root.themeEditRoles[root.themeEditRow].key, hex)
     return true
@@ -6164,6 +6176,9 @@ Item {
       return true
     }
     if (Sc.hit(event, "themeEditClear")) {
+      // The paper stays: the page tells a theme's light from its dark by
+      // it, and a theme of one colors.toml without one left the list.
+      if (root.themeEditRoles[root.themeEditRow].key === "background") { root.showHint("the paper stays: change it instead"); return true }
       root.themeEditFresh = true
       root.themeEditSet(root.themeEditRoles[root.themeEditRow].key, "")
       root.themeEditFresh = true
@@ -6186,12 +6201,23 @@ Item {
     if (Sc.hit(event, "keysHere")) { root.toggleKeys(); return true }
     return false
   }
-  // In the hex box: Enter takes it and closes the colour, Esc closes it as
-  // it was last taken, ↑ goes back to the sliders.
+  // In the hex box: Enter takes it and closes the colour (what is not a
+  // colour is said, and stays to be put right), Esc closes it as it was
+  // last taken, ↑ goes back to the sliders. The page's own keys first, as
+  // in every box.
   function themeEditFieldKey(event, text) {
+    if (root.anywhereKey(event)) return true
     var seq = Sc.fromEvent(event)
     if (Sc.hit(event, "themeEditUndo")) { root.themeEditUndoLast(); return true }
-    if (seq === "Enter") { root.themeEditTyped(text); root.themeEditCloseRow(); return true }
+    if (seq === "Enter") {
+      if (!root.themeEditTyped(text, true) && String(text).trim() !== "") {
+        root.showHint("not a colour: " + String(text).trim() + " (six hex digits, #a1b2c3)")
+        if (themeSheet) themeSheet.themeFieldRef.selectAll()
+        return true
+      }
+      root.themeEditCloseRow()
+      return true
+    }
     if (seq === "Esc") { root.themeEditCloseRow(); return true }
     if (seq === "Up") { root.themeEditToPart(2); return true }
     if (seq === "Tab" && root.themeEditBoth) { root.themeEditFlip(); return true }
@@ -8506,14 +8532,14 @@ Item {
   property int fontFocus: 0
   readonly property string chosenFont: String(root.settingsData.font || svc.pageFont || "")
   readonly property string chosenCodeFont: String(root.settingsData.codeFont || svc.pageCodeFont || "")
+  // The faces installed, a row a family: asked of Qt and grouped once, as
+  // the list opens, not again at each letter typed to find one.
+  property var fontFams: []
   // One row a family, "System" first (Faces.js).
   readonly property var fontList: {
     if (root.fontPicking === "") return []
-    var all = Qt.fontFamilies().filter(function (f) {
-      return f && f.charAt(0) !== "." && !/emoji|symbols?\b|icons?\b|awesome|dingbat|webdings|wingdings|math|braille/i.test(f)
-    })
     var code = root.fontPicking === "codeFont"
-    return Faces.rows(all, {
+    return Faces.rowsOf(root.fontFams, {
       query: root.fontQuery,
       inUse: root.fontInUse(root.fontPicking),
       // The code font's own is the system's monospace, unless config.json names one.
@@ -8532,6 +8558,9 @@ Item {
   readonly property string fontShown: root.fontInUse("font") === Faces.SYSTEM ? "System · " + root.systemFaceName : root.fontFamily
   readonly property string codeFontShown: root.fontInUse("codeFont") === Faces.SYSTEM ? "System · " + root.systemCodeFaceName : root.codeFamily
   function openFontPick(kind) {
+    root.fontFams = Faces.families(Qt.fontFamilies().filter(function (f) {
+      return f && f.charAt(0) !== "." && !/emoji|symbols?\b|icons?\b|awesome|dingbat|webdings|wingdings|math|braille/i.test(f)
+    }))
     root.fontPicking = kind
     root.fontQuery = ""
     settingsSheet.fontFieldRef.text = ""
@@ -8541,6 +8570,7 @@ Item {
   }
   function closeFontPick() {
     root.fontPicking = ""
+    root.fontFams = []
     Qt.callLater(root.focusSettingsSheet)
   }
   function setFont(kind, family) {
@@ -8550,10 +8580,15 @@ Item {
     root.saveSettings(cur)
     root.used(kind, family === "" ? "default" : family === Faces.SYSTEM ? "system" : "chosen")
     root.fontPicking = ""
+    root.fontFams = []
     root.scheduleRepaint()
     Qt.callLater(root.focusSettingsSheet)
   }
   function fontKey(event) {
+    // From its find box (FontPick.qml), the page's own keys first, as in
+    // every box; Settings' keys (settingsKey) have asked them already.
+    var fromBox = !!(settingsSheet && settingsSheet.fontFieldRef && settingsSheet.fontFieldRef.activeFocus)
+    if (fromBox && root.anywhereKey(event)) return true
     var seq = Sc.fromEvent(event)
     var n = root.fontList.length
     if (seq === "Esc") { root.closeFontPick(); return true }
