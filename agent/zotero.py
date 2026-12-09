@@ -55,6 +55,13 @@ class ApiOff(Exception):
     """Zotero runs, but its local API is not allowed."""
 
 
+class Missing(ApiOff):
+    """404: Zotero has no such thing. An ApiOff still, as a listing a
+    Zotero without the local API answers so; a single item asked for by
+    its key is told apart, so the API turned off (403) is never taken for
+    the item deleted (2026-12-09 review)."""
+
+
 def settings(cfg: dict) -> dict:
     z = cfg.get("zotero")
     return z if isinstance(z, dict) else {}
@@ -94,7 +101,7 @@ def get(cfg: dict, path: str, params: dict | None = None) -> tuple[object, dict]
             heads = {k.lower(): v for k, v in r.headers.items()}
     except urllib.error.HTTPError as e:
         if e.code in (403, 404) and path.startswith(("items", "collections")):
-            raise ApiOff(f"Zotero's local API answered {e.code}") from None
+            raise (Missing if e.code == 404 else ApiOff)(f"Zotero's local API answered {e.code}") from None
         raise
     except (urllib.error.URLError, OSError) as e:
         raise Closed(str(e)) from None

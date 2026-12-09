@@ -67,6 +67,10 @@ class Failed(Exception):
         self.say, self.state, self.url = say, state, url
 
 
+class Unsupported(Failed):
+    """This Zotero takes no writes from another app (before Zotero 10)."""
+
+
 # ------------------------------------------------------------- the web
 
 WEB_SCHEMES = ("http", "https")
@@ -190,7 +194,7 @@ def server_id(cfg: dict) -> str:
     _, _, heads = _call(cfg, "GET", zot.base(cfg) + "/")
     sid = heads.get("zotero-server-id", "")
     if not sid:
-        raise Failed("this Zotero cannot be written to by another app (Zotero 10 or later can)", "failed")
+        raise Unsupported("this Zotero cannot be written to by another app (Zotero 10 or later can)", "failed")
     return sid
 
 

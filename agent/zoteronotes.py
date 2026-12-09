@@ -39,6 +39,7 @@ import os
 import re
 import tempfile
 import time
+import urllib.error
 from pathlib import Path
 
 import getpdf
@@ -142,16 +143,28 @@ def wanted_tags(reading: dict) -> list[str]:
 
 # ------------------------------------------------------------ where it is
 
+# Why a note cannot be written, kept so the page does not try again on
+# every open and every mark (2026-12-09 review): Zotero's own dialog asked
+# again each time after a "Deny". For a while, then tried again: the person
+# may change their mind, update Zotero, or give the PDF a paper.
+HELD = {"refused": 7 * 86400,        # Zotero was told not to let Longhand in
+        "unsupported": 86400,        # a Zotero before 10 takes no writes
+        "alone": 86400}              # a PDF on its own in Zotero: no paper to hang a note under
+
+
 def state(cfg: dict, att: str, reading: dict) -> dict:
     """What the PDF's foot shows, asking Zotero nothing: {state, note,
     item, at}. state: "none" (nothing marked yet: nothing to write),
     "new" (never written), "due" (the reading changed since),
     "sent", "changed" (edited in Zotero: left alone), "deleted",
-    "failed" (the last try did not reach Zotero: `say` why)."""
+    "failed" (the last try did not reach Zotero: `say` why), or one of
+    HELD for a while (not tried again by itself)."""
     e = kept(cfg).get(att) or {}
     marks = reading.get("marks") or []
     base = {"note": e.get("note", ""), "item": e.get("item", ""), "at": e.get("at", 0), "say": e.get("say", "")}
     if e.get("state") in ("changed", "deleted"):
+        return {**base, "state": e["state"]}
+    if e.get("state") in HELD and time.time() - float(e.get("at") or 0) < HELD[e["state"]]:
         return {**base, "state": e["state"]}
     if not e.get("note"):
         if e.get("state") == "failed":
@@ -163,13 +176,21 @@ def state(cfg: dict, att: str, reading: dict) -> dict:
 
 
 def _version_of(cfg: dict, key: str) -> tuple[int, dict] | None:
-    """(its version, its data), None when Zotero no longer has it."""
+    """(its version, its data), None when Zotero no longer has it. Only a
+    404 is "no longer has it": the local API turned off (403) or Zotero
+    busy (429, 500) is a failed try, never a note taken for deleted."""
     try:
         got, _ = zot.get(cfg, f"items/{key}")
-    except zot.ApiOff:
+    except zot.Missing:
         return None
+    except zot.ApiOff:
+        raise getpdf.Failed("Zotero does not let other apps read it now (Settings → Advanced)", "failed") from None
     except zot.Closed:
         raise getpdf.Failed("Zotero is not open: it is written when Zotero is", "failed") from None
+    except urllib.error.HTTPError as e:
+        raise getpdf.Failed(f"Zotero answered {e.code}: it is written next time", "failed") from None
+    except ValueError:
+        raise getpdf.Failed("Zotero's answer could not be read: it is written next time", "failed") from None
     if not isinstance(got, dict) or got.get("deleted") or (got.get("data") or {}).get("deleted"):
         return None
     return int(got.get("version") or (got.get("data") or {}).get("version") or 0), got.get("data") or {}
@@ -185,14 +206,19 @@ def send(cfg: dict, att: str, reading: dict, force: bool = False) -> dict:
     e = dict(kept(cfg).get(att) or {})
     if e.get("state") in ("changed", "deleted") and not force:
         return state(cfg, att, reading)
+    if item == att:
+        # A PDF on its own in Zotero: an attachment carries no child note.
+        _keep(cfg, att, {**e, "item": item, "state": "alone", "at": int(time.time()),
+                         "say": "this PDF is on its own in Zotero, with no paper to write a note under"})
+        return state(cfg, att, reading)
     body = render(att, reading)
     h = hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
     tags = wanted_tags(reading)
+    note, seen, wrote = e.get("note", ""), e.get("seen", ""), False
     try:
         with getpdf._ZOTERO:
             sid = getpdf.server_id(cfg)
             key = getpdf.authorize(cfg, sid)
-            note = e.get("note", "")
             now = _version_of(cfg, note) if note else None
             if note and now is None and not force:
                 _keep(cfg, att, {**e, "state": "deleted", "say": "deleted in Zotero", "at": int(time.time())})
@@ -204,16 +230,33 @@ def send(cfg: dict, att: str, reading: dict, force: bool = False) -> dict:
                                  "at": int(time.time())})
                 return state(cfg, att, reading)
             if note and now is not None:
+                seen = _seen(now[1])
                 if now[1].get("note") != body:
                     _write(cfg, sid, key, "PATCH", f"items/{note}", {"note": body}, now[0])
+                    wrote = True
             else:
                 note = _make(cfg, sid, key, item, body)
+                wrote = True
+            if wrote:
+                # What Zotero holds now, known before the tags are tried: a
+                # note made is never made twice, nor a note written taken
+                # for one the person changed, when only the tags fail.
+                seen = _seen({"note": body})
+                try:
+                    got = _version_of(cfg, note)
+                    seen = _seen(got[1]) if got else seen
+                except getpdf.Failed:
+                    pass
             _tag(cfg, sid, key, item, tags, e.get("tags") or [])
-            got = _version_of(cfg, note)
-            seen = _seen(got[1]) if got else ""
     except getpdf.Failed as x:
         say = "Zotero is not open: it is written when Zotero is" if "not open" in x.say else x.say
-        _keep(cfg, att, {**e, "item": item, "state": "failed", "say": say, "at": int(time.time())})
+        st = "unsupported" if isinstance(x, getpdf.Unsupported) else "refused" if x.state == "refused" else "failed"
+        if st == "refused":
+            say = "Zotero was told not to let Longhand write to it"
+        entry = {**e, "item": item, "state": st, "say": say, "at": int(time.time())}
+        if wrote:
+            entry.update(note=note, seen=seen, hash=h)
+        _keep(cfg, att, entry)
         return state(cfg, att, reading)
     _keep(cfg, att, {"item": item, "note": note, "seen": seen, "hash": h, "tags": tags,
                      "state": "sent", "say": "", "at": int(time.time())})
@@ -228,7 +271,7 @@ def _write(cfg: dict, sid: str, key: str, method: str, path: str, doc, version: 
     code, out, rheads = getpdf._write(cfg, sid, key, method, path, json.dumps(doc).encode(), heads)
     if code == 401:
         getpdf.forget_key()
-        raise getpdf.Failed("Zotero no longer lets Longhand in: open the PDF again to be asked", "refused")
+        raise getpdf.Failed("Zotero no longer lets Longhand in: open the PDF again to be asked", "failed")
     if code == 412:
         raise getpdf.Failed("Zotero changed it at the same moment: it is written next time", "failed")
     if code >= 300:
@@ -252,7 +295,7 @@ def _make(cfg: dict, sid: str, key: str, item: str, body: str) -> str:
                                  {"Content-Type": "application/json"})
     if code == 401:
         getpdf.forget_key()
-        raise getpdf.Failed("Zotero no longer lets Longhand in: open the PDF again to be asked", "refused")
+        raise getpdf.Failed("Zotero no longer lets Longhand in: open the PDF again to be asked", "failed")
     got = json.loads(out.decode("utf-8") or "{}") if code < 300 else {}
     new = str((got.get("success") or {}).get("0") or "")
     if not new:
