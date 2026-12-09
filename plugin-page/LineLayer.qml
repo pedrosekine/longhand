@@ -124,6 +124,18 @@ Item {
         y: Math.round(modelData.lockY - modelData.y - height / 2)
         width: page.sp(10)
         color: page.magenta
+        // What the lock means, for the hand (2026-12-09). Its hint only: a
+        // click here would act on a block the cursor is not in, so it
+        // passes to what is under it.
+        MouseArea {
+          id: lockArea
+          anchors.fill: parent
+          anchors.margins: -page.sp(3)
+          hoverEnabled: true
+          acceptedButtons: Qt.NoButton
+          Tip { host: page; shown: lockArea.containsMouse
+                text: page.tips([["Private: the agent never reads this block", ""], ["Not private, from its lines", "privateBlock"]]) }
+        }
       }
     }
   }
