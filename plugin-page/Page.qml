@@ -4176,6 +4176,7 @@ Item {
     if (!root.whatsNewOpen) return
     root.whatsNewOpen = false
     root.whatsNewLooking = false
+    updater.startError = ""               // said once: closed, it is not the card's next time
     if (!root.focusPane(root.whatsNewFrom)) root.focusCenter()
   }
   // The menu's Check for Updates… and Settings' look now: the card, saying what it found.
@@ -4203,9 +4204,15 @@ Item {
     root.whatsNewAll = false
     root.whatsNewUpdated = false
   }
+  // GitHub's page for the version the card shows: an earlier one's own, not the newest's.
+  function whatsNewUrl() {
+    var shown = whatsNewCard ? whatsNewCard.shown : null
+    if (shown && shown.url) return String(shown.url)
+    return updater.newer && updater.status.url ? String(updater.status.url) : "https://github.com/pedrosekine/longhand/releases"
+  }
   function whatsNewDo(act) {
     if (act === "whatsNewUpdate") root.startUpdate()
-    else if (act === "whatsNewRelease") Qt.openUrlExternally(updater.newer && updater.status.url ? updater.status.url : "https://github.com/pedrosekine/longhand/releases")
+    else if (act === "whatsNewRelease") Qt.openUrlExternally(root.whatsNewUrl())
     else if (act === "whatsNewHide") { updater.dismiss(); root.closeWhatsNew() }
     else if (act === "whatsNewLook") root.lookForUpdate()
     else if (act === "whatsNewAll") {

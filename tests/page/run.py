@@ -1436,7 +1436,9 @@ def updates_pass() -> None:
         check(x["acts"] == ["whatsNewUpdate", "Esc", "whatsNewHide", "whatsNewRelease"], f"…every button with a key, Update now first ({x['acts']})")
         check(not x["all"] and x["highlights"] == 2, f"…the highlights shown, the rest folded ({x['all']}, {x['highlights']})")
         shot("whats-new-release")
+        check(x["url"] == "https://example.invalid/v9.0.0", f"…GitHub: the release's page ({x['url']})")
         check(p.call("whatsNewKey", 0x01000001, 0) == "true" and p.wait(lambda: u()["all"], 2), "Tab: every change")    # Tab
+        check(p.wait(lambda: u()["fits"], 2), "…the card, its foot too, inside the page")
         shot("whats-new-release-all")
         p.call("whatsNewKey", 0x01000001, 0)
         check(p.call("whatsNewKey", 0x01000007, 0) == "true", "Del in the card")      # Del: not this version
@@ -1450,8 +1452,11 @@ def updates_pass() -> None:
             shown = u()["shown"]
             p.call("whatsNewKey", 0x01000014, 0)                               # →: the version after (not installed yet)
             check(p.wait(lambda: u()["shown"] not in ("", shown), 2), f"→ steps to the version after ({shown} → {u()['shown']})")
+            check(u()["url"].endswith(u()["shown"]), f"…GitHub: that version's page ({u()['url']})")
             p.call("whatsNewKey", 0x01000012, 0)                               # ←: back
             check(p.wait(lambda: u()["shown"] == shown, 2), f"…← back ({u()['shown']})")
+            check(u()["url"].endswith(shown) and u()["url"] != u()["status"]["url"],
+                  f"…GitHub: this version's page, not the newest's ({u()['url']})")
         if mine["base"]:
             laid = upd.outline(upd.section(upd.changelog(), mine["base"]))
             first = laid["groups"][0]["items"][0]
@@ -1527,7 +1532,19 @@ def updates_pass() -> None:
               f"an update on its way: the card says the step it is on ({u()['headline']!r}, {u()['step']!r})")
         shot("update-progress")
         p.call("updatesWorking", "false")
+        # Another started: the step before is not shown, even for a moment.
+        (p.state / "longhand" / "update-progress.json").unlink()
+        p.call("updatesBegun", json.dumps({"started": True}))
+        check(u()["updating"] and u()["step"] == "", f"…another started: the steps start over at once ({u()['step']!r})")
+        p.call("updatesWorking", "false")
         p.call("whatsNewKey", 0x01000000, 0)
+        # One that did not start: said in the card, and not again once closed.
+        p.call("updatesBegun", json.dumps({"error": "an update is on its way already"}))
+        p.call("whatsNew", "release")
+        check(p.wait(lambda: u()["cardShown"] and u()["standing"].startswith("It did not start: an update is on its way"), 3),
+              f"an update that did not start: the card says why ({u()['standing']!r})")
+        p.call("whatsNewKey", 0x01000000, 0)
+        check(p.wait(lambda: not u()["card"], 2) and u()["startError"] == "", "…closed, it is not said again")
 
         # How it updates (2026-12-09, Settings → Updates): get it ready
         # downloads the newer release in the background (the test's own

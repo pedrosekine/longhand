@@ -179,6 +179,7 @@ Rectangle {
     spacing: page.sp(6)
 
     Row {
+      id: headRow
       spacing: page.sp(10)
       Text {
         anchors.verticalCenter: parent.verticalCenter
@@ -214,6 +215,7 @@ Rectangle {
     }
 
     Text {
+      id: headlineText
       width: parent.width
       topPadding: page.sp(4)
       wrapMode: Text.WordWrap
@@ -226,6 +228,7 @@ Rectangle {
       font.pixelSize: Math.round(page.fs(Style.font.title) * 1.35)
     }
     Text {
+      id: standingText
       width: parent.width
       wrapMode: Text.WordWrap
       textFormat: Text.PlainText
@@ -236,7 +239,7 @@ Rectangle {
       font.pixelSize: page.fs(Style.font.bodySmall)
     }
 
-    Item { width: 1; height: page.sp(8) }
+    Item { id: headGap; width: 1; height: page.sp(8) }
 
     // ------------------------------------------------ the steps, while it updates
     Column {
@@ -334,7 +337,14 @@ Rectangle {
       TouchScroll { flickable: notesFlick }
       width: parent.width + page.sp(12)
       x: -page.sp(12)
-      height: visible ? Math.min(notesCol.implicitHeight, Math.max(page.sp(120), card.parent ? card.parent.height * 0.55 : page.sp(380))) : 0
+      // What is left under the card's head and above its foot, so the foot
+      // is never cut off (a short window, a long headline, the foot in two
+      // rows); the head counted from its parts, not col, whose height is this.
+      readonly property real head: col.topPadding + col.bottomPadding + headRow.height + headlineText.height
+        + standingText.height + headGap.height + 4 * col.spacing
+      readonly property real room: card.parent ? card.parent.height - card.y - page.sp(8) - foot.height - head : page.sp(380)
+      height: visible ? Math.min(notesCol.implicitHeight, Math.max(page.sp(48),
+        Math.min(Math.max(page.sp(120), card.parent ? card.parent.height * 0.55 : page.sp(380)), room))) : 0
       contentWidth: width
       contentHeight: notesCol.implicitHeight
       clip: true
