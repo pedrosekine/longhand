@@ -69,11 +69,28 @@ class Failed(Exception):
 
 # ------------------------------------------------------------- the web
 
-_WEB = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+WEB_SCHEMES = ("http", "https")
+
+
+def _refuse(self, req):
+    raise urllib.error.URLError(f"{req.type}: addresses are not fetched")
+
+
+# The web, and nothing else: an address a page names (`citation_pdf_url`)
+# is the site's word, and `file:///…` there read a file of this computer
+# into Zotero (2026-12-09 review). urllib's own file, ftp and data openers
+# are replaced by ones that refuse, so a redirect to one is refused too.
+_WEB = urllib.request.build_opener(
+    urllib.request.HTTPCookieProcessor(),
+    type("NoFile", (urllib.request.FileHandler,), {"file_open": _refuse}),
+    type("NoFtp", (urllib.request.FTPHandler,), {"ftp_open": _refuse}),
+    type("NoData", (urllib.request.DataHandler,), {"data_open": _refuse}))
 
 
 def _get(url: str) -> tuple[bytes, str, str]:
     """(the first MAX bytes, its content type, the address it ended at)."""
+    if urllib.parse.urlparse(url).scheme.lower() not in WEB_SCHEMES:
+        raise Failed("its page names a PDF that is not on the web", "failed")
     req = urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "application/pdf,text/html;q=0.9,*/*;q=0.5"})
     try:
         with _WEB.open(req, timeout=WEB_TIMEOUT) as r:

@@ -339,6 +339,17 @@ def main() -> int:
     free = getpdf.free_copies({}, "10.1234/free.2020")
     check(free == {"pdfs": [base + "/web/free.pdf"], "pmc": "PMC1234567", "page": ""},
           f"…OpenAlex's PDF, Europe PMC's PubMed Central id, never a paid or HTML copy ({free})")
+    # A page naming a file of this computer as its PDF: never read (2026-12-09 review).
+    secret = tmp / "make" / "lost.pdf"
+    web["filemeta"] = f'<meta name="citation_pdf_url" content="file://{secret}">'.encode()
+    try:
+        getpdf.fetch(base + "/web/filemeta", tmp / "t" / "stolen.pdf")
+        took = True
+    except getpdf.Failed as e:
+        took = False
+        said = e.say
+    check(not took and not (tmp / "t" / "stolen.pdf").exists() and "not on the web" in said,
+          "a page naming file:///… as its PDF: refused, nothing of this computer read")
     n = len(world.asked_free)
     check(getpdf.free_copies({"zotero": {"freeCopies": False}}, "10.1234/free.2020") == {"pdfs": [], "pmc": "", "page": ""} and len(world.asked_free) == n,
           "…turned off: no DOI sent anywhere")
