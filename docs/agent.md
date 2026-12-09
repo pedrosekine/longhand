@@ -234,7 +234,7 @@ about, not only to take or leave, as any block is in the note.
   has more width than it needs). It is pinned at the top — a proposal with
   its reason, a question with its recommended answer; the conversation box
   is ready. Space / Enter on the pinned item accepts (a question: the
-  recommended answer; a thing done: let it stand), Del declines (a
+  recommended answer; a thing done: keep it), Del declines (a
   question: set aside; a thing done: undone), Esc goes back to the list.
   Widened the same day, from proposals only, when a typed answer to a
   question went one way: the student answered with a question of their own

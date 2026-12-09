@@ -1157,6 +1157,21 @@ gaps here are theirs.
 
 *Item 29: built, in the record below.*
 
+30. **A heavy week on the board, what is left** (2026-12-09, the UX audit
+    of the agent and the dashboard; its first part built the same day:
+    `Alt+T` brings every late do-on day to today in one undo, today,
+    tomorrow and next week a click under a date field, a title cut on a
+    card whole on hover). Waiting: *stepping the board a week on* —
+    `Next.byWeek` draws seven days from today (`N`); an offset of whole
+    weeks would start the bands there, what is late staying in today only
+    at offset 0, on two keys beside `dashFold`/`dashUnfold`, the first
+    day's date in the heading. *Dragging a card* onto a day sets its ⏳
+    (`editTask(t, "when", iso)`), onto Unplanned takes it off, `Ctrl+Z` as
+    for the keys; a `DragHandler` on `WeekBoard`'s Card, a `DropArea` on
+    each column and the rail; the agent's rows, copies (`ghost`) and a
+    private box not dragged. Needs: a week that is in fact heavy, to tell
+    whether the keys are not enough.
+
 Later, by the student's own word (2026-09-17: "explicitly later"):
 **study mode** (14.8; the Anki hook of GitHub issue #7 belongs here — it
 was closed with the pomodoro issues on 2026-10-17, reopen it when this
@@ -1206,6 +1221,10 @@ this list, with *Open, in order* above. Each says why it waits.
   Antigravity CLI on the Google AI Pro plan (`antigravity/<model>`)
   2026-11-19.
 - **Autonomy per project** — per kind of action only, for now.
+- **A count on the dashboard's seal** (asked 2026-12-09, the UX audit):
+  the seal in the note's header never says that something waits
+  (`docs/brand/README.md`); its hover says what it opens and its key, and
+  the first day's welcome names that key.
 - **Mermaid diagrams through Pele** (parked 2026-10-27, the student's call):
   no note in the vault has a diagram yet. Pele is written in a newer
   JavaScript than the engine inside Qt understands, so it would run through
@@ -1234,6 +1253,18 @@ this list, with *Open, in order* above. Each says why it waits.
 
 No work unless they bite; each says what would tell. The first four came
 from 2026-09/10 and still stand.
+
+- **The agent and the dashboard, by hand and by mouse** (built
+  2026-12-09, the UX audit's agent-dashboard stream): no model chosen is
+  a door to Settings → The agent → Model (Enter in the box opens it); a
+  send arrow; a failed turn tried again, put back, or its error copied;
+  "↓ latest"; copy an answer or its code (`Ctrl+Alt+C`); `Q` adds a task
+  to today's note; the agent's asks about no day in the board's rail;
+  What the agent may do in columns, `R` twice back to ask me; the first
+  note's welcome names `# `, `[]`, `@` and `[@` (still gone with the first
+  key: `docs/install.md`, "a first-day guide that stays", looked at and
+  left). What would tell: `settings-at`, `dash-add`, `late-to-today` and
+  `autonomy reset` in the usage log.
 
 - **A wider page, its scroll bar at the edge** (built 2026-11-30, from "is
   the size of the main page appropriate? … the scroll bar feels too close
