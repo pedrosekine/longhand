@@ -17,8 +17,11 @@
 // file and a citation a paper (Pedro, 2026-12-05): `[[x]]` and `[text](url)`
 // are never read as citations.
 //
-// Keys are Pandoc's: a letter, digit or _ first, then letters, digits and
-// :.#$%&-+?<>~/ inside, never ending in punctuation. Case counts.
+// Keys are Pandoc's, read as the export reads them (agent/cites.py, KEY):
+// a letter, digit or _ first, any script's letters too (müller2020), then
+// those, with single :.#$%&-+?<>~/ between them: never ending in
+// punctuation, never two together (`@key--and` is the key `key`). Case
+// counts.
 //
 // Drawn (Emph.js), a citation is its own words with `[` and `]` shown as
 // round brackets, `@` (and `-@`'s dash) drawn to nothing, in the citation
@@ -27,22 +30,31 @@
 // drawn as written.
 .pragma library
 
-var KEY_HEAD = "[A-Za-z0-9_]"
-var KEY_BODY = "[A-Za-z0-9_:.#$%&+?<>~/-]"
+// Python's \w, as near as a QML regex comes (it has no \p{L}): ASCII
+// letters, digits and _, and every script's letters, leaving out the
+// blocks of punctuation and symbols.
+var WORD = "A-Za-z0-9_\u00AA\u00B5\u00BA\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u1FFF\u2C00-\u2DFF\u3040-\uD7FF"
+  + "\uF900-\uFDFF\uFE70-\uFEFC\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A\uFF66-\uFFDC"
+var KEY_BODY = "[" + WORD + ":.#$%&+?<>~/-]"
+var KEY = "[" + WORD + "](?:[" + WORD + "]|[:.#$%&+?<>~/-](?=[" + WORD + "]))*"
 // A bare @key in the text: after a space, a bracket or a line's start, never
 // inside a word (an address) or after a backslash.
-var BARE = new RegExp("(^|[^A-Za-z0-9_@\\\\\\[\\-])@(" + KEY_HEAD + KEY_BODY + "*)", "g")
+var BARE = new RegExp("(^|[^" + WORD + "@\\\\\\[\\-])@(" + KEY + ")", "g")
 // Its page, in brackets right after it: ` [p. 3]`, no @ inside.
 var AFTER = /^ ?\[([^\[\]@\n]*)\](?![(\[])/
 // Which keys the library has, for a bare @key (the page sets it as the
 // library is read; until then none is one).
 var KNOWN = null
-function knowKeys(fn) { KNOWN = fn || null }
+// Moves with KNOWN, so what was read with the old keys is read again (Emph's memo).
+var VERSION = 0
+function knowKeys(fn) { KNOWN = fn || null; VERSION++ }
 
 // One bracket holding at least one @key: never `[[`, never a markdown
 // link's text (`](`), never an image's (`![`).
 var GROUP = /\[([^\[\]\n]*)\]/g
-var ITEM = new RegExp("(^|[\\s;\\[])(-?)@(" + KEY_HEAD + KEY_BODY + "*)", "g")
+// A key in it: after anything but a letter, an @ or a backslash, as the
+// export has it.
+var ITEM = new RegExp("(^|[^" + WORD + "@\\\\])(-?)@(" + KEY + ")", "g")
 
 // A key as Pandoc reads it: trailing punctuation is the sentence's.
 function trimKey(k) { return String(k).replace(/[:.#$%&+?<>~/-]+$/, "") }

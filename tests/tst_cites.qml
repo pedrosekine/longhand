@@ -22,6 +22,18 @@ Item {
       compare(s.substring(c[1].keys[1].mark, c[1].keys[1].at), "-@", "the year-only form's dash is part of the mark")
       compare(Cites.inLine("[@smith04.]")[0].keys[0].key, "smith04", "a key never ends in punctuation")
       compare(Cites.inLine("[@doe:2020/x]")[0].keys[0].key, "doe:2020/x", "inside, Pandoc's punctuation is the key's")
+      // As the export reads them (agent/cites.py, 2026-12-09).
+      compare(Cites.inLine("[@müller2020, p. 3]")[0].keys[0].key, "müller2020", "any script's letters")
+      compare(Cites.inLine("[@Иванов2019; @東京2020]")[0].keys.map(function (k) { return k.key }).join(), "Иванов2019,東京2020")
+      compare(Cites.inLine("[@key--and]")[0].keys[0].key, "key", "never two marks together")
+      compare(Cites.inLine("[mail müller@b.org]").length, 0, "an address after any letter is no key")
+      Cites.knowKeys(function () { return true })
+      try {
+        compare(Cites.inLine("as @müller2020 says")[0].keys[0].key, "müller2020", "in the text too")
+        compare(Cites.inLine("as @key--and")[0].keys[0].key, "key")
+      } finally {
+        Cites.knowKeys(null)
+      }
     }
 
     function test_what_is_not_a_citation() {
@@ -156,6 +168,12 @@ Item {
         Cites.knowKeys(null)
       }
       compare(Cites.inLine("As @gero1996design argues").length, 0, "until the library is read, no bare key is one")
+      // What Emph keeps of a line is read again when the keys change.
+      compare(Emph.linksIn("As @gero1996design argues").length, 0)
+      Cites.knowKeys(function (k) { return k === "gero1996design" })
+      compare(Emph.linksIn("As @gero1996design argues").length, 1, "the library read: a citation")
+      Cites.knowKeys(null)
+      compare(Emph.linksIn("As @gero1996design argues").length, 0, "and gone with it")
     }
 
     function test_the_page_it_names() {

@@ -6366,6 +6366,8 @@ Item {
     root.applying = true
     editor.load(t)
     root.applying = false
+    // A bare @key is a citation only once the library is read (Cites.knowKeys).
+    if (t.indexOf("@") >= 0) root.loadCites()
     // Line indices belong to the text they were taken from.
     root.lastLine = -1
     if (keepCursor) editor.setCursor(Math.min(at, editor.length), editor.holdsFocus())
@@ -6829,22 +6831,33 @@ Item {
     }
     return { here: here, tags: tags, used: used, folder: Links.folderOf(root.noteRel), now: Date.now() }
   }
+  // The candidates made from each source (their names folded, Mention.js)
+  // once per version of it, not on every keystroke: a vault's every note
+  // was folded again for each letter typed after `@`. Mutated, not
+  // reassigned: a cache tells no binding.
+  property var mentionMade: ({})
+  function mentionCands(kind, src, make) {
+    var c = root.mentionMade[kind]
+    if (!c || c.src !== src) { c = { src: src, list: src.map(make) }; root.mentionMade[kind] = c }
+    return c.list
+  }
   function mentionRanked(query, max, kind) {
     if (root.cites === null || Date.now() - root.citesAt > 60000) root.loadCites()
     root.freshIndex()   // a note made since the names were read is found
-    var cands = kind ? [] : root.allProjects.map(Mention.project)
-    ;(root.cites || []).forEach(function (p) { cands.push(Mention.paper(p)) })
-    var paths = root.vaultIndex && !kind ? root.vaultIndex.paths : []
+    var cands = (kind ? [] : root.mentionCands("projects", root.allProjects, Mention.project))
+      .concat(root.cites ? root.mentionCands("papers", root.cites, Mention.paper) : [])
+    var notes = root.vaultIndex && !kind
+      ? root.mentionCands("notes", root.vaultIndex.paths, function (rel) { return /\.md$/i.test(rel) ? Mention.note(rel) : null }) : []
     var agent = svc.agentRoot
     // A paper's reading notes are offered as the paper (2026-12-06, Pedro:
     // "I am mentioning notes, not the paper"): picking it cites it.
     var read = {}
     ;(root.cites || []).forEach(function (p) { if (p.note) read[p.note] = true })
-    for (var i = 0; i < paths.length; i++) {
-      var rel = paths[i]
-      if (!/\.md$/i.test(rel) || rel === root.noteRel || read[rel]) continue
-      if (agent !== "" && (rel === agent || rel.indexOf(agent + "/") === 0)) continue
-      cands.push(Mention.note(rel))
+    for (var i = 0; i < notes.length; i++) {
+      var n = notes[i]
+      if (!n || n.rel === root.noteRel || read[n.rel]) continue
+      if (agent !== "" && (n.rel === agent || n.rel.indexOf(agent + "/") === 0)) continue
+      cands.push(n)
     }
     return Mention.rank(cands, query, root.mentionContext(), max).map(function (r) {
       var c = r.item
@@ -7179,7 +7192,13 @@ Item {
       var before = body.substring(l.at + 1, l.keys[0].mark).trim()
       var after = body.substring(l.keys[0].end, l.end - 1).replace(/^\s*,\s*/, "").trim()
       if (before !== "" && before !== "-") { root.showHint("“" + before + "” before it: it stays in brackets"); return false }
+      // In the text a key is a citation only if the library has it: an
+      // unknown one would become a word, and stay one.
+      if (root.cites === null) { root.loadCites(); root.showHint("reading the library…"); return false }
+      if (!root.citeIndex[key]) { root.showHint("no paper has " + key + ": it stays in brackets"); return false }
       put = "@" + key + (after !== "" ? " [" + after + "]" : "")
+      // Against a word ("foo[@key]") it would be an address: a space first.
+      if (new RegExp("[" + Cites.WORD + "@\\\\\\[\\-]").test(body.charAt(l.at - 1))) put = " " + put
     }
     editor.snapshot(true)
     editor.replace(base + l.at, base + l.end, put)

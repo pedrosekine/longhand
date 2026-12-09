@@ -51,18 +51,41 @@ var LINKS = []
 var ARROWS = []
 var SRC = ""
 var STYLE = null
+// What a body reads as (its nodes, links, arrows), kept by the body: a
+// row's bindings and its drawing ask the same questions of the same words
+// a dozen times a keystroke (2026-12-09). Not while a line is being drawn
+// (LINKS set), where the reading differs; read again when the library's
+// keys change (Cites.VERSION). Shared: callers only read what they get.
+var MEMO = null
+function memo(kind, s, make) {
+  if (LINKS.length) return make()
+  if (MEMO === null || MEMO.ver !== Cites.VERSION || MEMO.size > 2000)
+    MEMO = { ver: Cites.VERSION, size: 0, nodes: Object.create(null), linked: Object.create(null),
+             links: Object.create(null), arrows: Object.create(null) }
+  var box = MEMO[kind]
+  if (s in box) return box[s]
+  MEMO.size++
+  return (box[s] = make())
+}
+
 function linkAt(pos) {
   for (var i = 0; i < LINKS.length; i++) if (pos >= LINKS[i].at && pos < LINKS[i].end) return LINKS[i]
   return null
 }
 
-function closerOf(s, m, i, base) {
+// `none` (one per string parsed): for each marker, where a search for its
+// closer found none. Which places close a marker does not depend on where
+// it opened, so none from there means none from anywhere after: a line of
+// markers that never close is read once, not once per marker (2026-12-09:
+// 6000 such characters took seconds).
+function closerOf(s, m, i, base, none) {
   base = base || 0
   var one = m.length === 1 && m !== "`"
   if (one && (s.charAt(i - 1) === m || s.charAt(i + 1) === m)) return -1
   if (m.charAt(0) === "_" && i > 0 && wordish(s.charAt(i - 1))) return -1
   var j = i + m.length
   if (/\s/.test(s.charAt(j))) return -1
+  if (none && none[m] !== undefined && j + 1 >= none[m]) return -1
   var c = m.charAt(0)
   for (var k = j + 1; k + m.length <= s.length; k++) {
     if (s.substr(k, m.length) !== m) continue
@@ -78,6 +101,7 @@ function closerOf(s, m, i, base) {
     if (m.charAt(0) === "_" && wordish(s.charAt(k + m.length))) continue
     return k
   }
+  if (none) none[m] = none[m] === undefined ? j + 1 : Math.min(none[m], j + 1)
   return -1
 }
 
@@ -87,8 +111,12 @@ function closerOf(s, m, i, base) {
 // `base` is where `s` sits in the row's body, so every node knows its own
 // place there: `at`/`end` span the markers too, `inner` is what they hold.
 function parse(s, base) {
-  base = base || 0
+  if (!base && !LINKS.length) return memo("nodes", s, function () { return parseAt(s, 0) })
+  return parseAt(s, base || 0)
+}
+function parseAt(s, base) {
   var out = []
+  var none = {}
   var lit = "", litAt = base
   var i = 0
   while (i < s.length) {
@@ -99,10 +127,12 @@ function parse(s, base) {
       i = L.end - base
       continue
     }
+    var ch = s.charAt(i)
+    if (ch !== "*" && ch !== "_" && ch !== "`" && ch !== "~") { if (lit === "") litAt = base + i; lit += ch; i++; continue }
     var marker = "", close = -1
     for (var m = 0; m < OPENERS.length; m++) {
       if (s.substr(i, OPENERS[m].length) !== OPENERS[m]) continue
-      close = closerOf(s, OPENERS[m], i, base)
+      close = closerOf(s, OPENERS[m], i, base, none)
       if (close >= 0) { marker = OPENERS[m]; break }
     }
     if (marker === "") { if (lit === "") litAt = base + i; lit += s.charAt(i); i++; continue }
@@ -111,7 +141,7 @@ function parse(s, base) {
     out.push({ marker: marker, kind: KIND[marker],
                at: base + i, end: base + close + marker.length,
                inner: [base + i + marker.length, base + close],
-               children: marker === "`" ? [{ text: inner, at: base + i + marker.length }] : parse(inner, base + i + marker.length) })
+               children: marker === "`" ? [{ text: inner, at: base + i + marker.length }] : parseAt(inner, base + i + marker.length) })
     i = close + marker.length
   }
   if (lit !== "") out.push({ text: lit, at: litAt })
@@ -132,6 +162,9 @@ var DRAWN = ["\u2194->", "\u2192>", "\u2190-"]
 // The arrows of a body, as { at, end, glyph }: none in code, none in a link.
 function arrowsIn(s) {
   if (!/<-|->/.test(s)) return []
+  return memo("arrows", s, function () { return arrowsOf(s) })
+}
+function arrowsOf(s) {
   for (var d = 0; d < DRAWN.length; d++) if (s.indexOf(DRAWN[d]) >= 0) return []
   var code = /`/.test(s) ? parse(s, 0).filter(function (n) { return n.kind === "code" }) : []
   var links = /[\[@]/.test(s) ? linksIn(s) : []
@@ -176,6 +209,9 @@ function has(s) {
 // kind ("cite"): drawn, revealed, followed and kept free of emphasis the
 // same way. One that overlaps a link is not one.
 function linksIn(s) {
+  return memo("links", s, function () { return linksOf(s) })
+}
+function linksOf(s) {
   var code = parse(s, 0).filter(function (n) { return n.kind === "code" })
   var links = Links.inLine(s)
   var cites = s.indexOf("@") >= 0 ? Cites.inLine(s).filter(function (c) {
@@ -311,6 +347,9 @@ function citeHtml(l) {
   // line fell over it, and the cursor after it was a dot): the first given
   // the width the reading takes, the last none, the rest 1 px.
   if (st.citeWidth && st.citeDrawn !== false) return overHtml(l)
+  // In a drawn table's cell, which is never typed in: the reading itself,
+  // in place of the letters (NoteEditor, cellSource).
+  if (st.citeReading) return "<span style=\"color:" + colour + "\">" + st.citeReading(l) + "</span>"
   // In the text, `@key`: the @ to nothing, the key in the citation colour.
   if (l.narrative)
     return HIDDEN + "@</span><span style=\"color:" + colour + "\">" + esc(SRC.substring(l.at + 1, l.end)) + "</span>"
@@ -361,10 +400,14 @@ function runsIn(nodes, out) {
 }
 
 function parseWithLinks(s) {
-  var ls = /[\[@]/.test(s) ? linksIn(s) : []
-  LINKS = ls
-  var nodes = parse(s, 0)
-  LINKS = []
+  if (LINKS.length) return parseLinked(s)
+  return memo("linked", s, function () { return parseLinked(s) })
+}
+function parseLinked(s) {
+  var was = LINKS
+  LINKS = /[\[@]/.test(s) ? linksIn(s) : []
+  var nodes = parseAt(s, 0)
+  LINKS = was
   return nodes
 }
 

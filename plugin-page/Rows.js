@@ -245,9 +245,15 @@ function readCue(t) {
 //   paperAbove, paperBelow   a blank line touching one, above it or below
 //   space      the air above the row, in body ems (spaceAbove)
 //   bodyEnd    offset where the words end (before a bound line's tail)
-function derive(text) {
+// `prev`, the rows of the text before an edit, lets an edit inside one line
+// that changes nothing around it be read as that line alone (`edited`).
+function derive(text, prev) {
   var lines = text.split("\n")
-  var blocks = Blocks.split(text)
+  var quick = prev ? edited(lines, prev) : null
+  if (quick) return quick
+  // Only frontmatter and private callouts are read off the blocks: a note
+  // with neither has nothing to find there (Blocks.split hashes every block).
+  var blocks = lines[0] === "---" || /\[!private\]/i.test(text) ? Blocks.split(text) : []
   var front = [], priv = []
   for (var b = 0; b < blocks.length; b++) {
     for (var l = blocks[b].start; l < blocks[b].end; l++) {
@@ -320,6 +326,76 @@ function derive(text) {
     out[e].paperBelow = out[e].blank && below
   }
   markTables(out)
+  return out
+}
+
+// How a line reads to Blocks.split, which decides what is frontmatter and
+// what a private callout: two lines alike here leave the blocks as they were.
+function blockShape(line) {
+  return [Blocks.isBlank(line), Blocks.HEADING_RE.test(line), Blocks.QUOTE_RE.test(line), Blocks.PRIVATE_RE.test(line),
+          Blocks.LIST_RE.test(line), Blocks.INDENT_RE.test(line)].join()
+}
+
+// The rows after an edit inside one line (typing, mostly), read as that
+// line alone, or null when the edit may change anything around it: when it
+// touches frontmatter, a fence, a table or a block's edge, or a line turns
+// blank or written. The line's own row is read again, the next line with
+// words gets its air above anew, the lines after it move along; every
+// other row is the one it was. What `derive` would give, without reading
+// the note again on every keystroke (2026-12-09: a 1000-line note took
+// 19 ms a letter).
+function edited(lines, prev) {
+  if (lines.length !== prev.length) return null
+  var c = -1
+  for (var i = 0; i < lines.length; i++) {
+    if (lines[i] === prev[i].raw) continue
+    if (c >= 0) return null
+    c = i
+  }
+  if (c < 0) return null      // nothing changed: read again (the clock's new day)
+  var old = prev[c], raw = lines[c]
+  if (old.kind === "front" || old.kind === "code" || old.kind === "table") return null
+  if (raw === "---" || old.raw === "---" || FENCE_RE.test(raw)) return null
+  if (TABLE_LINE.test(raw) || TABLE_SEP.test(raw) || TABLE_LINE.test(old.raw) || TABLE_SEP.test(old.raw)) return null
+  if (blockShape(raw) !== blockShape(old.raw)) return null
+  var r = parseLine(raw)
+  if ((r.kind === "blank") !== old.blank) return null
+  r.raw = raw
+  r.start = old.start
+  r.bodyEnd = r.start + r.prefixLen + r.body.length
+  r.priv = old.priv
+  r.blank = old.blank
+  r.lead = old.lead
+  r.paperEnd = old.paperEnd
+  r.paperAbove = old.paperAbove
+  r.paperBelow = old.paperBelow
+  // The rows with words either side: a table's was read as a line of words
+  // when its air was given (markTables comes after), so beside one, read all.
+  var p = c - 1
+  while (p >= 0 && prev[p].blank) p--
+  var d = -1
+  if (!r.blank) {
+    d = c + 1
+    while (d < prev.length && prev[d].blank) d++
+    if (d >= prev.length) d = -1
+  }
+  if ((p >= 0 && prev[p].kind === "table") || (d >= 0 && prev[d].kind === "table")) return null
+  r.space = r.blank ? SPACE.line : p >= 0 ? spaceAbove(prev[p], r, c - 1 - p) : 0
+  var delta = raw.length - old.raw.length
+  var out = prev.slice(0, c)
+  out.push(r)
+  for (var j = c + 1; j < prev.length; j++) {
+    var x = prev[j]
+    if (delta !== 0 || j === d) {
+      x = Object.assign({}, x)
+      x.start += delta
+      x.bodyEnd += delta
+      if (j === d) x.space = spaceAbove(r, x, d - c - 1)
+    }
+    out.push(x)
+  }
+  // Which rows are new to the model (NoteEditor.syncRows): the rest only moved.
+  out.changed = d >= 0 ? [c, d] : [c]
   return out
 }
 

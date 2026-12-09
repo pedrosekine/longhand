@@ -298,6 +298,43 @@ def end_to_end() -> None:
           f"Zotero closed: the papers from what was kept ({made['cites']})")
 
 
+# The editor reads citations with Cites.js; the export with agent/cites.py.
+# The same line must give the same keys in both (2026-12-09: Cites.js took
+# only ASCII keys and ran a key on through `--`).
+CITES_JS = """
+const fs = require('fs');
+const src = fs.readFileSync(process.argv[1], 'utf8').replace('.pragma library', '');
+const m = {};
+new Function('module', src + '\\nmodule.inLine = inLine; module.knowKeys = knowKeys;')(m);
+m.knowKeys(function () { return true });
+process.stdout.write(JSON.stringify(JSON.parse(fs.readFileSync(0, 'utf8')).map(function (s) {
+  const seen = [];
+  m.inLine(s).forEach(function (c) { c.keys.forEach(function (k) { if (seen.indexOf(k.key) < 0) seen.push(k.key) }) });
+  return seen;
+})));
+"""
+
+
+def js_parity() -> None:
+    if not shutil.which("node"):
+        print("skip the editor's reading: no node")
+        return
+
+    class Every(dict):   # a library that knows every key
+        def get(self, k, d=None):
+            return {"citekey": k}
+
+    lines = ["As @müller2020 argues", "[@çelik_x, p. 3]", "@key--and more", "@a.b. end", "@a-.b",
+             "[see @gero1996design; -@dorst2011core]", "mail a@b.org", "müller@addr.de", "x\\@escaped",
+             "[@doe:2020/x]", "[@smith04.]", "@Ωmega2001 and @Иванов2019", "[@東京2020]", "[(@paren2000)]",
+             "[see,@comma2000]", "@key [] and @key [p. 3]"]
+    js = json.loads(subprocess.run(["node", "-e", CITES_JS, str(ROOT / "plugin-page" / "Cites.js")],
+                                   input=json.dumps(lines).encode(), capture_output=True, check=True).stdout)
+    for line, got in zip(lines, js):
+        want = cites.cite(line, Every())[1]
+        check(got == want, f"the editor reads {line!r} as the export does ({got} vs {want})")
+
+
 def engine_home() -> None:
     """LONGHAND_ENGINE_TEST fetches the real engines into one folder of the
     machine's temporary one, shared by the tests, never the home folder."""
@@ -309,6 +346,7 @@ def main() -> int:
     engine_home()
     os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp(prefix="cites-test-config-")
     units()
+    js_parity()
     fallback()
     end_to_end()
     print("PASS" if failures == 0 else f"{failures} FAILED")

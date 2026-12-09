@@ -3,6 +3,7 @@ import QtTest
 import "../plugin-page"
 import "../plugin-page/Rows.js" as Rows
 import "../plugin-page/Say.js" as Say
+import "../plugin-page/Cites.js" as Cites
 
 // The page's editor, driven by keys, offscreen.
 // Run: QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input tests/tst_editor.qml
@@ -46,6 +47,10 @@ Item {
     readonly property bool mac: Qt.platform.os === "osx"
     readonly property int wordMod: mac ? Qt.AltModifier : Qt.ControlModifier
     readonly property int blockMod: mac ? (Qt.ControlModifier | Qt.AltModifier) : Qt.ControlModifier
+
+    // A test that sets the page's leading gives it back even when it
+    // fails, so one failure is not four.
+    function cleanup() { ed.leading = 0 }
 
     function focused() { return ed.rowItem(ed.focusedRow).field }
 
@@ -190,6 +195,51 @@ after")
       }
       verify(tops[1] - tops[0] > 10, "one blank line moves it (" + (tops[1] - tops[0]) + ")")
       compare(tops[2] - tops[1], tops[1] - tops[0])
+    }
+
+    // An edit inside one line is read as that line alone (Rows.edited,
+    // 2026-12-09): whatever the edit, the rows are what reading the whole
+    // note again gives. Many notes, many edits, every row's every field.
+    function test_an_edit_in_one_line_reads_as_the_whole_note() {
+      var kinds = ["# Title", "## Section", "words of a paragraph", "more words", "", "", "  ", "- a bullet", "\t- nested",
+                   "- [ ] a task by fri", "- [x] done ✅ 2026-11-02", "- [ ] due 📅 2026-12-20 ^d7", "1. one", "2. two",
+                   "> a quote", "> [!private] secret", "> more", "> - [ ] in a quote", "```", "code # not", "~~~",
+                   "| a | b |", "|---|---|", "| 1 | 2 |", "![[pic.png]]", "---", "title: x", "  indented words", "#tag line",
+                   "* star", ">", "- ", "|x|"]
+      var seed = 7
+      var rnd = function (n) { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n }
+      var chars = ["a", " ", "#", "-", ">", "`", "|", "[", "]", "x", "*", "1", ".", "\t", "!", ":"]
+      var same = function (x, y) {
+        var ks = {}
+        for (var k in x) ks[k] = true
+        for (k in y) ks[k] = true
+        for (k in ks) if (x[k] !== y[k]) return k
+        return ""
+      }
+      var quick = 0
+      for (var n = 0; n < 60; n++) {
+        var lines = []
+        for (var l = 0; l < 4 + rnd(20); l++) lines.push(kinds[rnd(kinds.length)])
+        var text = lines.join("\n")
+        for (var e = 0; e < 25; e++) {
+          var prev = Rows.derive(text)
+          var at = rnd(lines.length), line = lines[at], pos = rnd(line.length + 1)
+          var how = rnd(4)
+          if (how === 0 && line.length > 0) line = line.substring(0, pos) + line.substring(pos + 1)
+          else if (how === 3) line = kinds[rnd(kinds.length)]
+          else line = line.substring(0, pos) + chars[rnd(chars.length)] + line.substring(pos)
+          lines[at] = line
+          text = lines.join("\n")
+          var got = Rows.derive(text, prev), want = Rows.derive(text)
+          if (got.length && got[0] === prev[0] && at > 0) quick++
+          compare(got.length, want.length, JSON.stringify(text))
+          for (var r = 0; r < want.length; r++) {
+            var diff = same(got[r], want[r])
+            compare(diff, "", "row " + r + " of " + JSON.stringify(text) + ": " + diff + " " + (got[r] || {})[diff] + " vs " + want[r][diff])
+          }
+        }
+      }
+      verify(quick > 300, "most edits read one line (" + quick + ")")
     }
 
     function test_fence_keeps_markdown() {
@@ -2445,6 +2495,73 @@ after")
       start("1. first\n2. second\n3. third", "1. first\n".length + 3)
       type("## ")
       compare(ed.text, "1. first\n## second\n3. third", "numbering does not continue across a heading")
+    }
+    // A bare @key is a citation once the library is read (2026-12-09).
+    // Read after the note was drawn, its row was left as written while the
+    // reading "Gero (1996)" was drawn over it: the row redrew only when it
+    // had links already, and it had none until then.
+    function test_a_bare_key_known_late_is_drawn_once() {
+      ed.citePaper = function (k) { return k === "gero1996" ? { label: "Gero 1996", authors: "Gero", year: "1996" } : null }
+      ed.citeKnown = function (k) { return k === "gero1996" }
+      try {
+        ed.load("As @gero1996 argues\nmore")
+        var row = ed.rowItem(0)
+        compare(row.links.length, 0, "the library not read: a word")
+        compare(row.citeViews.length, 0)
+        Cites.knowKeys(function (k) { return k === "gero1996" })
+        ed.resolveVersion++
+        tryCompare(row, "rich", true)
+        compare(row.citeViews.length, 1, "read: a citation")
+        compare(row.field.textFormat, TextEdit.RichText, "its letters hidden under the reading, not drawn as written")
+        verify(row.field.text.indexOf("font-size:1px") >= 0, "the key's letters drawn to nothing")
+        compare(row.plain(), "As @gero1996 argues")
+      } finally {
+        Cites.knowKeys(null)
+        ed.resolveVersion++
+        ed.citePaper = null
+        ed.citeKnown = null
+      }
+    }
+    // A citation opened to be edited (F2, Alt+click): a bracketed one with
+    // the cursor before its `]`, a bare `@key` after its key, not inside it
+    // (2026-12-09), written out while the cursor stays there.
+    function test_a_citation_opened_to_edit() {
+      Cites.knowKeys(function (k) { return k === "gero1996" })
+      try {
+        start("As @gero1996 argues and [@gero1996] too", 0)
+        verify(ed.editCite(0, 4))
+        compare(ed.cursorPosition, "As @gero1996".length, "after the bare key")
+        compare(ed.rowItem(0).revealLink, 3, "written out")
+        var b = ed.text.indexOf("[@gero1996]")
+        verify(ed.editCite(0, b))
+        compare(ed.cursorPosition, b + "[@gero1996".length, "before the bracket's ]")
+        compare(ed.rowItem(0).revealLink, b)
+        compare(ed.text, "As @gero1996 argues and [@gero1996] too")
+      } finally {
+        Cites.knowKeys(null)
+        ed.openCite = -1
+      }
+    }
+    // A citation in a drawn table reads as it does on a line, "(Gero
+    // 1996, p. 3)", not as its key (2026-12-09); a click after it in its
+    // cell still lands on the word clicked.
+    function test_a_citation_in_a_drawn_table_reads_as_the_paper() {
+      ed.citePaper = function (k) { return k === "gero1996" ? { label: "Gero 1996", authors: "Gero", year: "1996" } : null }
+      try {
+        start("\n| who | what |\n|---|---|\n| [@gero1996, p. 3] then | x |\nafter", 0)
+        var item = ed.rowItem(3)
+        var col = ed.rows[3].body.indexOf("then") + 2   // in "then"
+        tryVerify(function () { return item.tableDrawn && item.height > ed.textSize && item.cellRect(col) !== null })
+        var cell = findChild(item, "cell0")
+        verify(cell.getText(0, cell.length).indexOf("(Gero 1996, p. 3) then") === 0, "drawn as the paper: " + cell.getText(0, cell.length))
+        var r = item.cellRect(col)
+        var p = item.mapToItem(ed, r.x + 1, r.y + r.height / 2)
+        var h = ed.hitTest(p.x, p.y)
+        compare(h.i, 3)
+        verify(Math.abs(h.col - col) <= 1, "a click after it lands in \"then\" (" + h.col + " for " + col + ")")
+      } finally {
+        ed.citePaper = null
+      }
     }
   }
 }
