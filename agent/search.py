@@ -48,6 +48,7 @@ PASSAGES = 8
 PASSAGE_CHARS = 600
 WHOLE_MAX = 30_000
 PDF_BUDGET = 8.0          # seconds a search may spend reading PDFs not read before
+PDF_RETRY = 600.0         # seconds before a PDF pdftotext failed on (or timed out) is read again
 
 
 # ------------------------------------------------------------------ places
@@ -132,36 +133,55 @@ def _pdf_pages(p: Path, cache: Path, budget: dict) -> list[str] | None:
     key = hashlib.sha1(f"{p}\0{st.st_mtime_ns}\0{st.st_size}".encode()).hexdigest()
     f = cache / f"{key}.json"
     try:
-        return json.loads(f.read_text())["pages"]
-    except (OSError, ValueError, KeyError):
+        got = json.loads(f.read_text())
+        if "pages" in got:
+            return got["pages"]
+        # pdftotext failed on it a moment ago (half synced, locked, broken,
+        # too slow): not read again at every search until a while has
+        # passed, or the file changed (its key). 2026-12-09 review: each
+        # search read a failing PDF anew, up to 60 s.
+        if time.time() - float(got.get("failed") or 0) < PDF_RETRY:
+            return []
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
-    if time.monotonic() > budget["until"]:
+    left = budget["until"] - time.monotonic()
+    if left <= 0:
         budget["skipped"] = budget.get("skipped", 0) + 1
         return None
     try:
+        # Never past the search's budget for PDFs (it was 60 s a PDF).
         r = subprocess.run(["pdftotext", "-layout", str(p), "-"], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=60, stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.TimeoutExpired):
-        return []                     # no pdftotext, or a slow read: asked again next time, not kept as empty
+                           encoding="utf-8", errors="replace", timeout=max(1.0, min(60.0, left)),
+                           stdin=subprocess.DEVNULL)
+    except OSError:
+        return []                     # no pdftotext: asked again next time, not kept as empty
+    except subprocess.TimeoutExpired:
+        _keep(cache, f, {"failed": time.time()})
+        return []
     if r.returncode != 0:
+        _keep(cache, f, {"failed": time.time()})
         return []                     # a PDF half synced or locked now may read later
     pages = [re.sub(r"[ \t]+\n", "\n", x).strip() for x in r.stdout.split("\f")]
     while pages and not pages[-1]:
         pages.pop()
-    # Written whole, through a copy of this search's own, and renamed over:
-    # written in place, a search beside it (the page searches as the person
-    # types) read half a file, took it for none and read the PDF again; and
-    # a cache that could not be written is only a cache.
+    _keep(cache, f, {"pages": pages})
+    return pages
+
+
+def _keep(cache: Path, f: Path, data: dict) -> None:
+    """Written whole, through a copy of this search's own, and renamed over:
+    written in place, a search beside it (the page searches as the person
+    types) read half a file, took it for none and read the PDF again; and
+    a cache that could not be written is only a cache."""
     tmp = f.with_name(f"{f.name}.{os.getpid()}.tmp")
     try:
         cache.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps({"pages": pages}))
+        tmp.write_text(json.dumps(data))
         os.replace(tmp, f)
     except OSError:
         pass
     finally:
         tmp.unlink(missing_ok=True)
-    return pages
 
 
 def paragraphs(p: Path, cache: Path, budget: dict, withheld: dict) -> list[tuple[str, str]]:
