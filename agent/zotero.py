@@ -127,10 +127,34 @@ def held(f: Path):
             lk.close()
 
 
+_JSON: dict = {}
+
+
+def kept_json(f: Path):
+    """The file's JSON, parsed again only when the file has changed (a
+    project's list asked the ledgers once a PDF, 2026-12-09 review); None
+    when there is none to read. Shared between callers: never changed."""
+    try:
+        st = f.stat()
+    except OSError:
+        return None
+    sig = (st.st_mtime_ns, st.st_size)
+    got = _JSON.get(str(f))
+    if got and got[0] == sig:
+        return got[1]
+    try:
+        data = json.loads(f.read_text())
+    except (OSError, ValueError):
+        return None
+    _JSON[str(f)] = (sig, data)
+    return data
+
+
 def write_json(f: Path, data, indent: int | None = None) -> None:
     """`data` written to `f` whole or not at all (another reader never sees
     half of it); OSError when it cannot be."""
     f.parent.mkdir(parents=True, exist_ok=True)
+    _JSON.pop(str(f), None)                   # read anew, whatever the file system's clock
     fd, tmp = tempfile.mkstemp(dir=f.parent, prefix=f".{f.stem}-")
     try:
         with os.fdopen(fd, "w") as out:
@@ -433,15 +457,19 @@ def ledger_file(cfg: dict) -> Path | None:
     return Path(str(v)).expanduser() / ".longhand" / "citekeys.json" if v else None
 
 
-def pinned(cfg: dict) -> dict[str, str]:
-    """The ledger: {citekey: Zotero item key}, {} when there is none."""
+def pinned(cfg: dict, fresh: bool = False) -> dict[str, str]:
+    """The ledger: {citekey: Zotero item key}, {} when there is none.
+    `fresh`: read from the disk now, for a writer holding it."""
     f = ledger_file(cfg)
     if not f:
         return {}
-    try:
-        got = json.loads(f.read_text())
-    except (OSError, ValueError):
-        return {}
+    if fresh:
+        try:
+            got = json.loads(f.read_text())
+        except (OSError, ValueError):
+            return {}
+    else:
+        got = kept_json(f)
     keys = got.get("keys") if isinstance(got, dict) else None
     return {str(c): str(i) for c, i in keys.items() if c and i} if isinstance(keys, dict) else {}
 
@@ -453,7 +481,7 @@ def pin(cfg: dict, new: dict[str, str]) -> None:
     if not f or not new:
         return
     with held(f):
-        keys = pinned(cfg)
+        keys = pinned(cfg, fresh=True)
         add = {c: i for c, i in new.items() if c not in keys}
         if not add:
             return
@@ -706,14 +734,15 @@ SAY = {"here": "", "elsewhere": "PDF in Zotero, not on this computer", "lost": "
        "link": "a link", "doi": "DOI only", "none": "no file"}
 
 
-def where(lib: dict, it: dict) -> dict:
+def where(lib: dict, it: dict, is_file=None) -> dict:
     """{state, pdf (an attachment's key), path (a PDF here), open (where
     Enter goes when it is not read here), say}: a PDF here is read in
     Longhand; one Zotero has not downloaded opens in Zotero, which fetches
     it; a page opens where it was saved from; a link, itself; a DOI,
     doi.org; anything else, the item in Zotero."""
     pdfs = [lib["pdfs"][k] for k in it.get("pdfs", []) if k in lib["pdfs"]]
-    here = next((p for p in pdfs if Path(p["path"]).is_file()), None)
+    is_file = is_file or (lambda p: Path(p).is_file())
+    here = next((p for p in pdfs if is_file(p["path"])), None)
     select = f"zotero://select/library/items/{it['key']}"
     doi = f"https://doi.org/{it['doi']}" if it.get("doi") else ""
     if here:
@@ -799,11 +828,19 @@ def status(cfg: dict, projects: list[dict] | None = None) -> dict:
     linked to."""
     lib, state = library(cfg)
     pdfs = (lib or {}).get("pdfs", {})
+    # Each file looked at once (it was once for the count, and again for
+    # every collection the paper is in).
+    files: dict[str, bool] = {}
+
+    def is_file(p: str) -> bool:
+        if p not in files:
+            files[p] = Path(p).is_file()
+        return files[p]
     # A PDF Zotero knows of but has not downloaded here (synced from
     # another machine, "download files as needed"): it never opens, and
     # the Shelf leaves it out, so it is counted apart (2026-12-06: 20 of
     # 28 on xmg).
-    here = {k for k, p in pdfs.items() if Path(p["path"]).is_file()}
+    here = {k for k, p in pdfs.items() if is_file(p["path"])}
     out = {"state": state, "dir": str(data_dir(cfg)), "url": base(cfg), "version": (lib or {}).get("version", ""),
            "items": len((lib or {}).get("items", {})), "pdfs": len(pdfs), "here": len(here), "collections": []}
     if not lib:
@@ -812,8 +849,35 @@ def status(cfg: dict, projects: list[dict] | None = None) -> dict:
     for p in projects or []:
         for k in linked(lib, p.get("zotero") or [], p.get("name", ""), p.get("tag", "")):
             links.setdefault(k, []).append(p["tag"])
+    # Each collection's papers as papers_in counts them (the same paper
+    # entered twice is one, here when any of its entries is), with the
+    # library gone through once, not once a collection (2026-12-09 review).
+    inside: dict[str, list[str]] = {}
+    for c, v in lib["collections"].items():
+        inside.setdefault(v["parent"], []).append(c)
+    filed: dict[str, list[str]] = {}
+    for ik, it in lib["items"].items():
+        for c in it["collections"]:
+            filed.setdefault(c, []).append(ik)
+    one = {ik: same(it) for ik, it in lib["items"].items()}
+    has: dict[str, bool] = {}
+
+    def got_here(ik: str) -> bool:
+        if ik not in has:
+            has[ik] = where(lib, lib["items"][ik], is_file)["state"] == "here"
+        return has[ik]
     for k in sorted(lib["collections"], key=lambda k: coll_path(lib, k).casefold()):
-        papers = papers_in(lib, [k])
-        out["collections"].append({"key": k, "name": coll_path(lib, k), "papers": len(papers),
-                                   "here": sum(1 for p in papers if p["state"] == "here"), "projects": links.get(k, [])})
+        seen, todo, items = set(), [k], set()
+        while todo:
+            c = todo.pop()
+            if c in seen:
+                continue
+            seen.add(c)
+            items.update(filed.get(c, []))
+            todo += inside.get(c, [])
+        groups: dict[str, bool] = {}
+        for ik in items:
+            groups[one[ik]] = groups.get(one[ik], False) or got_here(ik)
+        out["collections"].append({"key": k, "name": coll_path(lib, k), "papers": len(groups),
+                                   "here": sum(groups.values()), "projects": links.get(k, [])})
     return out

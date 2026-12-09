@@ -48,13 +48,19 @@ def store_file(cfg: dict) -> Path | None:
     return Path(str(v)).expanduser() / ".longhand" / "papers.json" if v else None
 
 
-def known(cfg: dict) -> dict[str, dict]:
-    """{the PDF, vault-relative: what was found of it}."""
+def known(cfg: dict, fresh: bool = False) -> dict[str, dict]:
+    """{the PDF, vault-relative: what was found of it}. Parsed again only
+    when the file changed; `fresh`: read now, for a writer holding it."""
     f = store_file(cfg)
-    try:
-        got = json.loads(f.read_text()) if f else {}
-    except (OSError, ValueError):
+    if not f:
         return {}
+    if fresh:
+        try:
+            got = json.loads(f.read_text())
+        except (OSError, ValueError):
+            got = None
+    else:
+        got = zot.kept_json(f)
     papers = got.get("papers") if isinstance(got, dict) else None
     return {str(k): v for k, v in papers.items() if isinstance(v, dict)} if isinstance(papers, dict) else {}
 
@@ -66,7 +72,7 @@ def _keep(cfg: dict, rel: str, entry: dict) -> None:
     if not f:
         return
     with zot.held(f):
-        papers = known(cfg)
+        papers = known(cfg, fresh=True)
         papers[rel] = entry
         try:
             zot.write_json(f, {"version": VERSION, "papers": dict(sorted(papers.items()))}, indent=1)
@@ -141,18 +147,27 @@ def _ledger_for(pins: dict[str, str], doi: str, rel: str) -> str:
     return next((c for c, i in sorted(pins.items()) if i in want), "")
 
 
+_CITED: dict = {}
+
+
 def _elsewhere(cfg: dict, csl: dict) -> str:
-    """The key Zotero or a .bib already cites this paper by, "" when none."""
+    """The key Zotero or a .bib already cites this paper by, "" when none.
+    Zotero's papers and the .bibs' by what makes them one paper, made once
+    for the library and the bibliographies as read (a project's list asked
+    for every one of them, for each of its PDFs twice)."""
     said = _said(csl)
     same = zot.same({"doi": said["doi"], "title": said["title"], "year": said["year"], "key": "x"})
     lib, _ = zot.library(cfg)
-    for it in (lib or {}).get("items", {}).values():
-        if it.get("citekey") and zot.same(it) == same:
-            return it["citekey"]
-    for ck, b in zot.vault_papers(cfg).items():
-        if zot.same({**b, "key": "bib:" + ck}) == same:
-            return ck
-    return ""
+    bibs = zot.vault_papers(cfg)
+    if _CITED.get("lib") is not lib or _CITED.get("bibs") is not bibs:
+        by: dict[str, str] = {}
+        for it in (lib or {}).get("items", {}).values():
+            if it.get("citekey"):
+                by.setdefault(zot.same(it), it["citekey"])
+        for ck, b in bibs.items():
+            by.setdefault(zot.same({**b, "key": "bib:" + ck}), ck)
+        _CITED.update(lib=lib, bibs=bibs, by=by)
+    return _CITED["by"].get(same, "")
 
 
 def give_key(cfg: dict, rel: str, csl: dict) -> str:

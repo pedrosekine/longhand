@@ -11801,8 +11801,11 @@ Item {
       root.setZoteroGet(r.item, { state: "browser", r: r, say: r.state === "no" ? "the PDF at its address is another paper's" : r.say })
     else if (r.state === "unsure") root.setZoteroGet(r.item, { state: "unsure", file: r.file, say: r.say })
     else root.setZoteroGet(r.item, r)
-    if (r.state === "here") root.refreshProjectPapers()     // on the Shelf as it comes
+    // On the Shelf as they come, a few at a time: each PDF Zotero takes
+    // moves its library on, and each list read again read all of it.
+    if (r.state === "here" && !zoteroAllShelf.running) zoteroAllShelf.start()
   }
+  Timer { id: zoteroAllShelf; interval: 4000; onTriggered: root.refreshProjectPapers() }
   function zoteroAllEnded(s) {
     // Rows still "getting" (the run cut short): said, Enter tries again.
     var g = Object.assign({}, root.zoteroGets), left = 0
