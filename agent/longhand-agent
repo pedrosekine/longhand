@@ -433,7 +433,8 @@ def horizon_hide(cfg: dict):
     """For search.py: true for a file (by its path in the vault) of a day
     before the horizon: its daily note, and whatever sits in the daily
     folder under a name of that day (`<date>.assets/`, a pasted picture or
-    PDF; 2026-12-09: those were still searched and read)."""
+    PDF; 2026-12-09: those were still searched and read), and the
+    attachments of a day whose note is marked private."""
     daily = Path(str(cfg["daily"]["dir"]).strip("/"))
 
     def dated(part: str) -> bool:
@@ -446,7 +447,22 @@ def horizon_hide(cfg: dict):
             return False
         # A vault whose daily notes are its root: only what stands there,
         # or in a folder of a day's attachments there.
-        return any(dated(p) for p in (parts[:1] if not daily.parts else parts))
+        if any(dated(p) for p in (parts[:1] if not daily.parts else parts)):
+            return True
+        # A day's attachments go with its note: a day marked private keeps
+        # them back too (2026-12-09).
+        return len(parts) > 1 and parts[0].endswith(".assets") and private_day(parts[0][:-len(".assets")])
+
+    seen: dict[str, bool] = {}
+
+    def private_day(stem: str) -> bool:
+        if stem not in seen:
+            try:
+                head = (Path(cfg["vault"]) / daily / f"{stem}.md").read_text(errors="replace")[:600]
+            except (OSError, KeyError):
+                head = ""
+            seen[stem] = head.startswith("---") and searchlib.agent_off(head)
+        return seen[stem]
     return hide
 
 

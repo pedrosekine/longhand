@@ -305,6 +305,12 @@ def horizon(tmp: pathlib.Path) -> None:
     check(hide("human/Daily/2026-09-20.assets/scan.md") and hide("human/Daily/2026-09-20.md")
           and not hide("human/Daily/2026-10-12.assets/scan.md") and not hide("human/Studies/2026-09-20.md"),
           "…nor read: the horizon hides every file of the day in the daily folder, and nothing outside it")
+    # A day marked private keeps its attachments back too.
+    (v / "human" / "Daily" / "2026-10-14.md").write_text("---\nagent: false\n---\nMine.\n")
+    (v / "human" / "Daily" / "2026-10-14.assets").mkdir(parents=True)
+    (v / "human" / "Daily" / "2026-10-14.assets" / "scan.md").write_text("A PRIVATE-SCAN.\n")
+    check(hide("human/Daily/2026-10-14.assets/scan.md") and agent("search", "--words", "PRIVATE-SCAN")["hits"] == [],
+          "a private day's attachments are neither searched nor read")
 
 
 def agent_module():
