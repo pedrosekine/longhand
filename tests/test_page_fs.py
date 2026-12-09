@@ -192,6 +192,36 @@ def main() -> int:
         r = run("preflight", str(vault), str(tmp / "broken-runner"), str(tmp / "nonexistent" / "longhand-read"), "1", "", env=env)
         check(r.stdout.strip() == "missing: longhand-agent",
               f"preflight flags broken explicit custom runner ({r.stdout.strip()!r})")
+
+        # 8. attach: a picture dropped or pasted on a note, kept where
+        # Obsidian would keep it, linked from the note's folder.
+        av = tmp / "attach-vault"
+        (av / "Daily").mkdir(parents=True)
+        note = av / "Daily" / "2026-12-09.md"
+        note.write_text("x\n", encoding="utf-8")
+        outside = tmp / "My shot.png"
+        outside.write_bytes(make_png(4, 3))
+        r = run("attach", str(av), str(note), str(outside))
+        check(r.stdout.strip() == "ok\tattachments/My%20shot.png", f"attach: beside the note, in attachments ({r.stdout!r})")
+        check((av / "Daily" / "attachments" / "My shot.png").read_bytes() == make_png(4, 3), "attach copies the picture in")
+        r = run("attach", str(av), str(note), str(outside))
+        check(r.stdout.strip() == "ok\tattachments/My%20shot.png", "the same picture again is the one there")
+        other = tmp / "other" / "My shot.png"
+        other.parent.mkdir()
+        other.write_bytes(make_png(5, 5))
+        r = run("attach", str(av), str(note), str(other))
+        check(r.stdout.strip() == "ok\tattachments/My%20shot%201.png", f"another picture of the name: a number ({r.stdout!r})")
+        inside = av / "pics" / "a.png"
+        inside.parent.mkdir()
+        inside.write_bytes(make_png(2, 2))
+        r = run("attach", str(av), str(note), str(inside))
+        check(r.stdout.strip() == "ok\t../pics/a.png", f"one in the vault is linked where it is ({r.stdout!r})")
+        (av / ".obsidian").mkdir()
+        for where, want in (("/", av), ("./", av / "Daily"), ("./img", av / "Daily" / "img"), ("Assets/pics", av / "Assets" / "pics")):
+            (av / ".obsidian" / "app.json").write_text('{"attachmentFolderPath": "%s"}' % where, encoding="utf-8")
+            check(page_fs.attachment_dir(str(av), str(note)) == want, f"Obsidian's attachment folder {where!r}")
+        r = run("attach", str(av), str(note), str(tmp / "notes.txt"))
+        check(r.stdout.startswith("no\t"), "anything but a picture is refused")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("PASS" if failures == 0 else f"{failures} FAILED")

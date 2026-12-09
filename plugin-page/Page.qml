@@ -4838,6 +4838,60 @@ Item {
     return true
   }
 
+  // A picture pasted (Ctrl+V with no words on the clipboard: a screenshot)
+  // or dropped on the note (2026-12-09): kept in the vault where Obsidian
+  // would keep it (page_fs.py attach: the vault's attachment folder, else
+  // `attachments` beside the note) and written into the note on a line of
+  // its own, `![](attachments/Pasted image ….png)`, where the page draws it.
+  // `path` is the dropped file; "" is the clipboard's.
+  function pictureFits() {
+    return svc.ready && svc.configured && !svc.readOnly && !editor.readOnly && root.centerView === "note" && !root.pdfShown
+  }
+  function attachPicture(path) {
+    if (!root.pictureFits()) return false
+    if (attachProc.running) { root.showHint("still keeping the last picture"); return true }
+    attachProc.how = path === "" ? "paste" : "drop"
+    attachProc.note = svc.notePath
+    attachProc.command = ["python3", root.pageFsPy, "attach", svc.config.vault, svc.notePath,
+                          path === "" ? "--clipboard" : path, Qt.formatDateTime(new Date(), "yyyyMMddHHmmss")]
+    attachProc.running = true
+    return true
+  }
+  Process {
+    id: attachProc
+    property string how: ""
+    property string note: ""
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var parts = String(text).trim().split("\t")
+        if (parts[0] !== "ok") {
+          // A paste with nothing on the clipboard says nothing: it was no picture.
+          if (attachProc.how === "drop" || parts[1] !== "no picture on the clipboard")
+            root.showHint("the picture was not kept: " + (parts[1] || "no answer"))
+          return
+        }
+        if (svc.notePath !== attachProc.note || !root.pictureFits()) return
+        root.putPicture(parts[1])
+        root.used("picture", attachProc.how)
+      }
+    }
+  }
+  // `![](link)` on the cursor's line when it is empty, else on a line of
+  // its own after it; one step to undo.
+  function putPicture(link) {
+    var md = "![](" + link + ")"
+    var r = editor.rows[root.lineIndexAt(editor.cursorPosition)]
+    editor.snapshot(true)
+    if (r && r.raw.trim() === "") {
+      editor.replace(r.start, r.start + r.raw.length, md)
+      editor.setCursor(r.start + md.length, true)
+    } else {
+      var end = r ? r.start + r.raw.length : editor.text.length
+      editor.insert(end, "\n" + md)
+      editor.setCursor(end + 1 + md.length, true)
+    }
+  }
+
   // ------------------------------------------------------------ usage
 
   // What the page is used for, for judging it after a stretch of real use
@@ -16906,12 +16960,18 @@ Item {
 
     // A PDF or a Markdown note dragged from Finder, Explorer or a file
     // manager onto the page: opened as the page opens a file given to it
-    // (openGiven). Anything else is not taken, and the pointer says so.
+    // (openGiven). A picture dropped on a note goes into it
+    // (attachPicture, 2026-12-09), at the line it was dropped on. Anything
+    // else is not taken, and the pointer says so.
     DropArea {
       id: fileDrop
       anchors.fill: parent
       z: 1000
       property string kind: ""
+      function kindOf(path) {
+        if (/\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(path)) return root.pictureFits() ? "picture" : ""
+        return root.givenKind(path)
+      }
       function given(drag) {
         var urls = drag.urls || []
         for (var i = 0; i < urls.length; i++) {
@@ -16919,23 +16979,30 @@ Item {
           if (u.indexOf("file:") !== 0) continue
           var path = decodeURIComponent(u.replace(/^file:\/\/(localhost)?/, ""))
           if (/^\/[A-Za-z]:\//.test(path)) path = path.slice(1)          // file:///C:/…
-          if (root.givenKind(path) !== "") return path
+          if (fileDrop.kindOf(path) !== "") return path
         }
         return ""
       }
       onEntered: function (drag) {
         var path = fileDrop.given(drag)
-        fileDrop.kind = root.givenKind(path)
+        fileDrop.kind = fileDrop.kindOf(path)
         drag.accepted = path !== ""
         if (path !== "") drag.acceptProposedAction()
       }
       onExited: fileDrop.kind = ""
       onDropped: function (drop) {
         var path = fileDrop.given(drop)
+        var kind = fileDrop.kindOf(path)
         fileDrop.kind = ""
         if (path === "") return
         drop.acceptProposedAction()
-        root.openGiven(path)
+        if (kind !== "picture") { root.openGiven(path); return }
+        var p = fileDrop.mapToItem(editor, drop.x, drop.y)
+        if (p.y >= 0 && p.y < editor.height) {
+          var h = editor.hitTest(p.x, p.y)
+          if (editor.rows[h.i]) editor.placeAt(h.i, editor.rows[h.i].body.length)
+        }
+        root.attachPicture(path)
       }
       Rectangle {
         anchors.fill: parent
@@ -16948,7 +17015,7 @@ Item {
         Text {
           anchors.centerIn: parent
           textFormat: Text.PlainText
-          text: fileDrop.kind === "pdf" ? "open this PDF" : "open this note"
+          text: fileDrop.kind === "pdf" ? "open this PDF" : fileDrop.kind === "picture" ? "put this picture in the note" : "open this note"
           color: root.accent
           font.family: root.fontFamily
           font.styleName: root.fontStyle
