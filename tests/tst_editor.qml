@@ -1316,6 +1316,32 @@ after")
       compare(b[0].a, 0); compare(b[0].kind, "current")
     }
 
+    // Every row's marks found at once (marksByRow, 2026-12-09) are each
+    // row's own (marksIn): marks across lines, in a line's marker, at its
+    // ends, empty ones, the current one anywhere.
+    function test_marks_found_at_once_are_each_rows_own() {
+      var seed = 3
+      var rnd = function (n) { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n }
+      var kinds = ["# Title", "words here", "", "- [ ] a task 📅 2026-12-20", "> quote", "1. one", "  - nested"]
+      for (var n = 0; n < 15; n++) {
+        var lines = []
+        for (var l = 0; l < 3 + rnd(15); l++) lines.push(kinds[rnd(kinds.length)])
+        start(lines.join("\n"))
+        var marks = [], at = 0
+        while (at < ed.text.length && marks.length < 12) {
+          at += rnd(20)
+          marks.push({ start: at, end: at + rnd(12) })
+          at = marks[marks.length - 1].end + 1
+        }
+        ed.currentMark = rnd(marks.length + 1) - 1
+        ed.marks = marks
+        for (var i = 0; i < ed.rows.length; i++)
+          compare(JSON.stringify(ed.marksByRow[i] || []), JSON.stringify(ed.marksIn(i, marks, ed.currentMark, ed.rows)), "row " + i)
+      }
+      ed.marks = []
+      ed.currentMark = -1
+    }
+
     function test_select_lands_on_match() {
       start("\n- [ ] read ch.7\nnext", 1)
       ed.select(12, 14)   // "ch"

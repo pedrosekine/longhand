@@ -1294,7 +1294,36 @@ Item {
   // across lines that falls in it (an empty line inside one gets a sliver,
   // so the selection reads as continuous).
   function paintIn(i, marks, current, anchor, cursor, rows) {
-    var out = ed.marksIn(i, marks, current, rows)
+    return ed.marksIn(i, marks, current, rows).concat(ed.selIn(i, anchor, cursor, rows))
+  }
+  // Every row's marks (marksIn's), found once for all of them: each mark
+  // looked for from the row it starts in (2026-12-09: each row went through
+  // every mark, every row on every keystroke with find open). { row: [...] }
+  readonly property var marksByRow: {
+    var marks = ed.marks, rows = ed.rows, current = ed.currentMark, out = ({})
+    if (!marks || marks.length === 0) return out
+    for (var k = 0; k < marks.length; k++) {
+      var m = marks[k]
+      var lo = 0, hi = rows.length - 1
+      while (lo < hi) {
+        var mid = (lo + hi + 1) >> 1
+        if (rows[mid].start <= m.start) lo = mid
+        else hi = mid - 1
+      }
+      for (var i = lo; i < rows.length && rows[i].start <= m.end; i++) {
+        var r = rows[i]
+        var a0 = r.start + r.prefixLen
+        var a1 = r.bodyEnd
+        if (m.end <= a0 || m.start >= a1) continue
+        if (!out[i]) out[i] = []
+        out[i].push({ a: Math.max(m.start, a0) - a0, b: Math.min(m.end, a1) - a0, kind: k === current ? "current" : "match" })
+      }
+    }
+    return out
+  }
+  // The part of a selection across lines that falls in row i.
+  function selIn(i, anchor, cursor, rows) {
+    var out = []
     var r = rows[i]
     if (!r || anchor < 0 || cursor < 0 || anchor === cursor) return out
     var a = Math.min(anchor, cursor), b = Math.max(anchor, cursor)
@@ -3349,11 +3378,17 @@ Item {
         // stronger) and a selection across lines. A piece that wraps is
         // drawn as its first line, the whole lines between, and its last.
         // With no match and no selection it reads no rows, so a keystroke
-        // (a new `ed.rows`) does not ask every line again.
+        // (a new `ed.rows`) does not ask every line again. With some, the
+        // row's are held as words, and its marks made again only when those
+        // change (2026-12-09: with find open, every keystroke made every
+        // row's marks again).
+        readonly property string paintKey: JSON.stringify(
+          (ed.marks && ed.marks.length > 0 ? ed.marksByRow[row.index] || [] : [])
+            .concat(ed.selAnchor >= 0 && ed.selCursor >= 0 && ed.selAnchor !== ed.selCursor
+                    ? ed.selIn(row.index, ed.selAnchor, ed.selCursor, ed.rows) : [])
+            .concat(row.pending && !row.cueBad ? [{ a: row.cueAt, b: row.cueEnd >= 0 ? row.cueEnd : row.body.length, kind: "cue" }] : []))
         Repeater {
-          model: ((ed.marks && ed.marks.length > 0) || (ed.selAnchor >= 0 && ed.selCursor >= 0 && ed.selAnchor !== ed.selCursor)
-                  ? ed.paintIn(row.index, ed.marks, ed.currentMark, ed.selAnchor, ed.selCursor, ed.rows) : [])
-            .concat(row.pending && !row.cueBad ? [{ a: row.cueAt, b: row.cueEnd >= 0 ? row.cueEnd : row.body.length, kind: "cue" }] : [])
+          model: JSON.parse(row.paintKey)
           Item {
             id: mark
             required property var modelData
