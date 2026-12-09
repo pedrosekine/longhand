@@ -244,14 +244,25 @@ def main() -> int:
     check("app menu" in closing and "AppIndicator" in closing and "Super+Alt+=" in closing, "the install's last lines on GNOME")
     check("Custom Shortcuts" not in ld.how_to_open(longhand, "gnome", bound=True), "…with the shortcuts written, no how-to")
     # Said once, in the block's shape: one lead-in (the audit saw two), and
-    # `longhand` by name where the person's PATH finds it.
-    lines = ld.how_to_open(longhand, "", by_name=True).splitlines()
+    # ~/.local/bin's `longhand` by its full path, which a key finds whatever
+    # the session's PATH (by name it found nothing there, 2026-12-09).
+    links = tmp / "links-bin"
+    links.mkdir()
+    (links / "longhand").symlink_to(longhand)
+    was_bin = os.environ["LONGHAND_BIN"]
+    os.environ["LONGHAND_BIN"] = str(links)
+    lines = ld.how_to_open(longhand, "").splitlines()
     check(lines[0].startswith("Open it: the app menu") and lines[1].startswith("From anywhere: two keys, once bound in")
           and sum(1 for line in lines if "keyboard settings" in line) == 1
-          and any(line.split()[:3] == ["Super+Alt+=", "longhand", "toggle"] for line in lines)
+          and any(line.split()[:3] == ["Super+Alt+=", str(links / "longhand"), "toggle"] for line in lines)
           and str(longhand) not in "\n".join(lines),
-          f"…on another desktop, `longhand toggle` by name, said once ({lines})")
-    check(f"{longhand} toggle" in ld.how_to_open(longhand, "", by_name=False), "…and the venv's by its full path where it is not found by name")
+          f"…on another desktop, ~/.local/bin's longhand by its full path, said once ({lines})")
+    r = subprocess.run([sys.executable, str(ROOT / "windows" / "linux_desktop.py"), "keys", "state"], capture_output=True, text=True)
+    note = json.loads(r.stdout or "{}").get("note", "")
+    check(f"`{links / 'longhand'} toggle`" in note, f"…and the keys sheet says the same ({note})")
+    os.environ["LONGHAND_BIN"] = str(tmp / "no-links")
+    check(f"{longhand} toggle" in ld.how_to_open(longhand, ""), "…and the venv's by its full path where no link was made")
+    os.environ["LONGHAND_BIN"] = was_bin
     for env, want in (({"XDG_CURRENT_DESKTOP": "ubuntu:GNOME"}, "gnome"), ({"XDG_CURRENT_DESKTOP": "KDE"}, "kde"),
                       ({"XDG_CURRENT_DESKTOP": "sway"}, "sway"), ({"XDG_CURRENT_DESKTOP": "", "SWAYSOCK": "/x"}, "sway"),
                       ({"XDG_CURRENT_DESKTOP": "XFCE"}, "")):
@@ -313,6 +324,22 @@ def main() -> int:
     check(any(l.startswith("ok") and "app menu" in l for l in r.stdout.splitlines())
           and any(l.startswith("ok") and "with the session" in l and "--tray" in l for l in r.stdout.splitlines()),
           "…and once installed, both ok")
+    # The links made, their folder off this terminal's PATH: said, with the
+    # line that puts it there (they were "reachable", 2026-12-09); on PATH, ok.
+    # The person's own longhand-read (uninstall's, above) made way for the
+    # link; the folders with this machine's own links left out of the PATH.
+    (ld.bin_dir() / "longhand-read").unlink(missing_ok=True)
+    ld.install(out=io.StringIO(), scripts=scripts)
+    lean = os.pathsep.join(d for d in env["PATH"].split(os.pathsep)
+                           if d and not any((pathlib.Path(d) / name).exists() for name in ld.COMMANDS[:-1]))
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "doctor")], env=dict(env, PATH=lean), capture_output=True, text=True)
+    check(any(l.startswith("WARN") and "commands by name" in l and "PATH lacks" in l and ".profile" in l
+              for l in r.stdout.splitlines()),
+          f"…the commands' folder off PATH is named ({[l for l in r.stdout.splitlines() if 'by name' in l]})")
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "doctor")],
+                       env=dict(env, PATH=f"{ld.bin_dir()}{os.pathsep}{lean}"), capture_output=True, text=True)
+    check(any(l.startswith("ok") and "commands by name" in l and "on PATH" in l for l in r.stdout.splitlines()),
+          f"…and ok once it is on PATH ({[l for l in r.stdout.splitlines() if 'by name' in l]})")
     r = subprocess.run([sys.executable, str(ROOT / "tools" / "doctor")], env=dict(env, XDG_CURRENT_DESKTOP="sway"),
                        capture_output=True, text=True)
     check(any(l.startswith("ok") and "with the session" in l and "sway starts what its config says" in l
@@ -374,7 +401,7 @@ def main() -> int:
     check(last[0].startswith("fetching Qt (PySide6) into ") and "about 700 MB on disk" in last[0]
           or importlib.util.find_spec("PySide6") is not None,
           f"…Qt's size said as it is on disk, before pip's quiet minutes ({last[:1]})")
-    check("Longhand is installed, from this copy." in last and "Open it: the app menu" in said and f"{longhand} toggle" in said
+    check("Longhand is installed, from this copy." in last and "Open it: the app menu" in said and f"{ld.bound_as(longhand)} toggle" in said
           and last[-1].startswith("Update: longhand update · Remove: longhand uninstall") and "[y/N]" not in said,
           f"…and it ends on the block: how to open it and bind its keys, asking nothing off a terminal ({last[-1]})")
     ld.uninstall(out=io.StringIO(), scripts=scripts, ask=False)

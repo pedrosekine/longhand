@@ -36,8 +36,9 @@ Without uv, a `python3.11` or newer with its venv module will do
 the repo's `.venv`, installs `windows/` into it (Qt comes with it: about
 700 MB on disk, a few minutes the first time; with uv when it is there,
 faster than pip), then `longhand install`, the doctor, and the page. It
-ends saying how to open Longhand again and how to bind its keys
-(`longhand toggle` by name when your PATH finds it).
+ends saying how to open Longhand again and how to bind its keys, each
+with `~/.local/bin/longhand` by its full path (a key runs with the
+session's PATH, which often lacks `~/.local/bin`).
 
 What `longhand install` writes, all of it yours (nothing for all users):
 
@@ -90,8 +91,9 @@ the keys Longhand has elsewhere:
 | Super+Alt+O | `longhand timer` | the timer's popup |
 | Super+Alt+U | `longhand deadlines` | the deadlines' popup |
 
-Use the full path the install printed (`…/longhand/.venv/bin/longhand`)
-where the desktop's PATH may not have `~/.local/bin`.
+Bind each by the full path the install printed (`/home/you/.local/bin/longhand`):
+a key runs with the session's PATH, which may not have `~/.local/bin`, and
+GNOME and KDE do not expand `~`.
 
 - **GNOME**: Settings → Keyboard → View and Customize Shortcuts → Custom
   Shortcuts → +. From a terminal, `tools/install` asks whether to write the

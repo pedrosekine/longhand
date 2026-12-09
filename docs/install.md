@@ -365,7 +365,14 @@ installs the host (`linux/README.md`):
   hide Linux's), and `pomo` is the bash one.
 - **The doctor**: `_linux_desktop_rows` (the host, the commands, the app
   menu, the session's start; on Sway and Hyprland the `exec` line their
-  config needs), chosen when there is no omarchy-shell.
+  config needs), chosen when there is no omarchy-shell. The commands by
+  this terminal's PATH (2026-12-09): linked into `~/.local/bin` with that
+  folder off PATH, it warns, with the line for `~/.profile`.
+- **Keys by full path** (2026-12-09): the install's how-to and the keys
+  sheet name `~/.local/bin/longhand` by its full path
+  (`linux_desktop.bound_as`), never `longhand` by name: a key runs with the
+  session's PATH, which often lacks `~/.local/bin`, and GNOME and KDE do
+  not expand `~`.
 - Tests: `tests/test_linux_desktop.py` (the entries, the links, a second
   install, uninstall leaving what is not its own, the running Longhand
   quit over its socket, GNOME's shortcuts through a played gsettings, each
@@ -557,6 +564,11 @@ rows with full paths, and how to open Longhand last, in three lines that
 ran into each other. Run again it said 31, and `longhand update` 34, "up
 to date" twice among them. Now:
 
+- **Signed in** (2026-12-09): the doctor's `claude sign-in` row (an
+  `ANTHROPIC_API_KEY`, the Mac's Keychain item, else
+  `~/.claude/.credentials.json`, as the first run looks) and `opencode
+  sign-in` (its `auth.json`'s providers), beside Codex's and Antigravity's.
+  Nothing is run and no secret read.
 - **The doctor's summary** (`tools/doctor --summary`, what every install
   runs): "longhand doctor: all 16 checks pass" (or "15 of 16 checks
   pass"), then only the rows that warn or fail, each with its fix, then

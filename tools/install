@@ -756,9 +756,9 @@ def linux(args) -> int:
         except OSError:
             print("open Longhand from the app menu")
     bound = where == "gnome" and len(linux_desktop.gnome_bound()) == len(linux_desktop.KEYS)
-    # `longhand toggle` by name where the person's PATH finds it (the
-    # audit's lines named the .venv's longhand by its full path, twice).
-    print("\n" + done_block(linux_desktop.how_to_open(longhand, where, bound=bound, by_name=by_name_now()),
+    # ~/.local/bin's `longhand` by its full path, which a key finds
+    # whatever the session's PATH (linux_desktop.bound_as).
+    print("\n" + done_block(linux_desktop.how_to_open(longhand, where, bound=bound),
                             path_hint=not args.no_path))
     return code
 

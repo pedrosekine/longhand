@@ -321,12 +321,16 @@ def _route_ready(program: str, cfg: dict) -> list[tuple[str, str, str]]:
             login = f"$env:CODEX_HOME='{home}'; codex login" if WINDOWS else f"CODEX_HOME={home} codex login"
             return [("warn", "codex sign-in", f"none for Longhand in {home} — run `{login}` once")]
         return [("ok", "codex sign-in", str(home))]
+    if program == "claude":
+        return _claude_signed_in()
     if program == "opencode":
         agents = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "opencode" / "agent"
         missing = [n for n in OPENCODE_AGENTS if not (agents / f"{n}.md").is_file()]
         if missing:
-            return [("warn", "opencode agents", f"{', '.join(missing)} not in {agents} — run `longhand-agent install`")]
-        return [("ok", "opencode agents", str(agents))]
+            rows = [("warn", "opencode agents", f"{', '.join(missing)} not in {agents} — run `longhand-agent install`")]
+        else:
+            rows = [("ok", "opencode agents", str(agents))]
+        return rows + _opencode_signed_in()
     if program == "agy" and MACOS:
         service, account = AGY_KEYCHAIN
         signed = _mac_keychain(service, account)
@@ -348,7 +352,46 @@ def _route_ready(program: str, cfg: dict) -> list[tuple[str, str, str]]:
     return []
 
 
-def _mac_keychain(service: str, account: str) -> bool | None:
+def _claude_signed_in() -> list[tuple[str, str, str]]:
+    """Claude Code's sign-in, where it keeps it (as the first run looks,
+    agent/firstrun.py find_models): an API key in the environment, the
+    login Keychain on a Mac, else its .credentials.json. Nothing is run
+    and no secret read; every run failed "not logged in" with the doctor
+    saying ok (2026-12-09). No row when the Keychain cannot be asked."""
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        return [("ok", "claude sign-in", "ANTHROPIC_API_KEY")]
+    if MACOS:
+        signed = _mac_keychain("Claude Code-credentials")
+        if signed is None:
+            return []
+        if signed:
+            return [("ok", "claude sign-in", "in the login Keychain")]
+    else:
+        creds = pathlib.Path(os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude")) / ".credentials.json"
+        if creds.is_file():
+            return [("ok", "claude sign-in", tilde(str(creds)))]
+    return [("warn", "claude sign-in", "none found — run `claude` once in a terminal and sign in (/login)")]
+
+
+def _opencode_signed_in() -> list[tuple[str, str, str]]:
+    """opencode's sign-ins, as its auth.json lists them (the first run's
+    look, agent/firstrun.py): none, and every run fails for want of a key,
+    unless one is in the environment or opencode's own config."""
+    sys.path.insert(0, str(ROOT / "agent"))
+    try:
+        import firstrun
+        auth = firstrun._opencode_auth(dict(os.environ))
+    except ImportError:
+        return []
+    finally:
+        sys.path.pop(0)
+    if auth:
+        return [("ok", "opencode sign-in", ", ".join(sorted(auth)))]
+    return [("warn", "opencode sign-in", "no provider signed in — run `opencode auth login` "
+                                         "(a key in the environment or opencode.json does too)")]
+
+
+def _mac_keychain(service: str, account: str = "") -> bool | None:
     """Whether the login Keychain holds a generic password for `service`
     and `account`; None when it could not be asked. Only the item's
     attributes are looked up (no -w): the secret is never read, and macOS
@@ -357,7 +400,7 @@ def _mac_keychain(service: str, account: str) -> bool | None:
     if fake is not None:
         return {"1": True, "0": False}.get(fake)
     try:
-        r = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", service, "-a", account],
+        r = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", service, *(["-a", account] if account else [])],
                            capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -471,10 +514,17 @@ def _linux_desktop_rows() -> list[tuple[str, str, str]]:
         return rows + [("warn", "app menu", f"could not look: {e}")]
     if display:
         rows.append(("fail", "display (X11)", display))
-    if not unreached:
-        rows.append(("ok", "commands by name", f"reachable ({ld.bin_dir()})"))
-    else:
+    # By this terminal's PATH: the links in ~/.local/bin, with that folder
+    # off PATH, were "reachable" and `longhand` by name found nothing
+    # (2026-12-09). The app menu and the keys name them by full path.
+    off_path = [name for name in ld.COMMANDS if not shutil.which(name)]
+    if unreached:
         rows.append(("warn", "commands by name", f"not found: {', '.join(unreached)} — run `longhand install`"))
+    elif off_path:
+        rows.append(("warn", "commands by name", f"in {tilde(str(ld.bin_dir()))}, which this terminal's PATH lacks: add "
+                                                 "`export PATH=\"$HOME/.local/bin:$PATH\"` to ~/.profile, then sign out and in"))
+    else:
+        rows.append(("ok", "commands by name", f"on PATH ({pathlib.Path(shutil.which(ld.COMMANDS[0]) or '').parent})"))
     if ld.ours(entry):
         rows.append(("ok", "app menu", str(entry)))
     else:

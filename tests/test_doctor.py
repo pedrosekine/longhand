@@ -66,6 +66,8 @@ def main() -> int:
         os.environ,
         XDG_CONFIG_HOME=str(cfg_dir),
         XDG_STATE_HOME=str(state_dir),
+        # opencode's sign-ins (auth.json) a throwaway folder's, never the machine's.
+        XDG_DATA_HOME=str(tmp / "data"),
         PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         # Windows: the Start menu under a throwaway APPDATA, the session's
         # start read from a key nothing writes.
@@ -268,6 +270,33 @@ def main() -> int:
     cl = [l for l in r13.stdout.splitlines() if "model route (claude)" in l]
     check(bool(cl) and cl[0].startswith("ok") and str(local) in cl[0],
           f"a model program off PATH, in its installer's folder, is found as the agent finds it ({cl})")
+
+    # Signed in, as far as can be told without a run (2026-12-09: the
+    # doctor said ok and every run failed "not logged in"): Claude Code's
+    # .credentials.json (on a Mac the Keychain, played here), opencode's
+    # auth.json. Never the machine's own.
+    for k in ("ANTHROPIC_API_KEY", "CLAUDE_CONFIG_DIR"):
+        off_path.pop(k, None)
+    off_path.update(LONGHAND_KEYCHAIN_FOUND="0", XDG_DATA_HOME=str(ch_home / "data"))
+    r14 = subprocess.run([sys.executable, str(DOCTOR)], env=off_path, capture_output=True, text=True)
+    sign = [l for l in r14.stdout.splitlines() if "claude sign-in" in l]
+    check(bool(sign) and sign[0].startswith("WARN") and "/login" in sign[0], f"no Claude sign-in is named ({sign})")
+    (ch_home / ".claude" / ".credentials.json").write_text("{}")
+    r15 = subprocess.run([sys.executable, str(DOCTOR)], env=dict(off_path, LONGHAND_KEYCHAIN_FOUND="1"),
+                         capture_output=True, text=True)
+    sign = [l for l in r15.stdout.splitlines() if "claude sign-in" in l]
+    check(bool(sign) and sign[0].startswith("ok"), f"…and signed in, ok ({sign})")
+    cfg_path.write_text(json.dumps({"vault": str(vault), "daily": {"dir": "Daily"}, "agentDir": "agents/longhand",
+                                    "model": "opencode/big-pickle"}))
+    oc_env = dict(base_env, XDG_DATA_HOME=str(ch_home / "data"))
+    r16 = subprocess.run([sys.executable, str(DOCTOR)], env=oc_env, capture_output=True, text=True)
+    sign = [l for l in r16.stdout.splitlines() if "opencode sign-in" in l]
+    check(bool(sign) and sign[0].startswith("WARN") and "opencode auth login" in sign[0], f"no opencode sign-in is named ({sign})")
+    (ch_home / "data" / "opencode").mkdir(parents=True)
+    (ch_home / "data" / "opencode" / "auth.json").write_text('{"opencode": {"type": "api"}}')
+    r17 = subprocess.run([sys.executable, str(DOCTOR)], env=oc_env, capture_output=True, text=True)
+    sign = [l for l in r17.stdout.splitlines() if "opencode sign-in" in l]
+    check(bool(sign) and sign[0].startswith("ok") and "opencode" in sign[0], f"…and signed in, ok, by provider ({sign})")
 
     if WINDOWS:
         lines = r3.stdout.splitlines()
