@@ -4166,7 +4166,7 @@ Item {
     root.used("whats-new", root.whatsNewMode)
     // The installed version's words are its own; seen, they are not shown again.
     if (root.whatsNewMode === "installed" && updater.status && updater.status.whatsNew) updater.seen(updater.status.whatsNew.version)
-    Qt.callLater(whatsNewCard.keysRef.forceActiveFocus)
+    Qt.callLater(function () { if (root.whatsNewCard) root.whatsNewCard.keysRef.forceActiveFocus() })   // the sheet may be gone by then (Later.qml)
   }
   function toggleWhatsNew() {
     if (root.whatsNewOpen) root.closeWhatsNew()
@@ -5803,7 +5803,7 @@ Item {
     root.themeFlip = false
     root.themeFocus = Math.max(0, root.themeAt(root.themeKept))
     root.used("theme")
-    Qt.callLater(themeSheet.themeKeysRef.forceActiveFocus)
+    Qt.callLater(function () { if (root.themeSheet) root.themeSheet.themeKeysRef.forceActiveFocus() })   // the sheet may be gone by then (Later.qml)
   }
   function tryTheme(i) {
     if (i < 0 || i >= root.themeList.length) return
@@ -5932,7 +5932,7 @@ Item {
     root.themeEditing = false
     themeEditSaveTimer.stop()
     root.themeEditFlush()
-    if (themeSheet) Qt.callLater(themeSheet.themeKeysRef.forceActiveFocus)
+    if (themeSheet) Qt.callLater(function () { if (root.themeSheet) root.themeSheet.themeKeysRef.forceActiveFocus() })   // the sheet may be gone by then (Later.qml)
   }
   function themeEditFocus() {
     if (!themeSheet) return
@@ -8015,7 +8015,7 @@ Item {
       root.keysFocus = root.firstKeyInGroup(startGroup)
       root.keysHyprLoading = root.hyprKeys === null
       root.hypr(["state"])
-      Qt.callLater(keysSheet.keysFieldRef.forceActiveFocus)
+      Qt.callLater(function () { if (root.keysSheet) root.keysSheet.keysFieldRef.forceActiveFocus() })   // the sheet may be gone by then (Later.qml)
     } else {
       root.keysNote = ""
       root.keysHyprLoading = false
@@ -8838,7 +8838,7 @@ Item {
     root.checkinFocus = Math.max(0, root.checkinAnswers.indexOf(0))
     root.used("checkin", fromDash ? "dash" : "settings")
     root.loadCheckin()
-    Qt.callLater(checkinSheet.checkinKeysRef.forceActiveFocus)
+    Qt.callLater(function () { if (root.checkinSheet) root.checkinSheet.checkinKeysRef.forceActiveFocus() })   // the sheet may be gone by then (Later.qml)
   }
   function closeCheckin() {
     root.checkinAsking = false
@@ -8968,7 +8968,7 @@ Item {
     root.settingsView = "autonomy"
     root.used("autonomy")
     root.loadAutonomy()
-    Qt.callLater(autonomySheet.autonomyKeysRef.forceActiveFocus)
+    Qt.callLater(function () { if (root.autonomySheet) root.autonomySheet.autonomyKeysRef.forceActiveFocus() })   // the sheet may be gone by then (Later.qml)
   }
 
   function sayLevel(level) { return level === "do" ? "do it and tell me" : level === "never" ? "never" : "ask me" }
@@ -9076,7 +9076,7 @@ Item {
     root.loadSearchFolders()
     root.loadHorizon()
     if (root.searchFocus < 0 && !root.horizonData) root.searchFocus = 0
-    Qt.callLater(searchSheet.searchKeysRef.forceActiveFocus)
+    Qt.callLater(function () { if (root.searchSheet) root.searchSheet.searchKeysRef.forceActiveFocus() })   // the sheet may be gone by then (Later.qml)
   }
 
   function saySearchFolders() {
@@ -9363,7 +9363,7 @@ Item {
     if (root.notebookFocus < 0 || root.notebookFocus >= root.notebookList.length
         || root.notebookList[root.notebookFocus].kind === "head")
       root.notebookFocus = root.nextNotebookRow(-1, 1)
-    Qt.callLater(notebookSheet.notebookKeysRef.forceActiveFocus)
+    Qt.callLater(function () { if (root.notebookSheet) root.notebookSheet.notebookKeysRef.forceActiveFocus() })   // the sheet may be gone by then (Later.qml)
   }
 
   function closeNotebook() {
@@ -9392,7 +9392,7 @@ Item {
     root.notebookNote = ""
     root.notebookCorrecting = true
     notebookSheet.notebookFieldRef.text = row.text
-    Qt.callLater(function () { notebookSheet.notebookFieldRef.forceActiveFocus(); notebookSheet.notebookFieldRef.selectAll() })
+    Qt.callLater(function () { var s = root.notebookSheet; if (s) { s.notebookFieldRef.forceActiveFocus(); s.notebookFieldRef.selectAll() } })
   }
 
   // One at a time, in the order asked: a second forget or correction while
