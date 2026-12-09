@@ -220,18 +220,20 @@ Item {
     border.color: sel ? "transparent"
       : asks ? Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.4))
       : Qt.tint(page.background, Qt.rgba(page.faint.r, page.faint.g, page.faint.b, shut ? 0.2 : 0.35))
+    // The card's own: the board's outlives a card taken away (Later.qml).
+    Later { id: cardLater }
     onSelChanged: {
       page.selected(card, "center", sel)
       if (sel && !dash.mouseLed && hostFlick) {
         var b = board, f = hostFlick, c = card
-        later.call(function () { if (b && f && c && typeof b.revealIn === "function") b.revealIn(f, c) })
+        cardLater.call(function () { if (b && f && c && typeof b.revealIn === "function") b.revealIn(f, c) })
       }
     }
     // The copy the card shows, and the box it moves, scrolled into view.
     function reveal() {
       if (!hostFlick) return
       var b = board, f = hostFlick, c = card
-      later.call(function () { if (b && f && c && typeof b.revealIn === "function") b.revealIn(f, c) })
+      cardLater.call(function () { if (b && f && c && typeof b.revealIn === "function") b.revealIn(f, c) })
     }
     onGhostChanged: if (ghost === "lit") reveal()
     onAskSelChanged: if (askSel && !dash.mouseLed) reveal()

@@ -2840,8 +2840,11 @@ Item {
           row.drawn = row.richText ? row.fieldText() : ""
           if (field.cursorPosition !== col) field.cursorPosition = Math.max(0, Math.min(col, field.length))
           row.rendering = false
-          if (row.citeViews.length > 0) later.call(row.fitCites)
+          if (row.citeViews.length > 0) citeLater.call(row.fitCites)
         }
+        // The row's own: the editor's outlives a row taken away, and called
+        // then, a function of a row gone kills the host (Later.qml).
+        Later { id: citeLater }
 
         onBodyChanged: { row.fitting = 0; row.show() }
         Component.onCompleted: row.show()
