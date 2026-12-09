@@ -41,9 +41,14 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A newer push to a pull request (or a ci/ branch) cancels the run on its
+# way; on main a run once started runs to its end, so every merge is
+# tested (until 2026-12-09 a merge right after another cancelled the
+# first's run). One still waiting to start on main is replaced by a newer
+# one, as GitHub's concurrency does: the newer tree is tested instead.
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -257,11 +262,18 @@ jobs:
           # Each has a release of its own on GitHub, at the version Chocolatey
           # pins: taken from there when its feed is down (2026-11-25: 503 and
           # 504 on every try, three runs running).
-          function FromRelease($name, $url) {
+          # Each archive checked against its SHA-256 (gitleaks' own
+          # checksums file, GitHub's digest of poppler's) before it is used.
+          function FromRelease($name, $url, $sha256) {
             $dir = Join-Path $env:RUNNER_TEMP $name
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
             $zip = Join-Path $dir "$name.zip"
             Invoke-WebRequest -Uri $url -OutFile $zip
+            $got = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLowerInvariant()
+            if ($got -ne $sha256) {
+              Write-Output "::error::$url is not the archive expected (SHA-256 $got, not $sha256)"
+              exit 1
+            }
             Expand-Archive -Path $zip -DestinationPath $dir -Force
             $exe = Get-ChildItem -Path $dir -Recurse -Filter "$(if ($name -eq 'poppler') { 'pdftotext' } else { $name }).exe" | Select-Object -First 1
             $bin = $exe.DirectoryName
@@ -270,10 +282,12 @@ jobs:
             Write-Output "::warning::$name taken from its GitHub release (Chocolatey's feed did not answer)"
           }
           if ($missing -contains 'gitleaks') {
-            FromRelease 'gitleaks' 'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_windows_x64.zip'
+            FromRelease 'gitleaks' 'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_windows_x64.zip' `
+              'd29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e'
           }
           if ($missing -contains 'poppler') {
-            FromRelease 'poppler' 'https://github.com/oschwartz10612/poppler-windows/releases/download/v26.09.0-0/Release-26.09.0-0.zip'
+            FromRelease 'poppler' 'https://github.com/oschwartz10612/poppler-windows/releases/download/v26.09.0-0/Release-26.09.0-0.zip' `
+              '7a6f256a0ddf7536182246a5733331bf4677cbcc34f4663774947ad34556c8d0'
           }
           $missing = Missing
           if ($missing) {
@@ -521,13 +535,16 @@ jobs:
       # and xelatex are left out, as on Arch: test_export says so and passes
       # over the PDF.
       # Run whether or not an install above failed: the suite says its own.
+      # node only for the suite (the halves written twice); the page's run
+      # calls gitleaks and pdftotext, never node.
       - name: Longhand's Python and the tools the suite calls
         if: ${{ !cancelled() }}
         run: |
-          brew install uv gitleaks poppler node
+          brew install uv gitleaks poppler ${{ matrix.part == 'suite' && 'node' || '' }}
           uv venv --python 3.13 --python-preference only-managed .venv
           uv pip install --quiet --python .venv/bin/python -e macos
-          command -v gitleaks && command -v pdftotext && command -v node
+          command -v gitleaks && command -v pdftotext
+          if [ "${{ matrix.part }}" = suite ]; then command -v node; fi
       - name: The suite
         if: ${{ !cancelled() && matrix.part == 'suite' }}
         env:
