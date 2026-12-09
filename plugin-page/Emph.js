@@ -311,6 +311,9 @@ function citeHtml(l) {
   // line fell over it, and the cursor after it was a dot): the first given
   // the width the reading takes, the last none, the rest 1 px.
   if (st.citeWidth && st.citeDrawn !== false) return overHtml(l)
+  // In a drawn table's cell, which is never typed in: the reading itself,
+  // in place of the letters (NoteEditor, cellSource).
+  if (st.citeReading) return "<span style=\"color:" + colour + "\">" + st.citeReading(l) + "</span>"
   // In the text, `@key`: the @ to nothing, the key in the citation colour.
   if (l.narrative)
     return HIDDEN + "@</span><span style=\"color:" + colour + "\">" + esc(SRC.substring(l.at + 1, l.end)) + "</span>"

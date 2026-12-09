@@ -2497,5 +2497,26 @@ after")
         ed.openCite = -1
       }
     }
+    // A citation in a drawn table reads as it does on a line, "(Gero
+    // 1996, p. 3)", not as its key (2026-12-09); a click after it in its
+    // cell still lands on the word clicked.
+    function test_a_citation_in_a_drawn_table_reads_as_the_paper() {
+      ed.citePaper = function (k) { return k === "gero1996" ? { label: "Gero 1996", authors: "Gero", year: "1996" } : null }
+      try {
+        start("\n| who | what |\n|---|---|\n| [@gero1996, p. 3] then | x |\nafter", 0)
+        var item = ed.rowItem(3)
+        var col = ed.rows[3].body.indexOf("then") + 2   // in "then"
+        tryVerify(function () { return item.tableDrawn && item.height > ed.textSize && item.cellRect(col) !== null })
+        var cell = findChild(item, "cell0")
+        verify(cell.getText(0, cell.length).indexOf("(Gero 1996, p. 3) then") === 0, "drawn as the paper: " + cell.getText(0, cell.length))
+        var r = item.cellRect(col)
+        var p = item.mapToItem(ed, r.x + 1, r.y + r.height / 2)
+        var h = ed.hitTest(p.x, p.y)
+        compare(h.i, 3)
+        verify(Math.abs(h.col - col) <= 1, "a click after it lands in \"then\" (" + h.col + " for " + col + ")")
+      } finally {
+        ed.citePaper = null
+      }
+    }
   }
 }

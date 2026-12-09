@@ -279,6 +279,42 @@ Item {
   property var linkLabel: null
   property bool linkHover: false
 
+  // A citation as it reads, as rich text: a key no paper has, faint.
+  function citeReading(body, l) {
+    return Cites.shown(body, l, ed.citePaper).map(function (x) {
+      var t = x.text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      return x.faint ? "<span style=\"color:" + String(ed.faint) + "\">" + t + "</span>" : t
+    }).join("")
+  }
+  // A drawn table cell's citations, read in place of their letters
+  // (Emph.citeHtml, citeReading): [{ at, end, len }], `len` what is drawn.
+  // A place in what is drawn as a column of the cell's words, and back.
+  function cellCites(t) {
+    if (!ed.citePaper || t.indexOf("@") < 0) return []
+    return Emph.linksIn(t).filter(function (l) { return l.kind === "cite" }).map(function (l) {
+      return { at: l.at, end: l.end, len: Cites.shownText(Cites.shown(t, l, ed.citePaper)).length }
+    })
+  }
+  function cellSource(t, k) {
+    var cs = ed.cellCites(t), shift = 0
+    for (var i = 0; i < cs.length; i++) {
+      var at = cs[i].at + shift
+      if (k <= at) break
+      if (k < at + cs[i].len) return k - at < cs[i].len / 2 ? cs[i].at : cs[i].end
+      shift += cs[i].len - (cs[i].end - cs[i].at)
+    }
+    return k - shift
+  }
+  function cellDrawn(t, col) {
+    var cs = ed.cellCites(t), shift = 0
+    for (var i = 0; i < cs.length; i++) {
+      if (col <= cs[i].at) break
+      if (col < cs[i].end) return cs[i].at + shift
+      shift += cs[i].len - (cs[i].end - cs[i].at)
+    }
+    return col + shift
+  }
+
   // The link under a hit, unless it is drawn as written (being edited).
   function linkAtHit(h) {
     var item = ed.rowItem(h.i)
@@ -2752,11 +2788,7 @@ Item {
               continue
             }
             if (!ed.citePaper) continue
-            var html = Cites.shown(row.body, l, ed.citePaper).map(function (x) {
-              var t = x.text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-              return x.faint ? "<span style=\"color:" + String(ed.faint) + "\">" + t + "</span>" : t
-            }).join("")
-            out.push({ at: l.at, html: html })
+            out.push({ at: l.at, html: ed.citeReading(row.body, l) })
           }
           return out
         }
@@ -2800,7 +2832,7 @@ Item {
               var sp = spans[c]
               if (!sp) return row.body.length
               var cell = cellRep.itemAt(c)
-              var k = cell ? cell.positionAt(cx - cell.x, y - cellRow.y) : 0
+              var k = cell ? ed.cellSource(row.tcells[c] || "", cell.positionAt(cx - cell.x, y - cellRow.y)) : 0
               return Math.max(0, Math.min(row.body.length, sp.a + Math.max(0, Math.min(sp.b - sp.a, k)) - lead))
             }
             left += w + ed.cellGap
@@ -2816,7 +2848,7 @@ Item {
             if (p < spans[c].a || p > spans[c].b) continue
             var cell = cellRep.itemAt(c)
             if (!cell) return null
-            var r = cell.positionToRectangle(p - spans[c].a)
+            var r = cell.positionToRectangle(ed.cellDrawn(row.tcells[c] || "", p - spans[c].a))
             return Qt.rect(tableClip.x + cellRow.x + cell.x + r.x, cellRow.y + cell.y + r.y, r.width, r.height)
           }
           return null
@@ -2944,15 +2976,21 @@ Item {
               // click lands in the cell, and where a link's hint goes.
               TextEdit {
                 required property int index
+                objectName: "cell" + index
                 width: row.tinfo.widths[index]
                 wrapMode: TextEdit.Wrap
                 textFormat: TextEdit.RichText
                 readOnly: true
                 activeFocusOnPress: false
                 selectByMouse: false
-                text: Emph.html(row.tcells[index] || "", ed.codeFamily, { color: String(ed.linkColor), missing: String(ed.faint),
+                // A citation reads as the paper prints it, "(Gero 1996)", in
+                // place of its letters (cellSource, cellDrawn: what a click
+                // in the cell lands on), as on a line it is drawn over them.
+                text: { var v = ed.resolveVersion, t = row.tcells[index] || ""
+                        return Emph.html(t, ed.codeFamily, { color: String(ed.linkColor), missing: String(ed.faint),
                                   source: String(ed.dim), reveal: -1, known: function (l) { return !ed.linkKnown || ed.linkKnown(l) },
-                                  cite: String(ed.citeColor), citeKnown: function (k) { return !ed.citeKnown || ed.citeKnown(k) } })
+                                  cite: String(ed.citeColor), citeKnown: function (k) { return !ed.citeKnown || ed.citeKnown(k) },
+                                  citeReading: ed.citePaper ? function (l) { return ed.citeReading(t, l) } : null }) }
                 horizontalAlignment: row.tinfo.align[index] === "right" ? TextEdit.AlignRight : row.tinfo.align[index] === "center" ? TextEdit.AlignHCenter : TextEdit.AlignLeft
                 color: ed.foreground
                 font.family: ed.fontFamily
