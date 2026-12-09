@@ -91,7 +91,9 @@ agent off until one is chosen.
   `xdg-terminal-exec`; Terminal.app on a Mac; PowerShell on Windows), and
   the runner waits for the exit code the terminal's script leaves. Then the
   sheet detects again and takes the model if it is signed in. Esc stops
-  waiting.
+  waiting, and so does leaving the question in Settings (the crumb,
+  another page of Settings, Settings closed; 2026-12-09, it went on with
+  no sheet to say so); the page put away does not.
 - **The folder.** Tab in the typed path completes it as a shell does
   (`setup complete`: as far as the folders agree, their names listed when
   several are left; `~` kept; case ignored on a Mac and Windows). There,
@@ -365,7 +367,14 @@ installs the host (`linux/README.md`):
   hide Linux's), and `pomo` is the bash one.
 - **The doctor**: `_linux_desktop_rows` (the host, the commands, the app
   menu, the session's start; on Sway and Hyprland the `exec` line their
-  config needs), chosen when there is no omarchy-shell.
+  config needs), chosen when there is no omarchy-shell. The commands by
+  this terminal's PATH (2026-12-09): linked into `~/.local/bin` with that
+  folder off PATH, it warns, with the line for `~/.profile`.
+- **Keys by full path** (2026-12-09): the install's how-to and the keys
+  sheet name `~/.local/bin/longhand` by its full path
+  (`linux_desktop.bound_as`), never `longhand` by name: a key runs with the
+  session's PATH, which often lacks `~/.local/bin`, and GNOME and KDE do
+  not expand `~`.
 - Tests: `tests/test_linux_desktop.py` (the entries, the links, a second
   install, uninstall leaving what is not its own, the running Longhand
   quit over its socket, GNOME's shortcuts through a played gsettings, each
@@ -522,8 +531,17 @@ newcomer would.
   names the key, the file it writes is in the row's detail, and the rows
   are "Use these keys" / "Later (Ctrl+/ → last row)".
 - **The programs not installed** are rows of their own under one caption,
-  their names in a column, the line in the code face: Enter or C copies it
-  (the note's clipboard path). "↑↓ choose" only with more than one row.
+  their names in a column, the line in the code face: Enter, C or a click
+  copies it (the note's clipboard path), and "copied" shows beside it in
+  the accent (2026-12-09: it was faint, at the line's end). "↑↓ choose"
+  only with more than one row. One installed meanwhile is picked when the
+  sheet looks again (R, or coming back to the window). With no program
+  signed in no row is picked, and the line under the list says only "↓
+  chooses · R looks again": Enter has nothing to take.
+- **A sign-in whose browser did not open**: the address it printed is a
+  line of its own under the explanation, in the code face; a click opens
+  it, C copies it ("copied" in the accent). It was words in the
+  explanation, neither clickable nor selectable.
 - **The first page**: the status line's "hold Ctrl…" (cut off in the
   window, gone in 6 s) is a line of the welcome now, as is one honest line
   about what asking sends, or, with no model, that the agent is off and
@@ -548,6 +566,11 @@ rows with full paths, and how to open Longhand last, in three lines that
 ran into each other. Run again it said 31, and `longhand update` 34, "up
 to date" twice among them. Now:
 
+- **Signed in** (2026-12-09): the doctor's `claude sign-in` row (an
+  `ANTHROPIC_API_KEY`, the Mac's Keychain item, else
+  `~/.claude/.credentials.json`, as the first run looks) and `opencode
+  sign-in` (its `auth.json`'s providers), beside Codex's and Antigravity's.
+  Nothing is run and no secret read.
 - **The doctor's summary** (`tools/doctor --summary`, what every install
   runs): "longhand doctor: all 16 checks pass" (or "15 of 16 checks
   pass"), then only the rows that warn or fail, each with its fix, then
@@ -750,6 +773,9 @@ or not so, was left).
   but Omarchy's: there it says pacman's line for the features the doctor
   lists (`tools/install --tools-only`). The host's `--help` on Linux said
   the Start menu; it says the app menu.
+  `longhand doctor --summary` (2026-12-09) passes the summary's flag on,
+  from Omarchy's command and the host's; `longhand --version` and `-V` are
+  `longhand version`, the words a command is first asked in.
 - **Uninstall asks first, everywhere.** Omarchy's asked (y/N); macOS,
   Windows and other Linux desktops quit Longhand and removed its entries at
   once. All four now ask the same question from a terminal
@@ -888,6 +914,16 @@ own menu bar items. The check was asked before the act, on every host.
 - **A Longhand that crashed** leaves its lock: stale, since its process is
   gone (QLockFile looks; never stale for its age, a Longhand runs for
   days), and taken over by the next.
+- **A Longhand that holds the lock and does not answer** (hung before it
+  listens; 2026-12-09, the next said nothing for 30 s and ended): in a
+  terminal "waiting…" after 3 s; at 30 s which one (its pid), how to end
+  it and what that may lose, in the terminal or as a notification off one
+  (`unanswered`). From a terminal on a Mac or Linux it asks first whether
+  to ask that one to quit (SIGTERM, which a Longhand answers by saving and
+  quitting) and starts afresh once it has (`start_fresh`); never a kill
+  outright, and not on Windows, where that is the only way. One that
+  hangs after it listens still takes the message (the socket's backlog)
+  and is not told apart.
 - **From a terminal on a Mac** `longhand` lets go of the lock before it
   becomes Longhand.app (`through_app`), which takes it itself; a Longhand
   starting already gets the page instead, and no app is opened.
@@ -902,8 +938,10 @@ own menu bar items. The check was asked before the act, on every host.
   sandbox (`--tray`, `longhand`, `longhand summon`), offscreen, no keys from
   anywhere: one stays, handed both pages (`LONGHAND_HEARD_LOG`, what the
   host acts on), the others end with 0; a `longhand` told; `longhand
-  quit`, its lock and socket gone; `quit` with none running; a Longhand
-  killed, its lock taken over. On the code before, all three stayed.
+  quit`, its lock and socket gone; `quit` with none running; a lock
+  held by a process that never answers (said with its pid; from a pty,
+  asked, it quits and a new one starts); a Longhand killed, its lock
+  taken over. On the code before, all three stayed.
 
 ## Built: buttons for the mouse (2026-11-29)
 
@@ -970,7 +1008,9 @@ was in commit messages.
   off. A clone is compared by its newest tag, so a developer ahead of the
   release is not nagged, and is told of the next one.
 - **Saying it**: a quiet line under the date ("Longhand v0.2.0 is out ·
-  what's new · update · not now", `UpdateLine.qml`), put away per version.
+  what's new · update · not now", `UpdateLine.qml`). Its "not now" puts it
+  away until the day turns or Longhand starts again (2026-12-09: it skipped
+  the version, as the card's Skip this version does, `--dismiss`).
   What's new (Ctrl+Shift+N, `WhatsNewSheet.qml`) is a small card over the
   middle, as the switcher is: the release's notes from the API's answer
   (several versions behind, each one's under its heading, newest first;
@@ -1054,6 +1094,13 @@ rebuilt) he picked the card and Settings.
   1.5 s while it waits. A step that stops is marked, with why, the log
   (L) and Try again. The line under the date or Settings' Update now open
   the card for it.
+  One that did not start (`--from-app` said why) shows no steps, only
+  why: a tick by "saved" and a stop at "Getting" said something was done
+  (2026-12-09).
+- **Its keys**: the card keeps them, and a key that takes them elsewhere
+  or opens something over the middle (Ctrl+1/2/3, Ctrl+, Ctrl+/, the
+  switcher…) closes it first, then does what it does: they moved the
+  keys behind the card, still over them (2026-12-09).
 - **After it**: "You're on v0.7.0", its headline and highlights, Back to
   writing. From Settings or About it is "What's new" in the version
   installed; ← and → step to the versions before and after it.
@@ -1106,7 +1153,7 @@ on 2026-12-09.
   `upkeep.py app-update --after-quit PID`, which waits for the host's
   process to end, then updates without starting Longhand again; What's
   new shows the next time it opens. Only the person's Quit (the menu's,
-  Cmd+Q): `longhand quit` (which an update itself asks), a signal (the
+  Cmd+Q, the page's Ctrl+Q and Settings → Quit): `longhand quit` (which an update itself asks), a signal (the
   session ending on Linux, launchctl) and Windows ending the session are
   marked (`QUIT_BY`) and install nothing, since a sign-out would cut the
   install short. On Omarchy nothing quits: the page put away

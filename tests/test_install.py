@@ -189,6 +189,9 @@ def linux_upkeep() -> None:
     # on a machine that chose it (CI's Arch has none, and the doctor warned).
     (tmp / "fakebin" / "opencode").write_text("#!/bin/sh\nexit 0\n")
     (tmp / "fakebin" / "opencode").chmod(0o755)
+    # …and signed in to a provider (its auth.json; the doctor asks, 2026-12-09).
+    (home / ".local" / "share" / "opencode").mkdir(parents=True, exist_ok=True)
+    (home / ".local" / "share" / "opencode" / "auth.json").write_text('{"opencode-go": {"type": "api"}}')
 
     def run(*cmd, cwd=None):
         return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, env=env, cwd=cwd,

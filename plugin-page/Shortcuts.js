@@ -37,6 +37,22 @@ function useDesktop(name) {
   desktop = name || ""
   if (desktop === "") return
   systemName = ({ gnome: "GNOME", kde: "KDE", sway: "Sway", hyprland: "Hyprland" })[desktop] || "your desktop"
+  hostActions()
+}
+
+// Where Longhand is a program of its own (Windows, a Linux desktop without
+// Omarchy: the host), closing its window leaves it running, by the clock or
+// in the tray; on GNOME no tray icon shows without an extension, and only
+// `longhand quit` in a terminal ended it (2026-12-09). Ctrl+Q quits it, as
+// a desktop program quits. Not on a Mac, whose app menu has Cmd+Q already
+// (macOwn), nor on Omarchy, where the page is the shell's.
+function hostActions() {
+  if (onMac || byId.quit) return
+  var q = { id: "quit", group: "page", places: ["any"], keys: ["Ctrl+Q"],
+            does: "Quit Longhand (closing the window leaves it running; the app menu starts it again)" }
+  actions.push(q)
+  byId.quit = q
+  omarchyKeys.quit = q.keys.slice()
 }
 
 // Where an action works. "any" is everywhere in the page; the typing ones
@@ -73,6 +89,7 @@ var places = {
   theme: "in Settings → Theme",
   themeEdit: "in your own theme's colours (Settings → Theme)",
   setup: "in the first run's questions, and the model's from Settings",
+  problem: "while the page says your notes folder is not there",
   daytasks: "in the day's tasks (For today, above the note)"
 }
 // Settings is not one of them since it became a list (2026-10-28): its
@@ -425,6 +442,7 @@ var actions = [
   // shell completes one, or picked where the system has a picker of its own.
   { id: "setupComplete", group: "setup", places: ["setup"], does: "In the folder's path: complete the folder's name (several: they are listed)", keys: ["Tab"] },
   { id: "setupPick", group: "setup", places: ["setup"], does: "In the folder's path: choose it in " + (onMac ? "Finder" : onWindows ? "Explorer" : "the file chooser") + (onMac || onWindows ? "" : " (not on Omarchy)"), keys: ["Ctrl+B"] },
+  { id: "problemNotes", group: "setup", places: ["problem"], does: "Your notes folder not there (moved, renamed): choose where it is now", keys: ["Enter"] },
   // The note's key for talking about a block, on a row (2026-10-20; Alt+→
   // until 2026-10-23, now the panes'): the agent summoned to think the
   // task through.
@@ -833,6 +851,7 @@ for (var a = 0; a < actions.length; a++) {
   byId[act.id] = act
   if (!act.macOnly) omarchyKeys[act.id] = act.keys.slice()
 }
+if (onWindows) hostActions()
 for (var f = 0; f < fixed.length; f++)
   for (var q = 0; q < fixed[f].keys.length; q++) fixed[f].keys[q] = canonical(fixed[f].keys[q])
 

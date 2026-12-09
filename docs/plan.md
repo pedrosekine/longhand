@@ -1132,7 +1132,14 @@ gaps here are theirs.
     that copy, they swap in the newest release, its Python kept.
     *Next:* the first release, then signed downloads. (*2026-12-09:* the
     first release was v0.1.0, 2026-11-29; signed downloads wait,
-    `docs/install.md` → Next.)
+    `docs/install.md` → Next.) *2026-12-09, the setup and host audit:* the
+    notes folder changed in Settings taken at once, a moved one asked
+    for; a model program off PATH found at run time; Quit (Ctrl+Q) where
+    Longhand is a program of its own; `--version`, `doctor --summary`;
+    the doctor's sign-ins and PATH; an unanswering Longhand said; "not
+    now" a deferral. The Mac's seal opening its menu on a left click: not
+    built, on purpose (`macos/README.md`, menu bar: a click is the item's
+    own; the Dock's menu and Cmd+Q quit).
 
 28. **One chat, a paper's room, and sittings** (2026-12-01, the student:
     "I am confused" by the chats; the design is `docs/agent.md`, "One chat,

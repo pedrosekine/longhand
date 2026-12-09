@@ -66,6 +66,8 @@ def main() -> int:
         os.environ,
         XDG_CONFIG_HOME=str(cfg_dir),
         XDG_STATE_HOME=str(state_dir),
+        # opencode's sign-ins (auth.json) a throwaway folder's, never the machine's.
+        XDG_DATA_HOME=str(tmp / "data"),
         PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         # Windows: the Start menu under a throwaway APPDATA, the session's
         # start read from a key nothing writes.
@@ -103,6 +105,24 @@ def main() -> int:
     }))
     r2 = subprocess.run([sys.executable, str(DOCTOR)], env=base_env, capture_output=True, text=True)
     check(r2.returncode == 1 and "FAIL vault" in r2.stdout, "missing vault folder fails cleanly")
+    vault_row = next((l for l in r2.stdout.splitlines() if l.startswith("FAIL vault")), "")
+    check("Settings → Your notes" in vault_row and "config.json" not in vault_row,
+          f"…saying the page asks where it is now, not to edit the config ({vault_row!r})")
+    # A copy the one-line install made (a RELEASE file at its top, no .git):
+    # no tools/install anyone knows of, so the fix is the one line again
+    # (2026-12-09: the doctor named a path only a clone has).
+    rel = tmp / "release-copy"
+    (rel / "tools").mkdir(parents=True)
+    (rel / "tools" / "doctor").write_bytes(DOCTOR.read_bytes())
+    (rel / "RELEASE").write_text("v0.0.1\n")
+    rr = subprocess.run([sys.executable, str(rel / "tools" / "doctor")], capture_output=True, text=True,
+                        env=dict(base_env, PATH=os.pathsep.join([str(pathlib.Path(sys.executable).parent), "/usr/bin", "/bin"]),
+                                 HOME=str(tmp / "release-home"), USERPROFILE=str(tmp / "release-home")))
+    cli = next((l for l in rr.stdout.splitlines() if "cli:longhand-agent" in l), "")
+    check(cli.startswith("FAIL") and "the one-line install again" in cli and "install." in cli and "tools/install" not in cli,
+          f"…and in a copy the one-line install made, its fix is the one line again ({cli!r})")
+    check("tools/install" in next((l for l in r2.stdout.splitlines() if "cli:" in l and "FAIL" in l), "tools/install"),
+          "…while a clone's is tools/install, by its whole path")
 
     # 3. Healthy vault + daily folder + template → passes (exit 0).
     vault = tmp / "vault"
@@ -130,6 +150,16 @@ def main() -> int:
           and [l[:27] for l in s2.stdout.splitlines() if l.startswith(("WARN", "FAIL"))]
           == [l[:27] for l in r3.stdout.splitlines() if l.startswith(("WARN", "FAIL"))],
           f"--summary: how many checks pass, then only those that do not ({s2.stdout.strip()!r})")
+    # `longhand doctor --summary` says the same, as Omarchy's command and as
+    # the host's (it passed nothing on, 2026-12-09); `longhand --version`
+    # and `-V` say what `longhand version` says.
+    clis = [[sys.executable, str(ROOT / "windows" / "longhand_host.py")]] + ([] if WINDOWS else [[sys.executable, str(ROOT / "cli" / "longhand")]])
+    for cli in clis:
+        name = pathlib.Path(cli[1]).name
+        sc = subprocess.run([*cli, "doctor", "--summary"], env=base_env, capture_output=True, text=True, timeout=120)
+        check(sc.stdout == s2.stdout and sc.returncode == s2.returncode, f"{name} doctor --summary is the doctor's ({sc.stdout.strip()[:120]!r})")
+        said = [subprocess.run([*cli, *a], env=base_env, capture_output=True, text=True, timeout=60).stdout for a in (["version"], ["--version"], ["-V"])]
+        check(said[0].startswith("Longhand ") and said.count(said[0]) == 3, f"{name} --version and -V are `version` ({said!r})")
     s1 = subprocess.run([sys.executable, str(DOCTOR), "--summary"], env=dict(base_env, XDG_CONFIG_HOME=str(tmp / "none")),
                         capture_output=True, text=True)
     (tmp / "broken.json").write_text("{not json")
@@ -222,6 +252,51 @@ def main() -> int:
     r12 = subprocess.run([sys.executable, str(DOCTOR)], env=base_env, capture_output=True, text=True)
     cx = [l for l in r12.stdout.splitlines() if "codex sign-in" in l]
     check(bool(cx) and cx[0].startswith("WARN") and str(other) in cx[0], f"codexHome is the folder asked about ({cx})")
+
+    # A model program off PATH, where its installer put it (Claude Code's
+    # ~/.claude/local): the first run found it there and called it ready,
+    # and the doctor, on PATH only, said it was missing (2026-12-09). Found
+    # where the agent finds it.
+    ch_home = tmp / "claude-home"
+    local = ch_home / ".claude" / "local"
+    local.mkdir(parents=True)
+    claude_bin = local / ("claude.cmd" if WINDOWS else "claude")
+    claude_bin.write_text("@echo claude\n" if WINDOWS else "#!/bin/sh\n")
+    claude_bin.chmod(0o755)
+    cfg_path.write_text(json.dumps({"vault": str(vault), "daily": {"dir": "Daily"}, "agentDir": "agents/longhand",
+                                    "model": "claude-code/sonnet"}))
+    off_path = dict(base_env, PATH=str(bin_dir), HOME=str(ch_home), USERPROFILE=str(ch_home))
+    r13 = subprocess.run([sys.executable, str(DOCTOR)], env=off_path, capture_output=True, text=True)
+    cl = [l for l in r13.stdout.splitlines() if "model route (claude)" in l]
+    check(bool(cl) and cl[0].startswith("ok") and str(local) in cl[0],
+          f"a model program off PATH, in its installer's folder, is found as the agent finds it ({cl})")
+
+    # Signed in, as far as can be told without a run (2026-12-09: the
+    # doctor said ok and every run failed "not logged in"): Claude Code's
+    # .credentials.json (on a Mac the Keychain, played here), opencode's
+    # auth.json. Never the machine's own.
+    for k in ("ANTHROPIC_API_KEY", "CLAUDE_CONFIG_DIR"):
+        off_path.pop(k, None)
+    off_path.update(LONGHAND_KEYCHAIN_FOUND="0", XDG_DATA_HOME=str(ch_home / "data"))
+    r14 = subprocess.run([sys.executable, str(DOCTOR)], env=off_path, capture_output=True, text=True)
+    sign = [l for l in r14.stdout.splitlines() if "claude sign-in" in l]
+    check(bool(sign) and sign[0].startswith("WARN") and "/login" in sign[0], f"no Claude sign-in is named ({sign})")
+    (ch_home / ".claude" / ".credentials.json").write_text("{}")
+    r15 = subprocess.run([sys.executable, str(DOCTOR)], env=dict(off_path, LONGHAND_KEYCHAIN_FOUND="1"),
+                         capture_output=True, text=True)
+    sign = [l for l in r15.stdout.splitlines() if "claude sign-in" in l]
+    check(bool(sign) and sign[0].startswith("ok"), f"…and signed in, ok ({sign})")
+    cfg_path.write_text(json.dumps({"vault": str(vault), "daily": {"dir": "Daily"}, "agentDir": "agents/longhand",
+                                    "model": "opencode/big-pickle"}))
+    oc_env = dict(base_env, XDG_DATA_HOME=str(ch_home / "data"))
+    r16 = subprocess.run([sys.executable, str(DOCTOR)], env=oc_env, capture_output=True, text=True)
+    sign = [l for l in r16.stdout.splitlines() if "opencode sign-in" in l]
+    check(bool(sign) and sign[0].startswith("WARN") and "opencode auth login" in sign[0], f"no opencode sign-in is named ({sign})")
+    (ch_home / "data" / "opencode").mkdir(parents=True)
+    (ch_home / "data" / "opencode" / "auth.json").write_text('{"opencode": {"type": "api"}}')
+    r17 = subprocess.run([sys.executable, str(DOCTOR)], env=oc_env, capture_output=True, text=True)
+    sign = [l for l in r17.stdout.splitlines() if "opencode sign-in" in l]
+    check(bool(sign) and sign[0].startswith("ok") and "opencode" in sign[0], f"…and signed in, ok, by provider ({sign})")
 
     if WINDOWS:
         lines = r3.stdout.splitlines()

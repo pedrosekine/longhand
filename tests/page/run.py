@@ -353,6 +353,14 @@ LOCAL = {"accept", "projects", "project", "project-page", "sections", "next", "d
          "note", "export", "checkin", "conversation", "find", "shelf"}
 if cmd in LOCAL:
     sys.exit(run([sys.executable, agent, *argv]))
+# The notes' folder looked at and changed (moved_vault_pass); the rest of
+# setup (detect: the machine's own vaults and programs) stays out.
+if cmd == "setup" and len(argv) > 1 and argv[1] in ("check", "vault", "complete"):
+    sys.exit(run([sys.executable, agent, *argv]))
+# A sign-in that waits on the browser, never a real one.
+if cmd == "setup" and len(argv) > 1 and argv[1] == "login":
+    time.sleep(30)
+    sys.exit(1)
 if cmd == "run":
     time.sleep(2)
     sys.exit(run([sys.executable, os.path.join(os.path.dirname(chatstub), "runstub.py"), daily, *argv]))
@@ -487,6 +495,10 @@ fi
 [ "$1" = next ] && [ -e "{self.stub}/slow-next" ] && {{ s=$(cat "{self.stub}/slow-next"); sleep "${{s:-2}}"; }}
 case "$1" in
   accept|projects|project|project-page|sections|next|dated|tasks|box|timetable|plan|proposals|proposal|talk|thread|rate|notebook|autonomy|day|search|horizon|note|export|checkin|conversation|find|shelf) exec "{ROOT}/agent/longhand-agent" "$@" ;;
+  # The notes' folder looked at and changed (moved_vault_pass); the rest
+  # of setup (detect: the machine's own vaults and programs) stays out.
+  setup) case "$2" in check|vault|complete) exec "{ROOT}/agent/longhand-agent" "$@" ;;
+    login) sleep 30; exit 1 ;; esac ;;          # a sign-in waiting on the browser, never a real one
   run) sleep 2; exec python3 "{runstub}" "{self.vault}/agents/longhand/daily" "$@" ;;
   chat) sleep 2; exec python3 "{chatstub}" "{self.vault}/agents/longhand/daily" "$@" ;;
 esac
@@ -497,7 +509,7 @@ esac
         (cfg / "longhand" / "config.json").write_text(json.dumps({
             "vault": self.vault.as_posix(), "daily": {"dir": "Daily", "format": "YYYY.MM.DD"}, "horizon": "2000-01-01",
             # The stub by its path, not its name: on Windows a name is looked
-            # up with PATHEXT (the agent's `_win_cmd`), which passes over the
+            # up with PATHEXT (the agent's `_program_cmd`), which passes over the
             # stub (no extension) for an opencode installed on the machine.
             "opencode": (bindir / "opencode").as_posix(),
             "runner": self.runner.as_posix(), "check": (ROOT / "cli" / "longhand-check").as_posix(),
@@ -1034,6 +1046,12 @@ def first_run() -> None:
                   f"…Not now (Esc) its one button: the config is written, nothing to go back to ({b})")
             check("commented out, not deleted" in s["details"][0], f"…the person's own line for one of them said to be kept ({s['details'][0]!r})")
             check(s["mark"] == "4 of 4", f"…the last of the four steps this run showed ({s['mark']!r})")
+            # The config is written by now: still the sheet's moment, so no
+            # door in the header around it, and Ctrl held shows nothing over
+            # it (2026-12-09).
+            p.call("ctrlHold", "true")
+            check(p.call("inSetup") == "true" and p.call("ctrlShown") == "false",
+                  f"…the header's doors and the held Ctrl's keys wait for the sheet ({p.call('inSetup')}, {p.call('ctrlShown')})")
             p.call("setupKey", enter)
             ours, binds = p.hypr / "longhand.lua", p.hypr / "bindings.lua"
             check(p.wait(lambda: ours.is_file() and 'o.bind("SUPER + ALT + equal", "Page (today\'s note)"' in ours.read_text(), 15)
@@ -1091,6 +1109,16 @@ def first_run() -> None:
         check(set(b) == {"back"} and p.call("modelKey", 0x53) == "false" and ms()["step"] == "agent",
               f"…from Settings: Back only, S nothing ({b})")
         check(click("back", "model") and p.wait(lambda: ms()["view"] == "main", 5), f"…Back clicked: Settings again ({ms()['view']})")
+        p.call("settingsPick", "model")
+        p.call("settingsKey", enter, 0)
+        check(p.wait(lambda: ms()["visible"] and ms()["found"] and ms()["step"] == "agent", 15), f"…and the model question again ({ms()})")
+        # Left by the crumb mid sign-in: the sign-in stops, as Esc stops it
+        # (it went on with no sheet to say so, 2026-12-09).
+        p.call("modelSignIn", "claude")
+        check(p.wait(lambda: ms()["signing"] == "claude" and p.call("modelSigning") == "true", 5), f"(a sign-in waiting on the browser: {ms()['signing']!r})")
+        p.call("modelLeave")
+        check(p.wait(lambda: ms()["view"] == "main", 5) and p.wait(lambda: ms()["signing"] == "" and p.call("modelSigning") == "false", 5),
+              f"…left by the crumb mid sign-in: the sign-in stopped ({ms()['view']}, {ms()['signing']!r})")
         p.call("settingsPick", "model")
         p.call("settingsKey", enter, 0)
         check(p.wait(lambda: ms()["visible"] and ms()["found"] and ms()["step"] == "agent", 15), f"…and the model question again ({ms()})")
@@ -1216,12 +1244,22 @@ def first_run() -> None:
         moved = p.notes.parent / "moved-notes"
         p.call("notesTypePath", str(moved))
         check(p.wait(lambda: ns()["step"] == "missing", 15), f"…a folder not there yet: offered to be made ({ns()['step']})")
+        # Words in the note as the folder changes (2026-12-09): they go to
+        # the note they were typed in, and the page opens the new folder's.
+        st = lambda: json.loads(p.call("setupState"))  # noqa: E731
+        old_note = st()["svc"]["note"]
+        p.call("insert", "words before the move\n")
         p.call("notesKey", enter)
         check(p.wait(lambda: read().get("vault", "").rstrip("/").endswith("moved-notes"), 20) and read().get("model") == "prov/m-2",
               f"…made and taken: the vault changed in the config, the model kept ({read().get('vault')}, {read().get('model')})")
         check(p.wait(lambda: ns()["view"] == "main" and "moved-notes" in ns()["said"], 10)
               and (moved / "Daily").is_dir() and (p.notes / "agents" / "longhand").is_dir(),
               f"…back in Settings, saying the new folder; the old folder left as it was ({ns()['view']}, {ns()['said']})")
+        check(p.wait(lambda: str(moved) in st()["svc"]["note"] and st()["svc"]["ready"], 10)
+              and "words before the move" not in p.call("text"),
+              f"…and the page with it: today's note in the new folder open ({st()['svc']['note']})")
+        check(str(moved) not in old_note and "words before the move" in pathlib.Path(old_note).read_text(),
+              f"…what was typed before written to the note it was typed in ({old_note})")
     finally:
         p.close()
 
@@ -1488,6 +1526,21 @@ def updates_pass() -> None:
             check(u()["headline"] == (laid["title"] or f"Longhand {mine['base']}")
                   and u()["notes"][:1] == [(first["lead"] + ". " + first["text"] if first["lead"] else first["text"]).replace("`", "")],
                   f"…its CHANGELOG.md section: its headline, its first item ({u()['headline']!r}, {u()['notes'][:1]})")
+        # A key that takes the keys elsewhere closes the card first: Ctrl+2
+        # and Ctrl+, moved them behind it (2026-12-09).
+        # Ctrl+2 there flips the note and the dashboard, as without the card.
+        check(p.call("whatsNewKey", 0x32, 0x04000000) == "true" and p.wait(lambda: not u()["card"], 2) and u()["here"] == "center"
+              and p.call("dashOpen") == "true",
+              f"Ctrl+2 in the card: closed, then what Ctrl+2 does ({u()['card']}, {u()['here']!r})")
+        p.call("closePanes")
+        p.call("whatsNew", "installed")
+        check(p.wait(lambda: u()["cardShown"], 3) and p.call("whatsNewKey", 0x2C, 0x04000000) == "true"
+              and p.wait(lambda: not u()["card"] and u()["settings"], 2),
+              f"…Ctrl+,: closed, Settings open ({u()['card']}, {u()['settings']})")
+        p.call("settings")
+        p.wait(lambda: not u()["settings"], 2)
+        p.call("whatsNew", "installed")
+        p.wait(lambda: u()["cardShown"], 3)
         p.call("whatsNewKey", 0x52, 0x04000000)                                # Ctrl+R: look now
         check(p.wait(lambda: u()["looked"] and u()["status"]["latest"] == "v9.1.0", 8), f"Ctrl+R asks now ({u()['status']['latest']})")
         check(u()["notice"], "…and v9.1.0, newer than the one put away, has its line again")
@@ -1496,6 +1549,13 @@ def updates_pass() -> None:
               f"…and the card becomes v9.1.0's, not the version installed's under its name ({x['mode']}, {x['headline']!r})")
         p.call("whatsNewKey", 0x01000000, 0)                                   # Esc
         check(p.wait(lambda: not u()["card"] and u()["line"], 3), "Esc closes the card; the line is there")
+        # The line's "not now": gone until tomorrow (or the next start), the
+        # version not skipped (it was, as the card's Del is, 2026-12-09).
+        p.call("updateLineDo", "hide")
+        check(p.wait(lambda: not u()["line"], 3) and u()["notice"] and json.loads(state.read_text()).get("dismissed") != "v9.1.0",
+              f"the line's not now: gone, v9.1.0 not skipped ({u()['line']}, {json.loads(state.read_text()).get('dismissed')})")
+        p.call("updatesPutOffYesterday")
+        check(p.wait(lambda: u()["line"], 3), "…and back the next day")
 
         # The daily look off: nothing is asked.
         p.call("settings")
@@ -1568,6 +1628,7 @@ def updates_pass() -> None:
         p.call("whatsNew", "release")
         check(p.wait(lambda: u()["cardShown"] and u()["standing"].startswith("It did not start: an update is on its way"), 3),
               f"an update that did not start: the card says why ({u()['standing']!r})")
+        check(not u()["steps"], "…and no steps: nothing was done, none ticked (a tick by \"saved\" said otherwise)")
         p.call("whatsNewKey", 0x01000000, 0)
         check(p.wait(lambda: not u()["card"], 2) and u()["startError"] == "", "…closed, it is not said again")
 
@@ -1764,6 +1825,44 @@ def one_state_pass() -> None:
               and p.wait(lambda: re.search(r"- \[ \] Essay draft 📅 2030-01-05( \^t\w+)? \^d" + str(eid), p.note(YDAY)) is not None, 5),
               f"Ctrl+L again: open on its row, its card and its line ({card()}, {p.note(YDAY)!r})")
         p.call("talkKey", KEY_ESC, 0)
+    finally:
+        p.close()
+
+
+def moved_vault_pass() -> None:
+    """The notes folder moved or renamed (2026-12-09): the page says it is
+    not there and asks where it is now, as Settings → Your notes does; it
+    said to copy config.example.json, a path only a clone has, and to edit
+    JSON. Chosen again, the page is back on the notes there."""
+    down, enter = 0x01000015, 0x01000004
+    p = Page()
+    try:
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Still here.\n")
+        cfg = json.loads(p.cfg_file.read_text())
+        gone = p.tmp / "gone-notes"
+        p.cfg_file.write_text(json.dumps(dict(cfg, vault=gone.as_posix())))
+        p.call("summon", "{}")
+        pr = lambda: json.loads(p.call("problem"))  # noqa: E731
+        check(p.wait(lambda: pr()["missing"] == gone.as_posix(), 15) and "not there" in pr()["problem"]
+              and "config.example.json" not in pr()["problem"], f"a folder not there: said so ({pr()})")
+        p.call("chooseNotes")
+        ns = lambda: json.loads(p.call("notesState"))  # noqa: E731
+        check(p.wait(lambda: ns()["visible"] and ns()["found"] and ns()["step"] == "notes", 15)
+              and "not there now" in ns()["explain"], f"…its button: where the notes are, asked again ({ns()})")
+        other = ns()["titles"].index("Another folder")
+        for _ in range(len(ns()["titles"])):
+            if ns()["pick"] == other:
+                break
+            p.call("notesKey", down)
+        p.call("notesKey", enter)
+        p.call("notesTypePath", p.vault.as_posix())
+        if p.wait(lambda: ns()["step"] == "daily", 5):
+            p.call("notesKey", enter)                   # Obsidian left as it is
+        check(p.wait(lambda: json.loads(p.cfg_file.read_text())["vault"].rstrip("/") == p.vault.resolve().as_posix(), 20),
+              f"…the folder found again, in the config ({json.loads(p.cfg_file.read_text())['vault']})")
+        check(p.wait(lambda: pr()["problem"] == "" and pr()["missing"] == "", 10), f"…and nothing is wrong now ({pr()})")
+        check(p.wait(lambda: "Still here." in p.call("text"), 10) and json.loads(p.cfg_file.read_text())["daily"]["format"] == "YYYY.MM.DD",
+              f"…today's note there open, its daily notes' names as they were ({p.call('text')[:60]!r})")
     finally:
         p.close()
 
@@ -3446,6 +3545,7 @@ def checks() -> int:
     updates_pass()
     one_chat_pass()
     one_state_pass()
+    moved_vault_pass()
     card_rename_pass()
     archive_pass()
     fonts_pass()

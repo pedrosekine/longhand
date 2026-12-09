@@ -512,7 +512,12 @@ def write(cfg_path: Path, vault: str, daily: dict, model: str, create: bool = Fa
 
 def point_obsidian(vault: Path, daily: dict) -> None:
     """Obsidian's daily-notes settings set to Longhand's folder and format,
-    the file as it was kept as daily-notes.json.bak (once)."""
+    the file as it was kept as daily-notes.json.bak (once). Only in an
+    Obsidian vault: a folder without `.obsidian/` is not made into one (a
+    "change Obsidian's setting" answered for another folder reached a new
+    one, 2026-12-09)."""
+    if not (vault / ".obsidian").is_dir():
+        return
     f = vault / ".obsidian" / "daily-notes.json"
     try:
         old = json.loads(f.read_text(encoding="utf-8"))
@@ -686,7 +691,17 @@ def set_vault(cfg_path: Path, vault: str, daily: dict, create: bool = False, obs
         vp.mkdir(parents=True, exist_ok=True)
     if not vp.is_dir():
         raise FileNotFoundError(f"no folder at {vp}")
-    if not daily.get("dir"):
+    own = cfg.get("daily") if isinstance(cfg.get("daily"), dict) else {}
+    if not daily.get("dir") and own.get("dir") and not (vp / ".obsidian" / "daily-notes.json").is_file():
+        # A folder with no daily-note settings of its own (the same notes,
+        # moved or renamed and found again; a new folder): the person's
+        # own daily folder and names kept. Obsidian's defaults renamed the
+        # days to YYYY-MM-DD, and those written before were not found
+        # (2026-12-09).
+        tpl = str(own.get("template") or "").strip("/")
+        daily = {"dir": own["dir"], "format": own.get("format") or FORMAT_DEFAULT,
+                 "template": tpl if tpl and (vp / (tpl + ".md")).is_file() else ""}
+    elif not daily.get("dir"):
         plan = daily_plan(obsidian_daily(vp))
         daily = {k: plan[k] for k in ("dir", "format", "template")}
     if daily.get("format") and not FORMAT_OK.match(daily["format"]):

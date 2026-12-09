@@ -344,6 +344,16 @@ def command(longhand: Path | str, args: str) -> str:
     return f"{shlex.quote(str(longhand))} {args}"
 
 
+def bound_as(longhand: Path | str) -> str:
+    """The `longhand` a key binds: the link `longhand install` made in
+    ~/.local/bin, by its full path, else `longhand` as given (the venv's).
+    A key runs with the session's PATH, not the terminal's, and often
+    without ~/.local/bin; GNOME and KDE do not expand `~` either. By name,
+    a key bound as the install said did nothing (2026-12-09)."""
+    link = bin_dir() / "longhand"
+    return str(link) if link.is_file() and os.access(link, os.X_OK) else str(longhand)
+
+
 def keys_help(where: str, longhand: Path | str) -> list[str]:
     """How to bind the two keys on `where` (desktop()), as lines to print:
     the first says where, the rest what. `longhand` is the command as the
@@ -480,8 +490,12 @@ def keys_state(note: str = "", **extra) -> dict:
             "taken": {}, "others": [], "note": note, **extra}
 
 
-ON_THIS_DESKTOP = ("on this desktop its own keyboard settings keep the keys from anywhere: bind "
-                   "`longhand toggle` and `longhand summon alongside` there (linux/README.md)")
+def on_this_desktop() -> str:
+    """The keys sheet's note here, with the command a key binds by its
+    full path (bound_as)."""
+    cmd = command(bound_as(Path(sys.executable).with_name("longhand")), "")
+    return ("on this desktop its own keyboard settings keep the keys from anywhere: bind "
+            f"`{cmd}toggle` and `{cmd}summon alongside` there (linux/README.md)")
 
 
 # ------------------------------------------------------------ the display
@@ -651,13 +665,14 @@ def uninstall(out=None, scripts: Path | None = None, ask: bool = True) -> int:
     return 0
 
 
-def how_to_open(longhand: Path, where: str | None = None, bound: bool = False, by_name: bool = False) -> str:
+def how_to_open(longhand: Path, where: str | None = None, bound: bool = False) -> str:
     """The middle of the block an install on such a desktop ends with
     (tools/install's done_block): how to open Longhand, and its keys from
     anywhere, said once (2026-11-29: two lead-ins, then the .venv's full
     path twice). `bound`: GNOME's two shortcuts are written already
-    (gnome_bind); `by_name`: the person's PATH finds `longhand`, so a key
-    binds `longhand toggle` rather than the venv's by its full path."""
+    (gnome_bind). A key binds ~/.local/bin's `longhand` by its full path
+    (bound_as): `longhand toggle` by name, said where the terminal found
+    it, found nothing in a key's PATH (2026-12-09)."""
     where = desktop() if where is None else where
     tray = ("its icon by the clock where GNOME shows it (the AppIndicator extension, "
             "which Ubuntu's GNOME has on)" if where == "gnome" else "its icon in the tray, where the desktop has one")
@@ -665,7 +680,7 @@ def how_to_open(longhand: Path, where: str | None = None, bound: bool = False, b
     keys = ", ".join(f"{k[3]} {k[1]}" for k in KEYS)
     if bound:
         return "\n".join(lines + [f"From anywhere: {keys} (GNOME's custom shortcuts)"])
-    first, *rest = keys_help(where, "longhand" if by_name else longhand)
+    first, *rest = keys_help(where, bound_as(longhand))
     return "\n".join(lines + [f"From anywhere: two keys, once bound in {first}", *rest])
 
 
@@ -673,9 +688,9 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["keys"]:
         rest = argv[1:]
         if not rest or rest[0] in ("state", "migrate"):
-            print(json.dumps(keys_state(ON_THIS_DESKTOP)))
+            print(json.dumps(keys_state(on_this_desktop())))
         else:
-            print(json.dumps(keys_state(error=ON_THIS_DESKTOP)))
+            print(json.dumps(keys_state(error=on_this_desktop())))
         return 0
     if argv[:1] == ["notify"] and len(argv) >= 3:
         return 0 if notify(argv[1], argv[2]) else 1

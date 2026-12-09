@@ -194,6 +194,12 @@ Item {
   function focusSetupKeys(which) { var s = root[which]; if (s && s.setupRef) s.setupRef.focusKeys() }
   function releaseSetupHold() { if (!root.setupSheet || !root.setupSheet.shown) root.setupHeld = false }
   property bool setupHeld: false
+  // The first run's sheet is up: with no config yet, and still once it is
+  // written while the keys' question is asked or `setup write` runs. The
+  // header's doors, the update line and the held Ctrl's strip wait for it
+  // (2026-12-09: they went by needsSetup alone, and showed around the
+  // sheet, clickable, for its last question).
+  readonly property bool inSetup: svc.needsSetup || (!!root.setupSheet && root.setupSheet.shown)
   property bool sidebarLoaded: false
   property bool marginLoaded: false
   property bool dayPaneLoaded: false
@@ -4152,6 +4158,15 @@ Item {
   }
   function whatsNewKey(event) {
     if (Sc.hit(event, "whatsNew")) { root.closeWhatsNew(); return true }
+    // A key that takes the keys elsewhere, or opens something over the
+    // middle, closes the card first: Ctrl+1, Ctrl+2 and Ctrl+, moved them
+    // behind it, the card still over them (2026-12-09). Zoom, save and the
+    // like act with it open.
+    var pressed = Sc.fromEvent(event)
+    var away = ["keys", "settings", "pane1", "sideSpace", "pane2", "dashGo", "pane3", "roomSwap", "sidebar", "dayChat", "tabNext",
+                "tabPrev", "linkBack", "linkForward", "day", "paneLeft", "paneRight", "paneFlip", "today", "switcher", "findAll", "projectKey"]
+    for (var a = 0; a < away.length && pressed !== ""; a++)
+      if (Sc.keysOf(away[a]).indexOf(pressed) >= 0) { root.closeWhatsNew(); root.anywhereKey(event); return true }
     if (root.anywhereKey(event)) return true
     var seq = Sc.fromEvent(event)
     if (seq === "Esc") { root.closeWhatsNew(); return true }
@@ -4176,7 +4191,7 @@ Item {
   function updateLineDo(act) {
     if (act === "whatsNew") root.showWhatsNew("release")
     else if (act === "update") root.startUpdate()
-    else if (act === "hide") updater.dismiss()
+    else if (act === "hide") updater.putOff()      // until tomorrow or the next start; the card's Del skips the version
     else if (act === "log") Qt.openUrlExternally(Links.fileUrl(String(updater.lastUpdate.log)))
     else if (act === "ack") updater.ack()
   }
@@ -4681,6 +4696,33 @@ Item {
     root.hypr(["state"])
   }
 
+  // Another notes folder, chosen in Settings (Service.notesMoved,
+  // 2026-12-09): the page was set up already, so afterSetup never ran, and
+  // what was typed went on into the old folder's note while the projects,
+  // the tasks and the files stayed the old folder's until a restart. What
+  // was typed is written first, to the note it was typed in (its file is
+  // the old folder's still); the sheets beside, the way back and a paper
+  // in the middle were the old folder's, and go; then all that is read
+  // from the folder is read again, and today's note opened in the new one
+  // (once the write in flight has landed, as openNote waits).
+  function notesMoved() {
+    if (root.setupPending || !svc.configured) return
+    root.flush()
+    while (root.dropBeside()) {}
+    root.backStack = []
+    root.foreStack = []
+    if (pdfPane) pdfPane.keep()
+    root.pdfRel = ""
+    if (root.projectOpen) { root.projectOpen = false; root.sections = [] }
+    root.refreshProjects()
+    root.loadHorizon()
+    agent.reload()
+    root.refreshTasks()
+    root.pendingFile = null
+    if (svc.saving) root.pendingStamp = svc.todayStamp()
+    else { root.pendingStamp = ""; svc.openToday() }
+  }
+
   // The first note's welcome (2026-11-29, the first five minutes): faint
   // words where the empty note is, on today's note after the first run,
   // until the first thing is typed (kept in page.json, so it outlasts a
@@ -4735,6 +4777,7 @@ Item {
     if (root.editMenuKey(event)) return true
     root.keysTook(event)
     if (Sc.hit(event, "closeWindow")) { root.putAway(); return true }
+    if (Sc.hit(event, "quit")) { root.quitApp(); return true }
     if (root.onMac && Sc.fromEvent(event) === "Ctrl+M") { root.minimizeWindow(); return true }
     if (Sc.hit(event, "zoomIn")) { root.zoomBy(1); return true }
     if (Sc.hit(event, "zoomOut")) { root.zoomBy(-1); return true }
@@ -5029,6 +5072,7 @@ Item {
     if (root.editMenuKey(event)) return true
     root.keysTook(event)   // every pane's keys come through here first
     if (Sc.hit(event, "closeWindow")) { root.putAway(); return true }
+    if (Sc.hit(event, "quit")) { root.quitApp(); return true }
     if (root.onMac && Sc.fromEvent(event) === "Ctrl+M") { root.minimizeWindow(); return true }
     if (Sc.hit(event, "zoomIn")) { root.zoomBy(1); return true }
     if (Sc.hit(event, "zoomOut")) { root.zoomBy(-1); return true }
@@ -5413,6 +5457,7 @@ Item {
   property var caretAt: null        // where the note's cursor was when they showed
   function ctrlLetGo() { ctrlWait.stop(); root.ctrlShown = false }
   function ctrlShow() {
+    if (root.inSetup) return
     root.caretAt = null
     // Only where Ctrl+Enter would chat (2026-12-09): not in a private note
     // or block, nor with no model chosen.
@@ -6309,6 +6354,17 @@ Item {
   // window's own place (FloatingWindow.keep). Full screen, it comes out of
   // full screen first: a full-screen window hidden left its Space behind,
   // black (2026-11-29).
+  // Quit Longhand (Ctrl+Q, Settings → Quit Longhand; Shortcuts.js
+  // hostActions): where it is a program of its own, the host's leave,
+  // which lets the last save land first (windows/Main.qml). Under
+  // Omarchy's shell there is no such program: nothing is offered.
+  readonly property bool canQuit: !!root.shell && typeof root.shell.quit === "function"
+  function quitApp() {
+    if (!root.canQuit) return
+    root.used("quit")
+    root.flush()
+    root.shell.quit()
+  }
   function putAway() {
     if (root.overlayOpen) { root.dismiss(); return }
     if (!root.windowOpen) return
@@ -8370,12 +8426,13 @@ Item {
     keys: { sec: "keys", label: "Every key", words: "keys shortcuts keyboard bindings remap change hotkey cheat sheet hyprland" },
     languages: { sec: "advanced", label: "Languages you write in", words: "languages language english german stats detection" },
     shareProposals: { sec: "advanced", label: "Proposals on every machine", words: "proposals sync share machines vault" },
-    files: { sec: "advanced", label: "The files behind these", words: "config json settings file edit advanced folder" }
+    files: { sec: "advanced", label: "The files behind these", words: "config json settings file edit advanced folder" },
+    quit: { sec: "advanced", label: "Quit Longhand", words: "quit exit close stop leave tray background running" }
   })
   readonly property var settingsKinds: ["sound", "pointer", "weekStart", "theme", "zoom", "font", "codeFont",
     "notes", "inbox", "inboxDir", "zotero", "zoteroWrite", "exportAuthor", "exportLook", "exportDir", "field",
     "model", "effort", "fallback", "notebook", "autonomy", "search", "checkin", "review", "keys",
-    "version", "updateMode", "updateCheck", "history", "languages", "shareProposals", "files"]
+    "version", "updateMode", "updateCheck", "history", "languages", "shareProposals", "files", "quit"]
   // The rows that type: the keys go to their field while one is picked.
   readonly property var settingsTextKinds: ["field", "exportAuthor", "languages"]
   readonly property int calendarCount: root.settingsState && root.settingsState.configured ? root.settingsState.calendars.length : 0
@@ -8413,6 +8470,7 @@ Item {
     if (kind === "effort") return svc.agentModel && root.modelEfforts.length > 0
     if (kind === "fallback") return svc.agentModel
     if (kind === "inboxDir") return root.inboxFolder !== ""
+    if (kind === "quit") return root.canQuit
     return true
   }
   function settingsSectionTitle(sec) {
@@ -8586,6 +8644,7 @@ Item {
     else if (kind === "shareProposals") root.toggleShareProposals()
     else if (kind === "zoteroWrite") root.toggleZoteroWrite()
     else if (kind === "files") root.openSettingsFolder()
+    else if (kind === "quit") root.quitApp()
     else if (root.settingsTextKinds.indexOf(kind) >= 0) settingsSheet.focusActive()
   }
 
@@ -9206,6 +9265,12 @@ Item {
     Qt.callLater(root.focusSetupKeys, "notesSheet")
   }
   function closeNotes() { root.closeModel() }
+  // The notes folder not there (a moved or renamed folder, the problem's
+  // card): the same question, in Settings, from the card's button or key.
+  function chooseNotes() {
+    if (!root.settingsOpen) root.toggleSettings()
+    root.openNotes()
+  }
   function openNotesFolder() {
     if (!svc.config || !svc.config.vault) return
     root.used("notes-folder", "open")
@@ -15702,7 +15767,7 @@ Item {
   // the middle. The agent's pane has its own door at the line's right end
   // (PaneIcon), so the seal no longer opens it (it did from 2026-10-21).
   function sealClicked() {
-    if (svc.needsSetup) return
+    if (root.inSetup) return
     root.used("seal")
     if (root.dashOpen && !root.keysOpen && !root.settingsOpen) root.toggleDash()
     else root.showDash()
@@ -15712,13 +15777,13 @@ Item {
   // The date, at the left, is the door to the left sidebar (2026-10-21):
   // a click lands on the side where the thing appears.
   function sideDoorClicked() {
-    if (svc.needsSetup) return
+    if (root.inSetup) return
     root.used("side-door")
     root.toggleSidebar()
   }
 
   function dateClicked() {
-    if (svc.needsSetup) return
+    if (root.inSetup) return
     root.used("date")
     // The date clicked asks for the calendar, not the row the keys were on.
     root.sideLast = null
@@ -16248,6 +16313,7 @@ Item {
   Service {
     id: svc
     onConfiguredChanged: root.afterSetup()
+    onNotesMoved: root.notesMoved()
     // A model chosen in Settings after "not now" (it is open only then, not
     // while the page starts): what the agent's side reads at the start, read now.
     onAgentModelChanged: if (agentModel && root.settingsOpen) { agent.reload(); root.loadHorizon() }
@@ -17478,7 +17544,10 @@ Item {
           onVisibleChanged: if (visible && root.showing) Qt.callLater(problemCard.forceActiveFocus)
           // The page's own keys work here too (2026-11-25): settings, the
           // keys, the zoom, the window's shape.
-          Keys.onPressed: function (event) { if (root.anywhereKey(event)) event.accepted = true }
+          Keys.onPressed: function (event) {
+            if (root.anywhereKey(event)) { event.accepted = true; return }
+            if (svc.vaultMissing !== "" && Sc.hit(event, "problemNotes")) { root.chooseNotes(); event.accepted = true }
+          }
           Keys.onEscapePressed: if (root.overlayOpen) root.dismiss()
           Column {
             id: problemCol
@@ -17494,16 +17563,30 @@ Item {
               font.styleName: root.fontStyle
               font.pixelSize: root.fs(Style.font.body)
             }
+            // What to do about it, in the page (2026-12-09: it said to copy
+            // config.example.json, a path only a clone has, and to edit
+            // JSON). A folder moved or renamed: where it is now, chosen as
+            // Settings → Your notes chooses it. Anything else wrong with the
+            // config: where it is, and that Settings opens it.
             Text {
               visible: svc.configError !== ""
               width: parent.width
               textFormat: Text.PlainText
               wrapMode: Text.WordWrap
-              text: "Copy config.example.json to " + svc.configPath + ", set \"vault\" to your Obsidian folder, and run `longhand-agent install`."
+              text: svc.vaultMissing !== "" ? "Moved or renamed? Choose where your notes are now; nothing in them changes."
+                : "It is " + svc.configPath + ": Settings → Advanced opens it."
               color: root.dim
               font.family: root.fontFamily
               font.styleName: root.fontStyle
               font.pixelSize: root.fs(Style.font.bodySmall)
+            }
+            PageButton {
+              visible: svc.vaultMissing !== ""
+              page: root
+              primary: true
+              text: "Choose notes folder…"
+              key: root.keyName("problemNotes")
+              onClicked: root.chooseNotes()
             }
             Text {
               visible: root.overlayOpen

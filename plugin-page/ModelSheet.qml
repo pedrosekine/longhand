@@ -18,7 +18,13 @@ BorderSurface {
   // run's folder question, 2026-11-29). The same sheet, its own question.
   property string view: "model"
 
-  visible: page.centerView === "settings" && page.settingsView === view
+  readonly property bool here: page.centerView === "settings" && page.settingsView === view
+  visible: here
+  // Left mid sign-in (the crumb, another of Settings' pages, Settings
+  // closed): the sign-in stops as Esc stops it, not left running with no
+  // sheet to say so (2026-12-09). The page put away is not leaving: the
+  // browser is where the sign-in goes on.
+  onHereChanged: if (!here && modelSetup.signing !== "") modelSetup.stopSignIn()
   // In Settings' detail, beside its rail (2026-11-30, the settings page).
   x: page.settingsSheetItem.panelX
   y: page.settingsSheetItem.panelY

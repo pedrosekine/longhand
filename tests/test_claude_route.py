@@ -280,6 +280,27 @@ def main() -> int:
         check(r.returncode != 0 and "no effort 'loud'" in r.stderr and not (t.stub_dir / "claude_argv.json").exists(),
               "an effort Claude Code does not know is refused before any call")
 
+        # Claude Code off PATH, where its installer puts it: the first run
+        # found it there and called it ready, and every run then failed
+        # "not found" (2026-12-09). The config names no "claude": the agent
+        # finds it where the first run did.
+        print("-- off PATH, in its installer's folder")
+        home = t.tmp / "home"
+        local = home / ".claude" / "local"
+        local.mkdir(parents=True)
+        (local / "claude").write_text(STUB)
+        (local / "claude").chmod(0o755)
+        cfg.update(model="claude-code/claude-opus-5-5", variant="")
+        cfg.pop("claude", None)
+        t.cfg.write_text(json.dumps(cfg))
+        saved = {k: t.env.get(k) for k in ("HOME", "PATH")}
+        t.env.update(HOME=str(home), PATH=os.pathsep.join([str(pathlib.Path(sys.executable).parent), "/usr/bin", "/bin"]))
+        (t.stub_dir / "claude_argv.json").unlink(missing_ok=True)
+        r = t.agent("run", "--trigger", "mention", "--hash", at_block["hash"], "--date", DAY)
+        t.env.update({k: v for k, v in saved.items() if v is not None})
+        check(r.returncode == 0 and (t.stub_dir / "claude_argv.json").exists(),
+              f"found where the first run found it, and run ({r.stderr.strip()[-200:]})")
+
         print("-- any other model still goes through opencode")
         cfg["model"] = "openai/gpt-6.1-sol"
         t.cfg.write_text(json.dumps(cfg))

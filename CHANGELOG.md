@@ -101,6 +101,23 @@ a group with nothing in it.
   `Enter` replaces the match and goes on, `Ctrl+Alt+Enter` replaces every
   one. Either is one step to undo.
 
+- **Quit where Longhand is a program of its own.** On Windows and on a
+  Linux desktop, Settings → Advanced → Quit ends Longhand; closing the
+  window leaves it running, and stock GNOME shows no tray icon to quit
+  from.
+- **Two more words for the terminal.** `longhand --version` (or `-V`)
+  says which Longhand this is, and `longhand doctor --summary` gives the
+  short summary an install ends with.
+- **The doctor checks your sign-ins.** It says whether Claude Code and
+  opencode are signed in, beside Codex, and on a Linux desktop whether
+  your terminal finds Longhand's commands.
+
+### Keys
+- **`Ctrl+Q` quits Longhand** on Windows and on a Linux desktop, as a
+  program there quits.
+- **`Enter` finds a moved notes folder.** When the page says your notes
+  folder is not there, `Enter` opens Choose notes folder….
+
 ### Fixed
 - **Find, better.** It finds "Über" when you type "uber", and a citation
   by what it shows ("Gero 1996"). `Esc` closes find even after you
@@ -236,6 +253,38 @@ a group with nothing in it.
   code; `Enter` in code keeps the line's indentation; a table's column is
   as wide as its words, not a link's address; and a line could be drawn
   two pixels high after its bold went.
+- **A moved notes folder is asked for.** A notes folder moved or
+  renamed now asks where it is, instead of pointing you to config.json;
+  the doctor says the same.
+- **Another notes folder takes effect at once.** Choosing one in
+  Settings saves the open note to the old folder, then opens today's in
+  the new one. Obsidian's daily notes are changed only for a folder that
+  is Obsidian's.
+- **A model program off your PATH works.** Claude Code installed in its
+  own folder, found by the first run, is found by every run and by the
+  doctor too.
+- **First run, smoother.** A sign-in's address opens on a click and `C`
+  copies it; a copied install line says "copied"; a program you install
+  meanwhile is picked; the hint says what keys do when nothing is picked;
+  the page's header, the update line and the held `Ctrl`'s keys wait
+  until the last question is answered.
+- **Leaving a sign-in stops it.** Leaving Settings' model question mid
+  sign-in stops the sign-in, as `Esc` does.
+- **What's new behaves.** A key that moves you elsewhere, like `Ctrl+2`
+  or `Ctrl+,`, closes the card first. An update that did not start no
+  longer shows ticked steps.
+- **"Not now" means not now.** The update line's "not now" hides it
+  until tomorrow or the next start; the card's Skip this version still
+  skips it.
+- **The tray's key warning leads somewhere.** Its line for a key Windows
+  would not give opens the keys sheet, where the key is moved.
+- **A Longhand that does not answer is said.** Starting Longhand while
+  another hangs no longer waits in silence: it names the one that does
+  not answer and how to end it, and from a terminal offers to start
+  afresh.
+- **Keys bound on Linux desktops work.** The install's how-to names
+  `~/.local/bin/longhand` by its full path, which a key finds whatever
+  the session's PATH.
 
 ## v0.8.0 — 2026-12-07
 

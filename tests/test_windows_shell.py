@@ -866,7 +866,7 @@ def tray(app, tmp):
     import host_api  # noqa: F401
     import qs_io  # noqa: F401
     import qs_wayland  # noqa: F401
-    from PySide6.QtCore import QUrl
+    from PySide6.QtCore import QObject, QUrl
     from PySide6.QtQml import QQmlAbstractUrlInterceptor, QQmlApplicationEngine
 
     box = longhand_host.sandbox(tmp / "box")
@@ -917,6 +917,16 @@ def tray(app, tmp):
     app.processEvents()
     check(host.property("keyTrouble") == "", "…and nothing once every key is had")
     session_end(app, host)
+    # The menu's line for a key not given opens the keys sheet, where the
+    # key is moved (it opened today's note, 2026-12-09); twice, still open.
+    page = host.findChild(QObject, "longhandPage")
+    host.keysSheet()
+    loop_until(app, lambda: page.property("keysOpen") is True, 10.0)
+    check(page.property("keysOpen") is True and page.property("windowOpen") is True,
+          "the tray's line for a key not given opens the window on the keys sheet")
+    host.keysSheet()
+    loop_until(app, lambda: False, 1.0)
+    check(page.property("keysOpen") is True, "…and a second time leaves it open")
     check(not [w for w in warnings if "Main.qml" in w], f"no warning from Main.qml ({[w for w in warnings if 'Main.qml' in w][:2]})")
     del roots
     engine.deleteLater()

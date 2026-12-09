@@ -204,8 +204,8 @@ def tell_running_mac(message: dict | None) -> bool:
 QUIT = {"do": "quit"}
 # How long a Longhand that finds another starting waits for it to answer:
 # Qt and the page take a few seconds to load, and on a busy Windows more
-# than 15 (tests/page/run.py, 2026-11-26).
-STARTING = 30.0
+# than 15 (tests/page/run.py, 2026-11-26). LONGHAND_STARTING: a test's.
+STARTING = float(os.environ.get("LONGHAND_STARTING") or 30.0)
 
 
 def lock_path() -> str:
@@ -248,7 +248,9 @@ def the_one(asked: dict | None, tell) -> tuple[object | None, int | None]:
     # Stale only for its process gone, never for its age: a Longhand runs
     # for days.
     lock.setStaleLockTime(0)
-    until = time.monotonic() + STARTING
+    start = time.monotonic()
+    until = start + STARTING
+    waiting_said = asked_fresh = False
     while True:
         if lock.tryLock(0):
             if asked == QUIT:
@@ -261,14 +263,82 @@ def the_one(asked: dict | None, tell) -> tuple[object | None, int | None]:
             return None, None
         if tell(asked):
             return None, 0
+        # Thirty seconds of nothing were a hang with no word (2026-12-09):
+        # in a terminal it is said after three.
+        if not waiting_said and time.monotonic() - start > 3 and sys.stderr is not None and sys.stderr.isatty():
+            print("longhand: waiting for the Longhand already started to answer…", file=sys.stderr)
+            waiting_said = True
         if time.monotonic() > until:
             info = lock.getLockInfo()               # (pid, host, app), as PySide gives it
             pid = info[0] if isinstance(info, tuple) and info else "?"
-            to_log(rotate=False)
-            print(f"longhand: the Longhand holding {lock_path()} (pid {pid}) did not answer in "
-                  f"{STARTING:.0f} s", file=sys.stderr)
+            if not asked_fresh and asked != QUIT and isinstance(pid, int):
+                asked_fresh = True
+                if start_fresh(pid):
+                    until = time.monotonic() + STARTING
+                    continue
+            unanswered(pid)
             return None, 1
         time.sleep(0.1)
+
+
+def unanswered(pid) -> None:
+    """A Longhand holds the lock and does not answer (hung, or stopped in a
+    debugger): said where the person will see it, the terminal or a
+    notification off one (an app menu's launch was a click with nothing
+    after it, 2026-12-09), with how to end it."""
+    end = (f"Task Manager ends it (pythonw.exe, pid {pid})" if os.name == "nt"
+           else f"Activity Monitor ends it (pid {pid})" if MACOS else f"`kill {pid}` ends it")
+    body = (f"The Longhand already running (pid {pid}) does not answer. {end}; then start Longhand again. "
+            "What was typed in it in its last seconds may be lost.")
+    to_log(rotate=False)
+    print(f"longhand: {body}", file=sys.stderr)
+    if sys.stderr is not None and sys.stderr.isatty() or os.environ.get("LONGHAND_SILENT"):
+        return                                  # a terminal heard it; a sandbox shows nothing
+    try:
+        if LINUX:
+            import linux_desktop
+            linux_desktop.notify("Longhand does not answer", body)
+        elif MACOS:
+            mac_module("notify").osascript_notify("Longhand does not answer", body)
+    except Exception:  # noqa: BLE001 — said in the log already
+        pass
+
+
+def start_fresh(pid: int) -> bool:
+    """From a terminal on macOS or Linux, with the Longhand holding the
+    lock not answering: asked whether to ask it to quit (SIGTERM, which a
+    Longhand answers by saving and quitting, quit_on_term) and start
+    afresh. True once it has ended. Never killed outright: a hung one may
+    hold words not yet written, and that is the person's call (unanswered
+    says how). Not on Windows, whose only way to end another is that."""
+    import signal
+    import time
+    sys.path.insert(0, str(REPO / "tools"))
+    try:
+        import upkeep
+        if os.name == "nt" or not upkeep.interactive():
+            return False
+    finally:
+        sys.path.pop(0)
+    try:
+        answer = input(f"The Longhand already running (pid {pid}) does not answer. Ask it to quit and start "
+                       "a new one? [y/N] ")
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() not in ("y", "yes"):
+        return False
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError:
+        return True                             # gone already
+    until = time.monotonic() + 10
+    while time.monotonic() < until:
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return True
+        time.sleep(0.2)
+    return False
 
 
 def to_console() -> None:
@@ -546,10 +616,11 @@ def quit_on_term(app):
 
 
 def main() -> int:
-    if sys.argv[1:2] == ["version"]:
+    if sys.argv[1:2] in (["version"], ["--version"], ["-V"]):
         # Its own words (tools/updates.py), the same on every system: the
         # page and the menu ask it which Longhand this is, and whether a
         # newer one is out. No console made and no Qt: the page reads it.
+        # `--version` and `-V` too, the words a command is first asked in.
         sys.path.insert(0, str(REPO / "tools"))
         import updates
         return updates.main(sys.argv[2:])
@@ -569,7 +640,10 @@ def main() -> int:
     ap.add_argument("--no-autostart", action="store_true", help="with install: not started with the session")
     ap.add_argument("--no-path", action="store_true",
                     help="with install: the commands not put on PATH (in ~/.local/bin), and taken off it")
+    ap.add_argument("-V", "--version", action="store_true", help="which Longhand this is (as `longhand version`)")
     ap.add_argument("--yes", action="store_true", help="with uninstall: not asked first")
+    ap.add_argument("--summary", action="store_true",
+                    help="with doctor: how many checks pass, and only what to fix (what an install ends with)")
     ap.add_argument("--from-app", action="store_true",
                     help="with update: in a process of its own, as the page starts it (update-app.log in the state folder)")
     ap.add_argument("--prepare", action="store_true",
@@ -602,9 +676,10 @@ def main() -> int:
         to_console()
         import subprocess
         own = Path(sys.executable).with_name("longhand-doctor.exe" if os.name == "nt" else "longhand-doctor")
+        more = ["--summary"] if args.summary else []
         if own.is_file():
-            return subprocess.call([str(own)])
-        return subprocess.call([sys.executable, str(REPO / "tools" / "doctor")])
+            return subprocess.call([str(own), *more])
+        return subprocess.call([sys.executable, str(REPO / "tools" / "doctor"), *more])
     if args.command == "tools":
         # What the doctor's summary names when a feature can be added: a
         # word a one-line install has too (`tools/install --tools` was a
