@@ -1189,6 +1189,45 @@ after")
       compare(ed.text, "\nhello!\n")
     }
 
+    // The undo states are kept as what changed between them (2026-12-09),
+    // the newest whole: undone, redone and rebased in any order, every
+    // state is the very text and cursor a copy would have kept, and the
+    // older ones hold far less than the note.
+    function test_undo_states_kept_as_changes_are_the_states() {
+      var seed = 5
+      var rnd = function (n) { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n }
+      var bits = ["a", "é", "📅", "\n", "- [ ] x", "\n\n", "words "]
+      var text = "", stack = [], copies = []
+      for (var i = 0; i < 400; i++) text += bits[rnd(bits.length)]
+      for (var e = 0; e < 300; e++) {
+        var how = rnd(5)
+        if (how < 3) {
+          copies.push({ text: text, cursor: rnd(text.length + 1) })
+          stack = ed.pushState(stack, { text: copies[copies.length - 1].text, cursor: copies[copies.length - 1].cursor })
+          var at = rnd(text.length + 1), cut = rnd(4)
+          text = text.slice(0, at) + (how === 0 ? "" : bits[rnd(bits.length)]) + text.slice(Math.min(text.length, at + cut))
+        } else if (how === 3 && stack.length > 0) {
+          var top = stack[stack.length - 1]
+          compare(top.text, copies[copies.length - 1].text, "the newest is whole")
+          stack = ed.popState(stack)
+          copies.pop()
+          text = top.text                       // as undo gives it back
+        } else {
+          var was = text.split("\n")[rnd(text.split("\n").length)], now = was + "!"
+          stack = ed.packedStates(ed.wholeStates(stack).map(function (s) { return { text: s.text.split("\n").map(function (l) { return l === was ? now : l }).join("\n"), cursor: s.cursor } }))
+          copies = copies.map(function (s) { return { text: s.text.split("\n").map(function (l) { return l === was ? now : l }).join("\n"), cursor: s.cursor } })
+          text = text.split("\n").map(function (l) { return l === was ? now : l }).join("\n")   // and the line itself (Page.catchUp)
+        }
+        var whole = ed.wholeStates(stack)
+        compare(whole.length, copies.length)
+        for (var k = 0; k < copies.length; k++) {
+          compare(whole[k].text, copies[k].text, "state " + k + " after " + e)
+          compare(whole[k].cursor, copies[k].cursor)
+          if (k < copies.length - 1) verify(stack[k].text === undefined && stack[k].s.length < copies[k].text.length / 2, "kept as its change (state " + k + ")")
+        }
+      }
+    }
+
     // A line the page catches up with the store (Page.catchUp) is written
     // into the saved states too: undoing the student's own edits around it
     // never takes it back, and redo keeps it as well.

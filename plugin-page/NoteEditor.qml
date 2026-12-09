@@ -988,17 +988,60 @@ Item {
     ed.lastSnapshot = force ? 0 : now
     ed.undoRun = force || !run ? null : { kind: run.kind, end: run.to, since: join && u ? u.since : now }
     if (join && ed.undoStack.length > 0) return
-    var s = ed.undoStack.slice(Math.max(0, ed.undoStack.length - 299))
-    s.push({ text: ed.text, cursor: ed.cursorPosition })
-    ed.undoStack = s
+    ed.undoStack = ed.pushState(ed.undoStack.slice(Math.max(0, ed.undoStack.length - 299)), { text: ed.text, cursor: ed.cursorPosition })
     ed.redoStack = []
+  }
+
+  // The states kept for undo and redo (2026-12-09): the newest of each
+  // stack whole, { text, cursor }, and each one under it as what makes it
+  // from the one above it, { a, s, n, cursor }: that text with its `n`
+  // characters from `a` put back as `s`. Every state was a copy of the
+  // note, up to 300 of them: 75 MB for a 3000-line note.
+  function pushState(stack, state) {
+    var top = stack.length - 1
+    if (top >= 0) stack[top] = ed.packState(stack[top], state.text)
+    stack.push(state)
+    return stack
+  }
+  // The stack without its newest state, the one under it made whole.
+  function popState(stack) {
+    var rest = stack.slice(0, -1)
+    if (rest.length > 0) rest[rest.length - 1] = ed.unpackState(rest[rest.length - 1], stack[stack.length - 1].text)
+    return rest
+  }
+  function packState(older, newer) {
+    if (older.text === undefined) return older
+    var o = older.text, n = Math.min(o.length, newer.length), a = 0, q = 0
+    while (a + 256 <= n && o.substr(a, 256) === newer.substr(a, 256)) a += 256
+    while (a < n && o.charCodeAt(a) === newer.charCodeAt(a)) a++
+    var left = n - a
+    while (q + 256 <= left && o.substr(o.length - q - 256, 256) === newer.substr(newer.length - q - 256, 256)) q += 256
+    while (q < left && o.charCodeAt(o.length - 1 - q) === newer.charCodeAt(newer.length - 1 - q)) q++
+    // Copied letter by letter: a slice of a string keeps the whole string
+    // it was cut from (the engine's), which was every copy of the note again.
+    return { a: a, s: o.slice(a, o.length - q).split("").join(""), n: newer.length - q - a, cursor: older.cursor }
+  }
+  function unpackState(st, newer) {
+    if (st.text !== undefined) return st
+    return { text: newer.slice(0, st.a) + st.s + newer.slice(st.a + st.n), cursor: st.cursor }
+  }
+  // Every state of a stack whole, oldest first, and back.
+  function wholeStates(stack) {
+    var out = stack.slice()
+    for (var k = out.length - 2; k >= 0; k--) out[k] = ed.unpackState(out[k], out[k + 1].text)
+    return out
+  }
+  function packedStates(whole) {
+    var out = whole.slice()
+    for (var k = 0; k + 1 < out.length; k++) out[k] = ed.packState(out[k], out[k + 1].text)
+    return out
   }
 
   function undo() {
     if (ed.undoStack.length === 0 || ed.readOnly) return
     var s = ed.undoStack[ed.undoStack.length - 1]
-    ed.undoStack = ed.undoStack.slice(0, -1)
-    ed.redoStack = ed.redoStack.concat([{ text: ed.text, cursor: ed.cursorPosition }])
+    ed.undoStack = ed.popState(ed.undoStack)
+    ed.redoStack = ed.pushState(ed.redoStack.slice(), { text: ed.text, cursor: ed.cursorPosition })
     ed.lastSnapshot = 0
     ed.undoRun = null
     ed.clearSelection()
@@ -1027,15 +1070,15 @@ Item {
       }
       return hit ? { text: lines.join("\n"), cursor: cur } : s
     }
-    ed.undoStack = ed.undoStack.map(redone)
-    ed.redoStack = ed.redoStack.map(redone)
+    ed.undoStack = ed.packedStates(ed.wholeStates(ed.undoStack).map(redone))
+    ed.redoStack = ed.packedStates(ed.wholeStates(ed.redoStack).map(redone))
   }
 
   function redo() {
     if (ed.redoStack.length === 0 || ed.readOnly) return
     var s = ed.redoStack[ed.redoStack.length - 1]
-    ed.redoStack = ed.redoStack.slice(0, -1)
-    ed.undoStack = ed.undoStack.concat([{ text: ed.text, cursor: ed.cursorPosition }])
+    ed.redoStack = ed.popState(ed.redoStack)
+    ed.undoStack = ed.pushState(ed.undoStack.slice(), { text: ed.text, cursor: ed.cursorPosition })
     ed.lastSnapshot = 0
     ed.undoRun = null
     ed.clearSelection()
