@@ -1216,12 +1216,22 @@ def first_run() -> None:
         moved = p.notes.parent / "moved-notes"
         p.call("notesTypePath", str(moved))
         check(p.wait(lambda: ns()["step"] == "missing", 15), f"…a folder not there yet: offered to be made ({ns()['step']})")
+        # Words in the note as the folder changes (2026-12-09): they go to
+        # the note they were typed in, and the page opens the new folder's.
+        st = lambda: json.loads(p.call("setupState"))  # noqa: E731
+        old_note = st()["svc"]["note"]
+        p.call("insert", "words before the move\n")
         p.call("notesKey", enter)
         check(p.wait(lambda: read().get("vault", "").rstrip("/").endswith("moved-notes"), 20) and read().get("model") == "prov/m-2",
               f"…made and taken: the vault changed in the config, the model kept ({read().get('vault')}, {read().get('model')})")
         check(p.wait(lambda: ns()["view"] == "main" and "moved-notes" in ns()["said"], 10)
               and (moved / "Daily").is_dir() and (p.notes / "agents" / "longhand").is_dir(),
               f"…back in Settings, saying the new folder; the old folder left as it was ({ns()['view']}, {ns()['said']})")
+        check(p.wait(lambda: str(moved) in st()["svc"]["note"] and st()["svc"]["ready"], 10)
+              and "words before the move" not in p.call("text"),
+              f"…and the page with it: today's note in the new folder open ({st()['svc']['note']})")
+        check(str(moved) not in old_note and "words before the move" in pathlib.Path(old_note).read_text(),
+              f"…what was typed before written to the note it was typed in ({old_note})")
     finally:
         p.close()
 
