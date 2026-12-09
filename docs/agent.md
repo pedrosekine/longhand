@@ -1273,6 +1273,10 @@ subscription login.
   so far, logged as `…-fallback.md` before it is sent. A follow-up round in
   the same pass (documents read, a search) does not fall back: its first
   round already ran on the model that answered. Evals never fall back.
+  The failed model is marked passed over only once the fallback has
+  answered (2026-12-09): when both fail, nothing is marked, and a pass
+  routed to the fallback that fails tries the model it stands in for once,
+  whose answer ends the while it was passed over.
   `tests/test_fallback.py`; checked live the same night with Codex pointed
   at an empty folder and Opus answering.
 - **Settings chooses the route per job** — for example, replies to blocks

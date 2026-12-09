@@ -1619,6 +1619,7 @@ def routed(cfg: dict) -> dict:
     for model, variant in (("model", "variant"), ("planModel", "planVariant")):
         if out.get(model) and model_of(dict(cfg, model=cfg[model], variant=cfg.get(variant, "")), "") == down["model"]:
             out[model], out[variant] = fb, ""
+            out["_down"] = down["model"]          # tried once more should the fallback fail too (run_model)
     return out
 
 
@@ -1684,8 +1685,15 @@ def run_model(cfg: dict, paths: Paths, payload: str, session: str = "", message:
     words unused. A pass that failed is answered by `fallbackModel` when
     the config names one: afresh, since no route resumes another's session
     — so a resumed pass falls back only when `fresh` can give the whole
-    context again, as (payload, message), logged before it is sent."""
+    context again, as (payload, message), logged before it is sent.
+
+    The model that failed is passed over only once the fallback has
+    answered (2026-12-09): when both failed, nothing is learned from it,
+    and every pass for half an hour went to a fallback that did not work.
+    A pass routed to the fallback (`routed`) that fails tries the model it
+    stands in for once; its answer ends the while it was passed over."""
     fb = cfg.get("fallbackModel") or ""
+    fb_model = model_of(dict(cfg, model=fb, variant=""), "") if fb else ""
     show_thinking("")
     try:
         out = _run_model(cfg, paths, payload, session, message, env)
@@ -1693,21 +1701,41 @@ def run_model(cfg: dict, paths: Paths, payload: str, session: str = "", message:
         if not fb or _STOP["asked"]:
             raise
         out = failed_run(cfg, str(e))
-    if out["error"] and fb and not _STOP["asked"] and out.get("model") != model_of(dict(cfg, model=fb, variant=""), ""):
-        if not session or fresh is not None:
+    if out["error"] and fb and not _STOP["asked"] and (not session or fresh is not None):
+        failed = out
+        if out.get("model") != fb_model:
             if session:
                 payload, message = fresh()
-            failed = out
-            FALLBACK_STATE.parent.mkdir(parents=True, exist_ok=True)
-            until = dt.datetime.now() + dt.timedelta(minutes=FALLBACK_MINUTES)
-            FALLBACK_STATE.write_text(json.dumps({"model": failed["model"], "until": until.isoformat(timespec="seconds"),
-                                                  "error": " ".join(str(failed["error"]).split())[:300]}) + "\n")
-            print(f"warning: {failed['model']} failed ({' '.join(str(failed['error']).split())[:200]}); "
-                  f"answered on {fb}, and {failed['model']} is passed over until {until:%H:%M}", file=sys.stderr, flush=True)
             emit_status(f"retrying on {fb}")
-            out = _run_model(dict(cfg, model=fb, variant=""), paths, payload, "", message, env)
+            try:
+                out = _run_model(dict(cfg, model=fb, variant=""), paths, payload, "", message, env)
+            except Fail as e:
+                out = failed_run(dict(cfg, model=fb, variant=""), str(e))
             out["fell_back"] = {"from": failed["model"], "error": failed["error"]}
             out["events"] = failed["events"] + out["events"]
+            said = " ".join(str(failed["error"]).split())
+            if out["error"]:
+                print(f"warning: {failed['model']} failed ({said[:200]}), and {fb} too", file=sys.stderr, flush=True)
+            else:
+                FALLBACK_STATE.parent.mkdir(parents=True, exist_ok=True)
+                until = dt.datetime.now() + dt.timedelta(minutes=FALLBACK_MINUTES)
+                FALLBACK_STATE.write_text(json.dumps({"model": failed["model"], "until": until.isoformat(timespec="seconds"),
+                                                      "error": said[:300]}) + "\n")
+                print(f"warning: {failed['model']} failed ({said[:200]}); answered on {fb}, and {failed['model']} "
+                      f"is passed over until {until:%H:%M}", file=sys.stderr, flush=True)
+        elif cfg.get("_down"):
+            if session:
+                payload, message = fresh()
+            emit_status(f"retrying on {cfg['_down']}")
+            try:
+                out = _run_model(dict(cfg, model=cfg["_down"], variant=""), paths, payload, "", message, env)
+            except Fail as e:
+                out = failed_run(dict(cfg, model=cfg["_down"], variant=""), str(e))
+            out["events"] = failed["events"] + out["events"]
+            if not out["error"]:
+                FALLBACK_STATE.unlink(missing_ok=True)
+                print(f"warning: {fb} failed, standing in; {cfg['_down']} answered, and is no longer passed over",
+                      file=sys.stderr, flush=True)
     if _STOP["asked"]:
         out.update(error=STOPPED, text="")
     return out
