@@ -477,6 +477,41 @@ def pomo_report() -> str:
         return ""
 
 
+_HELD: set = set()
+
+
+class hold_day:
+    """A day's state file to one writer at a time, from its reading to its
+    writing (as plan.hold the ledger; 2026-12-09). The page asks several
+    things of a day at once — a card accepted, a reply read or rated, a
+    margin pass, the day's chat — each reading the file, changing it and
+    writing it back, and the last to write won. The lock is this machine's,
+    beside the runner's state, never in the synced vault. Held again in the
+    same process it is the one already held."""
+
+    def __init__(self, paths: Paths):
+        self.key, self.f = paths.stamp, None
+        if self.key in _HELD:
+            return
+        lock = STATE_HOME / "locks" / f"day-{paths.stamp}.lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        self.f = open(lock, "w")
+        fcntl.flock(self.f, fcntl.LOCK_EX)
+        _HELD.add(self.key)
+
+    def close(self) -> None:
+        if self.f is not None:
+            _HELD.discard(self.key)
+            self.f.close()
+            self.f = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+
 def load_state(paths: Paths) -> dict:
     try:
         return json.loads(paths.state.read_text())
@@ -1960,6 +1995,7 @@ def apply(cfg: dict, paths: Paths, trigger: str, fired: list[dict], visible: lis
     saying which item it is."""
     now = dt.datetime.now()
     at = now.isoformat(timespec="seconds")
+    held = hold_day(paths)
     state = load_state(paths)
     hashes = [b["hash"] for b in fired] if fired else ([hash_] if hash_ else [])
     keys = {b["hash"]: block_key(b["text"]) for b in visible}
@@ -2054,6 +2090,7 @@ def apply(cfg: dict, paths: Paths, trigger: str, fired: list[dict], visible: lis
                           "knowledge": written, "error": result["error"],
                           "documents": result.get("reads", []), "read_payload": result.get("read_payload", "")})
     write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+    held.close()
 
     # Transcript: for the student, one section per run.
     if not paths.transcript.exists():
@@ -2668,6 +2705,7 @@ def cmd_chat(cfg: dict, args) -> int:
             unoffered += not_linked
         else:
             unoffered += ["link: only added in a task's card"]
+    held = hold_day(paths)                               # apply's writing and the turn's own, as one
     state = apply(cfg, paths, "chat", [], visible, result, reply, payload_file, hash_=args.hash, message=message,
                   ledger_cards=cards, unoffered=unoffered, carried=convolib.carry(carried, mem_ids))
     if not result["error"]:
@@ -2692,6 +2730,7 @@ def cmd_chat(cfg: dict, args) -> int:
             if last is not None and linked:
                 last["linked"] = linked
         write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+    held.close()
     convo_merge(cfg)
     if result["error"]:
         print(f"error: {result['error']}", file=sys.stderr)
@@ -2800,19 +2839,30 @@ def cmd_accept(cfg: dict, args) -> int:
     if prop.get("superseded"):
         raise Fail(f"block {args.hash}'s proposal #{args.index} was replaced by a later one")
     at = dt.datetime.now().isoformat(timespec="seconds")
+
+    def settle(change, group: bool = True) -> None:
+        """What came of the card, written on the day's state read again
+        under its lock (2026-12-09): pomo was asked meanwhile (up to 15 s a
+        call), and the page or a pass may have written the file since. A
+        list's copies of the card on its other items (`group`) too."""
+        with hold_day(paths):
+            fresh = load_state(paths)
+            for h in group_of(fresh, args.hash) if group else [args.hash]:
+                other = (fresh["blocks"].get(h) or {}).get("proposals") or []
+                if args.index < len(other) and all(other[args.index].get(k) == prop.get(k) for k in ("kind", "title", "when")):
+                    change(other[args.index])
+            write_atomic(paths, paths.state, json.dumps(fresh, indent=2, ensure_ascii=False) + "\n")
+
+    def failed(error: str) -> None:
+        settle(lambda x: x.update(error=error), group=False)
+        raise Fail(error)
+
     if args.decline:
         # Said no to (2026-11-20): kept on the card, as an accept is, so it
         # is not offered again when the page starts over. Nothing runs.
         if prop.get("declined"):
             return 0
-        for h in group_of(state, args.hash):
-            other = (state["blocks"][h].get("proposals") or [])
-            if args.index < len(other) and all(other[args.index].get(k) == prop.get(k) for k in ("kind", "title", "when")):
-                other[args.index]["declined"] = {"at": at}
-                other[args.index].pop("error", None)
-        prop["declined"] = {"at": at}
-        prop.pop("error", None)
-        write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+        settle(lambda x: (x.update(declined={"at": at}), x.pop("error", None)))
         append_text(paths, paths.transcript,
                     f"\n- [-] declined {dt.datetime.now().strftime('%H:%M')}: {prop.get('title') or prop.get('kind') or ''}\n")
         return 0
@@ -2831,9 +2881,7 @@ def cmd_accept(cfg: dict, args) -> int:
             except (ValueError, KeyError, TypeError):
                 live = None
             if not live or live.get("status") != "open":
-                prop["error"] = f"deadline #{moves['id']} is not open any more"
-                write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
-                raise Fail(prop["error"])
+                failed(f"deadline #{moves['id']} is not open any more")
             code, out = run_pomo(["deadline", "set", str(moves["id"]), *when])
             if code == 0:
                 out = f"pomo: deadline #{moves['id']} moved · {live['title']}"
@@ -2851,23 +2899,14 @@ def cmd_accept(cfg: dict, args) -> int:
                 argv += ["--link", str(prop["link"])]
             code, out = run_pomo(argv + when)
         if code != 0:
-            prop["error"] = out
-            write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
-            raise Fail(out or "pomo failed")
+            failed(out or "pomo failed")
         m = re.search(r"#(\d+)", out)
         accepted = {"at": at, "id": int(m.group(1)) if m else 0, "result": out}
         if moves:
             accepted["moved"] = True
         # A list submission keeps a copy of the proposals on every item:
         # accepted on one is accepted on all, or the next item offers it again.
-        for h in group_of(state, args.hash):
-            other = (state["blocks"][h].get("proposals") or [])
-            if args.index < len(other) and all(other[args.index].get(k) == prop.get(k) for k in ("kind", "title", "when")):
-                other[args.index]["accepted"] = accepted
-                other[args.index].pop("error", None)
-        prop["accepted"] = accepted
-        prop.pop("error", None)
-        write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+        settle(lambda x: (x.update(accepted=accepted), x.pop("error", None)))
         append_text(paths, paths.transcript,
                     f"\n- [x] accepted {dt.datetime.now().strftime('%H:%M')}: {out}\n")
         print(out)
@@ -3490,17 +3529,18 @@ def cmd_dismiss(cfg: dict, args) -> int:
     reads and never writes, so it stays waved off."""
     date = dt.datetime.strptime(args.date, moment_to_strftime(cfg["daily"].get("format", "YYYY-MM-DD"))).date()
     paths = Paths(cfg, date)
-    state = load_state(paths)
-    key = "suggestions" if args.kind == "suggestion" else "observations"
-    items = state.get(key, [])
-    if not 0 <= args.index < len(items):
-        raise Fail(f"no {args.kind} #{args.index} on {paths.stamp}")
-    item = items[args.index]
-    if item.get("dismissed"):
-        return 0
-    item["dismissed"] = True
-    item["read"] = True
-    write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+    with hold_day(paths):
+        state = load_state(paths)
+        key = "suggestions" if args.kind == "suggestion" else "observations"
+        items = state.get(key, [])
+        if not 0 <= args.index < len(items):
+            raise Fail(f"no {args.kind} #{args.index} on {paths.stamp}")
+        item = items[args.index]
+        if item.get("dismissed"):
+            return 0
+        item["dismissed"] = True
+        item["read"] = True
+        write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
     if args.kind == "suggestion":
         if not paths.dismissed.exists():
             append_text(paths, paths.dismissed, "# Dismissed suggestions\n\nWritten by the runner when the student "
@@ -3539,15 +3579,16 @@ def cmd_ack(cfg: dict, args) -> int:
     date = dt.datetime.strptime(args.date, moment_to_strftime(cfg["daily"].get("format", "YYYY-MM-DD"))).date() \
         if args.date else dt.date.today()
     paths = Paths(cfg, date)
-    state = load_state(paths)
-    changed = False
-    for h in group_of(state, args.hash):
-        rec = state["blocks"].get(h)
-        if rec and not rec.get("read"):
-            rec["read"] = True
-            changed = True
-    if changed:
-        write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+    with hold_day(paths):
+        state = load_state(paths)
+        changed = False
+        for h in group_of(state, args.hash):
+            rec = state["blocks"].get(h)
+            if rec and not rec.get("read"):
+                rec["read"] = True
+                changed = True
+        if changed:
+            write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
     return 0
 
 
@@ -3586,6 +3627,7 @@ def cmd_rate(cfg: dict, args) -> int:
         feedback(at, paths.stamp, f"note:{rel}#{i}", rec, args.value)
         print(json.dumps({"note": rel, "turn": i, "rating": args.value}))
         return 0
+    held = hold_day(paths)
     state = load_state(paths)
     if args.day is not None:
         # An answer in the day's conversation, by its place among the turns.
@@ -3622,6 +3664,7 @@ def cmd_rate(cfg: dict, args) -> int:
         raise Fail(f"no answer at turn {turn} of block {args.hash} on {paths.stamp}" if turn is not None
                    else f"no block {args.hash} on {paths.stamp}")
     write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+    held.close()
     feedback(at, paths.stamp, args.hash + (f"#{turn}" if turn is not None else ""), rec, args.value)
     print(json.dumps({"hash": args.hash, "rating": args.value}))
     return 0
@@ -6413,6 +6456,7 @@ def cmd_day(cfg: dict, args) -> int:
     proposed, unoffered = day_proposals(cfg, reply, result, payload_file, at) if not result["error"] else ([], [])
     filed, unfiled = day_file(cfg, reply.get("file") or [], message, at) if not result["error"] else ([], [])
 
+    held = hold_day(paths)
     state = load_state(paths)                            # the page or a margin run may have written meanwhile
     day = day_of(state)
     day["session"] = result["session"] if result["session"] and not result["error"] else day.get("session", "")
@@ -6445,6 +6489,7 @@ def cmd_day(cfg: dict, args) -> int:
                                          "prompt": result.get("prompt", ""), "model": result.get("model", ""),
                                          "knowledge": written, "error": result["error"]})
     write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+    held.close()
     record_cost(paths.ledger, at, paths.stamp, "day", first_block, result)
     convo_merge(cfg)
     if result["error"]:

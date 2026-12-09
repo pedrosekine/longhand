@@ -105,6 +105,10 @@ class T:
         pomo.write_text("#!/usr/bin/env python3\nimport sys, os, json\n"
                         "d = os.environ['STUB_DIR']\n"
                         "open(d + '/pomo_args.json', 'w').write(json.dumps(sys.argv[1:]))\n"
+                        # The page writing the day's state while pomo is asked.
+                        "t = os.environ.get('STUB_POMO_TOUCH')\n"
+                        "if t and sys.argv[1:3] == ['deadline', 'add']:\n"
+                        "    s = json.load(open(t)); s['meanwhile'] = True; json.dump(s, open(t, 'w'))\n"
                         "if os.path.exists(d + '/pomo_store.json') and sys.argv[1:3] in (['deadline', 'list'], ['deadline', 'when']):\n"
                         "    print(open(d + '/pomo_store.json').read() if sys.argv[2] == 'list' else open(d + '/pomo_when').read()); sys.exit(0)\n"
                         "print('report' in sys.argv and '{}' or 'pomo: deadline #7 · Fri 18 Sep 17:00 · one-pager · DORO')\n")
@@ -238,8 +242,12 @@ def main() -> int:
         check(r.returncode == 0 and json.loads(st.read_text())["blocks"][at_block["hash"]]["read"] is True, "ack marks read")
 
         # 7. accept: the proposal runs through pomo, is recorded, never twice
+        t.env["STUB_POMO_TOUCH"] = str(st)
         r = t.agent("accept", "--hash", at_block["hash"], "--index", "0", "--date", DAY)
+        t.env.pop("STUB_POMO_TOUCH")
         check(r.returncode == 0, f"accept exits 0 ({r.stderr.strip()})")
+        check(json.loads(st.read_text()).get("meanwhile") is True,
+              "what was written to the day while pomo was asked is kept (the state read again after it)")
         argv = json.loads((t.stub_dir / "pomo_args.json").read_text())
         check(argv == ["deadline", "add", "one-pager", "--project", "DORO", "friday"], f"pomo called with {argv}")
         s = json.loads(st.read_text())
