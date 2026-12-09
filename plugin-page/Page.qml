@@ -932,6 +932,13 @@ Item {
   // here or in its tab when it has one (toTab). True when it opened here.
   function openPdf(rel, at) {
     if (rel === "") return false
+    // A paper Zotero keeps whose PDF is not on this computer (read on the
+    // other laptop: longhand-read names it zotero:KEY): Zotero shows it.
+    if (rel.indexOf("zotero:") === 0) {
+      Qt.openUrlExternally("zotero://select/library/items/" + rel.substring(7))
+      root.showHint("its PDF is not on this computer: shown in Zotero")
+      return false
+    }
     if (root.toTab(rel, at)) return false
     // The paper already in the middle (back to it from the dashboard, a
     // link to it): no step, and the agent's pane is left as it is.
@@ -1609,11 +1616,13 @@ Item {
     var out = [], at = -1, shift = 0
     if (unwrap) {
       for (var i = start; i < end; i++) {
-        var m = lines[i].match(i === start ? /^>[ \t]?\[!private\][+-]?[ \t]?/i : /^>[ \t]?/)
-        var cut = m ? m[0].length : 0
-        var rest = lines[i].substring(cut)
+        // An indented one (in a list item) keeps its indent (2026-12-09).
+        var m = lines[i].match(i === start ? /^([ \t]*)>[ \t]?\[!private\][+-]?[ \t]?/i : /^([ \t]*)>[ \t]?/)
+        var lead = m ? m[1].length : 0
+        var cut = m ? m[0].length - lead : 0
+        var rest = lines[i].substring(0, lead) + lines[i].substring(lead + cut)
         if (i === start && rest.trim() === "") { if (curLine === i) { at = out.length; shift = -curCol } continue }
-        if (curLine === i) { at = out.length; shift = -Math.min(cut, curCol) }
+        if (curLine === i) { at = out.length; shift = -Math.max(0, Math.min(cut, curCol - lead)) }
         out.push(rest)
       }
     } else {
@@ -3238,7 +3247,7 @@ Item {
     var savedReplies = root.dayReplies.slice()
     var savedRefs = root.dayRefs.slice()
     root.clearReplies("day")
-    var cmd = root.noteRoom ? [svc.runner, "note", "--file", root.roomTalk, "--message", msg] : [svc.runner, "day", "--message", msg]
+    var cmd = root.noteRoom ? [svc.runner, "note", "--file", root.roomTalk, "--message=" + msg] : [svc.runner, "day", "--message=" + msg]
     var chips = root.noteRoom ? savedRefs : root.dayChips.slice()
     if (root.noteRoom) {
       if (root.dayBlock !== "") cmd = cmd.concat(["--block", root.dayBlock])
@@ -6661,7 +6670,7 @@ Item {
     if (!root.agentOn) return
     root.markSending([mark || hash])
     root.flush()
-    root.enqueue([svc.runner, "chat", "--hash", hash, "--message", message, "--date", svc.noteDate]
+    root.enqueue([svc.runner, "chat", "--hash", hash, "--message=" + message, "--date", svc.noteDate]
                  .concat(refs && refs.length > 0 ? ["--refs", JSON.stringify(refs)] : []), mark || hash)
     root.holdThinking("margin")
   }
@@ -7776,6 +7785,7 @@ Item {
     return true
   }
   function openInTab(rel, heading, pageNo) {
+    if (rel && rel.indexOf("zotero:") === 0) return root.openPdf(rel)
     var t = root.tabOf(rel, heading, pageNo)
     if (!t) { root.showHint("this opens here only · " + root.keyName("listOpen")); return false }
     root.used("tab", t.kind)
@@ -9586,7 +9596,7 @@ Item {
     root.notebookCorrecting = false
     notebookSheet.notebookKeysRef.forceActiveFocus()
     if (!row || row.kind !== "line" || to === "" || to === row.text) return
-    root.notebookAct(["correct", "--file", row.file, "--text", row.text, "--to", to], "corrected — it keeps your words from now on", "correct")
+    root.notebookAct(["correct", "--file", row.file, "--text=" + row.text, "--to=" + to], "corrected — it keeps your words from now on", "correct")
   }
 
   // Del asks first ("Forget this note? Enter / Esc"), as removing a
@@ -9609,9 +9619,9 @@ Item {
     if (row.kind === "correction")
       root.notebookAct(["take-back", "--n", String(row.n)], "taken back — the agent is no longer held to it", "take-back")
     else if (row.kind === "answer")
-      root.notebookAct(["forget", "--file", row.file, "--text", row.text], "forgotten — it may ask again", "forget-answer")
+      root.notebookAct(["forget", "--file", row.file, "--text=" + row.text], "forgotten — it may ask again", "forget-answer")
     else if (row.kind === "line")
-      root.notebookAct(["forget", "--file", row.file, "--text", row.text], "forgotten — it stays forgotten", "forget")
+      root.notebookAct(["forget", "--file", row.file, "--text=" + row.text], "forgotten — it stays forgotten", "forget")
   }
 
   function notebookKey(event) {
@@ -12478,8 +12488,8 @@ Item {
     var cardTid = (root.cardTask && root.cardTask.tid) ? root.cardTask.tid
       : root.cardPendingTid !== "" ? root.cardPendingTid
       : (/^\^t/.test(String(root.talkTask)) ? String(root.talkTask).slice(2) : "")
-    talkProc.command = root.talkToPlanner ? [svc.runner, "talk", "--id", String(root.talkId), "--message", msg]
-      : [svc.runner, "chat", "--hash", c.hash, "--message", msg, "--date", c.date]
+    talkProc.command = root.talkToPlanner ? [svc.runner, "talk", "--id", String(root.talkId), "--message=" + msg]
+      : [svc.runner, "chat", "--hash", c.hash, "--message=" + msg, "--date", c.date]
         .concat(refs.length > 0 ? ["--refs", JSON.stringify(refs)] : [])
         .concat(root.cardOpen ? (cardTid !== "" ? ["--card", cardTid] : ["--card"]) : [])   // in its card the agent may make documents (agent/shelf.py)
     talkProc.running = true

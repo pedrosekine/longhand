@@ -7711,6 +7711,16 @@ def checks() -> int:
               f"Backspace on a private block's first line unwraps it, and says so ({journal.read_text()!r}, {p.call('hint')!r})")
         p.call("undo")
         check(p.wait(lambda: journal.read_text() == before), "…and one undo puts it back")
+        # One under a list item, indented (2026-12-09): Ctrl+P unwraps it and
+        # keeps its indent.
+        nested = course / "Nested.md"
+        nested.write_text("- a point\n  > [!private]\n  > Only mine.\n- the next\n")
+        p.call("openFile", "Studies/Course A/Nested.md", "false")
+        p.wait(lambda: "Only mine." in p.call("text"))
+        p.call("cursor", p.call("text").index("Only mine.") + 2)
+        p.call("pageKey", 0x50, CTRL)
+        check(p.wait(lambda: nested.read_text() == "- a point\n  Only mine.\n- the next\n"),
+              f"Ctrl+P unwraps a private callout under a list item, its indent kept ({nested.read_text()!r})")
         p.call("openFile", "Studies/Course A/Locked.md", "false")
         check(p.wait(lambda: look()["sunk"]), f"a note marked private: the whole sheet is sunk ({look()})")
         # A box in a private block (2026-10-27): drawn as a box, never bound

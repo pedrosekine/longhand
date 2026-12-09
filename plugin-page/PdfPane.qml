@@ -1429,7 +1429,7 @@ Item {
     pane.footSaid = ""
     var args = ["mark", "--page", String(r.page), "--text=" + r.text, "--kind", r.kind, "--id", r.id]
     if (r.day !== "") args.push("--day", r.day)
-    if (r.note !== "") args.push("--note", r.note)
+    if (r.note !== "") args.push("--note=" + r.note)
     pane.readRun(args)
     page.used("pdf", "remove-undone")
   }
