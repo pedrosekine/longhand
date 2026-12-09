@@ -9,9 +9,7 @@
 //   heading      one `#` line
 //   callout      consecutive `>` lines; `> [!private]` sets private = true.
 //                A private callout is a block of its own at any indent (under
-//                a list item too, as task.py reads it), with the lines that
-//                carry its text on without a `>`, up to a blank line, a
-//                heading or a list item
+//                a list item too, as task.py reads it): its `>` lines
 //   item         a top-level list item plus its indented continuation lines
 //   paragraph    consecutive non-blank lines that are none of the above
 // Blank lines separate blocks and belong to none. Identity is an FNV-1a
@@ -24,7 +22,6 @@ var HEADING_RE = /^#{1,6}\s/
 var QUOTE_RE = /^>/
 var PRIVATE_RE = /^\s*>\s*\[!private\]/i
 var NESTED_QUOTE_RE = /^\s*>/
-var SUBITEM_RE = /^\s*([-*+]|\d+[.)])\s/
 var INDENT_RE = /^[ \t]/
 
 function fnv1a(str) {
@@ -95,8 +92,7 @@ function split(text) {
     if (PRIVATE_RE.test(line)) {
       var cs = i
       i++
-      while (i < n && !isBlank(lines[i])
-             && (NESTED_QUOTE_RE.test(lines[i]) || !(HEADING_RE.test(lines[i]) || SUBITEM_RE.test(lines[i])))) i++
+      while (i < n && NESTED_QUOTE_RE.test(lines[i])) i++
       push("callout", cs, i, true)
       continue
     }

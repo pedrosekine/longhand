@@ -8,12 +8,12 @@
  > [!private] INDENTED-SECRET
 
 > [!private] LAZY-SECRET begins
-goes on without a marker
-- a list after it is not its
+a line after it without a marker is not its
+- nor a list
 
 A paragraph
   > [!PRIVATE] PARA-SECRET
-still the secret
+  > the secret goes on
 
 > a plain quote
 > [!private] MIXED-SECRET

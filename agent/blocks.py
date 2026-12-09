@@ -11,7 +11,6 @@ QUOTE_RE = re.compile(r"^>")
 # task.py reads it (2026-12-09). It is a block of its own wherever it is.
 PRIVATE_RE = re.compile(r"^\s*>\s*\[!private\]", re.I)
 NESTED_QUOTE_RE = re.compile(r"^\s*>")
-SUBITEM_RE = re.compile(r"^\s*([-*+]|\d+[.)])\s")
 INDENT_RE = re.compile(r"^[ \t]")
 
 
@@ -52,13 +51,12 @@ def split(text: str) -> list[dict]:
             i += 1
             continue
         if PRIVATE_RE.match(line):
-            # Its `>` lines at any indent, and the lines that carry its
-            # text on without a `>` (Markdown's lazy continuation), up to a
-            # blank line, a heading or a list item.
+            # Its `>` lines at any indent. A line after it without a `>`
+            # is not its, as the page and task.py read it (Obsidian would
+            # draw it inside: Markdown's lazy continuation).
             cs = i
             i += 1
-            while (i < n and lines[i].strip() != "" and
-                   (NESTED_QUOTE_RE.match(lines[i]) or not (HEADING_RE.match(lines[i]) or SUBITEM_RE.match(lines[i])))):
+            while i < n and NESTED_QUOTE_RE.match(lines[i]):
                 i += 1
             push("callout", cs, i, True)
             continue
