@@ -358,6 +358,53 @@ jobs:
           if ((Get-Content "$app\RELEASE")[0] -ne 'tag=v0.0.2-ci') { throw 'no RELEASE for v0.0.2-ci' }
           if ((Get-Content "$app.old\RELEASE")[0] -ne 'tag=v0.0.1-ci') { throw 'the copy before is not app.old' }
           if (-not (Test-Path "$app\.venv\kept")) { throw 'the .venv was not kept' }
+      # An update whose install fails, run as an update chosen in Longhand
+      # runs it (no window; how it ended for the page, the lock, Longhand
+      # started again): the copy before back with its .venv, ok false, the
+      # lock gone, Longhand started (then stopped here).
+      - name: An update whose install fails
+        if: steps.host.outputs.here == 'true' && matrix.part == 'install'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $t = Join-Path $env:RUNNER_TEMP 'oneline'
+          $env:USERPROFILE = "$t\home"
+          $env:APPDATA = "$t\home\AppData\Roaming"
+          $env:LOCALAPPDATA = "$t\home\AppData\Local"
+          $env:LONGHAND_RUN_KEY = 'Software\LonghandOneLineCI\Run'
+          $env:LONGHAND_ENV_KEY = 'Software\LonghandOneLineCI\Environment'
+          $app = "$env:LOCALAPPDATA\Longhand\app"
+          Set-Content -Path "$t\broken.py" -Value @'
+          import sys, zipfile
+          src, dst = zipfile.ZipFile(sys.argv[1]), zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED)
+          for item in src.infolist():
+              broken = item.filename == "longhand-ci/tools/install"
+              dst.writestr(item, b"import sys\nprint('the install broke')\nsys.exit(1)\n" if broken else src.read(item))
+          dst.close()
+          '@
+          python "$t\broken.py" "$t\release.zip" "$t\bad.zip"
+          if ($LASTEXITCODE) { throw 'the broken release was not made' }
+          $env:LONGHAND_TARBALL = "$t\bad.zip"
+          $env:LONGHAND_VERSION = 'v0.0.3-ci'
+          $env:LONGHAND_RESULT = "$t\update-result.json"
+          $env:LONGHAND_LOCK = "$t\update.lock"
+          $env:LONGHAND_START_AFTER = '1'
+          Set-Content -Path $env:LONGHAND_LOCK -Value $PID
+          $ErrorActionPreference = 'Continue'
+          $said = pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$env:GITHUB_WORKSPACE\install.ps1" --no-open 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
+          Write-Output $said
+          Get-Process | Where-Object { $p = $null; try { $p = $_.Path } catch { }; $p -and $p.StartsWith("$app\", [StringComparison]::OrdinalIgnoreCase) } |
+            Stop-Process -Force -ErrorAction SilentlyContinue
+          if ($code -ne 1) { throw "install.ps1 whose install fails: exit $code, not 1" }
+          if ((Get-Content "$app\RELEASE")[0] -ne 'tag=v0.0.2-ci') { throw 'the copy before is not back in app' }
+          if ((Get-Content "$app.old\RELEASE")[0] -ne 'tag=v0.0.1-ci') { throw 'the one before that is not app.old' }
+          if (-not (Test-Path "$app\.venv\kept")) { throw 'the .venv is not back in app' }
+          $result = Get-Content -Raw $env:LONGHAND_RESULT | ConvertFrom-Json
+          if ($result.ok -ne $false -or $result.to -ne 'v0.0.2-ci') { throw "how it ended: $($result | ConvertTo-Json -Compress)" }
+          if (Test-Path $env:LONGHAND_LOCK) { throw 'update.lock was not let go' }
+          if ($said -notmatch 'Longhand v0\.0\.2-ci started again') { throw 'Longhand was not started again' }
       - name: A fresh install, update and uninstall
         if: steps.host.outputs.here == 'true' && matrix.part == 'install'
         shell: pwsh
