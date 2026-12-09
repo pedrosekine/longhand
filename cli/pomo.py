@@ -472,7 +472,42 @@ def cmd_toggle() -> None:
         cmd_start(["focus"])
 
 
+# Reset and skip can be taken back for two minutes (2026-12-09, the audit:
+# one press lost a session's time, with nothing to bring it back): the
+# state before is kept beside it, with how long the log was then.
+UNDO_FILE = STATE_DIR + "/undo.json"
+
+
+def keep_undo() -> None:
+    ensure_state()
+    size = os.path.getsize(LOG_FILE) if os.path.isfile(LOG_FILE) else 0
+    state = (read_text(STATE_FILE).split("\n") or [""])[0]
+    write_text(UNDO_FILE, "%d\t%d\t%s\n" % (now(), size, state))
+
+
+def cmd_undo() -> None:
+    if not os.path.isfile(UNDO_FILE):
+        err("pomo: nothing to take back\n")
+        raise Exit(1)
+    parts = read_text(UNDO_FILE).rstrip("\n").split("\t", 2)
+    with contextlib.suppress(OSError):
+        os.unlink(UNDO_FILE)
+    if len(parts) < 3 or not parts[2] or not parts[0].lstrip("-").isdigit() or now() - int(parts[0]) > 120:
+        err("pomo: too long ago to take back\n")
+        raise Exit(1)
+    size = int(parts[1]) if parts[1].isdigit() else 0
+    # What the skip logged (a session counted) goes with it.
+    if os.path.isfile(LOG_FILE) and os.path.getsize(LOG_FILE) > size:
+        with open(LOG_FILE, "r+b") as f:
+            f.truncate(size)
+    tmp = "%s.%d.tmp" % (STATE_FILE, os.getpid())
+    write_text(tmp, parts[2] + "\n")
+    os.replace(tmp, STATE_FILE)
+    out("pomo: taken back\n")
+
+
 def cmd_reset() -> None:
+    keep_undo()
     T.total = 0
     T.target = 0
     save("idle", "idle", 0, 0, "", "false")
@@ -481,6 +516,7 @@ def cmd_reset() -> None:
 
 def cmd_skip() -> None:
     ensure_state()
+    keep_undo()
     if get("status", "idle") == "done":
         start_next()
         return
@@ -1629,7 +1665,7 @@ def cmd_report(flag: str) -> None:
 
 
 def usage() -> None:
-    err("usage: pomo start [focus|break|up] [minutes|up] [--for <deadline id>] | pause | resume | toggle | reset | skip | status"
+    err("usage: pomo start [focus|break|up] [minutes|up] [--for <deadline id>] | pause | resume | toggle | reset | skip | undo | status"
         " | stats [day|week|month|--json] | bell | autostart [on|off|toggle] | expired | report --json\n"
         "       pomo deadline add|set|list|done|reopen|grade|hide|unhide|rm|next  (pomo deadline help)\n")
 
@@ -1644,11 +1680,16 @@ def main(argv: list[str]) -> int:
     os.makedirs(STATE_DIR, exist_ok=True)
     try:
         timer = None        # the timer's lock, held until main returns
-        if argv and argv[0] in ("start", "pause", "resume", "toggle", "reset", "skip", "autostart", "expired"):
+        if argv and argv[0] in ("start", "pause", "resume", "toggle", "reset", "skip", "undo", "autostart", "expired"):
             # One writer of the timer at a time: the bar's tick (`expired`),
             # a key and the page can call at once, and two `expired` logged
             # one session twice (2026-12-09 review). Read under the lock.
             timer = lock_store(STATE_FILE, "pomo: the timer is busy, try again\n")
+            # Anything else the timer does since a reset or a skip: that one
+            # can no longer be taken back.
+            if argv[0] not in ("reset", "skip", "undo"):
+                with contextlib.suppress(OSError):
+                    os.unlink(UNDO_FILE)
         load_lengths()
         ensure_state()
         command = argv[0] if argv else ""
@@ -1665,6 +1706,8 @@ def main(argv: list[str]) -> int:
             cmd_reset()
         elif command == "skip":
             cmd_skip()
+        elif command == "undo":
+            cmd_undo()
         elif command == "status":
             out(cmd_status())
         elif command == "stats":

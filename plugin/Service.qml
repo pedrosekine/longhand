@@ -213,7 +213,11 @@ Item {
   // asked meanwhile wait their turn (the bar pass: they were dropped, so a
   // pause then a resume, or a length then auto-start, did only the first).
   property var queue: []
+  // The last reset or skip ("reset", "skipped") while pomo can still take
+  // it back: any other command lets it go, as pomo itself does.
+  property string undoable: ""
   function run() {
+    if (arguments[0] !== "reset" && arguments[0] !== "skip") root.undoable = ""
     var cmd = ["pomo"]
     for (var i = 0; i < arguments.length; i++) cmd.push(arguments[i])
     root.queue = root.queue.concat([cmd])
@@ -232,10 +236,19 @@ Item {
 
   function skip() {
     run("skip")
+    root.undoable = "skipped"
   }
 
   function reset() {
     run("reset")
+    root.undoable = "reset"
+  }
+
+  // Takes back the last reset or skip, within two minutes (pomo undo).
+  function undo() {
+    if (root.undoable === "") return false
+    run("undo")
+    return true
   }
 
   function startFocus(minutes) {
