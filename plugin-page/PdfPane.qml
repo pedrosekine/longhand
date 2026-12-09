@@ -223,6 +223,51 @@ Item {
       return a.short.toLowerCase() < b.short.toLowerCase() ? -1 : a.short.toLowerCase() > b.short.toLowerCase() ? 1 : 0
     })
   }
+  // `T`: the PDF's contents, as its outline lists them (2026-12-09 audit).
+  // The outline is read once a paper, the first time it is asked for
+  // (readContents), and kept flat: { title, level, page (from 0), y }.
+  property bool tocListing: false
+  property int tocFocus: 0
+  property bool tocRead: false
+  property var tocRows: []
+  readonly property var tocChoices: {
+    var q = tocField.text.trim().toLowerCase()
+    if (q === "") return pane.tocRows
+    return pane.tocRows.filter(function (r) { return r.title.toLowerCase().indexOf(q) >= 0 })
+  }
+  function openContents() {
+    if (!pane.ready || !loader.item) return
+    if (!pane.tocRead) { pane.readContents(); return }
+    if (pane.tocRows.length === 0) { pane.say("this PDF lists no contents of its own"); return }
+    pane.tocListing = true
+    pane.tocFocus = 0
+    tocField.text = ""
+    tocField.forceActiveFocus()
+    page.used("pdf", "contents")
+  }
+  // Read when first asked for: a model made for the moment, its rows kept
+  // flat (Places.outline), and let go of.
+  function readContents() {
+    var m = tocModel.createObject(pane, { document: loader.item.doc })
+    pane.tocRows = m ? Places.outline(m, 2000) : []
+    if (m) m.destroy()
+    pane.tocRead = true
+    pane.openContents()
+  }
+  function tocPick() {
+    var r = pane.tocChoices[pane.tocFocus]
+    pane.closeContents()
+    if (r) pane.tocGo(r)
+  }
+  function tocGo(r) {
+    pane.jumpAway("contents", Math.max(0, Math.min(pane.pages - 1, r.page)), Math.max(0, r.y - 30))
+    keys.forceActiveFocus()
+  }
+  function closeContents(away) {
+    pane.tocListing = false
+    if (!away) keys.forceActiveFocus()
+  }
+
   function acroRead(o) {
     var by = {}, list = []
     ;(o.acronyms || []).forEach(function (x) { by[x.short] = { short: x.short, long: x.long, page: x.page, rects: x.rects, defined: true }; list.push(by[x.short]) })
@@ -412,7 +457,7 @@ Item {
   // (x, y) in the pane over one of its boxes that shows (find, go to page,
   // note, project question, acronyms): not the pages.
   function overBox(x, y) {
-    var boxes = [findBar, gotoField, noteBar, tagAsk, acroList, keyField]
+    var boxes = [findBar, gotoField, noteBar, tagAsk, acroList, tocList, keyField]
     for (var i = 0; i < boxes.length; i++) {
       var b = boxes[i]
       if (!b || !b.visible) continue
@@ -432,7 +477,8 @@ Item {
       if (!pane.visible) return
       var was = { find: pane.finding && pane.outsideOf(findBar, at), go: pane.jumpingPage && pane.outsideOf(gotoField, at),
                   note: pane.noting && pane.outsideOf(noteBar, at), tag: pane.askingTag && pane.outsideOf(tagAsk, at),
-                  acro: pane.acroListing && pane.outsideOf(acroList, at), key: pane.keyAsking && pane.outsideOf(keyField, at) }
+                  acro: pane.acroListing && pane.outsideOf(acroList, at), key: pane.keyAsking && pane.outsideOf(keyField, at),
+                  toc: pane.tocListing && pane.outsideOf(tocList, at) }
       later.call(function () { pane.pressedAway(was) })
     }
   }
@@ -443,6 +489,7 @@ Item {
     if (was.note && pane.noting && noteField.text.trim() === "") pane.closeNote(true)
     if (was.tag && pane.askingTag) pane.chooseProject("", true)
     if (was.acro && pane.acroListing) pane.closeAcronyms(true)
+    if (was.toc && pane.tocListing) pane.closeContents(true)
     if (was.key && pane.keyAsking && keyField.text.trim() === "") pane.keyCancel(true)
   }
 
@@ -486,10 +533,11 @@ Item {
     // words to find) goes; a change to it still waiting (a mark, a
     // comment, a removal, a tag) is written all the same: each names its
     // own paper (--pdf). Until 2026-12-09 those went too, unsaid.
-    pane.readQueue = pane.readQueue.filter(function (j) { return ["state", "acronyms", "find"].indexOf(j.cmd[1]) < 0 })
+    pane.readQueue = pane.readQueue.filter(function (j) { return ["state", "acronyms", "find", "word"].indexOf(j.cmd[1]) < 0 })
       .map(function (j) { return { cmd: j.cmd, mark: false, ask: false, sel: "", acro: false } })
     pane.acro = ({ byShort: {}, list: [], spots: {} }); pane.acroLoaded = false
     pane.hoverAcro = null; pane.tipOn = false; pane.markHovers = []; pane.acroListing = false
+    pane.tocListing = false; pane.tocRead = false; pane.tocRows = []
     pane.jumpBacks = []; pane.jumpKind = ""; pane.jumpLanding = -1
     // A scan being read is this paper's only: another's says nothing of it
     // (2026-11-27: its "reading the scan…" stayed on every PDF opened after).
@@ -1775,6 +1823,7 @@ Item {
     }
     if (Sc.hit(event, "pdfUndo")) { pane.undoRemove(); return true }
     if (Sc.hit(event, "pdfAcronyms")) { pane.openAcronyms(); return true }
+    if (Sc.hit(event, "pdfContents")) { pane.openContents(); return true }
     if (Sc.hit(event, "pdfMark")) return pane.mark("h")
     if (Sc.hit(event, "pdfQuestion")) return pane.mark("q")
     if (Sc.hit(event, "pdfNote")) { pane.startNote(); return true }
@@ -2221,6 +2270,125 @@ Item {
             font.pixelSize: page.fs(Style.font.caption)
           }
           MouseArea { id: acroRowArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { pane.closeAcronyms(); pane.acroGo(parent.modelData.short) } }
+        }
+      }
+    }
+  }
+
+  // The outline, made only when asked for: most papers are never asked.
+  Component {
+    id: tocModel
+    PdfBookmarkModel {}
+  }
+
+  // `T`: the PDF's contents, as the acronyms' list: narrowing as words are
+  // typed; Enter goes to the heading chosen (the back key returns).
+  Rectangle {
+    id: tocList
+    visible: pane.tocListing
+    z: 3
+    anchors.bottom: foot.top
+    anchors.bottomMargin: page.sp(6)
+    anchors.right: parent.right
+    width: Math.min(parent.width, page.sp(460))
+    height: tocColumn.implicitHeight + page.sp(16)
+    radius: Style.cornerRadius
+    color: page.palette.background
+    border.width: 1
+    border.color: page.accent
+    MouseArea { anchors.fill: parent; z: -1; acceptedButtons: Qt.AllButtons; onWheel: function (w) { w.accepted = true } }
+    Column {
+      id: tocColumn
+      x: page.sp(10)
+      y: page.sp(8)
+      width: parent.width - page.sp(20)
+      spacing: page.sp(4)
+      Text {
+        width: parent.width
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        text: "Contents · Enter goes there · Esc"
+        color: page.dim
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.caption)
+      }
+      TextField {
+        FieldMenu { page: pane.page; field: parent }
+        id: tocField
+        width: parent.width
+        placeholderText: "words of a heading"
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.bodySmall)
+        foreground: page.foreground
+        Keys.priority: Keys.BeforeItem
+        Keys.onPressed: function (event) {
+          if (page.anywhereKey(event)) { event.accepted = true; return }
+          var seq = Sc.fromEvent(event)
+          if (seq === "Enter") { pane.tocPick(); event.accepted = true }
+          else if (seq === "Esc") { pane.closeContents(); event.accepted = true }
+          else if (seq === "Up") { pane.tocFocus = Math.max(0, pane.tocFocus - 1); event.accepted = true }
+          else if (seq === "Down") { pane.tocFocus = Math.max(0, Math.min(pane.tocChoices.length - 1, pane.tocFocus + 1)); event.accepted = true }
+        }
+        onTextChanged: pane.tocFocus = 0
+      }
+      Text {
+        visible: pane.tocChoices.length === 0
+        width: parent.width
+        textFormat: Text.PlainText
+        text: "no heading has those words"
+        color: page.faint
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: page.fs(Style.font.caption)
+      }
+      ListView {
+        id: tocRowsView
+        acceptedButtons: Qt.NoButton
+        QC.ScrollBar.vertical: ScrollMark { id: tocRowsBar; page: pane.page }
+        TouchScroll { flickable: tocRowsView }
+        width: parent.width
+        height: Math.min(contentHeight, page.sp(300))
+        clip: true
+        model: pane.tocChoices
+        currentIndex: pane.tocFocus
+        onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+        delegate: Rectangle {
+          required property var modelData
+          required property int index
+          width: tocRowsView.width - tocRowsBar.lane
+          height: tocRowText.implicitHeight + page.sp(4)
+          radius: Style.cornerRadius
+          color: pane.tocFocus === index ? page.selectedFill : tocRowArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
+          Text {
+            id: tocRowText
+            anchors.left: parent.left
+            anchors.leftMargin: page.sp(4) + Math.min(modelData.level, 4) * page.sp(12)
+            anchors.right: tocRowPage.left
+            anchors.rightMargin: page.sp(8)
+            anchors.verticalCenter: parent.verticalCenter
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            text: modelData.title
+            color: modelData.level === 0 ? page.foreground : page.dim
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.bodySmall)
+          }
+          Text {
+            id: tocRowPage
+            anchors.right: parent.right
+            anchors.rightMargin: page.sp(4)
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            text: "p. " + (modelData.page + 1)
+            color: page.faint
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.caption)
+          }
+          MouseArea { id: tocRowArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { pane.closeContents(); pane.tocGo(parent.modelData) } }
         }
       }
     }
