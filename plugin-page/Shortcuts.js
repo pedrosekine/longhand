@@ -368,6 +368,9 @@ var actions = [
   { id: "settingsSectionBack", group: "settings", places: ["settings"], does: "The section before", keys: ["Shift+Tab"] },
   { id: "themeFlip", group: "settings", places: ["theme", "themeEdit"], does: "The sample note in the theme's other mode, light or dark (in its colours: that mode's colours)", keys: ["Tab"] },
   { id: "themeMake", group: "settings", places: ["theme"], does: "Change your own theme's colours, here; on another theme, make your own from it first", keys: ["Ctrl+E"] },
+  // Your own themes named anew or put away (2026-12-09, the review).
+  { id: "themeRename", group: "settings", places: ["theme"], does: "On a theme of your own: name it anew", keys: ["F2"] },
+  { id: "themeDelete", group: "settings", places: ["theme"], does: "On a theme of your own: delete it, asked first (its folder goes to themes-deleted, beside your themes)", keys: ["Del", "Backspace"] },
   // Your own theme's colours (2026-12-09): ↑↓ pick one, Enter opens its
   // sliders (↑↓ between them, ←→ move one, Shift by ten), Esc back.
   { id: "themeEditHex", group: "settings", places: ["themeEdit"], does: "Type the colour's hex (#a1b2c3), or paste one", keys: ["#"] },

@@ -237,9 +237,33 @@ BorderSurface {
         // Your own (2026-12-05): made from the theme picked, by Ctrl+E or
         // the button, into a folder of the person's; or a folder put there
         // by hand, an Omarchy theme's colors.toml in it. One line says where.
+        // F2 on your own: its new name typed here, over the link; Enter
+        // keeps it, Esc as it was (2026-12-09, the review).
+        TextField {
+          id: renameField
+          visible: page.themeRenaming && !page.themeEditing
+          x: page.sp(10)
+          y: themeColumn.implicitHeight + page.sp(10)
+          width: themeColumn.width
+          placeholderText: "a new name"
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.body)
+          foreground: page.foreground
+          onVisibleChanged: if (visible) {
+            text = page.themeAtFocus ? page.themeAtFocus.name : ""
+            later.call(function () { renameField.forceActiveFocus(); renameField.selectAll() })
+          }
+          onActiveFocusChanged: if (!activeFocus && page.themeRenaming) page.themeRenaming = false
+          Keys.priority: Keys.BeforeItem
+          Keys.onPressed: function (event) {
+            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { page.themeRenameDone(renameField.text); event.accepted = true }
+            else if (event.key === Qt.Key_Escape) { page.themeRenameDone(""); event.accepted = true }
+          }
+        }
         SettingLink {
           id: makeLink
-          visible: !page.themeEditing
+          visible: !page.themeEditing && !page.themeRenaming
           x: page.sp(10)
           y: themeColumn.implicitHeight + page.sp(14)
           page: themeSheet.page
@@ -738,8 +762,13 @@ BorderSurface {
                            [page.themeEditRow === 0 ? "" : page.keyName("themeEditClear") + " the page's own", "themeEditClear"],
                            [page.keyName("themeEditUndo") + " undo", "themeEditUndo"],
                            ["Esc back to the themes", ""]])
+          : page.themeDeleting
+          ? "delete " + (page.themeAtFocus ? page.themeAtFocus.name : "it") + "? Enter deletes it (its folder goes to themes-deleted) · Esc keeps it"
+          : page.themeRenaming ? "Enter keeps the name · Esc as it was"
           : page.footKeys([["↑↓ try a theme", ""], [page.themeBoth && parent.roomy ? "Tab light / dark" : "", "themeFlip"],
                              ["Enter keeps it", ""], [page.keyName("themeMake") + " your own", "themeMake"],
+                             [page.themeMine(page.themeAtFocus) ? page.keyName("themeRename") + " rename" : "", "themeRename"],
+                             [page.themeMine(page.themeAtFocus) ? page.keyName("themeDelete") + " delete" : "", "themeDelete"],
                              ["Esc back to " + page.themeNameOf(page.themeKept), ""]])
       }
     }

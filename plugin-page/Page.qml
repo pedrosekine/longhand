@@ -5790,6 +5790,62 @@ Item {
     root.editTheme(got.id)
   }
 
+  // Your own theme named anew (F2) or deleted (Del, asked first), by
+  // page_themes.py rename / delete (2026-12-09, the review). Deleted, its
+  // folder goes to themes-deleted beside your themes, never removed; one
+  // in use leaves the page on the first of the list.
+  property bool themeRenaming: false
+  property bool themeDeleting: false
+  function renameTheme() {
+    var t = root.themeAtFocus
+    if (!root.themeMine(t)) { root.showHint("only a theme of your own is renamed here"); return }
+    root.themeTrying = ""
+    root.themeRenaming = true
+  }
+  function themeRenameDone(name) {
+    var t = root.themeAtFocus
+    root.themeRenaming = false
+    if (root.themeSheet) root.themeSheet.themeKeysRef.forceActiveFocus()
+    name = String(name || "").trim()
+    if (!t || name === "" || name === t.name || themeFileProc.running) return
+    themeFileProc.said = "renamed to " + name
+    themeFileProc.command = ["python3", root.pageThemesPy, "rename", t.id, name]
+    themeFileProc.running = true
+  }
+  function deleteTheme() {
+    var t = root.themeAtFocus
+    if (!root.themeMine(t)) { root.showHint("only a theme of your own is deleted here"); return }
+    root.themeDeleting = true
+  }
+  function themeDeleteKey(seq) {
+    var t = root.themeAtFocus
+    root.themeDeleting = false
+    if (seq !== "Enter" || !t || themeFileProc.running) return
+    if (t.id === root.themeKept || t.id === root.themeTrying) {
+      root.themeTrying = ""
+      var cur = root.readSettings()
+      cur.theme = root.themeDefault
+      root.saveSettings(cur)
+    }
+    themeFileProc.said = t.name + " deleted: its folder is in themes-deleted, beside your themes"
+    themeFileProc.command = ["python3", root.pageThemesPy, "delete", t.id]
+    themeFileProc.running = true
+  }
+  Process {
+    id: themeFileProc
+    property string said: ""
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var got = null
+        try { got = JSON.parse(text) } catch (e) {}
+        root.showHint(!got || got.error ? "not done" + (got && got.error ? ": " + got.error : "") : themeFileProc.said)
+        if (root.themesHere) Commons.Color.reloadThemes()
+        else root.loadOmarchyThemes()
+        root.themeFocus = Math.max(0, Math.min(root.themeFocus, root.themeList.length - 1))
+      }
+    }
+  }
+
   // Your own theme's colours, edited here (2026-12-09; themes/README.md,
   // Your own): Ctrl+E or "edit its colours" on one of your own, or one just
   // made, turns the list into the theme's colours, each named for what the
@@ -6114,7 +6170,10 @@ Item {
     if (root.anywhereKey(event)) return true
     if (root.themeEditing) return root.themeEditKey(event)
     var seq = Sc.fromEvent(event)
+    if (root.themeDeleting) { if (seq !== "") root.themeDeleteKey(seq); return true }
     if (seq === "Esc") { root.closeTheme(); return true }
+    if (Sc.hit(event, "themeRename")) { root.renameTheme(); return true }
+    if (Sc.hit(event, "themeDelete")) { root.deleteTheme(); return true }
     if (Sc.hit(event, "themeFlip")) { if (root.themeBoth) root.themeFlip = !root.themeFlip; return true }
     if (Sc.hit(event, "themeMake")) { root.makeTheme(); return true }
     var to = root.listStep(seq, root.themeFocus, 0, Math.max(0, root.themeList.length - 1), null, 4)

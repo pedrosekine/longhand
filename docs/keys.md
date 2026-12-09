@@ -388,6 +388,8 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | The section before | `Shift+Tab` | in settings |
 | The sample note in the theme's other mode, light or dark (in its colours: that mode's colours) | `Tab` | in Settings → Theme, in your own theme's colours (Settings → Theme, Ctrl+E) |
 | Change your own theme's colours, here; on another theme, make your own from it first | `Ctrl+E` | in Settings → Theme |
+| On a theme of your own: name it anew | `F2` | in Settings → Theme |
+| On a theme of your own: delete it, asked first (its folder goes to themes-deleted, beside your themes) | `Del` · `Backspace` | in Settings → Theme |
 | Type the colour's hex (#a1b2c3), or paste one | `#` | in your own theme's colours (Settings → Theme, Ctrl+E) |
 | Give the colour back to the page: its key taken out of the file, the page's own choice in its place | `Del` · `Backspace` | in your own theme's colours (Settings → Theme, Ctrl+E) |
 | Take back the last colour changed | `Ctrl+Z` | in your own theme's colours (Settings → Theme, Ctrl+E) |

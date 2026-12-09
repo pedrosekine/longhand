@@ -143,6 +143,17 @@ made to the file by hand shows on Omarchy at once, off it when the theme is
 picked again. An Omarchy theme of yours (`~/.config/omarchy/themes`) is not
 changed here: `Ctrl+E` makes a Longhand copy of it first.
 
+### Naming it anew, and deleting it
+
+`F2` on one of your own names it anew (2026-12-09, `page_themes.py
+rename`): the `name` line of each of its files, its folder kept, so
+Settings goes on keeping it. `Del` deletes it, asked first: its folder is
+moved to `~/.config/longhand/themes-deleted/`, never removed, and moved
+back from there it is in the list again. One in use leaves the page on the
+list's first. There is no reset to the colours it was made from: `Ctrl+Z`
+takes them back a step at a time, and `Del` on a colour gives it to the
+page.
+
 ## What follows the theme
 
 On the host, the shell's palette (`windows/shim/qs/Commons/Color.qml`) draws

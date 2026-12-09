@@ -91,6 +91,9 @@ a group with nothing in it.
   moved.
 
 ### Keys
+- **Rename or delete a theme of your own.** In Settings' themes, `F2`
+  names it anew and `Del` deletes it, asked first; its folder goes to
+  `themes-deleted`, beside your themes, never removed.
 - **Every block at once in the export.** `A` puts every block in (with
   all in, all out), `R` goes back to the blocks as they were found, and
   `O`, or a click on where it goes, opens the folder.
