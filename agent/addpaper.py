@@ -25,6 +25,7 @@ collection too (a collection is a playlist, Pedro, 2026-12-05).
 from __future__ import annotations
 
 import html
+import http.client
 import json
 import os
 import re
@@ -93,7 +94,7 @@ def _open(url: str, accept: str) -> tuple[bytes, str, str]:
         if e.code == 404 and url.startswith(doi_url() + "/"):
             raise Unknown("no paper has that DOI (doi.org does not know it)") from None
         raise getpdf.Failed(f"{urllib.parse.urlparse(url).hostname} answered {e.code}") from None
-    except (urllib.error.URLError, OSError):
+    except (urllib.error.URLError, OSError, http.client.HTTPException):
         raise getpdf.Failed(f"{urllib.parse.urlparse(url).hostname} did not answer: are you online?") from None
 
 
@@ -454,7 +455,7 @@ def add(cfg: dict, text: str, tag: str, csl: dict | None = None) -> dict:
     if code == 401:
         getpdf.forget_key()
         raise getpdf.Failed("Zotero no longer lets Longhand in: press the key to be asked again")
-    got = json.loads(body.decode("utf-8") or "{}") if code < 300 else {}
+    got = getpdf.answer_json(body) if code < 300 else {}
     new = str((got.get("success") or {}).get("0") or "")
     if not new:
         failed = ((got.get("failed") or {}).get("0") or {}).get("message", "") if isinstance(got, dict) else ""

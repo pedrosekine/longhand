@@ -290,7 +290,7 @@ def _make(cfg: dict, sid: str, key: str, item: str, body: str) -> str:
     if code == 401:
         getpdf.forget_key()
         raise getpdf.Failed("Zotero no longer lets Longhand in: open the PDF again to be asked", "failed")
-    got = json.loads(out.decode("utf-8") or "{}") if code < 300 else {}
+    got = getpdf.answer_json(out) if code < 300 else {}
     new = str((got.get("success") or {}).get("0") or "")
     if not new:
         failed = ((got.get("failed") or {}).get("0") or {}).get("message", "") if isinstance(got, dict) else ""

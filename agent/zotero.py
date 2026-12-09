@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -207,7 +208,7 @@ def get(cfg: dict, path: str, params: dict | None = None) -> tuple[object, dict]
         if e.code in (403, 404) and path.startswith(("items", "collections")):
             raise (Missing if e.code == 404 else ApiOff)(f"Zotero's local API answered {e.code}") from None
         raise
-    except (urllib.error.URLError, OSError) as e:
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
         raise Closed(str(e)) from None
     return (json.loads(body.decode("utf-8")) if body.strip() else None), heads
 
