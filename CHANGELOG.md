@@ -76,6 +76,17 @@ a group with nothing in it.
   and `Alt+R` in the note opens a reply that is waiting. The check-in,
   autonomy and folders sheets' keys are in the keys sheet, and can be
   moved.
+- **Tables move by cells.** While you write in a table, `Tab` and
+  `Shift+Tab` go from cell to cell and `Enter` a row down. Past the last
+  cell or row a new row is added, and `Enter` on an empty last row leaves
+  the table.
+
+### Keys
+- **Both days of a task within reach.** On a pill that reads "do Tue · due
+  Fri", a click on "do" sets the day to do it, and `Ctrl+D` in "due?"
+  turns it into "do on?". A date lighting up as you type has a hint, and a
+  click on it opens "due?" with it. `Ctrl+L` makes a numbered item a
+  checkbox, and Hold Ctrl names it on a line that is not one yet.
 
 ### Fixed
 - **Writing on a new item no longer moves the page.** The first letter
@@ -185,6 +196,19 @@ a group with nothing in it.
   Space ticks the box as its line is now. An archive asked about in the
   sidebar is let go when you leave, so a later Enter no longer archives
   the project. A task's card opens on the id just written on its line.
+- **Private stays private, two more ways.** `Shift+Enter` under a private
+  block's title stays inside the block, and `Delete` at the end of the
+  line above a private block no longer takes its mark off. The lock beside
+  the block says what it is under the mouse.
+- **`@` finds more.** Accented names and several words find what you mean
+  ("@müller", "@moser 2026"). A citation written in the sentence no longer
+  opens the list again on itself, and a click on the second paper of
+  `[@a; @b]` shows that paper.
+- **Writing.** `Ctrl+B` at the end of a bold word says "bold off", since
+  the stars it steps over are hidden; emphasis keys no longer write into
+  code; `Enter` in code keeps the line's indentation; a table's column is
+  as wide as its words, not a link's address; and a line could be drawn
+  two pixels high after its bold went.
 
 ## v0.8.0 — 2026-12-07
 

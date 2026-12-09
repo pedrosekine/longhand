@@ -5325,8 +5325,13 @@ Item {
   }
   // What Ctrl does here that no badge shows, most used first.
   readonly property var ctrlStripItems: {
+    if (!root.ctrlShown) return []
     var v = root.centerView
-    var rest = v === "note" ? [["pane2", "dashboard"], ["bold", "bold"], ["italic", "italic"], ["link", "link"], ["deadline", "a date"], ["privateBlock", "private"], ["find", "find"], ["undo", "undo"]]
+    // Ctrl+L on a line that is not a box yet makes it one (2026-12-09): said
+    // here, since its badge stands on a box and there is none to stand on.
+    var cr = v === "note" ? editor.rows[root.lineIndexAt(editor.cursorPosition)] : null
+    var boxes = !!cr && /^(plain|blank|bullet|ordered|quote)$/.test(cr.kind) ? [["checkbox", "checkbox"]] : []
+    var rest = v === "note" ? [["pane2", "dashboard"], ["bold", "bold"], ["italic", "italic"], ["link", "link"]].concat(boxes, [["deadline", "a date"], ["privateBlock", "private"], ["find", "find"], ["undo", "undo"]])
       : v === "dash" ? [["pane2", "note"], ["dashPlan", "plan now"], ["dashUndo", "undo"]]
       : []
     return rest.concat([["switcher", "find anything"], ["linkBack", "back"], ["keys", "every key"]])
@@ -6693,15 +6698,30 @@ Item {
   // exist, so a new tag is a choice and not a typo — once a letter follows
   // it, so starting a heading never flashes a list, and never once what is
   // written is a tag already.
+  // A citation just written in the text (`@key`, Shift+Enter): its box is
+  // not opened on it again until its letters change (2026-12-09: the box
+  // came back on `@gero1996`, and Enter made it `[@gero1996]`).
+  property var mentionSettled: null   // { start, query }
   function updateMention() {
     if (!svc.ready || !root.showing) { root.mention = null; return }
     var pos = editor.cursorPosition
     var text = editor.text
     var before = text.substring(text.lastIndexOf("\n", pos - 1) + 1, pos)
+    var typed = root.citeTyped
     if (root.updateCiteMention(text, pos)) return
-    // Only at a word's start, so an address ("a@b") is never a call.
-    var m = before.match(/(^|\s)([@#])([\w\/-]*)$/)
-    if (!m) { root.mention = null; return }
+    // `@` past a space (Mention.typed) only while its box is open: a space
+    // after a call the box has closed on is the sentence going on.
+    var typedNow = Mention.typed(before)
+    if (!typedNow) { root.mention = null; return }
+    var m = [null, typedNow.lead, typedNow.sign, typedNow.query]
+    var several = typedNow.several
+    if (several && !(root.mention && !root.mention.cite && root.mention.start === pos - m[3].length - 1)) { root.mention = null; return }
+    if (m[2] === "@") {
+      var settled = root.mentionSettled
+      if (settled && settled.start === pos - m[3].length - 1 && settled.query === m[3]) { root.mention = null; return }
+      // A paper's key already written, walked into: what it names, not a list.
+      if (!typed && m[3] !== "" && Object.prototype.hasOwnProperty.call(root.citeIndex, m[3])) { root.mention = null; return }
+    }
     var q = m[3].toLowerCase()
     var items = []
     // Making a project (2026-10-22): when nothing matches, a tag nothing
@@ -6725,6 +6745,9 @@ Item {
       // [[note]]) in one list, ranked by Mention.js. The file keeps them
       // apart; the hand types one key.
       items = root.mentionRanked(m[3], 8)
+      // Past a space only what matches every word well: a space closes the
+      // box once nothing does, rather than letters scattered in a title.
+      if (several) items = items.filter(function (x) { return !x.loose })
       // With nothing typed, after what this moment points at, the projects
       // as the sidebar orders them (what `@` always offered).
       if (q === "") {
@@ -6965,6 +6988,7 @@ Item {
       if (open >= 0 && shut >= 0) {
         editor.snapshot(true)
         editor.replace(open, shut, "@" + pick.paper.key)
+        root.mentionSettled = { start: open, query: pick.paper.key }
         editor.setCursor(open + 1 + pick.paper.key.length, true)
         root.used("cite", "text")
         root.mentionUsed("@" + pick.paper.key)
@@ -7031,9 +7055,11 @@ Item {
   // What a link leads to, for a card or the sheet beside; null when it is
   // nothing to show (a web address, this note's heading, a missing note:
   // following it says why).
-  function linkTarget(l, col) {
+  // `col` and `line`: where a click landed, the key it hit (2026-12-09: a
+  // click on @b in `[@a; @b]` peeked @a, the cursor never inside a citation).
+  function linkTarget(l, col, line) {
     if (l.kind === "cite") {
-      var r = editor.rows[root.lineIndexAt(editor.cursorPosition)]
+      var r = editor.rows[line !== undefined ? line : root.lineIndexAt(editor.cursorPosition)]
       var c = col !== undefined ? col : r ? editor.cursorPosition - r.start - r.prefixLen : -1
       var k = Cites.keyAt(l, c)
       if (root.cites === null) { root.loadCites(); root.showHint("reading the library…"); return { wait: true } }
@@ -7079,7 +7105,7 @@ Item {
       root.peek = null
       // Ctrl+click, as in a browser: straight to a tab, a note's as a
       // paper's (2026-12-07); a web address or a heading here followed.
-      var ct = root.linkTarget(l)
+      var ct = root.linkTarget(l, l.col, how.pos !== undefined ? root.lineIndexAt(how.pos) : undefined)
       if (ct && ct.wait) return
       if (ct && ct.rel && !root.shownHere(ct.rel)) { ct.link = l; root.used("tab", "ctrl-click"); root.openBeside(ct); return }
       root.followLink(l)
@@ -7087,7 +7113,7 @@ Item {
     }
     // The card already open on it: again opens it here.
     if (root.peek && root.peek.line === line && root.sameLink(root.peek.link, l)) { root.peekGo(false); return }
-    var t = root.linkTarget(l)
+    var t = root.linkTarget(l, l.col)
     if (t && t.wait) return
     if (!t) { root.peek = null; root.followLink(l); return }
     t.link = l
@@ -7783,6 +7809,7 @@ Item {
       var inText = pr.paper && shift
       var put = pr.paper ? (inText ? "@" + pr.paper.key : "[@" + pr.paper.key + (page ? ", p. " : "") + "]") : root.noteLink(pr.rel)
       editor.replace(m.start, to, put)
+      if (inText) root.mentionSettled = { start: m.start, query: pr.paper.key }
       if (pr.paper && page && !inText) editor.openCite = m.start
       editor.setCursor(m.start + put.length - (pr.paper && page && !inText ? 1 : 0), true)
       root.used("mention", pr.paper ? (inText ? "cite-text" : page ? "cite-page" : "cite") : "note")
@@ -14976,7 +15003,7 @@ Item {
     var r = editor.rows[i]
     if (!r) return
     if (r.kind !== "task") {
-      if (r.kind !== "plain" && r.kind !== "bullet" && r.kind !== "blank") return
+      if (r.kind !== "plain" && r.kind !== "bullet" && r.kind !== "ordered" && r.kind !== "blank") return
       editor.toggleCheckbox(i)
       r = editor.rows[i]
     }
@@ -14995,7 +15022,12 @@ Item {
       if (!w) { root.openWhen(r.raw, 0, c.phrase, c.head); return }
       // Lit up while being written: Ctrl+D keeps it words. Otherwise (an
       // old line, or one kept as words): it becomes the deadline now.
-      if (r.raw === editor.typedRaw && !root.declined[r.raw]) { root.decline(r.raw); root.used("cue", "kept"); return }
+      // Said (2026-12-09: the pill went, and nothing said why).
+      if (r.raw === editor.typedRaw && !root.declined[r.raw]) {
+        root.decline(r.raw); root.used("cue", "kept")
+        root.showHint("kept as words · " + root.keyName("deadline") + " again makes it the deadline")
+        return
+      }
       root.undecline(r.raw)
       root.bindCue(r.raw, c, w, false)
       return
@@ -15011,6 +15043,27 @@ Item {
     whenField.text = r.doDay
     whenField.forceActiveFocus()
     whenField.selectAll()
+  }
+
+  // Ctrl+D in "due?" asks "do on?" for the same box, and back (2026-12-09):
+  // once a box had a deadline, nothing in the note reached its ⏳ day.
+  // Only where a day to do it can be: a deadline, or a ⏳ already there.
+  readonly property bool whenFlips: {
+    var a = root.whenFor
+    if (!a || a.doOn || a.id > 0) return !!a
+    var r = root.rowByRaw(a.raw)
+    return !!r && r.doDay !== ""
+  }
+  function flipWhen() {
+    var a = root.whenFor
+    if (!root.whenFlips) return
+    var r = a.id > 0 ? root.rowByDeadline(a.id) : root.rowByRaw(a.raw)
+    if (!r) return
+    if (!a.doOn) { root.openDoOn(r); return }
+    var d = r.deadline > 0 ? dl.byId[r.deadline] : null
+    var at = d ? new Date(d.due * 1000) : null
+    var timed = at && !(at.getHours() === 23 && at.getMinutes() === 59)
+    root.openWhen(r.raw, r.deadline > 0 ? r.deadline : 0, at ? Qt.formatDateTime(at, timed ? "yyyy-MM-dd HH:mm" : "yyyy-MM-dd") : "")
   }
 
   function openWhen(raw, id, text, head) {
@@ -17540,7 +17593,12 @@ Item {
             roomRow: whenBox.visible || mentionBox.visible || nameBox.visible || peekCard.visible ? root.lineIndexAt(root.newProject ? root.newProject.end : editor.cursorPosition) : -1
             roomHeight: (whenBox.visible ? whenBox.height : mentionBox.visible ? mentionBox.height : nameBox.visible ? nameBox.height : peekCard.visible ? peekCard.height : 0) + root.sp(12)
             boxTip: Component { Item { Tip { host: root; shown: true; text: root.tip("Tick or untick it", "checkbox") } } }
-            pillTip: Component { Item { Tip { host: root; shown: true; text: editor.pillDoOnly ? root.tip("Another day to do it", "") : root.tip("Its new day", "deadline") } } }
+            pillTip: Component { Item { Tip { host: root; shown: true
+              text: editor.pillBad ? root.tip("Write its date", "deadline")
+                : editor.pillPending ? root.tips([["Its date, to change it", ""], ["Bind it now", "cueAccept"], ["Keep it as words", "deadline"]])
+                : editor.pillDoOnly ? root.tip("Another day to do it", "")
+                : editor.pillDual ? root.tips([["Its new day", "deadline"], ["On “do”: another day to do it (" + root.keyName("deadline") + " twice)", ""]])
+                : root.tip("Its new day", "deadline") } } }
             // A link's hint: where it goes, and how to edit it instead
             // (2026-11-25, the mouse pass: a click always followed it).
             linkTip: Component {
@@ -17586,6 +17644,19 @@ Item {
               root.deadlineKey()
               root.mouseDid("deadline")
             }
+            onDoPillClicked: function (i) {
+              var r = editor.rows[i]
+              if (!r) return
+              editor.setCursor(r.start + r.prefixLen + r.body.length, true)
+              root.openDoOn(r)
+            }
+            onCuePillClicked: function (i) {
+              var r = editor.rows[i]
+              var c = r ? Bound.cue(r.body) : null
+              if (!c) return
+              editor.setCursor(r.start + r.prefixLen + r.body.length, true)
+              root.openWhen(r.raw, 0, c.phrase, c.head)
+            }
             authors: root.shownAuthors
             x: root.gutter
             width: flick.width - root.gutter - root.barLane
@@ -17630,6 +17701,10 @@ Item {
             onRoomTopChanged: Qt.callLater(flick.keepCursor)
             onDeclineCarried: function (was, now) { root.decline(now) }
             onPrivateKept: root.showHint("a private line stays in its block · cut and paste moves it out")
+            // Ctrl+B at a bold word's end steps past its hidden `**`, and
+            // nothing on the line moves: said, so a second press is not
+            // made to see it work (2026-12-09).
+            onEmphasisStepped: function (kind, inside) { root.showHint((kind === "strike" ? "strikethrough" : kind) + (inside ? " on" : " off")) }
             // Which line the cursor is on is read once the edit is whole: the
             // editor moves the cursor a moment before its text catches up, and
             // read then, a keystroke at a line's end looked like leaving it.
@@ -17791,6 +17866,7 @@ Item {
                 foreground: root.foreground
                 Keys.onPressed: function (event) {
                   if (root.anywhereKey(event)) { event.accepted = true; return }
+                  if (Sc.hit(event, "deadline")) { root.flipWhen(); event.accepted = true; return }
                   if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { root.submitWhen(); event.accepted = true }
                   else if (event.key === Qt.Key_Escape) { root.closeWhen(); event.accepted = true }
                 }
@@ -17821,6 +17897,7 @@ Item {
               text: !root.whenFor ? ""
                 : "Enter " + (root.whenFor.doOn ? "sets the day" : root.whenFor.id > 0 ? "moves it" : "makes it a deadline")
                   + (root.whenFor.id > 0 || root.whenFor.doOn ? " · empty takes it off" : "") + " · Esc leaves it as it is"
+                  + (root.whenFlips ? " · " + root.keyName("deadline") + (root.whenFor.doOn ? " due?" : " do on?") : "")
               color: root.faint
               font.family: root.fontFamily
               font.styleName: root.fontStyle

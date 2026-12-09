@@ -445,8 +445,14 @@ block, `table` rows.
   every row together, by a sideways swipe or Shift and the wheel; the paper
   fades in at the edge it goes on past. A plain wheel still scrolls the
   note.
-- Cells draw emphasis and links.
-- With the cursor anywhere in it, every line shows as written.
+- Cells draw emphasis and links. A column is measured by its words as
+  drawn, not their markdown (2026-12-09: a link's address made its column
+  as wide as the address).
+- With the cursor anywhere in it, every line shows as written, and the
+  keys move by cells (2026-12-09): Tab to the next cell and Shift+Tab back,
+  past the line of dashes; Enter to the same cell a row down. Tab past the
+  last cell, or Enter on the last row, adds a row; Enter on an empty last
+  row leaves the table.
 
 **Not yet.** Ideas from the research, in the order they seem worth doing:
 - `Space` on a picture's line for a lightbox, and arrows between the

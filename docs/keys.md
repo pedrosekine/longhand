@@ -61,8 +61,8 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Inline code | `` Ctrl+` `` · `Ctrl+E` | in the note |
 | Strikethrough | `Ctrl+Shift+S` | in the note |
 | Make a link (with words selected: they are its text) | `Ctrl+K` | in the note |
-| Tick or untick a checkbox | `Ctrl+L` | in the note |
-| Bind a checkbox's date, reschedule or unbind it | `Ctrl+D` | in the note |
+| Tick or untick a checkbox; on a line, a bullet or a number, make it one | `Ctrl+L` | in the note |
+| Bind a checkbox's date, reschedule or unbind it (again in “due?”: the day to do it, ⏳) | `Ctrl+D` | in the note |
 | Make the lit date the deadline and go on writing the line | `Tab` | while a box's date lights up as it is typed |
 | Move the line (or the lines selected) up | `Alt+↑` | in the note |
 | Move the line (or the lines selected) down | `Alt+↓` | in the note |
@@ -445,6 +445,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Copy, cut, paste | `Ctrl+C` · `Ctrl+X` · `Ctrl+V` | |
 | Delete a letter; a word with Ctrl | `Backspace` · `Del` · `Ctrl+Backspace` | |
 | In a box that asks "when?": confirm, or leave it | `Enter` · `Esc` | |
+| In a table being written: the next cell, the one before, the same cell a row down (on the last row, a new one) | `Tab` · `Shift+Tab` · `Enter` | |
 
 ## Outside the page (Hyprland)
 

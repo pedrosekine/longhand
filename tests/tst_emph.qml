@@ -184,5 +184,24 @@ Item {
       compare(Emph.has(s), false)
       compare(Emph.hidden("*a *b* c*").length, 2, "one that closes later still does")
     }
+
+    // The words as drawn, for a table's column (2026-12-09).
+    function test_the_words_as_drawn() {
+      compare(Emph.shownText("**bold** and *it*"), "bold and it")
+      compare(Emph.shownText("see [the site](https://example.org/a/very/long/path)"), "see the site")
+      compare(Emph.shownText("[[Some note|its alias]] here"), "its alias here")
+      compare(Emph.shownText("**[a link](https://x.org)** now"), "a link now")
+      compare(Emph.shownText("as [@gero1996] says", function () { return "(Gero 1996)" }), "as (Gero 1996) says")
+      compare(Emph.shownText("plain words"), "plain words")
+    }
+
+    // Ctrl+B's step says where it leaves the cursor: in the bold, or out.
+    function test_a_step_says_in_or_out() {
+      var s = "hello **world** today"
+      compare(JSON.stringify(Emph.stepTo(s, 13, "bold")), JSON.stringify({ to: 15, inside: false }))
+      compare(JSON.stringify(Emph.stepTo(s, 15, "bold")), JSON.stringify({ to: 13, inside: true }))
+      compare(JSON.stringify(Emph.stepTo(s, 6, "bold")), JSON.stringify({ to: 8, inside: true }))
+      compare(Emph.stepFor(s, 13, "bold"), 15)
+    }
   }
 }

@@ -448,7 +448,8 @@ function cells(line) {
 }
 
 // Where each of those cells is in the line, as [a, b) without the spaces
-// round it: what a click on a drawn cell lands in (2026-11-27).
+// round it: what a click on a drawn cell lands in (2026-11-27). `from`
+// and `to` are the whole cell between its pipes, spaces and all.
 function cellSpans(line) {
   line = String(line)
   var a = 0, b = line.length
@@ -458,9 +459,10 @@ function cellSpans(line) {
   if (b > a && line.charAt(b - 1) === "|" && line.charAt(b - 2) !== "\\") b--
   var out = [], from = a
   var push = function (x, y) {
+    var x0 = x, y0 = y
     while (x < y && /\s/.test(line.charAt(x))) x++
     while (y > x && /\s/.test(line.charAt(y - 1))) y--
-    out.push({ a: x, b: y })
+    out.push({ a: x, b: y, from: x0, to: y0 })
   }
   for (var i = a; i < b; i++) {
     var c = line.charAt(i)

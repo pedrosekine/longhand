@@ -644,6 +644,9 @@ yet", leaving the line says it stayed words, and `Ctrl+D` asks for the date
 with those words in the box. A day and month already past are next year's,
 and the pill and "due?" say the year. To keep the date as words: Backspace
 right as it lights up, `Ctrl+D` on the line, or `Ctrl+Z` after it is bound.
+A click on the lit pill asks "due?" with its date, to put it right. A box
+with both days reads "do Tue · due Fri": a click on "do" asks "do on?", on
+"due" its new day, and `Ctrl+D` in either box turns it into the other.
 Only lines you type in are recognised, so moving through an old note binds
 nothing; `Ctrl+D` binds such a line on purpose, asks "due?" on a line with
 no date, and on a bound line reschedules (empty unbinds). A checkbox list

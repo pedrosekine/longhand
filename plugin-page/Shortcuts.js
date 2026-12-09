@@ -204,8 +204,8 @@ var actions = [
   { id: "strike", group: "write", places: ["note"], does: "Strikethrough", keys: ["Ctrl+Shift+S"] },
   // Notion's, Craft's and Obsidian's key for it (2026-10-27).
   { id: "link", group: "write", places: ["note"], does: "Make a link (with words selected: they are its text)", keys: ["Ctrl+K"] },
-  { id: "checkbox", group: "write", places: ["note"], does: "Tick or untick a checkbox", keys: ["Ctrl+L"] },
-  { id: "deadline", group: "write", places: ["note"], does: "Bind a checkbox's date, reschedule or unbind it", keys: ["Ctrl+D"] },
+  { id: "checkbox", group: "write", places: ["note"], does: "Tick or untick a checkbox; on a line, a bullet or a number, make it one", keys: ["Ctrl+L"] },
+  { id: "deadline", group: "write", places: ["note"], does: "Bind a checkbox's date, reschedule or unbind it (again in “due?”: the day to do it, ⏳)", keys: ["Ctrl+D"] },
   // Tab takes the date and keeps you on the line, the way it takes an @
   // or # suggestion (2026-10-27); Enter is a new line, binding it as the
   // line is left.
@@ -659,6 +659,8 @@ var fixed = [
     show: onMac ? ["Backspace", "Del", "Alt+Backspace", "Ctrl+Backspace"] : ["Backspace", "Del", "Ctrl+Backspace"],
     keys: ["Backspace", "Del", "Ctrl+Backspace", "Ctrl+Del"].concat(onMac ? ["Alt+Backspace", "Alt+Del"] : []) },
   { group: "typing", places: [], does: "In a box that asks \"when?\": confirm, or leave it", show: ["Enter", "Esc"], keys: [] },
+  // A table being written moves by its cells (NoteEditor.tableKey, 2026-12-09).
+  { group: "typing", places: ["note"], does: "In a table being written: the next cell, the one before, the same cell a row down (on the last row, a new one)", show: ["Tab", "Shift+Tab", "Enter"], keys: [] },
   // Every list in the page answers to the same few keys (2026-11-25, the
   // keyboard pass): the dashboard, the files, a paper's marks, the export,
   // settings and its sheets. The sidebar's lists keep ↑↓ only, since a
