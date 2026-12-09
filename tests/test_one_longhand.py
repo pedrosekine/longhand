@@ -209,7 +209,10 @@ def main() -> int:
         env["LONGHAND_STARTING"] = "2"
         stuck = start("summon", "alongside")
         code = stuck.wait(60)
-        check(code == 1 and f"(pid {hold.pid}) does not answer" in said(len(errs) - 1) and hold.poll() is None,
+        # Its pid: on Windows a venv's python.exe is a launcher, and the lock
+        # is held by the python it starts, another pid.
+        check(code == 1 and "does not answer" in said(len(errs) - 1) and hold.poll() is None
+              and (os.name == "nt" or f"(pid {hold.pid}) does not answer" in said(len(errs) - 1)),
               f"one held by a Longhand that does not answer: said, with its pid, and left running ({code} {said(len(errs) - 1)})")
         if os.name != "nt":
             import pty

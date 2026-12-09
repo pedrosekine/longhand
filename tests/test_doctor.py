@@ -119,7 +119,7 @@ def main() -> int:
                         env=dict(base_env, PATH=os.pathsep.join(d for d in [str(pathlib.Path(sys.executable).parent), "/usr/bin", "/bin"]
                                                                 # CI's venv holds an installed longhand-agent (macOS):
                                                                 # this copy must find none.
-                                                                if not (pathlib.Path(d) / "longhand-agent").exists()),
+                                                                if not any(pathlib.Path(d).glob("longhand-agent*"))),
                                  HOME=str(tmp / "release-home"), USERPROFILE=str(tmp / "release-home")))
     cli = next((l for l in rr.stdout.splitlines() if "cli:longhand-agent" in l), "")
     check(cli.startswith("FAIL") and "the one-line install again" in cli and "install." in cli and "tools/install" not in cli,
