@@ -109,6 +109,7 @@ Item {
   // written again after `retryWait`, twice as long each time it is refused
   // again (up to half a minute), until one lands. The page says so once.
   property string writeError: ""
+  property int refusals: 0           // refused writes since one last landed
   property int retryWait: 1000
   Timer { id: retryTimer; interval: root.retryWait; onTriggered: root.reread(root.notePath) }
 
@@ -123,6 +124,7 @@ Item {
   signal savedNow()
   signal stall()
   signal writeFailed(string why)
+  signal refused()                   // every refusal of the open note's write, the first included
 
   // Where the runner lives and where it writes. The page only reads these.
   readonly property string runner: (config && config.runner) || (Quickshell.env("HOME") + "/.local/bin/longhand-agent")
@@ -368,8 +370,22 @@ Item {
 
   function clearRefusal() {
     root.writeError = ""
+    root.refusals = 0
     root.stalled = false
     retryTimer.stop()
+  }
+
+  // The page has kept the refused words elsewhere (Page.setAside) and the
+  // person goes on to another note: this one is no longer written, and the
+  // file is left as it is on disk.
+  function letGo() {
+    root.clearRefusal()
+    landWatch.stop()
+    root.queued = false
+    root.changedDuring = false
+    root.rereading = false
+    root.saving = false
+    root.pending = false
   }
 
   // A write that never said it landed: let go of it and write the newest
@@ -641,6 +657,7 @@ Item {
       console.warn("longhand.page: could not write " + root.notePath + ": " + why + "; trying again")
       var first = root.writeError === ""
       root.writeError = why
+      root.refusals += 1
       root.stalled = true
       root.stalls += 1
       root.changedDuring = false
@@ -648,6 +665,7 @@ Item {
       retryTimer.interval = first ? root.retryWait : Math.min(retryTimer.interval * 2, 30000)
       retryTimer.restart()
       if (first) root.writeFailed(why)
+      root.refused()
     }
   }
 }

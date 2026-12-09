@@ -141,8 +141,9 @@ a group with nothing in it.
   longer searched. The agent's log of what it sent keeps a month.
 - **Your words survive a write that fails.** A note that can't be written
   (made read-only, or held by a scanner on Windows) keeps your words in
-  the page and is written again until it lands, and another day waits
-  for it. A note deleted outside Longhand no longer comes back as the
+  the page and is written again until it lands. Go to another note
+  while it still can't, and its words are kept in a file in Longhand's
+  state folder, which the page names. A note deleted outside Longhand no longer comes back as the
   template over the words you had. A change synced in while Longhand
   saves is taken in, not overwritten. Marks, comments and tags made just
   before leaving a paper are written, and a comment half typed comes back

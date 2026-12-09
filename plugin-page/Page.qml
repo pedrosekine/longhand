@@ -4764,7 +4764,7 @@ Item {
       // A write still on its way (one the system refused, tried again):
       // the day goes in once it lands, never over its words (openPending).
       var stem = goto && svc.configured && goto.stem !== svc.todayStamp() ? goto.stem : svc.configured ? svc.todayStamp() : ""
-      if (svc.saving && stem !== "" && stem !== svc.noteDate) { root.pendingStamp = stem; root.pendingFile = null }
+      if (svc.saving && stem !== "" && stem !== svc.noteDate) { root.pendingStamp = stem; root.pendingFile = null; root.setAside() }
       if (goto && svc.configured && goto.stem !== svc.todayStamp()) {
         if (!svc.saving) svc.openDate(goto.stem)
       } else {
@@ -15757,7 +15757,7 @@ Item {
     root.closeTalk(false)
     root.dashOpen = false
     root.marginFocus = -1
-    if (svc.saving) { root.pendingStamp = stamp; root.pendingFile = null; return }
+    if (svc.saving) { root.pendingStamp = stamp; root.pendingFile = null; root.setAside(); return }
     svc.openDate(stamp)
   }
 
@@ -15781,7 +15781,7 @@ Item {
     root.closeTalk(false)
     root.dashOpen = false
     root.marginFocus = -1
-    if (svc.saving) { root.pendingFile = { rel: rel, readOnly: !!readOnly }; root.pendingStamp = ""; root.showNote(); return }
+    if (svc.saving) { root.pendingFile = { rel: rel, readOnly: !!readOnly }; root.pendingStamp = ""; root.showNote(); root.setAside(); return }
     svc.openFile(rel, readOnly)
     root.showNote()
   }
@@ -15791,6 +15791,42 @@ Item {
   // they were typed in, and waited for in turn (2026-12-09: they were in
   // saveTimer's 300 ms when the next note loaded over them). Not from
   // inside savedNow, which Quickshell's `saved` runs.
+  // Another note asked for while the open one's words are refused by the
+  // disk, refused again after a retry (2026-12-09): they are kept in a file
+  // of Longhand's own (the state folder, not the vault, which may refuse
+  // them too) and the person goes on, told where. Before, the page held
+  // them on that note until the write landed, however long. A first
+  // refusal waits for its retry: on Windows a scanner lets go in a moment.
+  property string asidePath: ""
+  function setAside() {
+    if (root.pendingStamp === "" && !root.pendingFile) return
+    if (svc.writeError === "" || svc.refusals < 2 || root.asidePath !== "") return
+    root.flush()
+    var name = svc.noteDate !== "" ? svc.noteDate : svc.filePath.replace(/^.*\//, "").replace(/\.md$/i, "")
+    root.asidePath = (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state")
+      + "/longhand/unsaved " + name.replace(/[\/\\:*?"<>|]/g, "-") + " " + Qt.formatDateTime(new Date(), "yyyy-MM-dd HHmmss") + ".md"
+    asideFile.path = root.asidePath
+    asideFile.setText(svc.lastWritten)
+  }
+  function asideDone(ok) {
+    var where = root.asidePath
+    root.asidePath = ""
+    asideFile.path = ""
+    if (!ok) { root.showHint("could not save, nor keep its words aside: they stay here, and it is tried again"); return }
+    var why = svc.writeError
+    console.warn("longhand.page: " + svc.notePath + " refused (" + why + "); its words kept in " + where)
+    svc.letGo()
+    root.showHint("could not save it (" + why + "): its words are kept in " + where.replace(Quickshell.env("HOME"), "~"))
+    Qt.callLater(root.openPending)
+  }
+  FileView {
+    id: asideFile
+    atomicWrites: true
+    printErrors: false
+    onSaved: root.asideDone(true)
+    onSaveFailed: root.asideDone(false)
+  }
+
   function openPending() {
     if (root.pendingStamp === "" && !root.pendingFile) return
     root.flush()
@@ -15989,6 +16025,7 @@ Item {
     onStall: root.showHint("a save did not land: writing it again")
     // A write the system refused, said once; it is tried again until it lands.
     onWriteFailed: function (why) { root.showHint("could not save (" + why + "): your words stay here, and it is tried again") }
+    onRefused: root.setAside()
     onToolWarningChanged: if (toolWarning !== "") root.showHint(toolWarning)
     onExternalChange: function (before) { root.takeOutside(before); root.reconcilePending = true; root.startCheck(); root.reconcile(); root.notesChanged(); root.datedSeen = root.datedLines(editor.text); root.refreshDated() }
     onGoneOutside: root.showHint(svc.readOnly ? "this note was deleted or moved outside the page"

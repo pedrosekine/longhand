@@ -1212,7 +1212,7 @@ def first_run() -> None:
                 break
             p.call("notesKey", down)
         p.call("notesKey", enter)
-        check(ns()["step"] == "path", f"…another folder: its path ({ns()['step']})")
+        check(p.wait(lambda: ns()["step"] == "path", 5), f"…another folder: its path ({ns()['step']})")
         moved = p.notes.parent / "moved-notes"
         p.call("notesTypePath", str(moved))
         check(p.wait(lambda: ns()["step"] == "missing", 15), f"…a folder not there yet: offered to be made ({ns()['step']})")
@@ -7725,6 +7725,31 @@ def checks() -> int:
         p.call("pageKey", 0x50, CTRL)
         check(p.wait(lambda: nested.read_text() == "- a point\n  Only mine.\n- the next\n"),
               f"Ctrl+P unwraps a private callout under a list item, its indent kept ({nested.read_text()!r})")
+        # A note the disk refuses again and again, and another asked for
+        # (2026-12-09): its words are kept in the state folder, said, and the
+        # other note opens; the refused one is left as it was on disk.
+        if os.name != "nt" and not (hasattr(os, "geteuid") and os.geteuid() == 0):
+            # Its folder made read-only: a write is refused on every host
+            # (a read-only file alone is replaced by the Mac's, by a rename).
+            held = course / "Held"
+            held.mkdir(exist_ok=True)
+            stuck = held / "Stuck.md"
+            stuck.write_text("Before.\n")
+            p.call("openFile", "Studies/Course A/Held/Stuck.md", "false")
+            p.wait(lambda: "Before." in p.call("text"))
+            held.chmod(0o555)
+            try:
+                p.call("cursor", len(p.call("text")))
+                p.call("type", "Not on disk.")
+                p.call("openFile", "Studies/Course A/Journal.md", "false")
+                aside = lambda: sorted((p.state / "longhand").glob("unsaved Stuck *.md"))
+                check(p.wait(lambda: bool(aside()) and "Not on disk." in aside()[-1].read_text() and "Out loud." in p.call("text"),
+                             timeout=12),
+                      f"refused twice, another note asked for: its words kept aside, the other opens ({aside()}, {p.call('hint')!r})")
+                check("kept in" in p.call("hint"), f"…and it says where ({p.call('hint')!r})")
+                check(stuck.read_text() == "Before.\n", "…the refused note left as it was")
+            finally:
+                held.chmod(0o755)
         p.call("openFile", "Studies/Course A/Locked.md", "false")
         check(p.wait(lambda: look()["sunk"]), f"a note marked private: the whole sheet is sunk ({look()})")
         # A box in a private block (2026-10-27): drawn as a box, never bound
@@ -9084,7 +9109,9 @@ def checks() -> int:
         check(p.wait(lambda: int(p.call("dashAt")) == col_of(w_at("wk one"))[0]), "← in the week: the day before, its first row")
         # 2026-12-02: B with the cursor on what the board does not draw left
         # it lit nowhere, the board scrolled to a later day.
-        ask = next((i for i, r in enumerate(wrows()) if r.get("kind") == "question"), -1)
+        ask_at = lambda: next((i for i, r in enumerate(wrows()) if r.get("kind") == "question"), -1)
+        p.wait(lambda: ask_at() >= 0)       # read a moment later on a slow runner (Windows CI)
+        ask = ask_at()
         check(ask >= 0, f"the agent's own question is in the week ({[r.get('kind') for r in wrows()]})")
         p.call("dashFocus", ask)
         p.call("dashType", "b")
