@@ -24,6 +24,7 @@ import io
 import json
 import os
 import pathlib
+import shlex
 import socket
 import subprocess
 import sys
@@ -276,14 +277,17 @@ def main() -> int:
     log = tmp / "notified.txt"
     # Written whole, then moved: the shell makes `log` before printf fills
     # it, and the wait below read it empty (Arch CI, 2026-12-09).
-    (fakes / "notify-send").write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {log}.part && mv {log}.part {log}\n")
+    # The paths quoted (a temporary folder may have a space in it), and the
+    # file waited for by its words, for up to 10 s: a busy runner started
+    # notify-send after the 2.5 s this waited (2026-12-09).
+    part, whole = shlex.quote(f"{log}.part"), shlex.quote(str(log))
+    (fakes / "notify-send").write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {part} && mv {part} {whole}\n")
     (fakes / "notify-send").chmod(0o755)
     real_path = os.environ["PATH"]
     os.environ["PATH"] = f"{fakes}{os.pathsep}{real_path}"
     sent = ld.notify("Pomodoro", "Focus done")
-    for _ in range(50):
-        if log.exists():
-            break
+    until = time.monotonic() + 10
+    while time.monotonic() < until and not (log.exists() and "Focus done" in log.read_text()):
         time.sleep(0.05)
     os.environ["PATH"] = real_path
     said = log.read_text().splitlines() if log.exists() else []
