@@ -3218,6 +3218,20 @@ def laptop_pass() -> None:
         b = bs()
         check(len(b["list"]) == 1 and b["shown"].endswith("resch2024geosocial.pdf") and b["bar"],
               f"…the first tab's ×: the other kept, its tab still there ({b})")
+        if small:
+            # Its chat open on the paper's tab, the tab closed (the review,
+            # 2026-12-09): the pane back to the day's chat, held to nothing,
+            # so it follows the tabs again (held to a tab gone, it never did).
+            p.call("focusPane", "beside")
+            p.call("pageKey", KEY_3, CTRL)
+            p.wait(lambda: p.call("dayShown") == "true", 6)
+            p.wait(lambda: room()["held"].endswith("resch2024geosocial.pdf"), 4)
+            held = room()["held"]
+            p.call("closeTab", bs()["shown"])
+            check(p.wait(lambda: not room()["room"] and room()["held"] == "", 3) and held.endswith("resch2024geosocial.pdf"),
+                  f"…a paper's tab closed with its chat open: the day's chat again ({held} → {room()})")
+            p.call("closePanes")
+            time.sleep(0.4)
         p.call("closeBeside")
         p.call("pageKey", 0x01000000, 0)
         time.sleep(0.6)

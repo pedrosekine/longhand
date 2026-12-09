@@ -7547,11 +7547,21 @@ Item {
     var i = -1
     for (var k = 0; k < root.besides.length; k++) if (root.besides[k].rel === b.rel) i = k
     var rest = root.besides.filter(function (x) { return x.rel !== b.rel })
+    root.letGoTab(b.rel)
     root.besides = rest
     var next = rest.length === 0 ? null : rest[Math.min(Math.max(i, 0), rest.length - 1)]
     root.besideText = ""
     root.beside = next
     return next
+  }
+  // A paper's tab closed with its chat in the pane: the pane back to the
+  // day's, so it follows the tabs again (held to a tab gone, chatFollowTab
+  // took it for a chat chosen by hand and stopped following).
+  function letGoTab(rel) {
+    if (root.paneHeld === "" || root.paneHeld !== rel) return
+    if (root.paper.besideOn) root.paper.stash()
+    root.paneHeld = ""
+    if (root.noteRoom) root.paneTo(false)
   }
   // A tab closed is a step in Back's history (2026-12-07, the review: Esc
   // closed a tab and nothing brought it back): Back opens it again, at its
@@ -7561,6 +7571,7 @@ Item {
       var other = root.besides.filter(function (x) { return x.rel === rel })[0]
       if (!other) return
       root.noteClosed(other)
+      root.letGoTab(rel)
       root.besides = root.besides.filter(function (x) { return x.rel !== rel })
       root.used("beside", "close")
       return
