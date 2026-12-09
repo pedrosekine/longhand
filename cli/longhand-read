@@ -270,6 +270,11 @@ def own_words(pdf: Path) -> list[list[dict]]:
     st = pdf.stat()
     sig = f"3|{pdf.resolve()}|{st.st_size}|{st.st_mtime_ns}"
     cached = CACHE / (hashlib.sha1(str(pdf.resolve()).encode()).hexdigest() + ".json")
+    if sig in UNREAD:
+        # Not read a moment ago in this run: not tried again (a state read
+        # the words twice, each with its retries: 3.6 s, 2026-12-09 review).
+        WIDTHS[:], HEIGHTS[:] = [], []
+        return []
     try:
         c = json.loads(cached.read_text())
         if c.get("sig") == sig:
@@ -318,6 +323,8 @@ def own_words(pdf: Path) -> list[list[dict]]:
             pass
         finally:
             tmp.unlink(missing_ok=True)
+    else:
+        UNREAD.add(sig)
     WIDTHS[:] = widths
     HEIGHTS[:] = heights
     return pages
@@ -326,6 +333,8 @@ def own_words(pdf: Path) -> list[list[dict]]:
 # Each page's width and height in points, from the last words_of.
 WIDTHS: list[float] = []
 HEIGHTS: list[float] = []
+# The PDFs pdftotext could not read in this run (own_words), by their sig.
+UNREAD: set[str] = set()
 
 
 def text_span(pages: list[list[dict]]) -> dict | None:
@@ -821,6 +830,10 @@ def cmd_acronyms(cfg: dict, rel: str, path: Path) -> dict:
     except (OSError, ValueError, KeyError):
         pass
     found = acronyms(words_of(path))
+    if UNREAD:
+        # The PDF could not be read (held, broken): nothing kept, or it had
+        # no acronyms until it changed.
+        return {"pdf": rel, **found}
     try:
         cached.parent.mkdir(parents=True, exist_ok=True)
         replace_with(cached, json.dumps({"sig": sig, "found": found}, ensure_ascii=False))

@@ -474,8 +474,11 @@ def held(tmp: pathlib.Path, env: dict, run) -> None:
     env2 = dict(env, PATH=str(bindir) + os.pathsep + env["PATH"], PDF_TRIES=str(tries), PDF_HELD=str(lock), PDF_REAL=real)
     r = subprocess.run([str(READ), "state", "--pdf", "lit/held.pdf"], capture_output=True, text=True, env=env2)
     s = json.loads(r.stdout) if r.returncode == 0 else {}
-    check(not s.get("text") and len(tries.read_text()) > 1,
-          f"a PDF that cannot be opened is tried again ({len(tries.read_text())} tries), and has no words yet")
+    check(not s.get("text") and 1 < len(tries.read_text()) <= 4,
+          f"a PDF that cannot be opened is tried again, a few times once a run ({len(tries.read_text())} tries), and has no words yet")
+    r = subprocess.run([str(READ), "acronyms", "--pdf", "lit/held.pdf"], capture_output=True, text=True, env=env2)
+    kept = list((pathlib.Path(env["XDG_STATE_HOME"]) / "longhand" / "reading" / "acronyms").glob("*.json"))
+    check(r.returncode == 0 and not kept, f"…its acronyms, none while it cannot be read, are not kept ({kept})")
     lock.unlink()
     s = run("state", "--pdf", "lit/held.pdf")
     check(s["text"] and s["pages"] == 1, f"…and let go, it is read: what the failed read gave was not kept ({s.get('pages')})")
