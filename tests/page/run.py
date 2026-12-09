@@ -1212,7 +1212,7 @@ def first_run() -> None:
                 break
             p.call("notesKey", down)
         p.call("notesKey", enter)
-        check(ns()["step"] == "path", f"…another folder: its path ({ns()['step']})")
+        check(p.wait(lambda: ns()["step"] == "path", 5), f"…another folder: its path ({ns()['step']})")
         moved = p.notes.parent / "moved-notes"
         p.call("notesTypePath", str(moved))
         check(p.wait(lambda: ns()["step"] == "missing", 15), f"…a folder not there yet: offered to be made ({ns()['step']})")
