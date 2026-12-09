@@ -20,7 +20,7 @@ qs_io.py, qs_wayland.py).
     longhand uninstall [--yes]    all of that taken away; says what it leaves (the notes, the config, the code)
     longhand update               the newest release (a git pull in a clone), the install again, Longhand
                                   started again (tools/upkeep.py; --from-app: in a process of its own,
-                                  as the page and the menu start it)
+                                  as the page and the menu start it; --prepare: only download it)
     longhand version [--json]     which Longhand this is, and a newer one when GitHub was asked
                                   (tools/updates.py: --check asks now, --if-due once a day)
     longhand tools                the optional programs the doctor finds missing (PDF export, PDF
@@ -356,6 +356,29 @@ def tell_not_loaded(log: Path | None) -> None:
                                      "Longhand", 0x10)          # MB_ICONERROR
 
 
+# Why Longhand is quitting, when it is not the person's Quit (the menu's,
+# Cmd+Q): `longhand quit` asked it (an update does), a signal (the session
+# ending on Linux, launchctl), Windows ending the session. Only the
+# person's Quit installs an update got ready (upkeep.after_quit,
+# 2026-12-09, Settings → Updates, "Install when I quit").
+QUIT_BY: list[str] = []
+
+
+def update_on_the_way_out() -> None:
+    """The update got ready, started as Longhand quits by the person's
+    choice, when Settings → Updates says so (upkeep.after_quit): in a
+    process of its own that waits for this one to end."""
+    if QUIT_BY:
+        return
+    try:
+        if str(REPO / "tools") not in sys.path:
+            sys.path.insert(0, str(REPO / "tools"))
+        import upkeep
+        upkeep.after_quit(os.getpid())
+    except Exception as e:  # noqa: BLE001 — Longhand quits as it always did
+        print(f"longhand-host: no update on the way out ({e})", file=sys.stderr)
+
+
 def save_at_session_end(app, root):
     """What is typed reaches the disk when Windows ends the session (sign-out,
     restart, shutdown) with Longhand still running: the last words can sit in
@@ -379,7 +402,11 @@ def save_at_session_end(app, root):
         while root.property("noteSaving") and time.monotonic() < until:
             app.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents, 50)
 
-    app.commitDataRequest.connect(save)
+    def ending(*_):
+        QUIT_BY.append("session")                # the session ends: nothing started on the way out
+        save()
+
+    app.commitDataRequest.connect(ending)
     app.aboutToQuit.connect(save)
     listener = QWindow()
     listener.setTitle("")
@@ -478,6 +505,7 @@ def quit_on_term(app):
     from PySide6.QtCore import QSocketNotifier, QTimer
 
     def asked(*_):
+        QUIT_BY.append("signal")                 # not the person's Quit: no update on the way out
         QTimer.singleShot(0, app.quit)
 
     signal.signal(signal.SIGTERM, asked)
@@ -525,6 +553,8 @@ def main() -> int:
     ap.add_argument("--yes", action="store_true", help="with uninstall: not asked first")
     ap.add_argument("--from-app", action="store_true",
                     help="with update: in a process of its own, as the page starts it (update-app.log in the state folder)")
+    ap.add_argument("--prepare", action="store_true",
+                    help="with update: only download the newer version the look saw, for an update later (Settings → Updates)")
     ap.add_argument("--sandbox", type=Path, help="use a throwaway vault, config and state in this folder")
     ap.add_argument("--check", type=Path, help="drive the page and write what happened to this JSON file")
     ap.add_argument("--shot", type=Path, help="with --check: save a picture of the window here")
@@ -539,6 +569,8 @@ def main() -> int:
         # process of its own that outlives this Longhand (upkeep.app_update).
         sys.path.insert(0, str(REPO / "tools"))
         import upkeep
+        if args.prepare:
+            return upkeep.prepare()
         if args.from_app:
             return upkeep.start_app_update()
         to_console()
@@ -794,6 +826,7 @@ def main() -> int:
             say(bridge, str(message.get("title") or "Longhand"), str(message.get("body") or ""),
                 str(message.get("sound") or ""))
         elif do == "quit":
+            QUIT_BY.append("command")            # `longhand quit`, an update's own: no update on the way out
             bridge.quitRequested.emit()
 
     keys = None
@@ -953,6 +986,8 @@ def main() -> int:
     if not args.check:
         for w in warnings:
             print(w, file=sys.stderr)
+    if resident and not args.check:
+        update_on_the_way_out()
     del roots
     return code
 

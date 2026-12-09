@@ -4,7 +4,7 @@
 
   longhand                    the page, alongside (as the app launcher opens it)
   longhand update             the newest release (a git pull in a clone), then the install again;
-                              the page reloads by itself
+                              the page reloads by itself (--prepare: only download it, for later)
   longhand uninstall [--yes]  Longhand off this computer: the notes, the config and the code stay
   longhand doctor             the health check (longhand-doctor)
   longhand tools              how to add the features the doctor lists (pacman's line)
@@ -35,6 +35,8 @@ def main() -> int:
     ap.add_argument("--yes", action="store_true", help="with uninstall: not asked first")
     ap.add_argument("--from-app", action="store_true",
                     help="with update: in a process of its own, as the page starts it (update-app.log in the state folder)")
+    ap.add_argument("--prepare", action="store_true",
+                    help="with update: only download the newer version the look saw, for an update later (Settings → Updates)")
     args = ap.parse_args()
     if args.command is None:
         exe = str(ROOT / "linux" / "omarchy-window" / "longhand-window")
@@ -54,6 +56,8 @@ def main() -> int:
     sys.path.insert(0, str(ROOT / "tools"))
     import upkeep
     if args.command == "update":
+        if args.prepare:
+            return upkeep.prepare()
         return upkeep.start_app_update() if args.from_app else upkeep.update()
     return upkeep.uninstall(yes=args.yes)
 

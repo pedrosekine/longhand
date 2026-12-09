@@ -66,6 +66,7 @@ var places = {
   checkin: "in the check-in",
   whatsnew: "in what's new",
   theme: "in Settings → Theme",
+  themeEdit: "in your own theme's colours (Settings → Theme, " + (onMac ? "Cmd" : "Ctrl") + "+E)",
   setup: "in the first run's questions, and the model's from Settings",
   daytasks: "in the day's tasks (For today, above the note)"
 }
@@ -359,8 +360,14 @@ var actions = [
   // time, and a find box over all of them.
   { id: "settingsSection", group: "settings", places: ["settings"], does: "The next section of Settings", keys: ["Tab"] },
   { id: "settingsSectionBack", group: "settings", places: ["settings"], does: "The section before", keys: ["Shift+Tab"] },
-  { id: "themeFlip", group: "settings", places: ["theme"], does: "The sample note in the theme's other mode, light or dark", keys: ["Tab"] },
-  { id: "themeMake", group: "settings", places: ["theme"], does: "Make your own theme from the picked one, its file opened to edit (on your own: open it)", keys: ["Ctrl+E"] },
+  { id: "themeFlip", group: "settings", places: ["theme", "themeEdit"], does: "The sample note in the theme's other mode, light or dark (in its colours: that mode's colours)", keys: ["Tab"] },
+  { id: "themeMake", group: "settings", places: ["theme"], does: "Change your own theme's colours, here; on another theme, make your own from it first", keys: ["Ctrl+E"] },
+  // Your own theme's colours (2026-12-09): ↑↓ pick one, Enter opens its
+  // sliders (↑↓ between them, ←→ move one, Shift by ten), Esc back.
+  { id: "themeEditHex", group: "settings", places: ["themeEdit"], does: "Type the colour's hex (#a1b2c3), or paste one", keys: ["#"] },
+  { id: "themeEditClear", group: "settings", places: ["themeEdit"], does: "Give the colour back to the page: its key taken out of the file, the page's own choice in its place", keys: ["Del", "Backspace"] },
+  { id: "themeEditUndo", group: "settings", places: ["themeEdit"], does: "Take back the last colour changed", keys: ["Ctrl+Z"] },
+  { id: "themeEditFile", group: "settings", places: ["themeEdit"], does: "Open the theme's file in your editor", keys: ["Ctrl+Shift+E"] },
   { id: "settingsFind", group: "settings", places: ["settings"], does: "Find a setting, in every section", keys: ["Ctrl+F", "/"] },
   // F2 renames and Backspace removes wherever something can be renamed or
   // removed, as on the dashboard (2026-11-25, the keyboard pass).

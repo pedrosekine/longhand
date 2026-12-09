@@ -363,7 +363,7 @@ def check(cond, what):
 
 
 class Page:
-    def __init__(self, fake_home=False, host=None, configured=True):
+    def __init__(self, fake_home=False, host=None, configured=True, omarchy_colors=True):
         # configured=False: no config.json, as on a first run (the setup
         # sheet), with a home of its own holding Obsidian's list of vaults.
         fake_home = fake_home or not configured
@@ -522,6 +522,9 @@ esac
         self.release.write_text(json.dumps({"tag_name": "v0.0.1", "html_url": "https://example.invalid/r", "body": ""}))
         self.env["LONGHAND_UPDATES_URL"] = self.release.as_uri()
         self.env["LONGHAND_INSTALLED"] = INSTALLED    # not the checkout's tags, which CI's has none of
+        # A release's archive, got ready in the background (2026-12-09,
+        # tools/upkeep.py prepare): from the test's own folder, never GitHub.
+        self.env["LONGHAND_ARCHIVE_URL"] = (self.tmp / "archives").as_uri() + "/{tag}.{ext}"
         # Every deadline the check cancels, and why (cli/longhand-check,
         # `trace`): said in the failures that come from a line lost.
         self.cancels = self.tmp / "cancels.log"
@@ -541,6 +544,11 @@ esac
                     copied = True
             if not copied:
                 (self.theme / "colors.toml").write_text(SYNTH_THEME_A)
+            if self.qt and not omarchy_colors:
+                # As on a Mac or Windows: no Omarchy colors.toml, the page
+                # drawn in the theme Settings picks (themes/README.md).
+                for name in ("colors.toml", "shell.toml"):
+                    (self.theme / name).unlink(missing_ok=True)
             self.env["HOME"] = self.home.as_posix()
             if os.name == "nt":
                 self.env["USERPROFILE"] = str(self.home)     # what Path.home() and Qt read there
@@ -1520,6 +1528,62 @@ def updates_pass() -> None:
         shot("update-progress")
         p.call("updatesWorking", "false")
         p.call("whatsNewKey", 0x01000000, 0)
+
+        # How it updates (2026-12-09, Settings → Updates): get it ready
+        # downloads the newer release in the background (the test's own
+        # archive), and the line and the card say a restart finishes it;
+        # install on quit says nothing under the date while it waits.
+        import tarfile
+        arch = p.tmp / "archives"
+        top = p.tmp / "release-src" / "longhand-9.1.0"
+        (top / "tools").mkdir(parents=True)
+        (top / "tools" / "install").write_text("#!/bin/sh\n")
+        arch.mkdir(exist_ok=True)
+        if os.name == "nt":                  # install.ps1's kind of archive there
+            shutil.make_archive(str(arch / "v9.1.0"), "zip", top.parent)
+        else:
+            with tarfile.open(arch / "v9.1.0.tar.gz", "w:gz") as t:
+                t.add(top, arcname=top.name)
+        st = json.loads(state.read_text())
+        st.pop("dismissed", None)
+        state.write_text(json.dumps(st))
+        check(u()["updateMode"] == "tell" and not u()["isReady"], f"tell me, unless chosen; nothing downloaded ({u()['updateMode']})")
+        p.call("settings")
+        p.call("settingsPick", "updateMode")
+        check(p.call("settingsKey", 0x01000014, 0) == "true", "Settings → Updates, how it updates: → steps")      # →
+        check(p.wait(lambda: json.loads(settings.read_text()).get("updateMode") == "ready", 3), "…to get it ready (updateMode in settings.json)")
+        check(p.wait(lambda: u()["isReady"], 10), f"…and v9.1.0 is got ready in the background ({u()['prepareError']!r})")
+        ready = p.state / "longhand" / "update-ready.json"
+        check(ready.is_file() and json.loads(ready.read_text())["tag"] == "v9.1.0"
+              and pathlib.Path(json.loads(ready.read_text())["file"]).is_file(), "…its archive kept in the state folder")
+        if SHOTS:
+            time.sleep(0.8)
+            p.call("settingsPick", "updateMode")
+        shot("settings-update-mode")
+        p.call("settings")
+        check(p.wait(lambda: u()["lineMode"] == "notice" and "is ready" in u()["lineWords"], 5),
+              f"the line under the date: ready, one restart to finish ({u()['lineWords']!r})")
+        shot("update-line-ready")
+        p.call("whatsNew", "release")
+        # Omarchy's shell quits nothing: Update now there, a few seconds; elsewhere a restart.
+        word = "Update now" if u()["inShell"] else "Restart to update"
+        check(p.wait(lambda: u()["cardShown"] and u()["actWords"][:1] == [word] and "downloaded" in u()["standing"], 3),
+              f"…the card: {word}, nothing to download ({u()['actWords']}, {u()['standing']!r})")
+        shot("whats-new-ready")
+        p.call("whatsNewKey", 0x01000000, 0)
+        p.call("settings")
+        p.call("settingsPick", "updateMode")
+        p.call("settingsKey", 0x01000014, 0)                                   # →: install on quit
+        check(p.wait(lambda: json.loads(settings.read_text()).get("updateMode") == "quit", 3), "→ again: install on quit")
+        p.call("settings")
+        check(p.wait(lambda: u()["status"]["mode"] == "quit" and not u()["line"], 5),
+              f"…and the line under the date is quiet: it installs when Longhand quits ({u()['lineMode']})")
+        p.call("settings")
+        p.call("settingsPick", "updateMode")
+        p.call("settingsKey", 0x01000012, 0)                                   # ←
+        p.call("settingsKey", 0x01000012, 0)
+        check(p.wait(lambda: json.loads(settings.read_text()).get("updateMode") == "tell", 3), "← ←: back to tell me")
+        p.call("settings")
     finally:
         p.close()
 
@@ -1896,6 +1960,123 @@ def fonts_pass() -> None:
         p.call("settingsKey", KEY_BACKSPACE, 0)
         check(p.wait(lambda: "font" not in saved()) and fonts()["family"] == own,
               f"Backspace: the page's own again ({fonts()['family']}, {saved()})")
+    finally:
+        p.close()
+
+
+def theme_edit_pass() -> None:
+    """Your own theme's colours, changed in Settings (2026-12-09; Page.qml
+    editTheme, themes/README.md): Ctrl+E on a theme makes your own from it
+    and opens its colours; ↑↓ pick one, Enter opens its sliders, ←→ move
+    the one picked and the theme's file follows, the page with it; Ctrl+Z
+    takes it back; # types a hex; Del gives a key back to the page; Tab
+    edits the other mode; Esc steps out. Off Omarchy here (the host's
+    list); on Omarchy the same functions, the page watching the file."""
+    W, H = int(os.environ.get("LAPTOP_W", "1406")), int(os.environ.get("LAPTOP_H", "850"))
+    CTRL, SHIFT = 0x04000000, 0x02000000
+    ENTER, ESC, TAB, UP, DOWN, LEFT, RIGHT, DEL = 0x01000004, 0x01000000, 0x01000001, 0x01000013, 0x01000015, 0x01000012, 0x01000014, 0x01000007
+    # The page's own colours from the theme picked, not from an Omarchy
+    # colors.toml, which would win over it (themes/README.md).
+    p = Page(omarchy_colors=False)
+    st = lambda: json.loads(p.call("themeEditState"))  # noqa: E731
+    key = lambda k, m=0, t="": p.call("themeEditKey", k, m, t) == "true"  # noqa: E731
+    own = p.tmp / "config" / "longhand" / "themes"
+
+    def shot(name):
+        if not SHOTS:
+            return
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        time.sleep(0.8)
+        p.call("shot", str(SHOTS / f"theme-edit-{name}.png"))
+        time.sleep(0.6)
+
+    def filed(mode):
+        f = own / "catppuccin-mine" / f"{mode}.toml"
+        return {k: v.lower() for k, v in re.findall(r'^\s*([a-z_]+)\s*=\s*"(#[0-9A-Fa-f]{6})"', f.read_text(), re.M)} if f.exists() else {}
+    try:
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Plan for the week.\n")
+        p.open_fresh()
+        p.resize(W, H)
+        if p.call("themesHere") != "true" and not p.wait(lambda: int(p.call("themesListed")) > 1, 3):
+            check(False, "a theme list to make one from")
+            return
+        p.call("settings")
+        p.call("settingsPick", "theme")
+        p.call("settingsKey", ENTER, 0)
+        p.call("themeTry", "catppuccin")
+        check(key(0x45, CTRL), "Ctrl+E on Catppuccin")
+        check(p.wait(lambda: st()["editing"], 8), f"…makes your own from it and opens its colours ({st()['id']}, {st()['name']})")
+        s0 = st()
+        check(s0["id"] == "catppuccin-mine" and s0["kept"] == "catppuccin-mine" and s0["both"] and s0["rows"] == 15
+              and s0["row"] == 0 and not s0["open"], f"…its own, kept, both modes, 15 colours, Paper picked ({s0})")
+        mode = "dark" if s0["dark"] else "light"
+        check(s0["sampleBg"] == filed(mode)["background"] and (not p.qt or s0["pageBg"] == filed(mode)["background"]),
+              f"…the note beside and the page drawn in it ({s0['sampleBg']}, {s0['pageBg']})")
+        check("pick a colour" in s0["foot"] and "Esc back to the themes" in s0["foot"], f"…the foot says its keys ({s0['foot']})")
+        shot("1-colours")
+        # ↓↓ to the accent, Enter opens it.
+        key(DOWN); key(DOWN)
+        check(st()["key"] == "accent", f"↓↓: the accent ({st()['key']})")
+        check(key(ENTER) and st()["open"] and st()["part"] == 0 and st()["panel"], "Enter opens it, on its hue")
+        was = filed(mode)["accent"]
+        check(st()["shown"] == was and "on the paper" in st()["says"], f"…its colour and what the page makes of it ({st()['says']})")
+        shot("2-accent-open")
+        h0 = st()["hsl"][0]
+        check(key(RIGHT, SHIFT) and abs(((st()["hsl"][0] - h0) % 360) - 10) < 1.01, f"Shift+→: the hue by ten ({h0} → {st()['hsl'][0]})")
+        moved = st()["keys"]["accent"]
+        check(moved != was and st()["sampleH1"] != s0["sampleH1"], f"…the note beside at once ({was} → {moved}, H1 {st()['sampleH1']})")
+        check(p.wait(lambda: filed(mode).get("accent") == moved, 4), f"…the file a moment later ({filed(mode).get('accent')})")
+        check(p.wait(lambda: st()["pageAccent"] == moved, 4), f"…and the page itself ({st()['pageAccent']})")
+        key(DOWN); key(DOWN)
+        l0 = st()["hsl"][2]
+        for _ in range(5):
+            key(LEFT)
+        check(st()["part"] == 2 and round(st()["hsl"][2]) == round(l0) - 5, f"↓↓ to lightness, ← five times: 5% darker ({l0} → {st()['hsl'][2]})")
+        p.call("themeEditDrag", 1, 20)
+        check(st()["part"] == 1 and round(st()["hsl"][1]) == 20 and st()["field"] == st()["keys"]["accent"],
+              f"a drag on saturation sets it, the hex box with it ({st()['hsl'][1]}, {st()['field']})")
+        shot("3-accent-moved")
+        check(key(0x5a, CTRL) and st()["keys"]["accent"] != was and st()["keys"]["accent"] != moved,
+              f"Ctrl+Z takes back the drag, a step of its own ({st()['keys']['accent']})")
+        check(key(0x5a, CTRL) and st()["keys"]["accent"] == was and p.wait(lambda: filed(mode).get("accent") == was, 4),
+              f"…again: the keys moved while it was open, one step; the accent as it was, in the file too ({filed(mode).get('accent')})")
+        # # types its hex.
+        check(key(0x23, 0, "#") and st()["part"] == 3 and p.wait(lambda: st()["fieldFocus"], 2), "# goes to its hex, the box typed in")
+        p.call("themeEditType", "#36c")
+        check(st()["keys"]["accent"] == "#3366cc", f"…a colour typed is taken as it is typed ({st()['keys']['accent']})")
+        shot("4-hex")
+        check(p.call("themeEditFieldKey", ENTER, 0) == "true" and not st()["open"], "…Enter takes it and closes the colour")
+        check(p.wait(lambda: filed(mode).get("accent") == "#3366cc", 4), "…into the file")
+        # Del: the page's own.
+        key(DOWN); key(DOWN)
+        check(st()["key"] == "dark_foreground", f"↓↓: the faint words ({st()['key']})")
+        check(key(DEL) and "dark_foreground" not in st()["keys"] and st()["says"].startswith("the page's own"),
+              f"Del gives it back to the page ({st()['says']})")
+        check(p.wait(lambda: "dark_foreground" not in filed(mode), 4), "…its key out of the file")
+        # Tab: the other mode, its own file.
+        other = "light" if mode == "dark" else "dark"
+        before_other, before_mode = filed(other), filed(mode)
+        check(key(TAB) and st()["dark"] == (other == "dark") and st()["sampleBg"] == before_other["background"],
+              f"Tab: the {other} colours, the note beside in them ({st()['sampleBg']})")
+        p.call("themeEditClick", 0)
+        check(st()["open"] and st()["key"] == "background", "a click on Paper opens it")
+        key(DOWN); key(DOWN)
+        key(RIGHT, SHIFT)
+        check(p.wait(lambda: filed(other).get("background") not in (None, before_other["background"]), 4)
+              and filed(mode) == {k: v for k, v in before_mode.items()},
+              f"…a change there is the {other} file's alone ({filed(other).get('background')})")
+        shot("5-other-mode")
+        # Esc, Esc: out of the colour, out of the editor, still on it.
+        key(ESC)
+        check(not st()["open"] and st()["editing"], "Esc closes the colour")
+        key(ESC)
+        check(not st()["editing"] and st()["view"] == "theme" and st()["kept"] == "catppuccin-mine", "…Esc again: the list, on your own")
+        check(key(0x45, CTRL) and st()["editing"] and st()["id"] == "catppuccin-mine" and not (own / "catppuccin-mine-2").exists(),
+              "Ctrl+E on your own opens its colours, no copy made")
+        key(ESC)
+        p.call("themeTry", "longhand")
+        check(not json.loads(p.call("themeState"))["shown"] == "catppuccin-mine", "the list still walks")
+        key(ESC)
     finally:
         p.close()
 
@@ -5399,6 +5580,7 @@ def checks() -> int:
         # 2026-11-30, the settings page; 2026-12-05, the recent versions), before Advanced.
         p.call("settingsGo", "updates")
         check(p.call("settingsSection") == "updates" and p.call("settingsPicked") == "version", "Updates' first row: the version")
+        check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "updateMode", "…how it updates")
         check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "updateCheck", "…and its daily look")
         check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "history", "…and the recent versions")
         check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "languages" and p.call("settingsSection") == "advanced",

@@ -35,6 +35,15 @@ Item {
   // An update chosen here that did not end well: said under the date until
   // seen (`ack`), with where its log is.
   readonly property bool failed: !!lastUpdate && lastUpdate.ok === false
+  // How it updates (2026-12-09, Settings → Updates; tools/updates.py,
+  // MODES): "tell", "ready" (got in the background, one restart to
+  // finish) or "quit" (got ready, installed when Longhand quits; on
+  // Omarchy when the page is put away). `ready`: the newer one, downloaded.
+  readonly property string mode: status && status.mode ? String(status.mode) : "tell"
+  readonly property var ready: status && status.ready && newer ? status.ready : null
+  readonly property bool isReady: !!up.ready && String(up.ready.tag || "") === up.latest
+  readonly property bool preparing: prepareProc.running || (!!status && !!status.preparing)
+  property string prepareError: ""  // why it could not be got ready: the line says the newer one as before
 
   property bool looking: false      // a look the person asked for, on its way
   property bool looked: false       // …done: the card says what it found
@@ -77,6 +86,7 @@ Item {
         if (up.lastUpdate && up.lastUpdate.ok) { up.updating = false; later.call(up.ack) }
         if (up.failed) up.updating = false
         up.statusRead()
+        up.prepareIfDue()
       }
     }
     onExited: {
@@ -91,6 +101,34 @@ Item {
   // quit), how it ended is looked for.
   Timer { interval: 1500; running: up.updating; repeat: true; onTriggered: up.refresh() }
   Component.onCompleted: up.refresh()
+
+  // Got ready in the background: `longhand update --prepare` (tools/upkeep.py,
+  // prepare), once the look has seen a newer one and Settings says "ready"
+  // or "quit". Tried again an hour after one that could not be.
+  property var prepareTried: ({})     // tag → when it was last tried
+  function prepareIfDue() {
+    if (!up.status || up.mode === "tell" || !up.newer || up.isReady || up.preparing || up.updating) return
+    var at = up.prepareTried[up.latest] || 0
+    if (Date.now() - at < 3600 * 1000) return
+    var tried = Object.assign({}, up.prepareTried)
+    tried[up.latest] = Date.now()
+    up.prepareTried = tried
+    up.prepareError = ""
+    prepareProc.command = [up.bin, "update", "--prepare"]
+    prepareProc.running = true
+  }
+  Process {
+    id: prepareProc
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var lines = String(text).trim().split("\n")
+        var why = ""
+        for (var i = 0; i < lines.length; i++) if (lines[i].indexOf("longhand update: ") === 0) why = lines[i].slice(17)
+        up.prepareError = why
+      }
+    }
+    onExited: later.call(up.refresh)
+  }
 
   // The update: `longhand update --from-app`, which starts it in a process
   // of its own and says so at once (tools/upkeep.py, start_app_update).

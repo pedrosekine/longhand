@@ -270,7 +270,7 @@ class Host(QObject):
     # the page says each change (Color.useTheme), a preview included.
     @Slot(result="QVariant")
     def themeList(self):
-        return [{k: e[k] for k in ("id", "name", "light", "dark", "own")} for e in themes.catalogue()]
+        return [{k: e[k] for k in ("id", "name", "light", "dark", "own", "files")} for e in themes.catalogue()]
 
     @Slot(result=str)
     def themeChosen(self):

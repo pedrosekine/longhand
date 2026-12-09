@@ -202,6 +202,66 @@ def enabled() -> bool:
         return True
 
 
+# How Longhand updates (2026-12-09, Settings → Updates; the choice left over
+# from the update card): "tell" says a newer one under the date and waits
+# for the person, as before; "ready" gets it in the background once the
+# look has seen it (a release's archive kept in the state folder, a
+# clone's `git fetch`), so the update is one restart with nothing to
+# download; "quit" gets it ready too and installs it when Longhand quits
+# (on Omarchy, where nothing quits, when the page is put away). Kept as
+# `updateMode` in settings.json, the page's own file.
+MODES = ("tell", "ready", "quit")
+
+
+def mode() -> str:
+    try:
+        data = json.loads((config_home() / "longhand" / "settings.json").read_text(encoding="utf-8"))
+        got = data.get("updateMode") if isinstance(data, dict) else None
+        return got if got in MODES else "tell"
+    except (OSError, ValueError):
+        return "tell"
+
+
+def ready_path() -> pathlib.Path:
+    """What was got ready (upkeep.prepare): {"tag", "kind", "file" or
+    "commit", "at"}."""
+    return state_home() / "longhand" / "update-ready.json"
+
+
+def ready(mine: dict | None = None) -> dict | None:
+    """The newer version got ready, when it is still newer than this one
+    and still there (its archive, or for a clone the commit fetched); None
+    otherwise."""
+    try:
+        data = json.loads(ready_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    mine = installed() if mine is None else mine
+    tag = str(data.get("tag") or "")
+    if not newer(tag, mine.get("base") or mine.get("version") or ""):
+        return None
+    latest = str(read_state().get("latest") or "")
+    if latest and newer(latest, tag):
+        return None                 # a newer one since: that one is got ready instead
+    if data.get("kind") != (mine.get("kind") or ""):
+        return None
+    if data.get("kind") == "release" and not pathlib.Path(str(data.get("file") or "")).is_file():
+        return None
+    if data.get("kind") == "clone" and not data.get("commit"):
+        return None
+    return data
+
+
+def preparing() -> bool:
+    """A download on its way (upkeep.prepare's lock, not too old)."""
+    try:
+        return time.time() - (state_home() / "longhand" / "prepare.lock").stat().st_mtime < 30 * 60
+    except OSError:
+        return False
+
+
 def fetch(url: str, timeout: float = TIMEOUT) -> dict:
     """The one request: GitHub's newest releases, as JSON."""
     import urllib.request
@@ -529,6 +589,10 @@ def status(st: dict | None = None, root: pathlib.Path = ROOT) -> dict:
         "outlines": [{"tag": r["tag"], "published": r.get("published", ""), **outline(r.get("notes", ""))} for r in behind],
         "history": history(st, mine["base"] or mine["version"], root),
         "progress": progress(),
+        # How it updates, and what is ready for it (2026-12-09).
+        "mode": mode(),
+        "ready": {"tag": r["tag"], "at": r.get("at")} if (r := ready(mine)) and is_newer else None,
+        "preparing": preparing(),
         # How the page updates: as `longhand update` does, whatever the system.
         "command": "longhand update",
     }

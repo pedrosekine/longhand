@@ -109,10 +109,39 @@ Settings opens the list; nothing holds them to the page's contrast but you.
 makes one (2026-12-05): its colours, in each mode it has, copied into a new
 folder there (`tokyo-night-mine/`, never over one that is there), named
 "Tokyo Night (mine)", each key the page draws with said what it does with
-it, kept, and its file opened to edit. On Omarchy each save shows on the page
-at once, since the page watches the file it is drawn from; off Omarchy, when
-the theme is picked again. `Ctrl+E` on one of your own opens its file. An
-editor of the colours in Settings itself is to come.
+it, kept, and its colours opened to change.
+
+### Changing its colours
+
+Since 2026-12-09 that is in Settings itself (`Ctrl+E` on one of your own,
+or "change its colours" under it; `Page.qml`, `editTheme`). The list turns
+into the theme's colours, one row a key, named for what the page does with
+it (Paper, Ink, Accent, Sunk paper, Faint words, … `Theme.js`, `roles`),
+each with its swatch and hex; one the file has no key for says "page's"
+and shows the colour the page works out in its place.
+
+- `↑↓` pick a colour; `Enter`, `→` or a click opens it: what it is for, its
+  hue, saturation and lightness as sliders, its hex, and what the page makes
+  of it ("4.4:1 on the paper: as words, the page takes it to 4.5:1",
+  "not a shade darker than the paper: the page darkens the paper instead").
+- In an open colour `↑↓` go between the sliders and the hex, `←→` move the
+  one picked (`Shift`: by ten), a drag sets it, `#` types or pastes a hex
+  (`#36c` too), `Enter` or `Esc` closes it.
+- `Tab` (or the light / dark chips) changes the other mode's colours, in its
+  own file. `Del` gives a colour back to the page: its key taken out of the
+  file. `Ctrl+Z` takes back the last colour changed (the keys pressed while a
+  colour was open are one step, each drag one more). `Ctrl+Shift+E`, or
+  "open its file", opens the file in your editor. `Esc` back to the list.
+
+Each change is drawn at once in the note beside, and written into the
+theme's file a quarter of a second later (`page_themes.py set`: only the
+keys changed, every comment and the rest of the file as they were; only a
+folder of your own themes, never Omarchy's or Longhand's shipped ones).
+The page follows: on Omarchy by the watch on the file it is drawn from,
+off it by the shell's palette asked again (`Color.reloadTheme`). A change
+made to the file by hand shows on Omarchy at once, off it when the theme is
+picked again. An Omarchy theme of yours (`~/.config/omarchy/themes`) is not
+changed here: `Ctrl+E` makes a Longhand copy of it first.
 
 ## What follows the theme
 

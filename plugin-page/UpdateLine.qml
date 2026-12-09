@@ -9,11 +9,19 @@ import qs.Commons
 // an update on its way too, and one that did not end well, with its log,
 // until that is seen. The keys: the action "whatsNew" opens the card,
 // where Enter updates and Del is "not now" (WhatsNewSheet.qml).
+// How it updates (2026-12-09, Settings → Updates): got ready in the
+// background, it says so ("is ready", restart); set to install on quit,
+// it says nothing while it gets ready and waits, unless that could not be.
 Item {
   id: line
   required property Item page
   readonly property var up: page.updates
-  readonly property string mode: up.failed ? "failed" : up.startError !== "" ? "startError" : up.updating ? "updating" : up.notice ? "notice" : ""
+  // Quiet a week at most: Longhand left running that long says it is ready.
+  readonly property bool quiet: up.mode === "quit" && up.prepareError === ""
+    && !(up.isReady && up.ready.at && Date.now() / 1000 - up.ready.at > 7 * 86400)
+  readonly property string mode: up.failed ? "failed" : up.startError !== "" ? "startError" : up.updating ? "updating"
+    : up.notice && !line.quiet ? "notice" : ""
+  readonly property string words: said.text      // what it says (the page's test reads it)
   visible: mode !== "" && !page.whatsNewOpen && !page.noteService.needsSetup
   height: visible ? row.implicitHeight : 0
 
@@ -30,7 +38,8 @@ Item {
       text: line.mode === "failed" ? "The update did not finish: " + (line.up.lastUpdate.why || "it stopped") + "."
         : line.mode === "startError" ? line.up.startError
         : line.mode === "updating" ? "Updating to " + line.up.latest + "… " + (page.inShell ? "the page reloads by itself" : "Longhand quits and opens again")
-        : "Longhand " + line.up.latest + " is out"
+        : line.up.isReady ? "Longhand " + line.up.latest + " is ready" + (page.inShell ? "" : ", one restart to finish")
+        : "Longhand " + line.up.latest + " is out" + (line.up.preparing ? ", downloading in the background" : "")
       color: line.mode === "failed" || line.mode === "startError" ? page.urgent : line.mode === "updating" ? page.accent : page.dim
       font.family: page.fontFamily
       font.styleName: page.fontStyle
@@ -43,7 +52,7 @@ Item {
           { words: "ok", tip: "Seen: the line goes", act: "ack" }]
         : line.mode === "notice" ? [
           { words: "what's new", tip: page.tip("What is new in " + line.up.latest + ", before you update", "whatsNew"), act: "whatsNew", key: "whatsNew" },
-          { words: "update", tip: page.tips([["Update to " + line.up.latest + " now", ""], ["…or read what is new first, and Enter there", "whatsNew"]]), act: "update" },
+          { words: line.up.isReady && !page.inShell ? "restart" : "update", tip: page.tips([[(line.up.isReady && !page.inShell ? "Restart Longhand on " : "Update to ") + line.up.latest + " now", ""], ["…or read what is new first, and Enter there", "whatsNew"]]), act: "update" },
           { words: "not now", tip: "Not this version: the line goes until the next one", act: "hide" }]
         : []
       Row {

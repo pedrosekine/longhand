@@ -29,7 +29,11 @@ QtObject {
   property var themes: Host.themeList()
   function reloadThemes() { root.themes = Host.themeList() }
   readonly property string themeFile: Host.themeFile()
-  readonly property var themed: Host.themeKeys(root.theme, root.dark)
+  // Asked again when the theme's own file changes under it (Settings'
+  // colour editor, 2026-12-09: reloadTheme), the host watching no file.
+  property int themeRev: 0
+  readonly property var themed: { root.themeRev; return Host.themeKeys(root.theme, root.dark) }
+  function reloadTheme() { root.themeRev++; root.reloadThemes() }
   function useTheme(id) {
     if (!id || id === root.theme) return
     Host.showTheme(id, root.dark)   // first: what the page reads again when these change

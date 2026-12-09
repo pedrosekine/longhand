@@ -32,6 +32,7 @@ import "Cites.js" as Cites
 import "Mention.js" as Mention
 import "Outside.js" as Outside
 import "ProjectView.js" as PV
+import "Theme.js" as Theme
 
 // The page: today's note as a blank sheet in the shell, with the agent in
 // the margin. Two shapes of the same sheet, not two equals: the overlay
@@ -4257,6 +4258,43 @@ Item {
     root.showWhatsNew("installed")
     root.whatsNewUpdated = true           // "You're on v…" rather than the notes alone
   }
+  // Settings → Updates: how it updates (2026-12-09; `updateMode` in
+  // settings.json, tools/updates.py MODES): tell me, get it ready, install
+  // on quit. Saved, the state is read again so a newer one seen is got
+  // ready at once (Updates.qml, prepareIfDue).
+  readonly property var updateModes: ["tell", "ready", "quit"]
+  readonly property string updateMode: root.updateModes.indexOf(root.settingsData.updateMode) >= 0 ? root.settingsData.updateMode : "tell"
+  function setUpdateMode(m) {
+    if (root.updateModes.indexOf(m) < 0) return
+    var cur = root.readSettings()
+    if ((cur.updateMode || "tell") === m) return
+    cur.updateMode = m
+    root.used("update-mode", m)
+    root.saveSettings(cur, function () { updater.prepareTried = ({}); updater.refresh() })
+  }
+  function stepUpdateMode(d, wrap) {
+    var l = root.updateModes, i = l.indexOf(root.updateMode)
+    var j = wrap ? (i + d + l.length) % l.length : Math.max(0, Math.min(l.length - 1, i + d))
+    root.setUpdateMode(l[j])
+  }
+  // On Omarchy nothing quits: "install on quit" installs when the page is
+  // put away. It waits a moment (what was typed reaches the disk; a page
+  // opened again meanwhile keeps it waiting), then the update reloads the
+  // page out of sight, and what's new shows when it is opened.
+  function updateOnClose() {
+    if (!root.inShell || updater.mode !== "quit" || !updater.isReady || updater.updating || updater.failed) return
+    root.flush()
+    closeUpdate.restart()
+  }
+  Timer {
+    id: closeUpdate
+    interval: 2000
+    onTriggered: {
+      if (root.showing || updater.updating || !updater.isReady) return
+      root.used("update", "on-close")
+      updater.startUpdate()
+    }
+  }
   // Settings → Updates: the daily look on or off (`updateCheck` in settings.json).
   function toggleUpdateCheck() {
     var cur = root.readSettings()
@@ -4935,6 +4973,7 @@ Item {
       root.ctrlLetGo()
       root.flushUsage()
       if (root.countKeys()) root.writeTaught()
+      root.updateOnClose()
     }
     // Put away, the paper in the middle is let go of: its place kept, its
     // document and its pages' pictures unloaded (PdfPane's loader), not
@@ -5175,7 +5214,7 @@ Item {
       else if (sv === "autonomy") autonomySheet.autonomyKeysRef.forceActiveFocus()
       else if (sv === "search") searchSheet.searchKeysRef.forceActiveFocus()
       else if (sv === "checkin") checkinSheet.checkinKeysRef.forceActiveFocus()
-      else if (sv === "theme") themeSheet.themeKeysRef.forceActiveFocus()
+      else if (sv === "theme") root.themeEditFocus()
       else settingsSheet.focusActive()
     } else if (v === "dash") (root.dashWhenFor ? dash.dashWhenFieldRef : dash.dashKeysRef).forceActiveFocus()
     else if (root.searchOpen) searchField.forceActiveFocus()
@@ -5790,10 +5829,9 @@ Item {
   }
   // Your own theme (2026-12-05; page_themes.py make): Ctrl+E on a theme in
   // the list copies its colours, in each mode it has, into a new folder in
-  // your themes folder, keeps the copy and opens its file to edit, each key
-  // said what the page does with it. On Omarchy each save shows at once (the
-  // page watches the file it is drawn from). On one of your own already,
-  // Ctrl+E opens it. An editor in Settings itself is to come.
+  // your themes folder, keeps the copy and opens its colours to edit here
+  // (2026-12-09, below; until then its file, in your editor). On one of
+  // your own already, Ctrl+E opens its colours.
   property var themeMade: null         // {id, files}: made, waiting for the list to have it
   function themeEditFile(files) {
     if (!files) return ""
@@ -5802,11 +5840,7 @@ Item {
   function makeTheme() {
     var t = root.themeAtFocus
     if (!t || makeThemeProc.running) return
-    if (t.own && t.source !== "omarchy" && t.files && root.themeEditFile(t.files) !== "") {
-      root.used("theme-edit", t.id)
-      Qt.openUrlExternally(Links.fileUrl(root.themeEditFile(t.files)))
-      return
-    }
+    if (root.themeMine(t)) { root.editTheme(t.id); return }
     var modes = {}
     if (t.light) modes.light = root.themeSample(t.id, false)
     if (t.dark) modes.dark = root.themeSample(t.id, true)
@@ -5826,8 +5860,310 @@ Item {
     cur.theme = got.id
     root.saveSettings(cur)
     root.used("theme-make", got.id)
-    root.showHint("made " + got.name + ": its file is open to edit")
-    Qt.openUrlExternally(Links.fileUrl(root.themeEditFile(got.files)))
+    root.showHint("made " + got.name + ": its colours are yours to change")
+    root.editTheme(got.id)
+  }
+
+  // Your own theme's colours, edited here (2026-12-09; themes/README.md,
+  // Your own): Ctrl+E or "edit its colours" on one of your own, or one just
+  // made, turns the list into the theme's colours, each named for what the
+  // page does with it. ↑↓ pick one; Enter, → or a click opens it: its hue,
+  // saturation and lightness as three sliders and its hex, ↑↓ between
+  // them, ←→ moving the one picked (Shift: by ten), # typing the hex. Each
+  // change is drawn at once in the note beside, and written to the theme's
+  // file a moment later (page_themes.py set), where the page itself picks
+  // it up: on Omarchy by the file's watch, off it by the shell's palette
+  // asked again. Tab edits the theme's other mode; Del gives a colour back
+  // to the page (its key taken out of the file); Ctrl+Z takes back the last
+  // colour changed; Esc steps out, a colour, then the editor.
+  property bool themeEditing: false
+  property string themeEditId: ""
+  property string themeEditName: ""
+  property bool themeEditDark: false
+  property bool themeEditBoth: false
+  property var themeEditAll: ({})        // {light: {...}, dark: {...}}: its colours as edited, each mode it has
+  readonly property var themeEditKeys: root.themeEditAll[root.themeEditDark ? "dark" : "light"] || ({})
+  readonly property var themeEditRoles: Theme.roles
+  property int themeEditRow: 0
+  property bool themeEditOpen: false      // the picked colour's sliders shown
+  property int themeEditPart: 0          // 0 hue, 1 saturation, 2 lightness, 3 its hex
+  property var themeEditHsl: [0, 0, 0]
+  property var themeEditUndo: []         // [{id, dark, key, was}], the last on top
+  property bool themeEditFresh: true     // the next change starts a new step of undo
+  property var themeEditPending: ({})    // {"<id>|<mode>": {key: hex or null}}: not yet written
+  property int themeRev: 0               // a theme's file written: the list's marks are read again
+  property alias themeEditPal: editPal
+  ThemeColors {
+    id: editPal
+    given: true
+    keys: root.themeEditing ? root.themeEditKeys : ({})
+  }
+  // One of your own Longhand themes, which the editor may write: not an
+  // Omarchy one of yours (Omarchy's own, kept where Omarchy keeps them).
+  function themeMine(t) { return !!(t && t.own && t.source !== "omarchy") }
+  function editTheme(id) {
+    var i = root.themeAt(id)
+    if (i < 0) return
+    var t = root.themeList[i]
+    if (!root.themeMine(t)) return
+    root.themeFocus = i
+    root.themeTrying = id === root.themeKept ? "" : id
+    root.themeFlip = false
+    var all = {}
+    if (t.light) all.light = Object.assign({}, root.themeSample(id, false))
+    if (t.dark) all.dark = Object.assign({}, root.themeSample(id, true))
+    root.themeEditId = id
+    root.themeEditName = t.name
+    root.themeEditAll = all
+    root.themeEditBoth = !!(t.light && t.dark)
+    root.themeEditDark = root.themeEditBoth ? root.themeShownDark : !!t.dark
+    root.themeEditRow = 0
+    root.themeEditOpen = false
+    root.themeEditPart = 0
+    root.themeEditUndo = []
+    root.themeEditFresh = true
+    root.themeEditing = true
+    root.used("theme-edit", id)
+    Qt.callLater(root.themeEditFocus)
+  }
+  function closeThemeEdit() {
+    if (!root.themeEditing) return
+    root.themeEditOpen = false
+    root.themeEditing = false
+    themeEditSaveTimer.stop()
+    root.themeEditFlush()
+    if (themeSheet) Qt.callLater(themeSheet.themeKeysRef.forceActiveFocus)
+  }
+  function themeEditFocus() {
+    if (!themeSheet) return
+    if (root.themeEditing && root.themeEditOpen && root.themeEditPart === 3) themeSheet.themeFieldRef.forceActiveFocus()
+    else themeSheet.themeKeysRef.forceActiveFocus()
+  }
+  // A colour as "#rrggbb", whatever Qt says it as.
+  function themeHex(c) {
+    var s = String(c)
+    return s.length === 9 ? "#" + s.slice(3) : s.toLowerCase()
+  }
+  // The colour a key stands for in the theme edited: the file's, or, where
+  // the file has none, the one the page works out in its place.
+  function themeEditShown(key) {
+    var v = root.themeEditKeys[key]
+    if (v) return String(v).toLowerCase()
+    var p = editPal
+    var by = { background: p.background, foreground: p.foreground, accent: p.accent, dark_background: p.sunk,
+               dark_foreground: p.faint, muted: p.faint, light_foreground: p.dim, selection: p.selection,
+               red: p.red, yellow: p.yellow, orange: p.orange, green: p.green, blue: p.blue, magenta: p.magenta,
+               cyan: p.headings[0] }
+    return root.themeHex(by[key] !== undefined ? by[key] : p.accent)
+  }
+  // What the page makes of the colour, under it: how it reads where the
+  // page puts it, and what the page does instead when it does not.
+  function themeEditSays(key) {
+    var p = editPal
+    var c = Qt.color(root.themeEditShown(key))
+    var same = function (a, b) { return root.themeHex(a) === root.themeHex(b) }
+    var r = function (x) { return (Math.floor(x * 10) / 10).toFixed(1) + ":1" }
+    var out = ""
+    if (key === "background") out = "the ink reads " + r(p.contrast(p.foreground, c)) + " on it"
+    else if (key === "foreground") {
+      var on = p.contrast(c, p.background)
+      out = r(on) + " on the paper" + (on < 4.5 ? ": too faint to read well" : on < 7 ? "" : ", easy to read")
+    } else if (key === "dark_background")
+      out = same(p.sunk, c) ? "the ink reads " + r(p.contrast(p.foreground, c)) + " on it"
+        : "not a shade darker than the paper: the page darkens the paper instead"
+    else if (key === "dark_foreground" || key === "muted") {
+      var mc = p.minContrast(c)
+      out = same(p.faint, c) ? r(mc) + ": the faint words"
+        : mc < p.faintTarget ? r(mc) + ": under " + p.faintTarget.toFixed(1) + ":1, so the page fades the ink instead"
+        : r(mc) + ": the other grey is used first"
+    } else if (key === "light_foreground")
+      out = same(p.dim, c) ? r(p.minContrast(c)) + ": the quiet words"
+        : r(p.minContrast(c)) + ": not a step between faint and the ink, so the page uses a grey of its own"
+    else if (key === "selection") out = "selected words read " + r(p.contrast(p.foreground, c))
+    else if (key === "yellow") out = "words over a match read " + r(p.contrast(p.foreground, p.mix(p.background, c, 0.3)))
+    else if (key === "orange") out = "words over it read " + r(p.contrast(p.foreground, p.mix(p.background, c, 0.55)))
+    else if (key === "cyan") out = "used for the first heading only when the accent is a grey"
+    else {
+      var m = p.minContrast(c)
+      out = r(m) + " on the paper" + (m < 4.5 ? ": as words, the page takes it to 4.5:1" : "")
+    }
+    return (root.themeEditKeys[key] ? "" : "the page's own, not in the file · ") + out
+  }
+  function themeEditPick(i) {
+    if (i < 0 || i >= root.themeEditRoles.length) return
+    if (i !== root.themeEditRow) root.themeEditFresh = true
+    root.themeEditRow = i
+  }
+  function themeEditOpenRow(i, part) {
+    root.themeEditPick(i)
+    root.themeEditHsl = Theme.hsl(root.themeEditShown(root.themeEditRoles[root.themeEditRow].key))
+    root.themeEditPart = part === undefined ? 0 : part
+    root.themeEditOpen = true
+    root.themeEditFresh = true
+    if (themeSheet) themeSheet.themeFieldRef.text = root.themeEditShown(root.themeEditRoles[root.themeEditRow].key)
+    Qt.callLater(root.themeEditFocus)
+  }
+  function themeEditCloseRow() {
+    root.themeEditOpen = false
+    root.themeEditFresh = true
+    Qt.callLater(root.themeEditFocus)
+  }
+  function themeEditToPart(part) {
+    root.themeEditPart = Math.max(0, Math.min(3, part))
+    if (root.themeEditPart === 3 && themeSheet) {
+      themeSheet.themeFieldRef.text = root.themeEditShown(root.themeEditRoles[root.themeEditRow].key)
+      themeSheet.themeFieldRef.selectAll()
+    }
+    Qt.callLater(root.themeEditFocus)
+  }
+  // The picked colour from its three numbers, as the sliders and ←→ move them.
+  function themeEditSetHsl(hsl3) {
+    root.themeEditHsl = hsl3
+    root.themeEditSet(root.themeEditRoles[root.themeEditRow].key, Theme.hexOf(hsl3))
+  }
+  function themeEditSetPart(part, value) {
+    var h = root.themeEditHsl.slice()
+    h[part] = part === 0 ? ((value % 360) + 360) % 360 : Math.max(0, Math.min(100, value))
+    root.themeEditSetHsl(h)
+  }
+  // Typed in its hex box: taken as soon as it is a colour.
+  function themeEditTyped(text) {
+    var hex = Theme.cleanHex(text)
+    if (hex === "") return false
+    root.themeEditHsl = Theme.hsl(hex)
+    root.themeEditSet(root.themeEditRoles[root.themeEditRow].key, hex)
+    return true
+  }
+  // A key set (hex) or given back to the page (""), with a step of undo.
+  function themeEditSet(key, hex) {
+    var was = root.themeEditKeys[key] ? String(root.themeEditKeys[key]).toLowerCase() : ""
+    if ((hex || "") === was) return
+    var top = root.themeEditUndo.length > 0 ? root.themeEditUndo[root.themeEditUndo.length - 1] : null
+    if (root.themeEditFresh || !top || top.key !== key || top.dark !== root.themeEditDark || top.id !== root.themeEditId)
+      root.themeEditUndo = root.themeEditUndo.concat([{ id: root.themeEditId, dark: root.themeEditDark, key: key, was: was }])
+    root.themeEditFresh = false
+    root.themeEditPut(root.themeEditDark, key, hex || "")
+  }
+  function themeEditPut(dark, key, hex) {
+    var mode = dark ? "dark" : "light"
+    var all = Object.assign({}, root.themeEditAll)
+    var keys = Object.assign({}, all[mode] || {})
+    if (hex) keys[key] = hex
+    else delete keys[key]
+    all[mode] = keys
+    root.themeEditAll = all
+    var slot = root.themeEditId + "|" + mode
+    var pend = Object.assign({}, root.themeEditPending)
+    var mine = Object.assign({}, pend[slot] || {})
+    mine[key] = hex ? hex : null
+    pend[slot] = mine
+    root.themeEditPending = pend
+    themeEditSaveTimer.restart()
+  }
+  function themeEditUndoLast() {
+    var u = root.themeEditUndo
+    if (u.length === 0) { root.showHint("nothing to take back"); return }
+    var top = u[u.length - 1]
+    root.themeEditUndo = u.slice(0, u.length - 1)
+    if (top.id !== root.themeEditId) return
+    if (top.dark !== root.themeEditDark) root.themeEditDark = top.dark
+    root.themeEditPut(top.dark, top.key, top.was)
+    for (var i = 0; i < root.themeEditRoles.length; i++) if (root.themeEditRoles[i].key === top.key) root.themeEditRow = i
+    root.themeEditFresh = true
+    root.themeEditHsl = Theme.hsl(root.themeEditShown(top.key))
+    if (themeSheet) themeSheet.themeFieldRef.text = root.themeEditShown(top.key)
+  }
+  function themeEditFlip() {
+    if (!root.themeEditBoth) return
+    root.themeEditDark = !root.themeEditDark
+    root.themeEditFresh = true
+    if (root.themeEditOpen) {
+      root.themeEditHsl = Theme.hsl(root.themeEditShown(root.themeEditRoles[root.themeEditRow].key))
+      if (themeSheet) themeSheet.themeFieldRef.text = root.themeEditShown(root.themeEditRoles[root.themeEditRow].key)
+    }
+  }
+  function themeEditOpenFile() {
+    var t = root.themeList[root.themeAt(root.themeEditId)]
+    var f = t && t.files ? String(t.files[root.themeEditDark ? "dark" : "light"] || t.files.light || t.files.dark || "") : ""
+    if (f === "") return
+    themeEditSaveTimer.stop()
+    root.themeEditFlush()
+    root.used("theme-file", root.themeEditId)
+    Qt.openUrlExternally(Links.fileUrl(f))
+  }
+  Timer { id: themeEditSaveTimer; interval: 250; onTriggered: root.themeEditFlush() }
+  function themeEditFlush() {
+    if (themeEditProc.running) { themeEditSaveTimer.restart(); return }
+    var pend = root.themeEditPending
+    var slots = Object.keys(pend)
+    if (slots.length === 0) {
+      if (!root.themeEditing && root.themesOmarchy) root.loadOmarchyThemes()
+      return
+    }
+    var slot = slots[0], at = slot.lastIndexOf("|")
+    var rest = Object.assign({}, pend)
+    delete rest[slot]
+    root.themeEditPending = rest
+    themeEditProc.command = ["python3", root.pageThemesPy, "set", slot.slice(0, at), slot.slice(at + 1), JSON.stringify(pend[slot])]
+    themeEditProc.running = true
+  }
+  Process {
+    id: themeEditProc
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var got = null
+        try { got = JSON.parse(text) } catch (e) {}
+        if (!got || got.error) root.showHint("the colours were not saved" + (got && got.error ? ": " + got.error : ""))
+        root.themeRev++
+        if (root.themesHere && typeof Commons.Color.reloadTheme === "function") Commons.Color.reloadTheme()
+        pal.reread()
+        root.themeEditFlush()
+      }
+    }
+  }
+  function themeEditKey(event) {
+    var seq = Sc.fromEvent(event)
+    if (Sc.hit(event, "themeEditUndo")) { root.themeEditUndoLast(); return true }
+    if (Sc.hit(event, "themeEditFile")) { root.themeEditOpenFile(); return true }
+    if (Sc.hit(event, "themeFlip")) { root.themeEditFlip(); return true }
+    if (Sc.hit(event, "themeEditHex")) {
+      if (!root.themeEditOpen) root.themeEditOpenRow(root.themeEditRow, 3)
+      else root.themeEditToPart(3)
+      return true
+    }
+    if (Sc.hit(event, "themeEditClear")) {
+      root.themeEditFresh = true
+      root.themeEditSet(root.themeEditRoles[root.themeEditRow].key, "")
+      root.themeEditFresh = true
+      if (root.themeEditOpen) root.themeEditHsl = Theme.hsl(root.themeEditShown(root.themeEditRoles[root.themeEditRow].key))
+      return true
+    }
+    if (root.themeEditOpen) {
+      if (seq === "Esc" || seq === "Enter" || seq === "Space") { root.themeEditCloseRow(); return true }
+      var p = root.listStep(seq, root.themeEditPart, 0, 3, null, 0)
+      if (p !== -2) { root.themeEditToPart(p); return true }
+      var by = seq === "Left" ? -1 : seq === "Right" ? 1 : seq === "Shift+Left" ? -10 : seq === "Shift+Right" ? 10 : 0
+      if (by !== 0 && root.themeEditPart < 3) { root.themeEditSetHsl(Theme.nudge(root.themeEditHsl, root.themeEditPart, by)); return true }
+      if (Sc.hit(event, "keysHere")) { root.toggleKeys(); return true }
+      return false
+    }
+    if (seq === "Esc") { root.closeThemeEdit(); return true }
+    var to = root.listStep(seq, root.themeEditRow, 0, root.themeEditRoles.length - 1, null, 4)
+    if (to !== -2) { root.themeEditPick(to); return true }
+    if (seq === "Enter" || seq === "Space" || seq === "Right") { root.themeEditOpenRow(root.themeEditRow); return true }
+    if (Sc.hit(event, "keysHere")) { root.toggleKeys(); return true }
+    return false
+  }
+  // In the hex box: Enter takes it and closes the colour, Esc closes it as
+  // it was last taken, ↑ goes back to the sliders.
+  function themeEditFieldKey(event, text) {
+    var seq = Sc.fromEvent(event)
+    if (Sc.hit(event, "themeEditUndo")) { root.themeEditUndoLast(); return true }
+    if (seq === "Enter") { root.themeEditTyped(text); root.themeEditCloseRow(); return true }
+    if (seq === "Esc") { root.themeEditCloseRow(); return true }
+    if (seq === "Up") { root.themeEditToPart(2); return true }
+    if (seq === "Tab" && root.themeEditBoth) { root.themeEditFlip(); return true }
+    return false
   }
   Process {
     id: makeThemeProc
@@ -5847,6 +6183,7 @@ Item {
   }
   function themeKey(event) {
     if (root.anywhereKey(event)) return true
+    if (root.themeEditing) return root.themeEditKey(event)
     var seq = Sc.fromEvent(event)
     if (seq === "Esc") { root.closeTheme(); return true }
     if (Sc.hit(event, "themeFlip")) { if (root.themeBoth) root.themeFlip = !root.themeFlip; return true }
@@ -5859,7 +6196,7 @@ Item {
   }
   // Settings closed, or another of its views opened, with a theme only
   // tried: the one kept again.
-  onSettingsOpenChanged: if (!root.settingsOpen) { root.themeTrying = ""; root.modelSheetSeen = false; root.notesSheetSeen = false; root.fallbackSheetSeen = false }
+  onSettingsOpenChanged: if (!root.settingsOpen) { root.closeThemeEdit(); root.themeTrying = ""; root.modelSheetSeen = false; root.notesSheetSeen = false; root.fallbackSheetSeen = false }
 
   // The agent's pane, all of it: the room it was in and the day's.
   function closeRight() {
@@ -7830,6 +8167,7 @@ Item {
     checkin: { sec: "agent", label: "Weekly check-in", words: "checkin check-in feedback week feel" },
     review: { sec: "agent", label: "Weekly review", words: "review week evals improvement" },
     version: { sec: "updates", label: "This Longhand", words: "version update release new what's whats new about" },
+    updateMode: { sec: "updates", label: "How it updates", words: "update mode automatic background download install quit restart ready tell" },
     updateCheck: { sec: "updates", label: "Look for a new version daily", words: "update check daily github new version automatic" },
     history: { sec: "updates", label: "Recent versions", words: "versions history changelog release notes earlier older" },
     keys: { sec: "keys", label: "Every key", words: "keys shortcuts keyboard bindings remap change hotkey cheat sheet hyprland" },
@@ -7840,7 +8178,7 @@ Item {
   readonly property var settingsKinds: ["sound", "pointer", "weekStart", "theme", "zoom", "font", "codeFont",
     "notes", "inbox", "inboxDir", "zotero", "zoteroWrite", "exportAuthor", "exportLook", "exportDir", "field",
     "model", "effort", "fallback", "notebook", "autonomy", "search", "checkin", "review", "keys",
-    "version", "updateCheck", "history", "languages", "shareProposals", "files"]
+    "version", "updateMode", "updateCheck", "history", "languages", "shareProposals", "files"]
   // The rows that type: the keys go to their field while one is picked.
   readonly property var settingsTextKinds: ["field", "exportAuthor", "languages"]
   readonly property int calendarCount: root.settingsState && root.settingsState.configured ? root.settingsState.calendars.length : 0
@@ -7974,7 +8312,7 @@ Item {
     root.settingsReadAgent()
   }
   onSettingsViewChanged: {
-    if (root.settingsView !== "theme") root.themeTrying = ""
+    if (root.settingsView !== "theme") { root.closeThemeEdit(); root.themeTrying = "" }
     root.settingsReadAgent()
   }
   // What the agent's rows say, read once its section (or the find box, or
@@ -8033,6 +8371,7 @@ Item {
     else if (kind === "pointer") root.cyclePointer()
     else if (kind === "version") root.showWhatsNew(updater.newer ? "release" : "installed")
     else if (kind === "updateCheck") root.toggleUpdateCheck()
+    else if (kind === "updateMode") root.stepUpdateMode(1, true)
     else if (kind === "history") root.showWhatsNew("installed")
     else if (kind === "weekStart") root.stepWeekStart(1, true)
     else if (kind === "zoom") root.setZoom(1)
@@ -8056,6 +8395,7 @@ Item {
     else if (kind === "zoom") root.zoomBy(d)
     else if (kind === "exportLook") root.stepExportLook(d, false)
     else if (kind === "effort") root.stepEffort(d, false)
+    else if (kind === "updateMode") root.stepUpdateMode(d, false)
     else return false
     return true
   }
@@ -8381,7 +8721,7 @@ Item {
     if ((seq === "Left" || seq === "Right") && root.stepSetting(kind, seq === "Left" ? -1 : 1)) return true
     // Backspace on a face: back to the page's own.
     if ((kind === "font" || kind === "codeFont") && Sc.hit(event, "settingsForget")) { root.setFont(kind, ""); return true }
-    if ((kind === "version" || kind === "updateCheck" || kind === "history") && Sc.hit(event, "settingsFetch")) { root.lookForUpdate(); return true }
+    if ((kind === "version" || kind === "updateMode" || kind === "updateCheck" || kind === "history") && Sc.hit(event, "settingsFetch")) { root.lookForUpdate(); return true }
     if (Sc.hit(event, "settingsChange")) { root.changeSetting(kind); return true }
     return false
   }

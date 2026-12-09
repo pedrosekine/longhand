@@ -1065,9 +1065,62 @@ rebuilt) he picked the card and Settings.
   highlights folded and Tab, the buttons' order, ← →, "You're on", the
   stopped update's card, a step on its way).
 
-Left for later: how Longhand updates as a choice (tell me, get it ready
-in the background, install on quit), which needs a download that is kept
-apart from the copy running until a restart.
+## Built: how it updates, a choice (2026-12-09)
+
+What the update card left for later, as the sketch for Settings had it
+(three cards: tell me, get it ready, install on quit). Pedro asked for it
+on 2026-12-09.
+
+- **The choice**: Settings → Updates, "How it updates", a row of three
+  (`SettingChoice`; ←→ on its row, Enter steps round), kept as
+  `updateMode` in settings.json: `tell` (the default: the line under the
+  date, nothing downloaded until the person chooses), `ready`, `quit`.
+  On Omarchy the third reads "Install on close".
+- **Got ready** (`longhand update --prepare`, `upkeep.prepare`): once the
+  look has seen a newer release and the mode is `ready` or `quit`, the
+  page (Updates.qml, `prepareIfDue`) asks for it, again an hour after one
+  that could not be. In a release copy the release's archive (the
+  installers' own: .tar.gz, or .zip on Windows) is downloaded into the
+  state folder's `ready/`, checked to be a release of Longhand's (one
+  folder, `tools/install` in it), and kept apart from the copy running;
+  in a clone it is `git fetch`. `update-ready.json` says what is ready
+  (`tag`, `kind`, `file` or `commit`); `longhand version --json` says
+  `mode`, `ready` (only while still the newest seen and newer than this
+  one) and `preparing`. The update then installs from the archive
+  (`LONGHAND_TARBALL`, `LONGHAND_VERSION` to install.sh / install.ps1) or
+  merges the commit fetched (`git merge --ff-only`): nothing downloaded,
+  the card's step says "downloaded already". Taken, or replaced by a newer
+  release, it is let go of (`clear_ready`, `tidy_ready`).
+- **What it says**: the line under the date "Longhand v… is ready, one
+  restart to finish · what's new · restart · not now"; the card "READY TO
+  INSTALL", Restart to update (Update now on Omarchy, where nothing
+  restarts). Set to install on quit, the line says nothing while it gets
+  ready and waits (a week at most), unless it could not be got ready.
+- **Install on quit**: the host (windows/longhand_host.py,
+  `update_on_the_way_out`), once its loop has ended and its socket and
+  lock are let go of, asks `upkeep.after_quit`: with `quit` chosen,
+  something ready, and no update that failed unseen, it starts
+  `upkeep.py app-update --after-quit PID`, which waits for the host's
+  process to end, then updates without starting Longhand again; What's
+  new shows the next time it opens. Only the person's Quit (the menu's,
+  Cmd+Q): `longhand quit` (which an update itself asks), a signal (the
+  session ending on Linux, launchctl) and Windows ending the session are
+  marked (`QUIT_BY`) and install nothing, since a sign-out would cut the
+  install short. On Omarchy nothing quits: the page put away
+  (`updateOnClose`), after two seconds with what was typed saved and the
+  page still away, starts the update, which reloads the page out of
+  sight.
+- Tests: `tests/test_updates.py` (`getting_ready`: the mode, an archive
+  got ready and checked, the update installing from it, a stale one let
+  go, offline, a clone's fetch and merge, on the way out only with
+  `quit`, waiting for the host and not starting it again) and the live
+  page (the row's ←→, ready in the background, the line and the card's
+  words, quiet with install on quit).
+
+Left: Longhand left running with install on quit chosen keeps waiting;
+the line under the date is quiet for a week after it is ready, then says
+so as with get it ready. Installing at the next start, when it was not
+quit (a restart of the computer), is not done.
 
 ## Making a release
 

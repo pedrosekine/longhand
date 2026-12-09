@@ -38,6 +38,12 @@ a group with nothing in it.
 - **Every PDF of To get at once.** `Alt+A` in a project gets all the PDFs
   it can into Zotero, three at a time, nothing opened; those only your
   browser can reach wait for Enter.
+- **Change your theme's colours in Settings.** On a theme of your own,
+  `Ctrl+E` (or "change its colours") lists its colours by what they do:
+  paper, ink, accent, links, what is late. Enter opens one into hue,
+  saturation and lightness sliders and its hex; the page and the note
+  beside change as you move them, and it says when a colour is too faint
+  to read. On any other theme, `Ctrl+E` makes your own from it first.
 - **Your own .bib counts.** A `.bib` in the project's folder lists its
   papers too, without Zotero; a PDF got for one is saved beside it, named
   by its key.
@@ -60,6 +66,12 @@ a group with nothing in it.
   up by the DOI on its first page and given a citation key, shown in the
   PDF's foot (a click copies it) and offered by `@`. No DOI on it: click
   "give its DOI" in the foot and paste it.
+- **Choose how updates reach you.** Settings → Updates, "How it
+  updates": *Tell me* (the line under the date, as before), *Get it
+  ready* (the new version downloads in the background, and updating is
+  one restart with nothing to wait for) or *Install on quit* (it
+  downloads, then installs when you quit Longhand; on Omarchy when you
+  put the page away). What's new shows when you are back.
 
 ### Fixed
 - **Writing on a new item no longer moves the page.** The first letter

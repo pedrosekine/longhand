@@ -1499,6 +1499,29 @@ ShellRoot {
                               h1: String(n.pal.headings[0]), foot: String(page.themeSheetItem.footRef.text) })
     }
     function themeKeep(id: string): string { page.openTheme(); page.keepTheme(page.themeAt(id)); return page.themeKept }
+    // Your own theme's colours, edited in Settings (2026-12-09).
+    function themeTry(id: string): void { page.tryTheme(page.themeAt(id)) }
+    function themeEditKey(key: int, mods: int, text: string): bool { return page.themeKey({ key: key, text: text, modifiers: mods }) }
+    function themeEditFieldKey(key: int, mods: int): bool {
+      return page.themeEditFieldKey({ key: key, text: "", modifiers: mods }, page.themeSheetItem.themeFieldRef.text)
+    }
+    function themeEditType(text: string): void { page.themeSheetItem.themeFieldRef.text = text; page.themeEditTyped(text) }
+    function themeEditDrag(part: int, value: real): void { page.themeEditFresh = true; page.themeEditToPart(part); page.themeEditSetPart(part, value) }
+    function themeEditClick(row: int): void { page.themeEditRow === row && page.themeEditOpen ? page.themeEditCloseRow() : page.themeEditOpenRow(row) }
+    function themeEditState(): string {
+      var t = page.themeSheetItem
+      var role = page.themeEditRoles[page.themeEditRow] || { key: "" }
+      return JSON.stringify({ editing: page.themeEditing, id: page.themeEditId, name: page.themeEditName, row: page.themeEditRow,
+                              key: role.key, open: page.themeEditOpen, part: page.themeEditPart, dark: page.themeEditDark,
+                              both: page.themeEditBoth, hsl: page.themeEditHsl, keys: page.themeEditKeys,
+                              shown: role.key ? page.themeEditShown(role.key) : "", says: role.key ? page.themeEditSays(role.key) : "",
+                              rows: page.themeEditRoles.length, field: t ? String(t.themeFieldRef.text) : "",
+                              fieldFocus: t ? t.themeFieldRef.activeFocus : false, panel: t ? t.editPanelRef.visible : false,
+                              pageAccent: String(page.palette.accent), pageBg: String(page.background),
+                              sampleBg: t ? String(t.sampleRef.color) : "", sampleH1: t ? String(t.sampleRef.pal.headings[0]) : "",
+                              foot: t ? String(t.footRef.keys) : "", pending: Object.keys(page.themeEditPending).length,
+                              kept: page.themeKept, shownTheme: page.themeShown, view: page.settingsView })
+    }
     function notebookKey(key: int, mods: int): bool { return page.notebookKey({ key: key, text: "", modifiers: mods }) }
     function notebookRows(): string { return JSON.stringify(page.notebookList) }
     function notebookFocus(i: int): void { page.notebookFocus = i }
@@ -1521,7 +1544,10 @@ ShellRoot {
                               all: page.whatsNewItem ? page.whatsNewItem.all : false,
                               highlights: page.whatsNewItem ? page.whatsNewItem.laid.highlights.length : 0,
                               shown: page.whatsNewItem && page.whatsNewItem.shown ? page.whatsNewItem.shown.tag : "",
-                              step: page.updates.status && page.updates.status.progress ? page.updates.status.progress.step : "" })
+                              step: page.updates.status && page.updates.status.progress ? page.updates.status.progress.step : "",
+                              inShell: page.inShell, updateMode: page.updateMode, isReady: u.isReady, preparing: u.preparing, prepareError: u.prepareError,
+                              lineWords: page.updateLineItem.words,
+                              actWords: page.whatsNewItem ? page.whatsNewItem.acts.map(function (a) { return a.words }) : [] })
     }
     function updatesRefresh(): void { page.updates.refresh() }
     function updatesWorking(on: bool): void { page.updates.updating = on }
