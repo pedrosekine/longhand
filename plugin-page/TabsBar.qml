@@ -80,8 +80,9 @@ Rectangle {
           readonly property var tab: page.tabsList.filter(function (t) { return t.id === tabBox.modelData })[0] || { id: tabBox.modelData, name: "" }
           readonly property bool on: page.tabShown(tab)
           readonly property bool sheetTab: !!tab.sheet
-          onOnChanged: if (on) { tabsRow.shownTab = tabBox; Qt.callLater(tabsBar.keepInView, tabBox) }
-          Component.onCompleted: if (on) { tabsRow.shownTab = tabBox; Qt.callLater(tabsBar.keepInView, tabBox) }
+          Later { id: tabLater }   // its own: the tab can go before it runs
+          onOnChanged: if (on) { tabsRow.shownTab = tabBox; tabLater.call(function () { tabsBar.keepInView(tabBox) }) }
+          Component.onCompleted: if (on) { tabsRow.shownTab = tabBox; tabLater.call(function () { tabsBar.keepInView(tabBox) }) }
           height: tabsRow.height
           width: tabWord.width + page.sp(24) + (sheetTab ? tabClose.width + page.sp(6) : 0)
           color: on ? (sheetTab && page.beside && page.beside.kind === "pdf" ? page.sunk : page.sheetColor) : "transparent"
