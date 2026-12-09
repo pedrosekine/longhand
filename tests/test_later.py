@@ -8,7 +8,8 @@ function in an invalid context"); on Windows and macOS the host then dies
 owns, so a call goes with it.
 
 Checked here, offscreen with PySide6 (skip without it):
-  - a call queued by a part a Loader then takes away never runs;
+  - a call queued by a part a Loader then takes away never runs, nor one a
+    list's row queued on its own Later before the list dropped the row;
   - Qt.callLater's own rules: queued twice before it runs, a function runs
     once, with the last arguments; one that throws does not stop the rest;
   - no part of the page but Page.qml itself (and PageStub.qml, which stays)
@@ -49,33 +50,47 @@ STAYS = {"Page.qml", "PageStub.qml", "Later.qml"}
 QML = """
 import QtQuick
 Item {
-  id: top
+  id: host   // not `top`: in a delegate that is the Item's own anchor line, and every say() there threw
   property string said: ""
-  function say(x) { top.said += String(x) + "\n" }
+  function say(x) { host.said += String(x) + "\n" }
   Loader {
     id: gone
     sourceComponent: Component {
       Item {
         Later { id: later }
-        function hello() { top.say("gone") }
+        function hello() { host.say("gone") }
         Component.onCompleted: later.call(hello)
       }
+    }
+  }
+  // A row of a list that the list then drops, as the dashboard's, the
+  // board's, the note's and the deadline popup's rows are (2026-12-09).
+  property int rows: 0
+  Repeater {
+    model: host.rows
+    Item {
+      required property int index
+      Later { id: rowLater }
+      function hello() { host.say("row " + index) }
+      Component.onCompleted: rowLater.call(hello)
     }
   }
   Item {
     id: stays
     Later { id: later }
-    function f(x) { top.say("f " + x) }
-    function g() { top.say("g") }
+    function f(x) { host.say("f " + x) }
+    function g() { host.say("g") }
   }
   function queue() {
     gone.active = true
     gone.active = false
+    host.rows = 2
+    host.rows = 1
     later.call(stays.f, 1)
     later.call(stays.g)
     later.call(stays.f, 2)
     later.call(function () { throw new Error("boom") })
-    later.call(function () { top.say("after") })
+    later.call(function () { host.say("after") })
   }
 }
 """
@@ -266,6 +281,7 @@ def main() -> int:
         time.sleep(0.01)
     said = str(top.property("said")).splitlines()
     check("gone" not in said, f"a call queued by a part taken away before it runs never runs ({said})")
+    check("row 1" not in said and "row 0" in said, f"…nor one a list's row queued on its own Later before the list dropped it ({said})")
     check(said.count("f 2") == 1 and "f 1" not in said, f"queued twice, a function runs once, with the last arguments ({said})")
     check("g" in said and "after" in said, f"one that throws does not stop the rest ({said})")
     check(said.index("f 2") < said.index("g") if "f 2" in said and "g" in said else False,
