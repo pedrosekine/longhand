@@ -222,6 +222,11 @@ def end_to_end() -> None:
           and c["zotero"] == "on", f"--list: citations, papers, the style and the unknown key ({c})")
     check(json.loads((vault / ".longhand" / "citekeys.json").read_text())["keys"].get("eckert2003can") == "ITEMAAAA",
           "the keys cited are the ledger's")
+    rows = {b["text"][:10]: b for b in got["blocks"]}
+    check(rows.get("Procedures", {}).get("cites") == ["eckert2003can", "gero1996exploration"]
+          and rows["Procedures"].get("citesUnknown") == ["nobody2020x"] and "cites" not in rows.get("# Chapter ", {})
+          and c["paperOf"].get("eckert2003can") == "ITEMAAAA",
+          f"…each block's own keys, and each key's paper: the sheet counts them as blocks go in and out ({rows})")
 
     (folder / "thesis.md").write_text("# Adaptable Design\n\n- Tag: `#thesis`\n- Style: ieee\n")
     (data / "styles").mkdir()

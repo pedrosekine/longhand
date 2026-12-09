@@ -1111,16 +1111,32 @@ Item {
   }
   // The citations the section makes (cites.py), as the sheet's foot says
   // them: "· 3 citations, 2 papers, APA Style 7th edition · not found: x".
+  // Counted from the blocks in (each row's `cites`, `citesUnknown`), so
+  // they follow as blocks go in and out.
   readonly property string exportCitesSaid: {
     var c = root.exportData && root.exportData.cites
-    if (!c || !c.count && !(c.unknown && c.unknown.length)) return ""
-    var s = "   ·   " + c.count + (c.count === 1 ? " citation" : " citations")
-      + (c.papers ? ", " + c.papers + (c.papers === 1 ? " paper" : " papers") : "") + ", "
+    if (!c || !c.style) return ""
+    var keys = [], papers = [], unknown = [], of = c.paperOf || {}
+    root.exportRows.forEach(function (r) {
+      if (!root.exportPicked(r)) return
+      var got = r.cites || [], gone = r.citesUnknown || []
+      got.forEach(function (k) {
+        if (keys.indexOf(k) < 0) keys.push(k)
+        if (papers.indexOf(of[k] || k) < 0) papers.push(of[k] || k)
+      })
+      gone.forEach(function (k) { if (unknown.indexOf(k) < 0) unknown.push(k) })
+    })
+    if (!keys.length && !unknown.length) return ""
+    var s = "   ·   " + keys.length + (keys.length === 1 ? " citation" : " citations")
+      + (papers.length ? ", " + papers.length + (papers.length === 1 ? " paper" : " papers") : "") + ", "
       // Overleaf's LaTeX sets them in a BibTeX style, the nearest to it.
       + (root.exportTo === "overleaf" && c.bst ? c.bst + " (BibTeX, nearest to " + c.style + ")" : c.style)
-    if (c.unknown && c.unknown.length) s += "   ·   not found: " + c.unknown.join(", ")
+    if (unknown.length) s += "   ·   not found: " + unknown.join(", ")
     return s
   }
+  // The writing runner's last `status:` line (a first export's engines
+  // coming, "getting Typst · 4 of 17 MB…"); "" until it says one.
+  property string exportPhase: ""
   property bool exportListing: false
   property bool exportWriting: false
   readonly property bool exportBusy: root.exportListing || root.exportWriting
@@ -15737,8 +15753,18 @@ Item {
     property int code: 0
     property int gen: 0
     property var again: null     // a write asked for while the last one stopped
+    property string said: ""     // its stderr, without the `status:` lines
     stdout: StdioCollector { id: exportOut }
-    stderr: StdioCollector { id: exportErr }
+    // `status:` lines as they come (engines.py's download, a step a
+    // megabyte): the sheet's foot says them; the rest is what went wrong.
+    stderr: SplitParser {
+      onRead: function (line) {
+        var ph = Queue.phase(line)
+        if (ph !== "") { root.exportPhase = ph; return }
+        exportProc.said = (exportProc.said ? exportProc.said + "\n" : "") + line
+      }
+    }
+    onRunningChanged: if (running) { exportProc.said = ""; root.exportPhase = "" }
     onExited: function (code, status) {
       exportProc.code = code
       var g = exportProc.gen
@@ -15754,7 +15780,7 @@ Item {
         return
       }
       Qt.callLater(function () {
-        if (g === root.exportGen) root.exportWritten(exportProc.code, exportOut.text, exportErr.text)
+        if (g === root.exportGen) root.exportWritten(exportProc.code, exportOut.text, exportProc.said)
       })
     }
   }

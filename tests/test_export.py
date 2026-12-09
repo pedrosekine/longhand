@@ -413,6 +413,29 @@ def end_to_end() -> None:
     r = agent("export", "--for", "Pilot", "--tag", "nosuch", ok=False)
     check(r.returncode == 2 and "no section of #nosuch" in r.stderr, "no section of its course at all: said, not guessed")
 
+    # A first export's engines as they come: `status:` lines on stderr, a
+    # step a megabyte, for the sheet's foot (the engines played here).
+    played = ("import importlib.machinery, importlib.util, sys\n"
+              f"loader = importlib.machinery.SourceFileLoader('la', {str(AGENT)!r})\n"
+              "la = importlib.util.module_from_spec(importlib.util.spec_from_loader('la', loader))\n"
+              "loader.exec_module(la)\n"
+              "def render(body, meta, look, colors, face, out, beside, progress=None, **kw):\n"
+              "    for done in (0, 1 << 19, 1 << 20, (1 << 20) + 5, 3 << 20):\n"
+              "        progress('typst', done, 3 << 20)\n"
+              "    out.parent.mkdir(parents=True, exist_ok=True)\n"
+              "    out.write_bytes(b'%PDF-1.4')\n"
+              "    return {}\n"
+              "la.exportlib.render = render\n"
+              "sys.exit(la.main(sys.argv[1:]))\n")
+    r = subprocess.run([sys.executable, "-c", played, "export", "--date", "2026-11-02", "--line", line,
+                        "--out", str(tmp / "played")], capture_output=True, text=True,
+                       env=dict(env, XDG_STATE_HOME=str(tmp / "played-state")))
+    said = [l for l in r.stderr.splitlines() if l.startswith("status:")]
+    check(r.returncode == 0 and said == ["status: getting Typst · 0 of 3 MB, the first time only…",
+                                         "status: getting Typst · 1 of 3 MB, the first time only…", "status: writing"],
+          f"a first export says its engines' download as it comes, a step a megabyte, then that it writes "
+          f"({said}, {r.stderr[-300:]!r})")
+
     if not os.environ.get("LONGHAND_ENGINE_TEST") and engines.missing():
         print("skip the PDF itself: Longhand's Typst and pandoc are not fetched (LONGHAND_ENGINE_TEST=1 fetches them)")
         return
