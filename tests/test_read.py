@@ -388,6 +388,8 @@ def main() -> int:
     check(f["cased"] and f["total"] == 2 and g["total"] == 3,
           f"…a capital typed makes the case count ({f['total']} with it, {g['total']} without)")
     check(run("search", "--pdf", paper, "--text", "e")["hits"] == [], "…one letter finds nothing yet")
+    check(run("search", "--pdf", paper, "--text=-retrieval")["search"] == "-retrieval",
+          "…words that start with a dash, as the page sends them (--text=…), are words")
     check(reading.read_text() == before, "…and nothing is written")
 
     # What was read on each day, from the reading notes alone.
