@@ -8,3 +8,9 @@
 
 # Fonts are bytes, never lines.
 *.ttf binary
+
+# Design studies (pictures, prototypes) stay in the repo and out of a
+# release's archive (`git archive`, GitHub's tag .zip and .tar.gz), which
+# they made four times its size; nothing Longhand runs or tests reads them.
+docs/explorations/** export-ignore
+docs/brand/explorations/** export-ignore
