@@ -4671,7 +4671,6 @@ Item {
     // anywhere are read as the keys sheet reads them: Hyprland's, Windows'
     // or macOS's.
     root.welcome = true
-    root.welcomeDay = svc.todayStamp()
     root.savePageState()
     root.hypr(["state"])
   }
@@ -4685,17 +4684,13 @@ Item {
   // nothing, and go with the first key, so they never stand in the way of
   // the hand (docs/hints.md: help for the hand that is moving). Never in
   // the note's text, so never written to the file.
-  // By the day, not by the note (2026-12-09): today's note already there
-  // (Obsidian's, a template's) never showed them, and the first key put
-  // them away for good. Now they stand all through the first day Longhand
-  // opens, over an empty note or under a written one, and go only when
-  // put away on purpose (their own line, or welcomeAway) or with the day.
   property bool welcome: false
-  property string welcomeDay: ""      // the first day, as yyyy-MM-dd
-  readonly property bool welcomeShown: root.welcome && root.welcomeDay === root.todayStamp && !svc.needsSetup && svc.ready
-    && svc.isToday && root.dayNote && !svc.readOnly && !root.pdfShown
+  readonly property bool welcomeShown: root.welcome && !svc.needsSetup && svc.ready && svc.isToday && root.dayNote
+    && !svc.readOnly && !root.pdfShown && editor.text.trim() === ""
   readonly property string welcomeWrite: "Write anything. It is saved as you type."
-  // The four marks a line can start with, in as few words as they take.
+  // The four marks a line can start with, in as few words as they take
+  // (2026-12-09). Still gone with the first key, as decided on 2026-11-29
+  // (docs/install.md, "a first-day guide that stays": looked at and left).
   readonly property string welcomeMarks: "# a heading · [] a to-do, every one gathered in the dashboard ("
     + root.keyName("pane2") + ") · @ a project · [@ a paper from your library"
   // With a model: how to ask, that the agent knows Longhand itself
@@ -4964,8 +4959,7 @@ Item {
                                       dashLens: root.dashLens, dashOrder: root.dashOrder, dashFolds: root.dashFolds, dashViews: 1,
                                       railBeside: root.railBeside ? true : undefined,
                                       railFolded: root.railFolded ? true : undefined,
-                                      welcome: root.welcome ? true : undefined,
-                                      welcomeDay: root.welcome ? root.welcomeDay : undefined }) + "\n")
+                                      welcome: root.welcome ? true : undefined }) + "\n")
   }
 
   // The global keys: the page itself and where you are in it, wherever the
@@ -7916,7 +7910,6 @@ Item {
     if (Sc.hit(event, "exportPdf")) { root.openExport(); return true }
     if (Sc.hit(event, "ask")) { root.sendCurrent(); return true }
     if (Sc.hit(event, "openReply")) { if (root.replyWaiting) root.openUnread(); else root.showHint("no reply waiting in this note"); return true }
-    if (root.welcomeShown && Sc.hit(event, "welcomeAway")) { root.welcomeSeen(); return true }
     // Selecting to the same edges is the editor's (selectToBlockEdge).
     if (Sc.hit(event, "blockStart")) { root.walkBlocks(-1); return true }
     if (Sc.hit(event, "blockEnd")) { root.walkBlocks(1); return true }
@@ -16856,9 +16849,7 @@ Item {
         // a page that used them opens on the week, once (`dashViews`).
         var known = st.dashViews === 1 ? root.dashOrders.concat(["date", "ask"]) : root.dashOrders
         if (known.indexOf(st.dashOrder) >= 0) root.dashOrder = st.dashOrder
-        // Never put out by a read: only put away. A welcome kept before it
-        // had a day (2026-12-09) is today's.
-        if (st.welcome === true) { root.welcome = true; root.welcomeDay = typeof st.welcomeDay === "string" ? st.welcomeDay : svc.todayStamp() }
+        if (st.welcome === true) root.welcome = true     // never put out by a read: only by typing
         root.railBeside = st.railBeside === true
         root.railFolded = st.railFolded === true
         // A month gone by takes its band's fold with it.
@@ -17775,6 +17766,7 @@ Item {
               if (root.applying) { root.restoreAuthors(text); root.restoreThreads(text); return }
               root.carryAuthors(text)
               root.carryThreads(text)
+              root.welcomeSeen()
               svc.markPending(text)
               saveTimer.restart()
               if (root.quiet) return
@@ -17786,18 +17778,15 @@ Item {
             }
           }
 
-          // The first day's welcome (welcomeShown, above): over the empty
-          // note's first line and below it, or under the last line written,
-          // faint, taking no click but its last line's.
+          // The first note's welcome (welcomeShown, above): over the empty
+          // note's first line and below it, faint, taking no click.
           Column {
             id: welcomeNote
             visible: root.welcomeShown
-            z: 1
-            readonly property bool blank: editor.text.trim() === ""
             // Just past the caret, which blinks where the first letter
             // typed will go: on it, it cut into the W (2026-11-29).
             x: root.gutter + root.sp(4)
-            y: blank ? editor.y : editor.y + editor.height + root.sp(28)
+            y: editor.y
             width: editor.width - root.sp(4)
             spacing: root.sp(10)
             Text {
@@ -17808,7 +17797,7 @@ Item {
               color: root.faint
               font.family: root.fontFamily
               font.styleName: root.fontStyle
-              font.pixelSize: welcomeNote.blank ? root.textSize : root.fs(Style.font.bodySmall)
+              font.pixelSize: root.textSize
             }
             Repeater {
               model: [root.welcomeMarks, root.welcomeAsk, root.welcomePrivate, root.welcomeHold, root.welcomeKeys].filter(function (t) { return t !== "" })
@@ -17822,24 +17811,6 @@ Item {
                 font.family: root.fontFamily
                 font.styleName: root.fontStyle
                 font.pixelSize: root.fs(Style.font.bodySmall)
-              }
-            }
-            // Put away on purpose, never by a key in passing.
-            Text {
-              textFormat: Text.PlainText
-              text: "put these away  " + root.keyName("welcomeAway")
-              color: welcomeAwayArea.containsMouse && root.handOn ? root.accent : root.faint
-              font.family: root.fontFamily
-              font.styleName: root.fontStyle
-              font.pixelSize: root.fs(Style.font.caption)
-              font.underline: welcomeAwayArea.containsMouse && root.handOn
-              MouseArea {
-                id: welcomeAwayArea
-                anchors.fill: parent
-                anchors.margins: -root.sp(4)
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: { root.welcomeSeen(); editor.focusNote() }
               }
             }
           }

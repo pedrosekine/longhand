@@ -197,8 +197,6 @@ var actions = [
   { id: "dayTaskDown", group: "page", places: ["daytasks"], does: "The day's tasks: the one below", keys: ["Down"] },
   { id: "dayTaskGo", group: "page", places: ["daytasks"], does: "The day's tasks: go to its line, on whatever day it was written", keys: ["Enter"] },
   { id: "dayTaskBack", group: "page", places: ["daytasks"], does: "The day's tasks: back to the note, the list left open (any other key is the note's too)", keys: ["Esc"] },
-  // The first day's welcome stands until put away on purpose (2026-12-09).
-  { id: "welcomeAway", group: "page", places: ["note"], does: "On the first day: put the welcome's words under the note away, for good", keys: ["Ctrl+Shift+Backspace"] },
 
   { id: "bold", group: "write", places: ["note"], does: "Bold", keys: ["Ctrl+B"] },
   { id: "italic", group: "write", places: ["note"], does: "Italic", keys: ["Ctrl+I"] },

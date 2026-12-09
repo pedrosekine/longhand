@@ -50,7 +50,6 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | The day's tasks: the one below | `↓` | in the day's tasks (For today, above the note) |
 | The day's tasks: go to its line, on whatever day it was written | `Enter` | in the day's tasks (For today, above the note) |
 | The day's tasks: back to the note, the list left open (any other key is the note's too) | `Esc` | in the day's tasks (For today, above the note) |
-| On the first day: put the welcome's words under the note away, for good | `Ctrl+Shift+Backspace` | in the note |
 | In every list: ↑↓ or j k a row, Home and End the first and last, ? these keys | `↑` · `↓` · `j` · `k` · `Home` · `End` · `?` | |
 
 ## Writing
