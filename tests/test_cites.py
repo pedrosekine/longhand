@@ -75,11 +75,19 @@ def units() -> None:
           "nothing in code is a citation, and nothing there is escaped")
     body, used, _ = cites.cite("A [link](https://x.org/@eckert2003can) and [text][ref].", INDEX)
     check(used == [] and body == "A [link](https://x.org/@eckert2003can) and [text][ref].", "a link is no citation")
+    body, used, unknown = cites.cite("[Read @eckert2003can](https://example.com), [see @nobody2020x](x.md) "
+                                     "and ![a @gero1996exploration plot](p.png).", INDEX)
+    check(used == [] and unknown == [] and body == "[Read \\@eckert2003can](https://example.com), "
+          "[see \\@nobody2020x](x.md) and ![a \\@gero1996exploration plot](p.png).",
+          f"a link's words with an @ in them stay a link, the @ as text: pandoc would cite it and drop the link ({body!r})")
     body, used, _ = cites.cite("End of a sentence @eckert2003can.", INDEX)
     check(used == ["eckert2003can"] and body.endswith("@eckert2003can."), "a full stop after a key is not the key's")
 
     got, meta = cites.place_list("# Intro\n\nWords.\n\n## References\n\nOld list.\n")
     check("## References\n\n::: {#refs}\n:::\n" in got and meta == {}, "the list under the section's own References heading")
+    got, meta = cites.place_list("Words.\n\n```markdown\n# References\n```\n")
+    check("#refs" not in got and meta == {"reference-section-title": "References"},
+          "a # References in fenced code is code, not the list's place")
     got, meta = cites.place_list("Words.\n", "de-AT")
     check(got == "Words.\n" and meta == {"reference-section-title": "Literatur"},
           "no heading for it: at the end, titled in the document's language")
@@ -99,6 +107,16 @@ def units() -> None:
         check(path == cites.STYLES / "apa.csl" and title == "APA Style 7th edition", "no style named: APA 7th, Longhand's own")
         path, title = cites.style(cfg, "nosuch")
         check(path is None and "pandoc's own" in title and "nosuch" in title, "a style nowhere: pandoc's own, and said")
+        path, title = cites.style(cfg, "IEEE")
+        path2, title2 = cites.style(cfg, "APA")
+        check(path is not None and path.name.lower() == "ieee.csl" and title == "IEEE"
+              and path2 is not None and path2.name.lower() == "apa.csl" and title2 == "APA Style 7th edition",
+              "a style named in capitals is found all the same (IEEE is ieee.csl)")
+    old_apa = pathlib.Path(tempfile.mkdtemp(prefix="cites-csl-")) / "apa.csl"
+    old_apa.write_text((cites.STYLES / "apa.csl").read_text().replace(
+        "APA Style 7th edition", "American Psychological Association 7th edition"))
+    check(cites.natbib_style(old_apa, "American Psychological Association 7th edition") == ("apalike", ""),
+          "…and Zotero's older apa.csl, titled in full, is apalike on Overleaf too")
 
 
 class CiteFake(Fake):
@@ -204,6 +222,11 @@ def end_to_end() -> None:
           and c["zotero"] == "on", f"--list: citations, papers, the style and the unknown key ({c})")
     check(json.loads((vault / ".longhand" / "citekeys.json").read_text())["keys"].get("eckert2003can") == "ITEMAAAA",
           "the keys cited are the ledger's")
+    rows = {b["text"][:10]: b for b in got["blocks"]}
+    check(rows.get("Procedures", {}).get("cites") == ["eckert2003can", "gero1996exploration"]
+          and rows["Procedures"].get("citesUnknown") == ["nobody2020x"] and "cites" not in rows.get("# Chapter ", {})
+          and c["paperOf"].get("eckert2003can") == "ITEMAAAA",
+          f"…each block's own keys, and each key's paper: the sheet counts them as blocks go in and out ({rows})")
 
     (folder / "thesis.md").write_text("# Adaptable Design\n\n- Tag: `#thesis`\n- Style: ieee\n")
     (data / "styles").mkdir()
@@ -276,6 +299,14 @@ def end_to_end() -> None:
     with zipfile.ZipFile(plain["pdf"]) as z:
         check(z.namelist() == ["main.tex"] and "natbib" not in z.read("main.tex").decode(),
               "…a section citing nothing: main.tex alone, no natbib")
+    (vault / "Daily" / "2026-12-09.md").write_text("# Gaps #thesis\nSee [@nobody2020x].\n\n## References\n")
+    made = json.loads(agent("export", "--date", "2026-12-09", "--line", "1", "--to", "overleaf").stdout)
+    with zipfile.ZipFile(made["pdf"]) as z:
+        tex = z.read("main.tex").decode()
+        check("references.bib" in z.namelist() and "\\citep{nobody2020x}" in tex and "\\bibliography{references}" in tex
+              and "\\renewcommand\\refname{References}" in tex,
+              "…a section citing only keys not found: natbib's \\citep all the same, and its References list, "
+              "for the entries to be added in Overleaf")
 
     if fetch or not engines.missing():
         # The PDF: pandoc's citeproc sets the citations, Typst the page.
