@@ -540,17 +540,24 @@ Item {
   // it, leaving every shortcut deaf until a click (2026-11-17). Keys asked
   // for before there were lines (`focusNote`) come now, unless something
   // shown was given them meanwhile.
-  function load(t) {
+  //
+  // `key` names the file (its path): its undo is kept when another note
+  // takes its place, and given back when it comes back as it was left
+  // (2026-12-09: a link followed and Ctrl+[ back had lost every step).
+  function load(t, key) {
     var held = ed.holdsFocus() || (ed.focusOwed && ed.keysUnclaimed())
     ed.focusOwed = false
+    ed.keepUndo()
+    var back = ed.keptUndo(key || "", t)
+    ed.undoKey = key || ""
     ed.loading = true
     ed.shown = null
     ed.clearSelection()
     pointer.clicks = 0
     ed.typedRaw = ""
     ed.freshCue = -1
-    ed.undoStack = []
-    ed.redoStack = []
+    ed.undoStack = back ? back.undo : []
+    ed.redoStack = back ? back.redo : []
     ed.undoRun = null
     ed.goal = null
     ed.escapeAt = -1
@@ -995,6 +1002,29 @@ Item {
     if (join && ed.undoStack.length > 0) return
     ed.undoStack = ed.pushState(ed.undoStack.slice(Math.max(0, ed.undoStack.length - 299)), { text: ed.text, cursor: ed.cursorPosition })
     ed.redoStack = []
+  }
+
+  // The undo of the last few notes left, newest last (`load`): [{ key,
+  // text, undo, redo }]. Each is the text it was left as and its stacks
+  // as they were, so a note changed on disk since (Obsidian, the other
+  // machine) comes back with none: its steps would undo into words it no
+  // longer has. Only in memory, and only eight.
+  property string undoKey: ""
+  property var undoKept: []
+  readonly property int undoKeep: 8
+  function keepUndo() {
+    var key = ed.undoKey
+    if (key === "") return
+    var list = ed.undoKept.filter(function (k) { return k.key !== key })
+    if (ed.undoStack.length > 0 || ed.redoStack.length > 0)
+      list.push({ key: key, text: ed.text, undo: ed.undoStack, redo: ed.redoStack })
+    ed.undoKept = list.slice(Math.max(0, list.length - ed.undoKeep))
+  }
+  function keptUndo(key, t) {
+    if (key === "") return null
+    var hit = null
+    ed.undoKept = ed.undoKept.filter(function (k) { if (k.key === key) { hit = k; return false } return true })
+    return hit && hit.text === t ? hit : null
   }
 
   // The states kept for undo and redo (2026-12-09): the newest of each

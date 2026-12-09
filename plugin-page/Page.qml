@@ -7935,7 +7935,7 @@ Item {
     if (Sc.hit(event, "italic")) { editor.emphasise("*"); return true }
     if (Sc.hit(event, "code")) { editor.emphasise("`"); return true }
     if (Sc.hit(event, "strike")) { editor.emphasise("~~"); return true }
-    if (Sc.hit(event, "link")) { editor.makeLink(); return true }
+    if (Sc.hit(event, "link")) { if (!editor.makeLink()) root.showHint("a link is one line's words: select them in one line"); return true }
     if (Sc.hit(event, "deadline")) {
       var dr = editor.rows[root.lineIndexAt(editor.cursorPosition)]
       if (dr && dr.priv) root.showHint("private: a box here never becomes a deadline")
