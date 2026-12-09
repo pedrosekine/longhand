@@ -1114,11 +1114,12 @@ BorderSurface {
               ? "↑↓ · " + page.keyName("settingsChange") + " another folder · " + page.keyName("settingsOpenFolder") + " opens it" + around
             : kind === "version" || kind === "updateCheck" ? "↑↓ · " + page.keyName("settingsChange") + (kind === "version" ? " what's new" : " turns it on or off")
               + " · " + page.keyName("settingsFetch") + " looks now" + around
+            : kind === "zoteroWrite" ? "↑↓ · " + page.keyName("settingsChange") + " turns it on or off" + around
             : kind === "theme" ? "↑↓ · " + page.keyName("settingsChange") + " the themes" + around
             : kind === "zoom" ? "↑↓ · ←→ smaller or larger · " + page.keyName("settingsChange") + " back to 100%" + around
             : kind === "font" || kind === "codeFont" ? "↑↓ · " + page.keyName("settingsChange") + " chooses another · " + page.keyName("settingsForget") + (kind === "codeFont" && page.noteService.pageCodeFont === "" ? " back to System" : " the page's own") + around
             : ["pointer", "weekStart", "exportLook", "effort"].indexOf(kind) >= 0 ? "↑↓ · ←→ or " + page.keyName("settingsChange") + " changes it" + around
-            : ["sound", "inbox", "shareProposals", "zoteroWrite"].indexOf(kind) >= 0 ? "↑↓ · " + page.keyName("settingsChange") + " turns it on or off" + around
+            : ["sound", "inbox", "shareProposals"].indexOf(kind) >= 0 ? "↑↓ · " + page.keyName("settingsChange") + " turns it on or off" + around
             : "↑↓ · " + page.keyName("settingsChange") + (kind === "review" ? " reads it" : " opens it") + around
         }
 

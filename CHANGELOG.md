@@ -27,6 +27,11 @@ a group with nothing in it.
 ## Unreleased
 
 ### New
+- **Your reading in Zotero.** What you mark on a PDF Zotero keeps is
+  written into Zotero a moment later: one note on the paper with your
+  highlights, questions and comments, kept up to date, and your project
+  tags. The PDF's foot says "in Zotero ✓". A note you change or delete in
+  Zotero is left alone. Settings → Notes turns it off.
 - **Hand a section to Overleaf.** The export sheet's `W` now cycles PDF,
   Word and Overleaf: a `.zip` with the section as LaTeX, its citations as
   `\cite`, its references as a `.bib` and its pictures, ready to upload.
@@ -55,11 +60,6 @@ a group with nothing in it.
   up by the DOI on its first page and given a citation key, shown in the
   PDF's foot (a click copies it) and offered by `@`. No DOI on it: click
   "give its DOI" in the foot and paste it.
-- **Your reading in Zotero.** What you mark on a PDF Zotero keeps is
-  written into Zotero a moment later: one note on the paper with your
-  highlights, questions and comments, kept up to date, and your project
-  tags. The PDF's foot says "in Zotero ✓". A note you change or delete in
-  Zotero is left alone. Settings → Notes turns it off.
 
 ### Fixed
 - **Writing on a new item no longer moves the page.** The first letter
