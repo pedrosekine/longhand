@@ -118,7 +118,10 @@ def find(path: Path) -> tuple[str, dict, str]:
         if tried >= 3:
             break
         tried += 1
-        csl = addpaper.record(doi)     # getpdf.Failed when doi.org cannot be reached
+        try:
+            csl = addpaper.record(doi)     # getpdf.Failed when doi.org cannot be reached
+        except addpaper.Unknown:
+            continue                        # a DOI no paper has (cut short on the page?): the next one
         said = _said(csl)
         fits = getpdf.matches(text, {"doi": "", "title": said["title"]})
         # Its own details naming a DOI are its word, unless the pages say
@@ -202,6 +205,11 @@ def look(cfg: dict, rel: str, doi: str = "", how: str = "given", force: bool = F
             if not doi:
                 entry.update(how="none", said=why)
     except getpdf.Failed as e:
+        if doi and had.get("csl"):
+            # A DOI given to put a key right that comes to nothing: the key
+            # it had stays as it was, the person's own included (it was
+            # "failed" from then on, looked for again in its pages).
+            return {**state(cfg, rel), "say": e.say}
         entry.update(how="failed", said=e.say)
         _keep(cfg, rel, {**had, **entry} if had.get("csl") else entry)
         return state(cfg, rel)

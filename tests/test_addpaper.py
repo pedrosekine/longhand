@@ -21,7 +21,7 @@ READ = ROOT / "cli" / "longhand-read"
 sys.path.insert(0, str(ROOT / "agent"))
 sys.path.insert(0, str(ROOT / "tests"))
 import addpaper  # noqa: E402
-from test_getpdf import World, item, pdf_bytes, serve  # noqa: E402
+from test_getpdf import World, att, item, pdf_bytes, serve  # noqa: E402
 
 failures = 0
 
@@ -80,10 +80,14 @@ def main() -> int:
     base = serve(world)
     world.base = base + "/api"
     world.tops.append(item("ITEMELSE", "Already in Zotero elsewhere", colls=("COLLBBBB",), DOI="10.5555/else"))
+    # In Zotero, its PDF lost (an attachment whose file never was): not "in Zotero already".
+    world.tops.append(item("ITEMLSTD", "Its PDF was lost", colls=("COLLBBBB",), DOI="10.5555/lost"))
+    world.atts.append(att("ATTLSTDX", "ITEMLSTD", "lost.pdf"))
     world.dois["10.9999/reconf"] = {"type": "article-journal", "title": "Reconfigurable product platforms", "DOI": "10.9999/reconf",
                                  "author": [{"family": "Koren", "given": "Yoram"}], "issued": {"date-parts": [[2024]]},
                                  "container-title": "Journal of Platforms", "URL": base + "/web/article"}
     world.dois["10.5555/else"] = {"type": "article-journal", "title": "Already in Zotero elsewhere", "DOI": "10.5555/else"}
+    world.dois["10.5555/lost"] = {"type": "article-journal", "title": "Its PDF was lost", "DOI": "10.5555/lost"}
     world.dois["10.7777/page"] = {"type": "paper-conference", "title": "Found on its page", "DOI": "10.7777/page",
                                "container-title": "Proceedings of Design", "author": [{"family": "Ive"}]}
     world.free["10.9999/reconf"] = base + "/web/reconf.pdf"
@@ -114,6 +118,9 @@ def main() -> int:
     check(else_.get("state") == "elsewhere" and else_.get("item") == "ITEMELSE" and isinstance(else_.get("where"), list)
           and "Adaptable Design" not in else_["where"] and len(world.tops) == n and not world.patched,
           f"--look on one Zotero has in another collection: says where, files nothing ({else_})")
+    lost = run("zotero-add", "--tag", "adaptable", "--text", "10.5555/lost", "--look")[-1]
+    check(lost.get("state") == "elsewhere" and lost.get("pdf") is False,
+          f"--look on one whose PDF Zotero lost: its PDF still to get (2026-12-09 review; {lost.get('pdf')})")
     out = run("zotero-add", "--tag", "adaptable", "--text", "https://doi.org/10.9999/reconf", "--progress")
     got = out[-1]
     steps = [x["step"] for x in out[:-1]]
@@ -173,6 +180,16 @@ def main() -> int:
     check(nothing["state"] == "nothing" and "copy a DOI or a link" in nothing["say"], f"nothing to find it by: said ({nothing})")
     unknown = run("zotero-add", "--tag", "adaptable", "--text", "10.9999/nobody")[-1]
     check(unknown["state"] == "failed" and "doi.org does not know it" in unknown["say"], f"a DOI no one has: said ({unknown})")
+
+    # A DOI as links and sentences carry it (2026-12-09 review).
+    for given, want in (("https://doi.org/10.1000/xyz123?utm_source=x#sec2", "10.1000/xyz123"),
+                        ("(see 10.1016/0010-0277(91)90035-I)", "10.1016/0010-0277(91)90035-I"),
+                        ("10.1016/0010-0277(91)90035-I.", "10.1016/0010-0277(91)90035-I"),
+                        ("doi:10.1000/abc).", "10.1000/abc")):
+        check(addpaper.what(given).get("doi") == want, f"{given!r}: the DOI {want} ({addpaper.what(given)})")
+    conf = addpaper.zotero_item({"type": "paper-conference", "title": "T", "container-title": "Proc",
+                                 "event": {"name": "DESIGN 2024", "location": "Dubrovnik"}}, "")
+    check(conf.get("conferenceName") == "DESIGN 2024", f"Crossref's event, a dict: its name, not its text ({conf.get('conferenceName')})")
     lonely = run("zotero-add", "--tag", "lonely", "--text", "10.9999/reconf")[-1]
     check(lonely["state"] == "failed" and "- Zotero:" in lonely["say"],
           f"a project with no Zotero collection: says how to link one ({lonely})")

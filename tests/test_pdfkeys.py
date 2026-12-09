@@ -51,6 +51,10 @@ def main() -> int:
         "Adaptable products in use", "see 10.1609/aimag.v11i4.854 for the schema", *filler]))
     # No DOI at all: the person gives it.
     (docs / "nodoi.pdf").write_bytes(pdf_bytes(tmp, "nodoi.pdf", ["The core of design thinking", *filler]))
+    # A DOI doi.org does not know before its own (cut short at a line's end).
+    (docs / "twodois.pdf").write_bytes(pdf_bytes(tmp, "twodois.pdf", [
+        "Modular kits for adaptable furniture", "see 10.9999/cutoff",
+        "doi:10.4444/kits.2019", *filler]))
     # One Zotero already has (the stand-in's "Free to read somewhere else").
     (docs / "free.pdf").write_bytes(pdf_bytes(tmp, "free.pdf", ["Free to read somewhere else", "DOI 10.1234/free.2020", *filler]))
     world = World(data, {})
@@ -64,6 +68,9 @@ def main() -> int:
                                                  "title": "The core of 'design thinking' and its application",
                                                  "author": [{"family": "Dorst", "given": "Kees"}], "issued": {"date-parts": [[2011]]},
                                                  "container-title": "Design Studies"}
+    world.dois["10.4444/kits.2019"] = {"type": "article-journal", "DOI": "10.4444/kits.2019",
+                                       "title": "Modular kits for adaptable furniture", "author": [{"family": "Lee"}],
+                                       "issued": {"date-parts": [[2019]]}}
     world.dois["10.1234/free.2020"] = {"type": "article-journal", "DOI": "10.1234/free.2020", "title": "Free to read somewhere else"}
     cfg = {"vault": str(vault), "daily": {"dir": "human/Daily"}, "zotero": {"url": world.base, "dir": str(data)}}
     (tmp / "config.json").write_text(json.dumps(cfg))
@@ -106,6 +113,13 @@ def main() -> int:
     check(given["state"] == "keyed" and given["citekey"] == "dorst2011core", f"a DOI pasted for it: its key ({given})")
     bad = run("pdf-keys", "--pdfs", lit + "other.pdf", "--doi", "10.9999/nobody")[-1]["papers"][0]
     check(bad["citekey"] == "" and "no paper has that DOI" in bad["say"], f"a DOI doi.org does not know: no key, said why ({bad})")
+    two = run("pdf-keys", "--pdfs", lit + "twodois.pdf")[-1]["papers"][0]
+    check(two["state"] == "keyed" and two["doi"] == "10.4444/kits.2019",
+          f"a DOI doi.org does not know on its page: the next one tried, not the PDF given up on (2026-12-09 review; {two})")
+    fix = run("pdf-keys", "--pdfs", lit + "nodoi.pdf", "--doi", "10.9999/nobody")[-1]["papers"][0]
+    kept_given = json.loads((vault / ".longhand" / "papers.json").read_text())["papers"][lit + "nodoi.pdf"]
+    check(fix["citekey"] == "dorst2011core" and "no paper has that DOI" in fix["say"] and kept_given["how"] == "given",
+          f"a wrong DOI given over a right one: said, the key it had kept, still the person's ({fix}, {kept_given['how']})")
     worse = run("pdf-keys", "--pdfs", lit + "other.pdf", "--doi", "my thesis")[-1]["papers"][0]
     check(worse["citekey"] == "" and "not a DOI" in worse["say"], f"words that are no DOI: said so ({worse})")
 
