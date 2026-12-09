@@ -8393,11 +8393,18 @@ Item {
   property int settingsAsking: -1      // the calendar Del asked about, until Enter or Esc
   property int settingsRenaming: -1    // the calendar the field renames, while it does
   property string settingsDraft: ""    // an address typed before a rename took the field, given back after
+  // A row with a box to type in (the name on exports, the languages, a
+  // calendar's address) is walked past like any other: its box takes the
+  // keys only once Enter (or a click in it) says so (2026-12-09, the
+  // review: j walked onto the name, the next j was typed into it, and
+  // walking on kept it).
+  property bool settingsTyping: false
   // A question or a rename is about one calendar: picking another, by key
   // or click, lets it go. Enter on the next row removed or renamed the
   // first one (2026-11-28, the settings pass). A name or languages typed
   // and left are kept, as Enter would.
   onSettingsFocusChanged: {
+    root.settingsTyping = false
     if (root.settingsAsking >= 0 && root.settingsAsking !== root.settingsFocus) root.settingsAsking = -1
     if (root.settingsFieldKind === "rename" && root.settingsRenaming !== root.settingsFocus) root.endRename()
     var was = root.settingsWasKind
@@ -8441,7 +8448,7 @@ Item {
     else if (kind === "shareProposals") root.toggleShareProposals()
     else if (kind === "zoteroWrite") root.toggleZoteroWrite()
     else if (kind === "files") root.openSettingsFolder()
-    else if (root.settingsTextKinds.indexOf(kind) >= 0) settingsSheet.focusActive()
+    else if (root.settingsTextKinds.indexOf(kind) >= 0) root.startSettingsTyping(false)
   }
 
   // ←→ on a row with a few choices: the one before or after.
@@ -8701,6 +8708,19 @@ Item {
   function openSettingsFolder() { root.used("settings-files"); Qt.openUrlExternally(Links.fileUrl(root.configFolder)) }
   function openSettingsFile(name) { root.used("settings-files", name); Qt.openUrlExternally(Links.fileUrl(root.configFolder + "/" + name)) }
 
+  // Into a row's box (Enter on it, or a paste): the cursor at the end of
+  // its words, or what was copied put in.
+  function startSettingsTyping(paste) {
+    root.settingsTyping = true
+    Qt.callLater(function () {
+      if (!settingsSheet) return
+      var f = settingsSheet.activeInput()
+      if (!f || f.cursorPosition === undefined) return
+      f.forceActiveFocus()
+      f.cursorPosition = f.text.length
+      if (paste) f.paste()
+    })
+  }
   // What was typed in a row that types, kept when the row is left or
   // Enter pressed: the name on exports, the languages.
   function keepTyped(kind) {
@@ -8764,8 +8784,12 @@ Item {
       if (seq !== "Up" && seq !== "Down" && seq !== "K" && seq !== "J") return true
     }
     if (root.fontPicking !== "" && root.fontKey(event)) return true      // the faces' list, open under its row
+    var kind = root.settingsPicked()
+    var typeRow = root.settingsTextKinds.indexOf(kind) >= 0
     if (seq === "Esc") {
       if (root.settingsFieldKind === "rename") root.endRename()
+      // Typing in a row's box: out of it, the words as they were kept.
+      else if (typeRow && root.settingsTyping) { root.settingsTyping = false; if (kind !== "field") root.fillTyped() }
       else if (root.settingsFilter !== "") root.clearSettingsFind()
       else root.toggleSettings()
       return true
@@ -8774,8 +8798,14 @@ Item {
       if (seq === "Enter") { root.renameCalendar(settingsSheet.settingsFieldRef.text); return true }
       return false
     }
-    var kind = root.settingsPicked()
-    var typing = root.settingsTextKinds.indexOf(kind) >= 0
+    // A row with a box, walked onto: Enter (or Space) goes into its box,
+    // the words kept there; a paste goes in with what was copied.
+    if (typeRow && !root.settingsTyping && root.settingsLive(root.settingsFocus)
+        && (Sc.hit(event, "settingsChange") || (event.matches && event.matches(StandardKey.Paste)))) {
+      root.startSettingsTyping(!!(event.matches && event.matches(StandardKey.Paste)))
+      return true
+    }
+    var typing = typeRow && root.settingsTyping
     // A section at a time, and the find box, from any row.
     if (Sc.hit(event, "settingsSection")) { root.settingsSectionStep(1); return true }
     if (Sc.hit(event, "settingsSectionBack")) { root.settingsSectionStep(-1); return true }
@@ -8791,6 +8821,8 @@ Item {
       if (seq !== "Enter") return false
       if (kind === "field") root.addCalendar(settingsSheet.settingsFieldRef.text)
       else { root.keepTyped(kind); root.settingsNote = kind === "languages" ? "kept: " + (root.languagesNow.join(", ") || "the config's") : "kept" }
+      // Kept: the keys back on the list, j and k walking again.
+      root.settingsTyping = false
       return true
     }
     if (Sc.hit(event, "settingsOpenFolder")) {
@@ -8865,6 +8897,7 @@ Item {
       root.settingsFinding = false
       var kind = root.settingsPicked()
       if (root.settingsTextKinds.indexOf(kind) < 0) root.changeSetting(kind)
+      else root.settingsTyping = true            // found to be typed in: into its box
       if (root.settingsView === "main" && !root.whatsNewOpen && !root.keysOpen) Qt.callLater(root.focusSettingsSheet)
       return true
     }

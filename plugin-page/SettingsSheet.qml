@@ -37,14 +37,15 @@ BorderSurface {
   readonly property real panelHeight: panel.height
 
   // The keys go to the find box while finding, to the field of a row that
-  // types while it is picked, else to the list.
+  // types once Enter (or a click) went into it, else to the list: a row
+  // with a box is walked past like any other (page.settingsTyping).
   function activeInput() {
     if (page.settingsFinding) return findField
     var k = page.settingsPicked()
-    if (page.settingsFieldKind === "rename" || k === "field") return settingsField
+    if (page.settingsFieldKind === "rename" || (k === "field" && page.settingsTyping)) return settingsField
     if (page.fontPicking !== "") return settingsSheet.fontFieldRef
-    if (k === "exportAuthor") return authorField
-    if (k === "languages") return languagesField
+    if (k === "exportAuthor" && page.settingsTyping) return authorField
+    if (k === "languages" && page.settingsTyping) return languagesField
     return settingsKeys
   }
   function focusActive() {
@@ -76,6 +77,7 @@ BorderSurface {
     function onSettingsFieldKindChanged() { settingsSheet.syncFocus() }
     function onSettingsFindingChanged() { settingsSheet.syncFocus() }
     function onFontPickingChanged() { settingsSheet.syncFocus() }
+    function onSettingsTypingChanged() { settingsSheet.syncFocus() }
     // Another section: from its top.
     function onSettingsSectionChanged() { settingsFlick.contentY = 0 }
   }
@@ -576,7 +578,7 @@ BorderSurface {
               id: authorRow
               page: settingsSheet.page
               kind: "exportAuthor"
-              hint: "Under the title of every PDF you export. Enter keeps it."
+              hint: "Under the title of every PDF you export."
               onChosen: settingsSheet.focusActive()
               onFocused: function (it) { settingsSheet.rowFocused(it) }
               TextField {
@@ -588,7 +590,8 @@ BorderSurface {
                 font.styleName: page.fontStyle
                 font.pixelSize: page.fs(Style.font.bodySmall)
                 foreground: page.foreground
-                onActiveFocusChanged: if (activeFocus && page.settingsPicked() !== "exportAuthor") { page.settingsFinding = false; page.settingsFocus = page.settingsAt("exportAuthor") }
+                // A click in it: its row, and typing in it.
+                onActiveFocusChanged: if (activeFocus && !page.settingsTyping) { page.settingsFinding = false; page.settingsFocus = page.settingsAt("exportAuthor"); page.settingsTyping = true }
                 Keys.priority: Keys.BeforeItem
                 Keys.onPressed: function (event) { if (page.settingsKey(event)) event.accepted = true }
               }
@@ -796,11 +799,11 @@ BorderSurface {
                 id: settingsField
                 width: fieldRow.width
                 // Clicking or typing into the field picks its row so Enter adds it.
-                onActiveFocusChanged: if (activeFocus && page.settingsFieldKind === "add" && page.settingsPicked() !== "field") { page.settingsFinding = false; page.settingsFocus = page.settingsAt("field") }
+                onActiveFocusChanged: if (activeFocus && page.settingsFieldKind === "add" && !page.settingsTyping) { page.settingsFinding = false; page.settingsFocus = page.settingsAt("field"); page.settingsTyping = true }
                 onTextChanged: {
                   if (page.settingsRestoring) return
                   if (page.settingsFieldKind === "add" && page.settingsNote !== "") page.settingsNote = ""   // typed again: the last word on it is old
-                  if (text !== "" && page.settingsFieldKind === "add") page.settingsFocus = page.settingsAt("field")
+                  if (text !== "" && page.settingsFieldKind === "add" && page.settingsPicked() !== "field") { page.settingsFocus = page.settingsAt("field"); page.settingsTyping = true }
                 }
                 placeholderText: page.settingsFieldKind === "rename" ? "its name"
                   : page.settingsState && page.settingsState.configured
@@ -985,7 +988,7 @@ BorderSurface {
               id: languagesRow
               page: settingsSheet.page
               kind: "languages"
-              hint: "Told apart in your notes, for the agent and the week's numbers. Commas between; Enter keeps them."
+              hint: "Told apart in your notes, for the agent and the week's numbers. Commas between."
               onChosen: settingsSheet.focusActive()
               onFocused: function (it) { settingsSheet.rowFocused(it) }
               TextField {
@@ -997,7 +1000,7 @@ BorderSurface {
                 font.styleName: page.fontStyle
                 font.pixelSize: page.fs(Style.font.bodySmall)
                 foreground: page.foreground
-                onActiveFocusChanged: if (activeFocus && page.settingsPicked() !== "languages") { page.settingsFinding = false; page.settingsFocus = page.settingsAt("languages") }
+                onActiveFocusChanged: if (activeFocus && !page.settingsTyping) { page.settingsFinding = false; page.settingsFocus = page.settingsAt("languages"); page.settingsTyping = true }
                 Keys.priority: Keys.BeforeItem
                 Keys.onPressed: function (event) { if (page.settingsKey(event)) event.accepted = true }
               }
@@ -1106,8 +1109,9 @@ BorderSurface {
             : page.settingsFinding ? "↑↓ what it found · Enter changes or opens it · Tab to the list · Esc empties the box"
             : page.settingsFilter.trim() !== "" && page.settingsFirst("") < 0 ? "Esc clears the find" + around
             : page.fontPicking !== "" ? "↑↓ a face · Enter takes it · Esc keeps the one in use"
-            : kind === "field" ? "Enter adds the calendar pasted · ↑↓ the settings" + around
-            : kind === "exportAuthor" || kind === "languages" ? "Enter keeps it · ↑↓ the settings" + around
+            : kind === "field" && page.settingsTyping ? "Enter adds the calendar pasted · Esc out of the box · ↑↓ the settings"
+            : kind === "exportAuthor" || kind === "languages" ? (page.settingsTyping ? "Enter keeps it · Esc as it was · ↑↓ the settings" : "↑↓ · " + page.keyName("settingsChange") + " writes in it" + around)
+            : kind === "field" ? "↑↓ · " + page.keyName("settingsChange") + " or a paste: its address" + around
             : kind === "calendar" ? "↑↓ · " + page.keyName("settingsChange") + " fetches it · " + page.keyName("settingsShare") + " what the agent sees · "
               + page.keyName("settingsRename") + " renames · " + page.keyName("settingsForget") + " removes it" + around
             : kind === "notes" || kind === "inboxDir" || kind === "exportDir"

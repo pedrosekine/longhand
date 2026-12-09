@@ -150,10 +150,22 @@ BorderSurface {
               }
               // The pointer resting on a row shows it, as ↑↓ do: only with
               // the hand on the mouse, so a row the window opens under it is
-              // not tried by itself.
+              // not tried by itself. Resting, not passing (2026-12-09, the
+              // review): the way down to "make your own" or across to light
+              // and dark crossed rows, and the button then acted on the
+              // last one crossed. A row is tried once the pointer has
+              // stayed on it a moment (restTimer).
               HoverHandler {
                 id: rowHover
-                onHoveredChanged: if (hovered && page.handOn && !themeRow.picked) page.tryTheme(themeRow.index)
+                onHoveredChanged: {
+                  if (hovered && page.handOn && !themeRow.picked) restTimer.restart()
+                  else restTimer.stop()
+                }
+              }
+              Timer {
+                id: restTimer
+                interval: 350
+                onTriggered: if (rowHover.hovered && page.handOn && !themeRow.picked) page.tryTheme(themeRow.index)
               }
               MouseArea {
                 anchors.fill: parent
@@ -233,7 +245,8 @@ BorderSurface {
           page: themeSheet.page
           readonly property var at: page.themeAtFocus
           readonly property bool mine: page.themeMine(at)
-          text: mine ? "change its colours" : "make your own from this one"
+          // Named, so what it copies is seen before the click.
+          text: mine ? "change its colours" : "make your own from " + (at ? page.themeNameOf(at.id) : "this one")
           tip: page.tip(mine ? "Its colours, each changed here and seen at once" : "A copy of its colours, yours to change here", "themeMake")
           onClicked: { page.makeTheme(); themeKeys.forceActiveFocus() }
         }

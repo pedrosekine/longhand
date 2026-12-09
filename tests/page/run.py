@@ -5721,7 +5721,12 @@ def checks() -> int:
               and p.call("settingsPicked") == "notes", "…Shift+Tab: the one before, on its first row")
         p.call("settingsGo", "advanced")
         check(p.call("settingsSection") == "advanced" and p.call("settingsPicked") == "languages", "a section from the rail, on its first row")
-        check(p.call("settingsKey", KEY_END, 0) == "false", "…a row that types keeps End for its field")
+        # A row with a box is walked past (2026-12-09): its box takes the
+        # keys once Enter goes into it, and Esc comes out, Settings open.
+        check(p.call("settingsKey", KEY_RETURN, 0) == "true" and p.call("settingsKey", KEY_END, 0) == "false",
+              "…Enter into a row's box, which keeps End for its field")
+        check(p.call("settingsKey", KEY_ESC, 0) == "true" and p.call("settingsOpen") == "true" and p.call("settingsPicked") == "languages",
+              "…Esc out of the box, on its row, Settings still open")
         p.call("settingsPick", "shareProposals")
         check(p.call("settingsKey", KEY_END, 0) == "true" and p.call("settingsPicked") == "files", "End: the last row")
         check(p.call("settingsKey", KEY_DOWN, 0) == "true" and p.call("settingsPicked") == "files", "…the last row stays the last")
