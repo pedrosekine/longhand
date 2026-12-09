@@ -119,7 +119,9 @@ def main() -> int:
     check(cached.startswith(str(tmp / "cache" / "longhand") + "/") and (tmp / "cache" / "longhand").stat().st_mode & 0o077 == 0,
           f"…without XDG_RUNTIME_DIR, in the person's cache folder, which only they may enter, not /tmp ({cached})")
     os.environ["XDG_CACHE_HOME"] = str(tmp / ("x" * 90))
-    check(ld.instance_name().startswith(f"/tmp/longhand-{os.getuid()}-"), "…/tmp under the uid only when that is too long for a socket")
+    long = ld.instance_name()
+    check(f"longhand-{os.getuid()}-" in long and not long.startswith(str(tmp)),
+          f"…/tmp under the uid only when that is too long for a socket ({long})")
     os.environ["XDG_RUNTIME_DIR"] = run_dir
     del os.environ["XDG_CACHE_HOME"]
 

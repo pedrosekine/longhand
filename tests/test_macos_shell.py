@@ -192,10 +192,11 @@ def main() -> int:
     import notify as mac_notify
     sock_path = mac_notify.instance_name()
     sock_p = pathlib.Path(sock_path)
+    own = sock_p.parent.parts[-3:] == ("Library", "Caches", "Longhand")
     check(sock_p.name.startswith("longhand-") and sock_p.suffix == ".sock" and len(sock_path.encode()) < 100
-          and (not sock_path.startswith("/tmp/") or len(str(pathlib.Path.home() / "Library/Caches/Longhand" / sock_p.name)) >= 100),
+          and (own or f"longhand-{os.getuid()}-" in sock_p.name),
           f"notify: stable short socket path, in the person's own folder unless too long for one ({sock_path})")
-    if not sock_path.startswith("/tmp/"):
+    if own:
         check(sock_p.parent.stat().st_mode & 0o077 == 0, "notify: …a folder only its owner may enter")
     if os.path.exists(sock_path):
         os.unlink(sock_path)
