@@ -454,7 +454,7 @@ def getting_ready():
     check(updates.mode() == "tell", "…a word it does not know: tell me")
 
     keep = {k: getattr(upkeep, k) for k in ("release_copy", "run_install", "quit_running", "hosted", "reload_window",
-                                             "ROOT", "spawn", "update", "kept_choices")}
+                                             "ROOT", "spawn", "update", "kept_choices", "start_window")}
     env_keep = {k: os.environ.get(k) for k in ("LONGHAND_INSTALLED", "LONGHAND_ARCHIVE_URL")}
     try:
         # A release copy (the version pinned, as the page's test pins it).
@@ -510,12 +510,18 @@ def getting_ready():
             seen.append(dict(env or {}))
             return 0, ""
         upkeep.run_install = installed_from
+        # On Windows install.ps1 runs in a window of its own once this ends.
+        upkeep.start_window = lambda argv, env, cwd: seen.append(dict(env))
         said = []
         upkeep.update_release(said.append, None)
         check(seen and seen[-1].get("LONGHAND_TARBALL") == got["file"] and seen[-1].get("LONGHAND_VERSION") == "v0.2.0",
               "the update installs from what was got ready, with nothing to download")
         check(any("got ready earlier" in line for line in said), "…and says so")
-        check(updates.ready() is None and not upkeep.ready_folder().exists(), "…which is let go of once installed")
+        if os.name == "nt":
+            check(updates.ready() is not None, "…kept for install.ps1, which runs once this ends (let go of once stale)")
+            upkeep.clear_ready()
+        else:
+            check(updates.ready() is None and not upkeep.ready_folder().exists(), "…which is let go of once installed")
 
         # Not a release, or a newer one since.
         updates.remember(latest="v0.4.0")
