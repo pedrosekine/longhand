@@ -10059,6 +10059,46 @@ Item {
     var f = keysSheet.keysFieldRef
     return f.selectionStart === f.selectionEnd && f.cursorPosition === f.text.length
   }
+  // The group the cursor is in (its heading's row), and Tab / Shift+Tab
+  // to the next or the one before, from the sheet's rail too
+  // (2026-12-09, the review: a long list had no way to jump).
+  function keyGroupAt() {
+    var rows = root.keyRows, at = -1
+    for (var i = 0; i <= root.keysFocus && i < rows.length; i++) if (rows[i].kind === "head") at = i
+    return at
+  }
+  function keyGroupGo(head) {
+    var first = root.nextKeyRow(head, 1)
+    if (first < 0 || first === head) return
+    root.moveKeyFocus(first)
+    Qt.callLater(function () { if (keysSheet) keysSheet.revealGroup() })
+  }
+  function keyGroupStep(d) {
+    var rows = root.keyRows, at = root.keyGroupAt()
+    for (var i = at + d; i >= 0 && i < rows.length; i += d)
+      if (rows[i].kind === "head") { root.keyGroupGo(i); return }
+    if (d < 0 && at > 0) return
+    root.showHint(d > 0 ? "the last group" : "the first group")
+  }
+  // Every key of the page back to its own, asked first (2026-12-09, the
+  // review): Ctrl+Shift+R, or "reset all" in the title. Ctrl+Z undoes it.
+  // The system's keys (Hyprland's, Windows', macOS's) stay as they are.
+  property bool keysResetAsking: false
+  function askResetAllKeys() {
+    root.stopListening()
+    if (Object.keys(Sc.save()).length === 0) { root.keysNote = "every key of the page is its own already"; return }
+    root.keysResetAsking = true
+    root.keysNote = "every key of the page back to its own? Enter resets them · Esc keeps them"
+  }
+  function resetAllKeys() {
+    root.keysResetAsking = false
+    var prev = root.keysSnap()
+    Sc.load({})
+    root.pushKeysUndo({ kind: "page", snap: prev })
+    root.keysNote = "every key of the page is its own again · " + Sc.show("Ctrl+Z") + " undoes"
+    root.used("keys", "reset-all")
+    root.saveKeys()
+  }
 
   // Keys while the sheet has them. Its own keys are fixed: a sheet whose
   // way out could be moved could lock the student in.
@@ -10070,6 +10110,12 @@ Item {
       if (root.keysListen.hypr) root.offerHyprKey(seq)
       else root.offerKey(seq)
       return true
+    }
+    if (root.keysResetAsking) {
+      root.keysResetAsking = false
+      if (seq === "Enter") { root.resetAllKeys(); return true }
+      root.keysNote = ""
+      if (seq === "Esc") return true
     }
     if (root.anywhereKey(event)) return true
     var row = root.keyRows[root.keysFocus]
@@ -10093,6 +10139,9 @@ Item {
     else if (seq === "Home" && keysSheet.keysFieldRef.text === "") root.moveKeyFocus(root.nextKeyRow(-1, 1))
     else if (seq === "End" && keysSheet.keysFieldRef.text === "") root.moveKeyFocus(root.lastKeyRow())
     else if (seq === "Enter" || seq === "Shift+Enter") root.listenFor(row, seq === "Shift+Enter")
+    else if (seq === "Tab") root.keyGroupStep(1)
+    else if (seq === "Shift+Tab") root.keyGroupStep(-1)
+    else if (seq === "Ctrl+Shift+R") root.askResetAllKeys()
     else if (seq === "Del" && root.keysFieldAtEnd()) root.resetKey(row)
     else if (seq === "Shift+Del" && root.keysFieldAtEnd()) root.clearKey(row)
     // A MacBook's delete key is Backspace (Del is Fn+⌫): with nothing typed

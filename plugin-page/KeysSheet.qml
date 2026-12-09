@@ -24,6 +24,15 @@ BorderSurface {
   readonly property var content: page.contentItem
   readonly property var pal: page.palette
   property alias keysFieldRef: keysField
+  // A group's heading at the top of the list (Page.keyGroupGo).
+  function revealGroup() { keysFlick.revealFocused(true) }
+  // The groups' headings, for the rail.
+  readonly property var heads: {
+    var out = [], rows = page.keyRows
+    for (var i = 0; i < rows.length; i++) if (rows[i].kind === "head") out.push({ at: i, title: rows[i].does })
+    return out
+  }
+  readonly property int groupAt: { page.keysFocus; return page.keyGroupAt() }
 
   visible: page.keysOpen
   x: page.wideX
@@ -46,6 +55,51 @@ BorderSurface {
     anchors.bottomMargin: keysSheet.contentBottomInset
     anchors.leftMargin: keysSheet.contentLeftInset
 
+    // The groups, to jump to (Tab / Shift+Tab), at the column's left
+    // where the sheet has room for them.
+    Column {
+      id: keysRail
+      readonly property real gap: page.sp(28)
+      width: page.sp(170)
+      x: keysColumn.x - width - gap
+      y: keysFlick.y
+      visible: x >= 0 && keysSheet.heads.length > 1 && !page.keysListen
+      spacing: page.sp(2)
+      Repeater {
+        model: keysSheet.heads
+        Rectangle {
+          id: railRow
+          required property var modelData
+          readonly property bool on: keysSheet.groupAt === modelData.at
+          width: keysRail.width
+          height: railWord.implicitHeight + page.sp(10)
+          radius: Style.cornerRadius
+          color: on ? page.selectedFill : railArea.containsMouse && page.handOn ? page.hoverFill : "transparent"
+          Text {
+            id: railWord
+            x: page.sp(10)
+            width: parent.width - page.sp(20)
+            anchors.verticalCenter: parent.verticalCenter
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            text: railRow.modelData.title
+            color: railRow.on ? page.foreground : railArea.containsMouse && page.handOn ? page.accent : page.dim
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.bodySmall)
+          }
+          MouseArea {
+            id: railArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: { page.keyGroupGo(railRow.modelData.at); keysField.forceActiveFocus() }
+            Tip { host: page; shown: parent.containsMouse; text: "Its keys   Tab / Shift+Tab: the next group, the one before" }
+          }
+        }
+      }
+    }
+
     // Everything sits in one column, as wide as the dashboard's.
     Item {
       id: keysColumn
@@ -53,20 +107,57 @@ BorderSurface {
       x: Math.round((parent.width - width) / 2)
       height: parent.height
 
-      Text {
+      // KEYS · 3 moved · 2 unbound · reset all: each count finds its
+      // rows when clicked, as typing "moved" or "unbound" does
+      // (2026-12-09, the review).
+      Row {
         id: keysTitle
         anchors.top: parent.top
         anchors.left: parent.left
-        textFormat: Text.PlainText
-        text: {
+        spacing: page.sp(10)
+        readonly property int moved: { page.keysVersion; return Sc.countChanged(page.hyprKeys) }
+        readonly property int unbound: {
           page.keysVersion
-          var n = Sc.countChanged(page.hyprKeys)
-          return "KEYS" + (n > 0 ? "   ·   " + n + " moved" : "")
+          return Sc.rows("unbound", page.hyprKeys).filter(function (r) { return r.kind === "action" || r.kind === "hypr" }).length
         }
-        color: page.dim
-        font.family: page.fontFamily
-        font.styleName: page.fontStyle
-        font.pixelSize: page.fs(Style.font.caption)
+        Text {
+          textFormat: Text.PlainText
+          text: "KEYS"
+          color: page.dim
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.caption)
+        }
+        Repeater {
+          model: [
+            { word: keysTitle.moved + " moved", find: "moved", on: keysTitle.moved > 0, tip: page.tip("The keys you moved: find them", "") },
+            { word: keysTitle.unbound + " unbound", find: "unbound", on: keysTitle.unbound > 0, tip: page.tip("What has no key: find them", "") },
+            { word: "reset all", find: "", on: keysTitle.moved > 0, tip: "Every key of the page back to its own, asked first   " + Sc.show("Ctrl+Shift+R") }
+          ]
+          Text {
+            required property var modelData
+            visible: modelData.on
+            textFormat: Text.PlainText
+            text: "·   " + modelData.word
+            color: titleArea.containsMouse && page.handOn ? page.accent : page.dim
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.caption)
+            MouseArea {
+              id: titleArea
+              anchors.fill: parent
+              anchors.margins: -page.sp(4)
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: {
+                if (parent.modelData.find !== "") keysField.text = keysField.text === parent.modelData.find ? "" : parent.modelData.find
+                else page.askResetAllKeys()
+                keysField.forceActiveFocus()
+              }
+              Tip { host: page; shown: parent.containsMouse; text: parent.parent.modelData.tip }
+            }
+          }
+        }
       }
 
       Text {
@@ -384,7 +475,7 @@ BorderSurface {
             ? (page.keysListen.hypr
                 ? "press the key" + (page.keysListen.add ? " to add" : "") + ", with " + (page.onWindows ? "Win" : page.onMac ? "Ctrl" : "Super") + ", and " + (page.onMac ? "Opt, Cmd or Shift" : "Ctrl, Alt or Shift") + " if you want them · Esc keeps the old one"
                 : "press the key" + (page.keysListen.add ? " to add" : "") + ", with " + (page.onMac ? "Cmd, Opt, Shift or Ctrl" : "Ctrl, Alt, Shift or " + (page.onWindows ? "Win" : "Super")) + " if you want them · Esc keeps the old one")
-            : "↑↓ PgUp/PgDn move · Enter changes · Shift+Enter adds · "
+            : "↑↓ PgUp/PgDn move · Tab the next group · Enter changes · Shift+Enter adds · "
               + (page.onMac ? (page.keysFilter === "" ? "⌫ resets · Shift+⌫ clears" : "Cmd+⌫ resets · Cmd+Shift+⌫ clears")
                             : "Del resets · Shift+Del clears")
               + (page.keysUndo.length > 0 ? " · " + Sc.show("Ctrl+Z") + " undoes" : "")

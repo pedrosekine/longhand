@@ -27,6 +27,11 @@ a group with nothing in it.
 ## Unreleased
 
 ### New
+- **Find your way in the keys sheet.** Where there is room its groups
+  stand at its left to jump to, and `Tab` / `Shift+Tab` go to the next
+  group and the one before. "3 moved" and "2 unbound" in its title find
+  those rows when clicked, and "reset all" (or `Ctrl+Shift+R`) gives every
+  key of the page back its own, asked first; `Ctrl+Z` undoes it.
 - **The switcher remembers.** Opened empty it lists, under your projects,
   the notes and papers you opened last. `@` lists the note's headings to
   jump to one. `Ctrl+Shift+O` offers your last search again, selected, and
