@@ -481,7 +481,7 @@ Item {
   Process {
     id: preflightProc
     property bool again: false
-    onExited: if (preflightProc.again) { preflightProc.again = false; Qt.callLater(root.runPreflight) }
+    onExited: if (preflightProc.again) { preflightProc.again = false; later.call(root.runPreflight) }
     stdout: StdioCollector {
       onStreamFinished: {
         var s = text.trim()
