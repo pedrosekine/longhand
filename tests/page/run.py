@@ -90,6 +90,10 @@ MAC_KEY = {
     (0x5a, _A): (0x5a, _C | _A),                                                # reading ↔ discussing
     (0x5b, _A): (0x5b, _C | _A), (0x5d, _A): (0x5d, _C | _A),                   # the day before, after
     (0x3d, _A): (0x3d, _C | _A), (0x2d, _A): (0x2d, _C | _A),                   # helpful, not
+    # A project's lists (2026-12-09): week, Get all, Add a paper on Cmd+Opt,
+    # its page Cmd+Opt+Shift+P (Cmd+Opt+P is the window's pin).
+    (0x57, _A): (0x57, _C | _A), (0x41, _A): (0x41, _C | _A), (0x4e, _A): (0x4e, _C | _A),
+    (0x50, _A): (0x50, _C | _A | _S),
 }
 
 

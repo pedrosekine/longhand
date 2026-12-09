@@ -305,7 +305,9 @@ def main() -> int:
     check(got["pdf"].endswith("/storage/ATTLOSTX/Jensen - 2021 - Modularity in adaptable machines.pdf") and pathlib.Path(got["pdf"]).is_file(),
           f"…and is a PDF here, named as Zotero names one ({got['pdf']})")
     check(world.authorized == 1 and (tmp / "state" / "longhand" / "zotero-key.json").is_file(), "…Zotero asked once, its \"Always Allow\" kept")
-    check(((tmp / "state" / "longhand" / "zotero-key.json").stat().st_mode & 0o777) == 0o600, "…readable by the person alone")
+    # Windows has no such mode bits (a file in the profile is the person's).
+    check(os.name == "nt" or ((tmp / "state" / "longhand" / "zotero-key.json").stat().st_mode & 0o777) == 0o600,
+          "…readable by the person alone")
     papers = run("papers", "--tag", "adaptable")["papers"]
     row = next(p for p in papers if (p.get("zotero") or {}).get("item") == "ITEMLOST")
     check(row["pdf"] == got["pdf"], f"…and the project has it on its Shelf ({row['pdf'] or row['zotero'].get('state')})")
@@ -345,7 +347,7 @@ def main() -> int:
     got = run("zotero-get", "--item", "ITEMSCAN")
     kept = pathlib.Path(got.get("file", ""))
     check(got["state"] == "unsure" and kept.is_file(), f"a scan with no words: asked first, kept meanwhile ({got['state']})")
-    check(kept.parent == tmp / "state" / "longhand" / "unsure" and (kept.parent.stat().st_mode & 0o077) == 0,
+    check(kept.parent == tmp / "state" / "longhand" / "unsure" and (os.name == "nt" or (kept.parent.stat().st_mode & 0o077) == 0),
           f"…in Longhand's own folder only the person reads, not a name guessed in /tmp ({kept})")
     got = run("zotero-get", "--item", "ITEMSCAN", "--file", str(kept), "--sure")
     check(got["state"] == "here" and not kept.exists(), f"…said to be it: in Zotero, the kept one gone ({got['state']})")
