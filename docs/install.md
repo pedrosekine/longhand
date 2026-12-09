@@ -759,6 +759,9 @@ or not so, was left).
   but Omarchy's: there it says pacman's line for the features the doctor
   lists (`tools/install --tools-only`). The host's `--help` on Linux said
   the Start menu; it says the app menu.
+  `longhand doctor --summary` (2026-12-09) passes the summary's flag on,
+  from Omarchy's command and the host's; `longhand --version` and `-V` are
+  `longhand version`, the words a command is first asked in.
 - **Uninstall asks first, everywhere.** Omarchy's asked (y/N); macOS,
   Windows and other Linux desktops quit Longhand and removed its entries at
   once. All four now ask the same question from a terminal

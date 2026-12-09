@@ -148,6 +148,16 @@ def main() -> int:
           and [l[:27] for l in s2.stdout.splitlines() if l.startswith(("WARN", "FAIL"))]
           == [l[:27] for l in r3.stdout.splitlines() if l.startswith(("WARN", "FAIL"))],
           f"--summary: how many checks pass, then only those that do not ({s2.stdout.strip()!r})")
+    # `longhand doctor --summary` says the same, as Omarchy's command and as
+    # the host's (it passed nothing on, 2026-12-09); `longhand --version`
+    # and `-V` say what `longhand version` says.
+    clis = [[sys.executable, str(ROOT / "windows" / "longhand_host.py")]] + ([] if WINDOWS else [[sys.executable, str(ROOT / "cli" / "longhand")]])
+    for cli in clis:
+        name = pathlib.Path(cli[1]).name
+        sc = subprocess.run([*cli, "doctor", "--summary"], env=base_env, capture_output=True, text=True, timeout=120)
+        check(sc.stdout == s2.stdout and sc.returncode == s2.returncode, f"{name} doctor --summary is the doctor's ({sc.stdout.strip()[:120]!r})")
+        said = [subprocess.run([*cli, *a], env=base_env, capture_output=True, text=True, timeout=60).stdout for a in (["version"], ["--version"], ["-V"])]
+        check(said[0].startswith("Longhand ") and said.count(said[0]) == 3, f"{name} --version and -V are `version` ({said!r})")
     s1 = subprocess.run([sys.executable, str(DOCTOR), "--summary"], env=dict(base_env, XDG_CONFIG_HOME=str(tmp / "none")),
                         capture_output=True, text=True)
     (tmp / "broken.json").write_text("{not json")

@@ -151,7 +151,8 @@ The details:
   the page, and a short block: how to open Longhand, its keys from
   anywhere, `longhand update` and `longhand uninstall`. Run again, it
   changes nothing that is right already, and says nothing of what it did
-  not change. `longhand doctor` lists every check.
+  not change. `longhand doctor` lists every check; `longhand doctor --summary`
+  says that summary again.
 - `--vault PATH` writes the config without asking (the first model found
   signed in, else none); `--no-open` leaves the page closed; on macOS and
   Windows `longhand tools` (or `--tools` at install) installs the optional
@@ -219,8 +220,8 @@ Longhand says when a new version is out, and what changed:
   quit` installs nothing. `"updateMode"` in `settings.json`: `tell`,
   `ready` or `quit`; `longhand update --prepare` gets it ready by hand.
 - **Which version you have**: Settings → Updates (with the recent
-  versions, a line each), About Longhand, or `longhand version` in a
-  terminal.
+  versions, a line each), About Longhand, or `longhand version` (or
+  `longhand --version`, `-V`) in a terminal.
 
 **What the check sends.** Once a day at most, Longhand asks GitHub for its
 newest releases: one GET of

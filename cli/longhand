@@ -6,10 +6,11 @@
   longhand update             the newest release (a git pull in a clone), then the install again;
                               the page reloads by itself (--prepare: only download it, for later)
   longhand uninstall [--yes]  Longhand off this computer: the notes, the config and the code stay
-  longhand doctor             the health check (longhand-doctor)
+  longhand doctor [--summary] the health check (longhand-doctor); --summary: the count and what to fix
   longhand tools              how to add the features the doctor lists (pacman's line)
   longhand version [--json]   which Longhand this is, and a newer one when GitHub was asked
-                              (tools/updates.py: --check asks now, --if-due once a day)
+                              (tools/updates.py: --check asks now, --if-due once a day);
+                              `longhand --version` and `-V` say the same as `longhand version`
 
 tools/install links it into ~/.local/bin with the others.
 """
@@ -22,9 +23,10 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 def main() -> int:
-    if sys.argv[1:2] == ["version"]:
+    if sys.argv[1:2] in (["version"], ["--version"], ["-V"]):
         # Its own words (tools/updates.py), the same on every system: the
         # page asks it which Longhand this is, and whether one is out.
+        # `--version` and `-V` too, the words a command is first asked in.
         sys.path.insert(0, str(ROOT / "tools"))
         import updates
         return updates.main(sys.argv[2:])
@@ -32,7 +34,10 @@ def main() -> int:
                                  epilog="update: the newest release (a git pull in a clone) and the install again; "
                                         "uninstall: Longhand off this computer")
     ap.add_argument("command", nargs="?", choices=("update", "uninstall", "doctor", "tools", "version"))
+    ap.add_argument("-V", "--version", action="store_true", help="which Longhand this is (as `longhand version`)")
     ap.add_argument("--yes", action="store_true", help="with uninstall: not asked first")
+    ap.add_argument("--summary", action="store_true",
+                    help="with doctor: how many checks pass, and only what to fix (what an install ends with)")
     ap.add_argument("--from-app", action="store_true",
                     help="with update: in a process of its own, as the page starts it (update-app.log in the state folder)")
     ap.add_argument("--prepare", action="store_true",
@@ -47,7 +52,7 @@ def main() -> int:
             print("longhand: longhand-window could not start", file=sys.stderr)
             return 1
     if args.command == "doctor":
-        os.execv(sys.executable, [sys.executable, str(ROOT / "tools" / "doctor")])
+        os.execv(sys.executable, [sys.executable, str(ROOT / "tools" / "doctor"), *(["--summary"] if args.summary else [])])
     if args.command == "tools":
         # The same word as on macOS, Windows and other Linux desktops
         # (2026-11-29): what the doctor's summary names when a feature

@@ -546,10 +546,11 @@ def quit_on_term(app):
 
 
 def main() -> int:
-    if sys.argv[1:2] == ["version"]:
+    if sys.argv[1:2] in (["version"], ["--version"], ["-V"]):
         # Its own words (tools/updates.py), the same on every system: the
         # page and the menu ask it which Longhand this is, and whether a
         # newer one is out. No console made and no Qt: the page reads it.
+        # `--version` and `-V` too, the words a command is first asked in.
         sys.path.insert(0, str(REPO / "tools"))
         import updates
         return updates.main(sys.argv[2:])
@@ -569,7 +570,10 @@ def main() -> int:
     ap.add_argument("--no-autostart", action="store_true", help="with install: not started with the session")
     ap.add_argument("--no-path", action="store_true",
                     help="with install: the commands not put on PATH (in ~/.local/bin), and taken off it")
+    ap.add_argument("-V", "--version", action="store_true", help="which Longhand this is (as `longhand version`)")
     ap.add_argument("--yes", action="store_true", help="with uninstall: not asked first")
+    ap.add_argument("--summary", action="store_true",
+                    help="with doctor: how many checks pass, and only what to fix (what an install ends with)")
     ap.add_argument("--from-app", action="store_true",
                     help="with update: in a process of its own, as the page starts it (update-app.log in the state folder)")
     ap.add_argument("--prepare", action="store_true",
@@ -602,9 +606,10 @@ def main() -> int:
         to_console()
         import subprocess
         own = Path(sys.executable).with_name("longhand-doctor.exe" if os.name == "nt" else "longhand-doctor")
+        more = ["--summary"] if args.summary else []
         if own.is_file():
-            return subprocess.call([str(own)])
-        return subprocess.call([sys.executable, str(REPO / "tools" / "doctor")])
+            return subprocess.call([str(own), *more])
+        return subprocess.call([sys.executable, str(REPO / "tools" / "doctor"), *more])
     if args.command == "tools":
         # What the doctor's summary names when a feature can be added: a
         # word a one-line install has too (`tools/install --tools` was a
