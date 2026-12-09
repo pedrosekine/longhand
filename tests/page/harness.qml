@@ -1583,6 +1583,7 @@ ShellRoot {
     function whatsNew(mode: string): void { page.showWhatsNew(mode) }
     function whatsNewKey(key: int, mods: int): bool { return page.whatsNewKey({ key: key, text: "", modifiers: mods }) }
     function updateLineDo(act: string): void { page.updateLineDo(act) }
+    function updatesPutOffYesterday(): void { page.updates.notNowOn = "2000-01-01" }   // as if the day had turned
 
     // The measure
     function zoom(z: real): void { page.setZoom(z) }

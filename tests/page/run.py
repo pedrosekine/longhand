@@ -1549,6 +1549,13 @@ def updates_pass() -> None:
               f"…and the card becomes v9.1.0's, not the version installed's under its name ({x['mode']}, {x['headline']!r})")
         p.call("whatsNewKey", 0x01000000, 0)                                   # Esc
         check(p.wait(lambda: not u()["card"] and u()["line"], 3), "Esc closes the card; the line is there")
+        # The line's "not now": gone until tomorrow (or the next start), the
+        # version not skipped (it was, as the card's Del is, 2026-12-09).
+        p.call("updateLineDo", "hide")
+        check(p.wait(lambda: not u()["line"], 3) and u()["notice"] and json.loads(state.read_text()).get("dismissed") != "v9.1.0",
+              f"the line's not now: gone, v9.1.0 not skipped ({u()['line']}, {json.loads(state.read_text()).get('dismissed')})")
+        p.call("updatesPutOffYesterday")
+        check(p.wait(lambda: u()["line"], 3), "…and back the next day")
 
         # The daily look off: nothing is asked.
         p.call("settings")

@@ -4133,7 +4133,7 @@ Item {
   function updateLineDo(act) {
     if (act === "whatsNew") root.showWhatsNew("release")
     else if (act === "update") root.startUpdate()
-    else if (act === "hide") updater.dismiss()
+    else if (act === "hide") updater.putOff()      // until tomorrow or the next start; the card's Del skips the version
     else if (act === "log") Qt.openUrlExternally(Links.fileUrl(String(updater.lastUpdate.log)))
     else if (act === "ack") updater.ack()
   }

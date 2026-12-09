@@ -192,7 +192,7 @@ you say y, and `--yes` never does), and the copies of `shell.json` it kept.
 Longhand says when a new version is out, and what changed:
 
 - **The line under the date.** "Longhand v0.2.0 is out · what's new ·
-  update · not now". *What's new* (Ctrl+Shift+N) opens the update card
+  update · not now" (until tomorrow). *What's new* (Ctrl+Shift+N) opens the update card
   before anything changes: the version's headline, its highlights, every
   other change under "All changes" (Tab), and every version's you are
   missing when you are more than one behind. *Update now* (Enter there)

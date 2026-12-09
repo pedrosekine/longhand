@@ -1008,7 +1008,9 @@ was in commit messages.
   off. A clone is compared by its newest tag, so a developer ahead of the
   release is not nagged, and is told of the next one.
 - **Saying it**: a quiet line under the date ("Longhand v0.2.0 is out ·
-  what's new · update · not now", `UpdateLine.qml`), put away per version.
+  what's new · update · not now", `UpdateLine.qml`). Its "not now" puts it
+  away until the day turns or Longhand starts again (2026-12-09: it skipped
+  the version, as the card's Skip this version does, `--dismiss`).
   What's new (Ctrl+Shift+N, `WhatsNewSheet.qml`) is a small card over the
   middle, as the switcher is: the release's notes from the API's answer
   (several versions behind, each one's under its heading, newest first;
