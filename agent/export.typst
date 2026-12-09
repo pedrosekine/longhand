@@ -8,8 +8,6 @@
 
 #set terms(hanging-indent: 1.5em)
 #set table(inset: 6pt, stroke: none)
-#let horizontalrule = line(start: (25%, 0%), end: (75%, 0%))
-#let divider = if "divider" in std { divider } else { horizontalrule }
 
 $if(highlighting-definitions)$
 $highlighting-definitions$
@@ -28,9 +26,17 @@ $endif$
 #let lh-link = $if(lh-link)$rgb("$lh-link$")$else$black$endif$
 
 // A table between a rule above and below, and one under its header
-// (pandoc's table.hline), as xelatex's booktabs drew it.
-#show table: it => box(stroke: (top: 0.8pt + lh-fg, bottom: 0.8pt + lh-fg), it)
+// (pandoc's table.hline), as xelatex's booktabs drew it. Breakable, and
+// its figure too: in a box, a table longer than a page ran off its foot
+// and its last rows were lost (an 80-row table kept 35). Broken, each
+// page's part has its rules, and its header again.
+#show figure.where(kind: table): set block(breakable: true)
+#show table: it => block(breakable: true, stroke: (top: 0.8pt + lh-fg, bottom: 0.8pt + lh-fg), it)
 #set table.hline(stroke: 0.5pt + lh-fg)
+// A `---` rule in the dimmed text: Typst's own is black, unseen on a dark
+// ground.
+#let horizontalrule = line(start: (25%, 0%), end: (75%, 0%), stroke: lh-dim)
+#let divider = if "divider" in std { () => { show std.divider: set line(stroke: lh-dim); std.divider() } } else { () => horizontalrule }
 
 #set document(title: [$if(title)$$title$$endif$])
 #set text(size: 11pt, fill: lh-fg$if(mainfont)$, font: ("$mainfont$",)$endif$)
