@@ -125,6 +125,27 @@ Item {
       compare(Mention.rank(c, "ÜBER", { now: now }, 8).length, 1)
     }
 
+    // What the note's box reads as called (2026-12-09): `@` takes accents
+    // and up to four words, `#` one word, never mid-word.
+    function test_what_is_being_called() {
+      compare(Mention.typed("see @müller").query, "müller")
+      compare(Mention.typed("see @moser 2026").query, "moser 2026")
+      compare(Mention.typed("see @moser 2026").several, true)
+      compare(Mention.typed("@gero").lead, "")
+      compare(Mention.typed("@gero").several, false)
+      compare(Mention.typed("@a b c d e"), null, "five words is a sentence")
+      compare(Mention.typed("mail a@b"), null, "an address is no call")
+      compare(Mention.typed("#thesis").sign, "#")
+      compare(Mention.typed("#the sis"), null, "a tag is one word")
+      compare(Mention.typed("@gero1996."), null, "a full stop ends it")
+      var both = Mention.typed("@moser #th")
+      compare(both.sign, "#")
+      compare(both.query, "th")
+      // Ranked as typed, each word folded: the box has something to show.
+      var c = [paper("moser2026identifying", "Moser et al. 2026", "Identifying design moves")]
+      compare(Mention.rank(c, Mention.typed("@moser 2026").query, { now: now }, 8).length, 1)
+    }
+
     function test_ago() {
       compare(Mention.ago(30000), "just now")
       compare(Mention.ago(5 * 60000), "5 min ago")

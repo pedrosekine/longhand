@@ -6693,15 +6693,30 @@ Item {
   // exist, so a new tag is a choice and not a typo — once a letter follows
   // it, so starting a heading never flashes a list, and never once what is
   // written is a tag already.
+  // A citation just written in the text (`@key`, Shift+Enter): its box is
+  // not opened on it again until its letters change (2026-12-09: the box
+  // came back on `@gero1996`, and Enter made it `[@gero1996]`).
+  property var mentionSettled: null   // { start, query }
   function updateMention() {
     if (!svc.ready || !root.showing) { root.mention = null; return }
     var pos = editor.cursorPosition
     var text = editor.text
     var before = text.substring(text.lastIndexOf("\n", pos - 1) + 1, pos)
+    var typed = root.citeTyped
     if (root.updateCiteMention(text, pos)) return
-    // Only at a word's start, so an address ("a@b") is never a call.
-    var m = before.match(/(^|\s)([@#])([\w\/-]*)$/)
-    if (!m) { root.mention = null; return }
+    // `@` past a space (Mention.typed) only while its box is open: a space
+    // after a call the box has closed on is the sentence going on.
+    var typedNow = Mention.typed(before)
+    if (!typedNow) { root.mention = null; return }
+    var m = [null, typedNow.lead, typedNow.sign, typedNow.query]
+    var several = typedNow.several
+    if (several && !(root.mention && !root.mention.cite && root.mention.start === pos - m[3].length - 1)) { root.mention = null; return }
+    if (m[2] === "@") {
+      var settled = root.mentionSettled
+      if (settled && settled.start === pos - m[3].length - 1 && settled.query === m[3]) { root.mention = null; return }
+      // A paper's key already written, walked into: what it names, not a list.
+      if (!typed && m[3] !== "" && Object.prototype.hasOwnProperty.call(root.citeIndex, m[3])) { root.mention = null; return }
+    }
     var q = m[3].toLowerCase()
     var items = []
     // Making a project (2026-10-22): when nothing matches, a tag nothing
@@ -6725,6 +6740,9 @@ Item {
       // [[note]]) in one list, ranked by Mention.js. The file keeps them
       // apart; the hand types one key.
       items = root.mentionRanked(m[3], 8)
+      // Past a space only what matches every word well: a space closes the
+      // box once nothing does, rather than letters scattered in a title.
+      if (several) items = items.filter(function (x) { return !x.loose })
       // With nothing typed, after what this moment points at, the projects
       // as the sidebar orders them (what `@` always offered).
       if (q === "") {
@@ -6965,6 +6983,7 @@ Item {
       if (open >= 0 && shut >= 0) {
         editor.snapshot(true)
         editor.replace(open, shut, "@" + pick.paper.key)
+        root.mentionSettled = { start: open, query: pick.paper.key }
         editor.setCursor(open + 1 + pick.paper.key.length, true)
         root.used("cite", "text")
         root.mentionUsed("@" + pick.paper.key)
@@ -7783,6 +7802,7 @@ Item {
       var inText = pr.paper && shift
       var put = pr.paper ? (inText ? "@" + pr.paper.key : "[@" + pr.paper.key + (page ? ", p. " : "") + "]") : root.noteLink(pr.rel)
       editor.replace(m.start, to, put)
+      if (inText) root.mentionSettled = { start: m.start, query: pr.paper.key }
       if (pr.paper && page && !inText) editor.openCite = m.start
       editor.setCursor(m.start + put.length - (pr.paper && page && !inText ? 1 : 0), true)
       root.used("mention", pr.paper ? (inText ? "cite-text" : page ? "cite-page" : "cite") : "note")
