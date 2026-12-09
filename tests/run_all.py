@@ -192,8 +192,10 @@ def main() -> int:
         if not last and not wanted:
             print("nothing failed last time")
             return 0
-        wanted += [n for n in last if n != "page/run.py"]
-        if "page/run.py" in last:
+        # The live page's files (page/run.py, page/window_app_id.py) are
+        # not names: --page runs them, so a failed one asks for that.
+        wanted += [n for n in last if not n.startswith("page/")]
+        if any(n.startswith("page/") for n in last):
             wanted.append("page")
     if "page" in wanted:
         wanted = [w for w in wanted if w != "page"]

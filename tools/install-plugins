@@ -6,10 +6,11 @@ Each plugin folder is copied to its place in ~/.config/omarchy/plugins, as
 popup too: an Omarchy plugin is a folder of its own, and the plugin folder
 refuses symlinks, so a file both read is a copy in each. The one kept in the
 repo is the page's (SHARED below). Then each install is compared with the
-repo, file by file.
+repo, file by file. A file an install holds that the repo no longer has (a
+QML file deleted or renamed) is taken away, so the shell never loads it.
 
 Run: tools/install-plugins             copy, and say whether each install matches
-     tools/install-plugins --restart   …then restart the shell (`omarchy restart shell`)
+     tools/install-plugins --restart   …then restart the shell (`omarchy restart shell`) and the page's window (`longhand-window restart`)
      tools/install-plugins --to DIR    into DIR instead of the shell's folder (the tests)
      tools/install-plugins --brief     one line, and only when a file changed (tools/install's)
 
@@ -68,6 +69,34 @@ def differing(folder: str, to: pathlib.Path) -> list[str]:
     return [k for k, v in sorted(wanted(folder).items()) if not (to / k).is_file() or not filecmp.cmp(v, to / k, shallow=False)]
 
 
+def stale(folder: str, to: pathlib.Path) -> list[pathlib.Path]:
+    """Files in an install of `folder` that the repo no longer has (Python's
+    caches aside: Python makes those itself)."""
+    if not to.is_dir():
+        return []
+    keep = wanted(folder)
+    return sorted(p for p in to.rglob("*")
+                  if (p.is_file() or p.is_symlink()) and "__pycache__" not in p.relative_to(to).parts
+                  and p.suffix != ".pyc" and p.relative_to(to).as_posix() not in keep)
+
+
+def prune(folder: str, to: pathlib.Path) -> list[str]:
+    """Take away what stale() finds, and the folders it leaves empty."""
+    gone = []
+    for p in stale(folder, to):
+        try:
+            p.unlink()
+            gone.append(p.relative_to(to).as_posix())
+        except OSError:
+            pass
+    for d in sorted((d for d in to.rglob("*") if d.is_dir() and not d.is_symlink()), key=lambda d: len(d.parts), reverse=True):
+        try:
+            d.rmdir()                     # only when empty
+        except OSError:
+            pass
+    return gone
+
+
 def tilde(path: pathlib.Path) -> str:
     home = str(pathlib.Path.home())
     return "~" + str(path)[len(home):] if str(path).startswith(home + "/") else str(path)
@@ -78,17 +107,19 @@ def install(dest: pathlib.Path, brief: bool = False) -> bool:
     changed = []
     for folder, pid in PLUGINS.items():
         to = dest / pid
-        if differing(folder, to):
+        if differing(folder, to) or stale(folder, to):
             changed.append(NAMES.get(pid, pid))
         shutil.copytree(ROOT / folder, to, dirs_exist_ok=True, ignore=SKIP)
         for rel in SHARED.get(folder, []):
             shutil.copy2(ROOT / rel, to / pathlib.Path(rel).name)
         for rel in SHARED_DIRS.get(folder, []):
             shutil.copytree(ROOT / rel, to / rel, dirs_exist_ok=True, ignore=SKIP)
+        gone = prune(folder, to)
         files = wanted(folder)
         differ = differing(folder, to)
         if differ or not brief:
-            print(f"{'same' if not differ else 'DIFFERS'}  {pid}  ({len(files)} files)" + (f": {', '.join(differ)}" if differ else ""))
+            print(f"{'same' if not differ else 'DIFFERS'}  {pid}  ({len(files)} files)" + (f": {', '.join(differ)}" if differ else "")
+                  + (f"; taken away, no longer in the repo: {', '.join(gone)}" if gone else ""))
         ok = ok and not differ
     if brief and changed:
         print(f"plugins → {tilde(dest)} ({', '.join(changed)})")
@@ -108,6 +139,17 @@ def main() -> int:
     if ok and a.restart:
         subprocess.run(["omarchy", "restart", "shell"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         print("restarted the shell")
+        # The page's window is a process of its own (linux/omarchy-window),
+        # which the shell's restart does not touch: started again on the new
+        # files, reopened as it was (and left alone when it is not running).
+        window = pathlib.Path.home() / ".local" / "bin" / "longhand-window"
+        if window.exists():
+            try:
+                subprocess.run([str(window), "restart"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=30)
+                print("restarted the page's window")
+            except (OSError, subprocess.TimeoutExpired):
+                print("the page's window did not restart: longhand-window restart")
     return 0 if ok else 1
 
 
