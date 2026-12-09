@@ -149,6 +149,12 @@ Item {
   property var removed: null
   property bool noting: false
   property string notingId: ""
+  // A comment being written when its paper was left (another paper or a
+  // note opened, the page put away): { rel: { id, text } }, its field
+  // opened again with its words when the paper is (2026-12-09: they were
+  // dropped, where a click away keeps them). For this session only.
+  property var noteDrafts: ({})
+  property string relShown: ""
   // The project asked for on a paper's first mark: the projects, narrowing
   // as a name or tag is typed.
   property bool askingTag: false
@@ -446,6 +452,12 @@ Item {
   }
   onRelChanged: if (pane.readyForRel) pane.relLoaded()
   function relLoaded() {
+    if (pane.relShown !== "" && pane.noting && pane.notingId !== "" && noteField.text.trim() !== "") {
+      var kept = Object.assign({}, pane.noteDrafts)
+      kept[pane.relShown] = { id: pane.notingId, text: noteField.text }
+      pane.noteDrafts = kept
+    }
+    pane.relShown = pane.rel
     pane.zoom = 1; pane.finding = false; findField.text = ""; pane.clearFind()
     pane.settled = false; pane.resumed = null; pane.fitBase = 0
     pane.read = ({ marks: [], unplaced: 0, text: true, note: "", tags: [] })
@@ -470,6 +482,16 @@ Item {
     // Outside the vault too: whether Zotero keeps it, and its marks if so.
     if (pane.rel !== "") pane.readRun(["state"])
     if (pane.rel !== "") pane.readRun(["acronyms"], { acro: true })
+    var draft = pane.noteDrafts[pane.rel]
+    if (draft) {
+      var rest = Object.assign({}, pane.noteDrafts)
+      delete rest[pane.rel]
+      pane.noteDrafts = rest
+      pane.notingId = draft.id
+      pane.picked = draft.id
+      noteField.text = draft.text
+      pane.noting = true
+    }
     later.call(pane.arrive)
   }
 
@@ -547,6 +569,8 @@ Item {
       }
       pane.settled = true
       pane.showPending()
+      // A comment left half written here: its field has the keys again.
+      if (pane.noting) noteField.forceActiveFocus()
     })
   }
 
