@@ -2073,13 +2073,18 @@ Item {
     // date, so the line keeps its deadline — and the cursor goes with it,
     // or it would stay behind on this line.
     if (r.suffix !== "" && pos >= r.bodyEnd) { pos = lineEnd; ed.cursorPosition = pos }
-    // A fence inside a quote carries the quote; elsewhere code carries nothing.
-    var carry = r.kind === "code" ? (r.quoteLead || "") : r.kind === "front" ? "" : Rows.continuation(r)
+    // A fence inside a quote carries the quote; a line of code carries its
+    // own indentation, as far as the cursor (2026-12-09: Enter in a block
+    // of code went back to its left edge).
+    var codeLead = r.kind === "code" ? (r.quoteLead || "") + /^[ \t]*/.exec(r.body.substring(0, Math.max(0, pos - r.start - r.prefixLen)))[0] : ""
+    var carry = r.kind === "code" ? codeLead : r.kind === "front" ? "" : Rows.continuation(r)
     if (soft) {
       // A new line in the same block: under a list item, indented to stay
-      // part of it; in a quote, still quoted.
+      // part of it; in a quote or under a callout's title, still quoted
+      // (2026-12-09: under `> [!private] Title` it was a bare line, outside
+      // the block and read by the agent).
       var under = (r.kind === "task" || r.kind === "bullet" || r.kind === "ordered") ? r.indent + "  "
-        : (r.kind === "quote" ? carry : r.indent)
+        : (r.kind === "quote" || r.kind === "calloutHead" || r.kind === "code" ? carry : r.indent)
       ed.insert(pos, "\n" + under)
       return
     }
@@ -2208,6 +2213,22 @@ Item {
     if (i + 1 >= ed.rows.length || !ed.isShown(i + 1)) return
     var r = ed.rows[i]
     var n = ed.rows[i + 1]
+    // The line above a private block (2026-12-09): the next line is the
+    // block's `> [!private]` mark, drawn as nothing, and pulling it up took
+    // the mark off — the whole block private no more, as Backspace once
+    // did from inside it. An empty line there goes itself; words stay
+    // where they are, and the page says why.
+    if (n.priv && (!r.priv || n.kind === "calloutHead")) {
+      if (!r.blank) { ed.privateKept(); return }
+      // The cursor goes to the block's first words, where it seems to be:
+      // never onto the mark itself when it is drawn as nothing.
+      var first = Rows.sunkHead(n) && i + 2 < ed.rows.length && ed.rows[i + 2].priv ? ed.rows[i + 2] : n
+      var to = r.start + (first.start - n.start) + first.prefixLen
+      ed.snapshot(true)
+      ed.remove(r.start, n.start)
+      ed.setCursor(to, true)
+      return
+    }
     ed.snapshot(true)
     if (r.suffix !== "") {
       var at = r.bodyEnd

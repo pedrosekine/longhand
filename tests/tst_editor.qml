@@ -684,6 +684,23 @@ after")
       compare(ed.rowItem(2).rich, false)
     }
 
+    // Enter in a block of code keeps the line's indentation (2026-12-09),
+    // as far as the cursor; inside a quote, the quote too.
+    function test_enter_in_code_keeps_the_indentation() {
+      start("```\nif x:\n    y = 1\n```", "```\nif x:\n    y = 1".length)
+      keyClick(Qt.Key_Return)
+      compare(JSON.stringify(ed.text), JSON.stringify("```\nif x:\n    y = 1\n    \n```"))
+      start("```\n\tdeep\n```", "```\n\tdeep".length)
+      keyClick(Qt.Key_Return, Qt.ShiftModifier)
+      compare(JSON.stringify(ed.text), JSON.stringify("```\n\tdeep\n\t\n```"), "Shift+Enter too")
+      start("> ```\n>   a\n> ```", "> ```\n>   a".length)
+      keyClick(Qt.Key_Return)
+      compare(JSON.stringify(ed.text), JSON.stringify("> ```\n>   a\n>   \n> ```"))
+      start("```\n  ab\n```", "```\n ".length)
+      keyClick(Qt.Key_Return)
+      compare(JSON.stringify(ed.text), JSON.stringify("```\n \n  ab\n```"), "only the indentation before the cursor")
+    }
+
     function test_typing_writes_through() {
       start("\nhello")
       type(" world")
@@ -797,6 +814,39 @@ after")
       compare(asked, 1, "on the first line the block's mark goes, by the page")
       compare(ed.text, "> [!private]\n> onetwo\n> three", "…nothing written here")
       ed.privateUnwrap.disconnect(conn)
+    }
+
+    // Shift+Enter under a callout's title stays in the callout (2026-12-09):
+    // a bare new line there was outside the private block, read by the agent.
+    function test_shift_enter_under_a_callout_title_stays_in_it() {
+      start("> [!private] Tonight")
+      keyClick(Qt.Key_Return, Qt.ShiftModifier)
+      compare(ed.text, "> [!private] Tonight\n> ")
+      compare(ed.rows[1].priv, true)
+      start("> [!private]\n> one")
+      keyClick(Qt.Key_Return, Qt.ShiftModifier)
+      compare(ed.text, "> [!private]\n> one\n> ", "a quoted line, as before")
+    }
+
+    // Delete at the end of the line above a private block (2026-12-09): it
+    // took the block's mark off, and the block was private no more.
+    function test_delete_above_a_private_block_keeps_its_mark() {
+      stayed.clear()
+      start("before\n> [!private]\n> mine", "before".length)
+      keyClick(Qt.Key_Delete)
+      compare(ed.text, "before\n> [!private]\n> mine", "words: nothing joins")
+      compare(stayed.count, 1, "…and the page says why")
+      start("before\n> [!private] Title\n> mine", "before".length)
+      keyClick(Qt.Key_Delete)
+      compare(ed.text, "before\n> [!private] Title\n> mine", "a titled mark too")
+      start("before\n\n> [!private]\n> mine", "before\n".length)
+      keyClick(Qt.Key_Delete)
+      compare(ed.text, "before\n> [!private]\n> mine", "an empty line above goes itself")
+      compare(ed.rows[2].priv, true)
+      compare(ed.cursorPosition, "before\n> [!private]\n> ".length, "…the cursor at the block's first words")
+      start("> [!private]\n> one\n> two", "> [!private]\n> one".length)
+      keyClick(Qt.Key_Delete)
+      compare(ed.text, "> [!private]\n> onetwo", "inside the block a line still joins")
     }
 
     function test_arrows_pass_over_the_private_mark() {
