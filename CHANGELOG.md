@@ -27,6 +27,9 @@ a group with nothing in it.
 ## Unreleased
 
 ### New
+- **A note in a tab reads as a note.** Its links and citations are drawn
+  as links and followed when clicked, its front matter and block ids are
+  gone, and its words can be selected and copied.
 - **A sidebar as wide as you like.** Drag its right edge; the width is
   kept for this screen, and a double click on the edge gives back the one
   it starts at.

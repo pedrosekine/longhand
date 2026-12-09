@@ -208,3 +208,79 @@ function headingRow(rows, heading) {
   for (var n = 0; n < rows.length; n++) if (isHead(rows[n], last)) return rows[n]
   return null
 }
+
+// A note as the note beside shows it, to read (2026-12-09, the review: it
+// showed the markdown as written, its [[links]], citations, front matter
+// and ^block ids, and nothing in it could be followed): markdown again,
+// for Qt's own rendering, with
+//   the front matter left out;
+//   [[target#heading|alias]] as [alias](wiki:…), followed by the page;
+//   [text](note.md) as [text](md:…), a web link as it is;
+//   ![[picture.png]] as its name, in italics;
+//   a citation as it reads, [(Gero 1996)](cite:gero1996) (`cites(line)`:
+//   [{ at, end, key, text }], from Cites.js, given by the page);
+//   a callout's [!kind] as its title, in bold; a block's ^id gone;
+// nothing inside fenced code or `inline code` touched. Its lines are the
+// note's, less the front matter.
+function readable(text, cites) {
+  var lines = String(text || "").split("\n")
+  if (lines[0] === "---") {
+    for (var e = 1; e < lines.length; e++) if (lines[e] === "---" || lines[e] === "...") { lines = lines.slice(e + 1); break }
+  }
+  var fence = ""
+  var esc = function (s) { return String(s).replace(/([\[\]\\])/g, "\\$1") }
+  var href = function (kind, target, heading) { return kind + ":" + encodeURIComponent(target + (heading ? "#" + heading : "")) }
+  for (var i = 0; i < lines.length; i++) {
+    var l = lines[i]
+    var f = /^\s*(```|~~~)/.exec(l)
+    if (f) { if (fence === "") fence = f[1]; else if (f[1] === fence) fence = ""; continue }
+    if (fence !== "") continue
+    l = l.replace(/\s+\^[A-Za-z0-9-]+\s*$/, "")
+    l = l.replace(/^(\s*(?:>\s*)+)\[!(\w+)\][+-]?\s*(.*)$/, function (m, q, kind, title) {
+      return q + "**" + (title || kind.charAt(0).toUpperCase() + kind.slice(1)) + "**"
+    })
+    var code = [], cm, cre = /`[^`]*`/g
+    while ((cm = cre.exec(l)) !== null) code.push([cm.index, cm.index + cm[0].length])
+    var inCode = function (a, b) { return code.some(function (c) { return a < c[1] && b > c[0] }) }
+    var subs = []
+    var links = inLine(l)
+    for (var k = 0; k < links.length; k++) {
+      var lk = links[k], shown = l.substring(lk.inner[0], lk.inner[1])
+      if (inCode(lk.at, lk.end)) continue
+      if (lk.kind === "wiki") {
+        // No alias: the note's name, and the heading after it.
+        if (lk.inner[0] === lk.at + 2 && lk.inner[1] === lk.end - 2)
+          shown = (lk.target + (lk.heading && lk.heading.charAt(0) !== "^" ? " › " + lk.heading : "")).replace(/^ › /, "")
+        subs.push({ at: lk.at, end: lk.end, to: "[" + esc(shown) + "](" + href("wiki", lk.target, lk.heading) + ")" })
+      } else if (lk.kind === "embed") {
+        subs.push({ at: lk.at, end: lk.end, to: "*" + esc(lk.target || shown) + "*" })
+      } else if (lk.kind === "md" && !lk.url) {
+        subs.push({ at: lk.at, end: lk.end, to: "[" + esc(shown) + "](" + href("md", lk.target, lk.heading) + ")" })
+      }
+    }
+    var cs = cites ? cites(l) : []
+    for (var c = 0; c < cs.length; c++) {
+      if (inCode(cs[c].at, cs[c].end)) continue
+      subs.push({ at: cs[c].at, end: cs[c].end, to: "[" + esc(cs[c].text) + "](cite:" + encodeURIComponent(cs[c].key) + ")" })
+    }
+    subs.sort(function (a, b) { return b.at - a.at })
+    var until = l.length + 1
+    for (var s = 0; s < subs.length; s++) {
+      if (subs[s].end > until) continue
+      l = l.substring(0, subs[s].at) + subs[s].to + l.substring(subs[s].end)
+      until = subs[s].at
+    }
+    lines[i] = l
+  }
+  return lines.join("\n")
+}
+// A link the note beside drew (readable), as followLink takes it: wiki:
+// and md: a note's, a heading in it after #; cite: a key; else the web.
+function readLink(link) {
+  var m = /^(wiki|md|cite):(.*)$/.exec(String(link))
+  if (!m) return { kind: "url", url: String(link), target: "", heading: "" }
+  var s = decode(m[2])
+  if (m[1] === "cite") return { kind: "cite", key: s, url: "", target: "", heading: "" }
+  var h = s.indexOf("#")
+  return { kind: m[1], target: h >= 0 ? s.substring(0, h) : s, heading: h >= 0 ? s.substring(h + 1) : "", url: "" }
+}

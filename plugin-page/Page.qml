@@ -7094,6 +7094,23 @@ Item {
   // A citation followed (Alt+Enter, or a click): the key the cursor or the
   // click is on, its PDF opened here at the page the citation names, else
   // the paper shown in Zotero.
+  // A citation's paper from where no line is under the cursor (the note
+  // beside, BesideSheet.follow; 2026-12-09): its PDF, else its notes, else
+  // Zotero, as followCite.
+  function followCiteKey(key) {
+    if (root.cites === null) { root.loadCites(); root.showHint("reading the library…"); return }
+    var p = root.citeIndex[key]
+    if (!p) { root.showHint("no paper has the key “" + key + "”"); return }
+    if (p.state === "here" && p.path) { root.used("cite", "open"); root.openPdf(p.path, null); return }
+    if (!p.select) {
+      if (p.note) { root.openFile(p.note, false); return }
+      root.showHint((p.label || p.key) + " · " + (p.say || "no PDF here"))
+      return
+    }
+    Qt.openUrlExternally(p.select)
+    root.showHint((p.label || p.key) + " · " + (p.say || "shown in Zotero") + " · shown in Zotero")
+    root.used("cite", "zotero")
+  }
   function followCite(l, col) {
     var r = editor.rows[root.lineIndexAt(editor.cursorPosition)]
     var c = col !== undefined ? col : r ? editor.cursorPosition - r.start - r.prefixLen : -1

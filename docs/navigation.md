@@ -274,7 +274,11 @@ always:
   the editor, and what the note's tab had (a note, a day, a paper) takes
   its tab where it was. No step in Back's history (both stay open); Enter
   in that tab swaps them back. One editor, so the first tab is where
-  writing happens, and any tab can become it.
+  writing happens, and any tab can become it. To read, a note's tab draws
+  it as it reads (2026-12-09, `Links.readable`): no front matter or
+  `^ids`, its links and citations drawn as links, followed when clicked
+  (a note to its tab or here, a heading of its own, a citation's paper),
+  its words selected with the mouse and copied with Ctrl+C.
 - **The carousel is gone**: a narrow window is one at a time (above).
   Not built: a two-finger swipe between tabs; tabs sliding in.
 

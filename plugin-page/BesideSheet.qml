@@ -4,6 +4,7 @@ import qs.Commons
 import qs.Ui
 import "Shortcuts.js" as Sc
 import "Links.js" as Links
+import "Cites.js" as Cites
 
 // The sheet beside the note (2026-12-06, Pedro's pick 2A on the canvas,
 // docs/explorations/peek-beside): a paper or a note opened from a peek
@@ -93,7 +94,7 @@ BorderSurface {
     if (want === "" && !block && l.line > 0) at = Math.min(l.line, lines.length) - 1
     if (at < 0) { if (want !== "" || block) bs.page.showHint("“" + (l.heading || "^" + l.block) + "” is not in this note"); return }
     // The height of the words above it, laid out as the note's are.
-    measure.text = lines.slice(0, at).join("\n")
+    measure.text = bs.readable(lines.slice(0, at).join("\n"))
     var y = at > 0 ? measure.implicitHeight : 0
     measure.text = ""
     noteFlick.contentY = Math.max(0, Math.min(y, noteFlick.contentHeight - noteFlick.height))
@@ -226,7 +227,27 @@ BorderSurface {
     }
   }
 
-  // A note: its words, to read.
+  // The note's words as they read (2026-12-09, the review: the markdown
+  // as written, nothing to select or follow): its links and citations
+  // drawn and followed, no front matter, no ^ids (Links.readable).
+  function readable(t) {
+    return Links.readable(t, function (l) {
+      return Cites.inLine(l).map(function (c) {
+        return { at: c.at, end: c.end, key: c.keys[0].key, text: Cites.shownText(Cites.shown(l, c, bs.page.citePaper)) }
+      })
+    })
+  }
+  // A link in it clicked: a note (in its tab, or here), a heading of this
+  // one, a citation's paper, the web.
+  function follow(link) {
+    var l = Links.readLink(link)
+    if (l.kind === "url") { Qt.openUrlExternally(l.url); return }
+    if (l.kind === "cite") { bs.page.followCiteKey(l.key); return }
+    if (l.target === "" && bs.b) { bs.landAt(bs.b.rel, { heading: l.heading.charAt(0) === "^" ? "" : l.heading, block: l.heading.charAt(0) === "^" ? l.heading.slice(1) : "" }); return }
+    bs.page.followLink({ kind: l.kind, target: l.target, heading: l.heading, url: "" }, bs.b ? bs.b.rel : "")
+  }
+
+  // A note: its words, to read, select and follow.
   Flickable {
     id: noteFlick
     visible: !!bs.b && bs.b.kind === "note"
@@ -241,18 +262,35 @@ BorderSurface {
     acceptedButtons: Qt.NoButton
     contentWidth: width
     contentHeight: noteText.implicitHeight + page.sp(40)
-    Text {
+    boundsBehavior: Flickable.StopAtBounds
+    QC.ScrollBar.vertical: ScrollMark { page: bs.page }
+    TouchScroll { flickable: noteFlick }
+    TextEdit {
       id: noteText
       width: noteFlick.width
-      textFormat: Text.MarkdownText
-      wrapMode: Text.Wrap
-      text: bs.page.besideText !== "" ? bs.page.besideText : "…"
+      readOnly: true
+      selectByMouse: true
+      activeFocusOnPress: false
+      persistentSelection: true
+      textFormat: TextEdit.MarkdownText
+      wrapMode: TextEdit.Wrap
+      // Worked out again only when the words or the library change.
+      text: { bs.page.cites; return bs.page.besideText !== "" ? bs.readable(bs.page.besideText) : "…" }
       color: page.foreground
-      linkColor: page.accent
-      lineHeight: 1.35
+      selectionColor: page.palette.selection
+      selectedTextColor: page.foreground
       font.family: page.fontFamily
       font.styleName: page.fontStyle
       font.pixelSize: page.fs(Style.font.body)
+      onLinkActivated: function (link) { bs.follow(link) }
+      HoverHandler { cursorShape: noteText.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.IBeamCursor }
+      // A click is the keys into it, a double click writes in it, as on
+      // the rest of the sheet; a drag selects.
+      TapHandler {
+        gesturePolicy: TapHandler.DragThreshold
+        onTapped: if (noteText.hoveredLink === "") bs.takeKeys()
+        onDoubleTapped: if (bs.b && bs.b.kind === "note") bs.page.besideWrite()
+      }
     }
   }
   // The words above where a tab opens, laid out to be measured (noteLand);
@@ -263,7 +301,6 @@ BorderSurface {
     width: noteFlick.width
     textFormat: Text.MarkdownText
     wrapMode: Text.Wrap
-    lineHeight: 1.35
     font: noteText.font
   }
   // The sheet's keys, wherever they are in it (the live test sends them here).
@@ -272,7 +309,8 @@ BorderSurface {
     if (bs.page.anywhereKey(event)) return true
     var step = page.sp(60), screen = Math.max(step, noteFlick.height - page.sp(60))
       var most = Math.max(0, noteFlick.contentHeight - noteFlick.height)
-    if (Sc.hit(event, "besideClose")) bs.page.closeBeside()
+    if (event.matches(StandardKey.Copy) && noteText.selectedText !== "") noteText.copy()
+    else if (Sc.hit(event, "besideClose")) bs.page.closeBeside()
     else if (Sc.hit(event, "besideOut")) bs.page.besideOut()
     else if (Sc.hit(event, "besideWrite")) bs.page.besideWrite()
     else if (Sc.hit(event, "besideDown")) noteFlick.contentY = Math.min(most, noteFlick.contentY + step)

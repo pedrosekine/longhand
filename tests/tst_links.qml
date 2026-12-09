@@ -24,6 +24,36 @@ Item {
       compare(Links.imageLine("![](https://example.org/a.png)"), null, "nothing fetched from the web")
     }
 
+    // The note beside, to read (2026-12-09, the review): no front matter,
+    // links and citations drawn as links the page follows, no ^ids, code
+    // as written.
+    function test_readable_beside() {
+      var note = ["---", "tags: [x]", "---", "# Plan ^top",
+                  "See [[Session 1|the first]], [[Notes#Themes]] and [[#Top]].",
+                  "As [@gero1996] says, and [web](https://x.org) or [other](sub/b%20c.md#Part).",
+                  "> [!note] Mind this", "> [!tip]", "![[shot.png]]",
+                  "`[[not a link]]` stays", "```", "[[in code]] ^id", "```"].join("\n")
+      var cites = function (l) {
+        var i = l.indexOf("[@gero1996]")
+        return i < 0 ? [] : [{ at: i, end: i + 11, key: "gero1996", text: "(Gero 1996)" }]
+      }
+      var r = Links.readable(note, cites).split("\n")
+      compare(r[0], "# Plan", "front matter and the block id gone")
+      compare(r[1], "See [the first](wiki:Session%201), [Notes › Themes](wiki:Notes%23Themes) and [Top](wiki:%23Top).")
+      compare(r[2], "As [(Gero 1996)](cite:gero1996) says, and [web](https://x.org) or [other](md:sub%2Fb%20c.md%23Part).")
+      compare(r[3], "> **Mind this**")
+      compare(r[4], "> **Tip**")
+      compare(r[5], "*shot.png*")
+      compare(r[6], "`[[not a link]]` stays")
+      compare(r[8], "[[in code]] ^id", "fenced code as written")
+      compare(Links.readLink("wiki:Notes%23Themes"), { kind: "wiki", target: "Notes", heading: "Themes", url: "" })
+      compare(Links.readLink("wiki:%23Top").target, "")
+      compare(Links.readLink("md:sub%2Fb%20c.md%23Part").target, "sub/b c.md")
+      compare(Links.readLink("cite:gero1996").key, "gero1996")
+      compare(Links.readLink("https://x.org").url, "https://x.org")
+      compare(Links.readable("no front matter\n---\nrule", null), "no front matter\n---\nrule")
+    }
+
     function test_links_in_a_line() {
       var l = Links.inLine("see [[Session 1|the first]] and [[Notes#Themes]] or [web](https://x.org) [[#Top]]")
       compare(l.length, 4)
