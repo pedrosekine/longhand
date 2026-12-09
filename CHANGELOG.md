@@ -86,6 +86,9 @@ a group with nothing in it.
   `Cmd+⌫` gives the row back its own key and `Cmd+Shift+⌫` clears it.
 
 ### Fixed
+- **`Alt+Enter` everywhere a list has it.** A `?` hit in the switcher
+  opens in a tab at its line, as Enter lands on it here, and the files'
+  filter box opens the row picked in a tab.
 - **A save that did not land stays said.** With tabs open, "not saved
   yet" stays at the right of the tabs until the write lands, rather than
   passing where the tabs left no room.

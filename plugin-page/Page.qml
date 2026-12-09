@@ -11467,7 +11467,9 @@ Item {
     if (root.exportOpen) { root.exportFromDash = false; root.closeExport() }
     if (/\.pdf$/i.test(item.path || "")) { root.openPdf(item.path); return }
     var same = svc.ready && (item.date ? item.date === svc.noteDate && root.dayNote : item.path === svc.filePath)
-    if (root.toTab(item.date ? root.dayRel(item.date) : item.path, { line: line, words: line > 0 ? (words || "") : "" })) return
+    // A tab reads the file whole: a hit's line there is the file's, not
+    // the body's under its header.
+    if (root.toTab(item.date ? root.dayRel(item.date) : item.path, { line: line > 0 && item.kind === "hit" ? item.line || line : line, words: line > 0 ? (words || "") : "" })) return
     root.pendingLine = line
     root.pendingWords = line > 0 ? (words || "") : ""
     if (same && line > 0) root.remember()
@@ -11536,8 +11538,12 @@ Item {
     var item = root.switcherMatches[root.switcherPick]
     if (!item || (item.kind !== "file" && item.kind !== "hit") || (root.switcherAsking && root.switcherStale)) { root.switcherGo(false); return }
     var rel = item.path || (item.date ? root.dayRel(item.date) : "")
+    var words = root.switcherWords
     root.closeSwitcher()
-    root.openInTab(rel)
+    // A hit keeps its line in the tab, as Enter keeps it here (2026-12-09,
+    // the review); the note shown here already: to its line here.
+    if (item.kind === "hit" && root.shownHere(rel)) { root.switcherLand(item, item.bodyLine || item.line || 1, words); return }
+    if (root.openInTab(rel) && item.kind === "hit" && root.besideSheetRef) root.besideSheetRef.landAt(rel, { line: item.line || 1 })
   }
   // Ctrl+Shift+C over the switcher: the path of the row picked (a hit's
   // with its line), not of what is behind it.
