@@ -278,7 +278,7 @@ BorderSurface {
                         page.resetKey(keyRow.modelData)
                         keysField.forceActiveFocus()
                       }
-                      Tip { host: page; shown: parent.containsMouse; text: "Give back its own key   " + (Sc.onMac ? "⌫" : "Del") }
+                      Tip { host: page; shown: parent.containsMouse; text: "Give back its own key   " + (Sc.onMac ? (page.keysFilter === "" ? "⌫" : "Cmd+⌫") : "Del") }
                     }
                   }
 
@@ -329,7 +329,7 @@ BorderSurface {
                   host: page
                   shown: rowArea.containsMouse && keyRow.movable && !keyRow.listening
                   text: keyRow.hot
-                    ? "Click or Enter to change · Shift+click to add · " + (Sc.onMac ? "⌫" : "Del") + " to reset"
+                    ? "Click or Enter to change · Shift+click to add · " + (Sc.onMac ? (page.keysFilter === "" ? "⌫" : "Cmd+⌫") : "Del") + " to reset"
                     : "Click to select · double-click to change · Shift+click to add"
                 }
               }
@@ -385,7 +385,7 @@ BorderSurface {
                 ? "press the key" + (page.keysListen.add ? " to add" : "") + ", with " + (page.onWindows ? "Win" : page.onMac ? "Ctrl" : "Super") + ", and " + (page.onMac ? "Opt, Cmd or Shift" : "Ctrl, Alt or Shift") + " if you want them · Esc keeps the old one"
                 : "press the key" + (page.keysListen.add ? " to add" : "") + ", with " + (page.onMac ? "Cmd, Opt, Shift or Ctrl" : "Ctrl, Alt, Shift or " + (page.onWindows ? "Win" : "Super")) + " if you want them · Esc keeps the old one")
             : "↑↓ PgUp/PgDn move · Enter changes · Shift+Enter adds · "
-              + (page.onMac ? Sc.show("Backspace") + " resets · " + Sc.show("Shift+Backspace") + " clears"
+              + (page.onMac ? (page.keysFilter === "" ? "⌫ resets · Shift+⌫ clears" : "Cmd+⌫ resets · Cmd+Shift+⌫ clears")
                             : "Del resets · Shift+Del clears")
               + (page.keysUndo.length > 0 ? " · " + Sc.show("Ctrl+Z") + " undoes" : "")
               + " · type to find · Esc back"

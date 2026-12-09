@@ -810,8 +810,10 @@ function show(seq) {
 // A Mac's Cmd+W: the window put away, as every Mac app closes one, with
 // Longhand still in the menu bar (and on the overlay, the overlay). Only
 // there: elsewhere the window is closed as the system closes windows.
+// With a tab open beside the note it closes that tab first, as a
+// browser's Cmd+W does (2026-12-09, Page.closeWindowKey).
 if (onMac)
-  actions.push({ id: "closeWindow", group: "page", places: ["any"], does: "Put the page away (Longhand stays in the menu bar)", keys: ["Ctrl+W"], macOnly: true })
+  actions.push({ id: "closeWindow", group: "page", places: ["any"], does: "Close the tab beside the note; with none open, put the page away (Longhand stays in the menu bar)", keys: ["Ctrl+W"], macOnly: true })
 
 // ------------------------------------------------------------ state
 
@@ -860,10 +862,12 @@ var macDefaults = {
   noteEnd: ["Ctrl+Down", "Ctrl+End"],
   // Option with a letter, a digit or a symbol types on a Mac (`types`):
   // Opt+3 is # on a British keyboard, Opt+5…9 [ ] | { } on a German one.
-  // The page's Alt keys that are characters move off it (2026-11-29): a
-  // project is the Control key and its digit, as Mission Control numbers
-  // its desktops; the rest take Cmd beside Opt, which types nothing.
-  projectKey: ["Super+1", "Super+2", "Super+3", "Super+4", "Super+5", "Super+6", "Super+7", "Super+8", "Super+9"],
+  // The page's Alt keys that are characters move off it (2026-11-29); the
+  // rest take Cmd beside Opt, which types nothing. A project is Control
+  // and Option with its digit (2026-12-09, the review): Control and the
+  // digit alone, its key until then, is Mission Control's switch to that
+  // desktop once a Mac has several, and Cmd+Opt's digits are the panes'.
+  projectKey: ["Alt+Super+1", "Alt+Super+2", "Alt+Super+3", "Alt+Super+4", "Alt+Super+5", "Alt+Super+6", "Alt+Super+7", "Alt+Super+8", "Alt+Super+9"],
   paneFlip: ["Ctrl+Alt+Z"],
   listZotero: ["Ctrl+Alt+O"],
   listCite: ["Ctrl+Alt+C"],
@@ -910,6 +914,10 @@ var macOwn = {
   "Super+Left": "moves to the Space on the left",
   "Super+Right": "moves to the Space on the right",
   "Super+Up": "shows Mission Control",
+  // Mission Control's "Switch to Desktop 1…9", once a Mac has several.
+  "Super+1": "switches to desktop 1", "Super+2": "switches to desktop 2", "Super+3": "switches to desktop 3",
+  "Super+4": "switches to desktop 4", "Super+5": "switches to desktop 5", "Super+6": "switches to desktop 6",
+  "Super+7": "switches to desktop 7", "Super+8": "switches to desktop 8", "Super+9": "switches to desktop 9",
   "Super+Down": "shows the app's windows",
   // Not here: Cmd+Shift+3, 4, 5 (the screenshots). macOS takes them before
   // any app, so the sheet is never pressed them, and a Shift with a digit
@@ -1161,7 +1169,7 @@ function check(id, seq) {
   var seqs = [seq]
   if (id === "projectKey") {
     var fam = digitFamily(seq)
-    if (!fam) return { ok: false, reason: "project keys end in a digit 1–9 (" + (onMac ? "Ctrl+1…9, Cmd+Opt+1…9" : "Alt+1…9, Ctrl+Alt+1…9") + ")", taken: [] }
+    if (!fam) return { ok: false, reason: "project keys end in a digit 1–9 (" + (onMac ? "Ctrl+Opt+1…9" : "Alt+1…9, Ctrl+Alt+1…9") + ")", taken: [] }
     seqs = fam
   }
   var taken = []

@@ -4916,7 +4916,7 @@ Item {
   function anywhereKey(event) {
     if (root.editMenuKey(event)) return true
     root.keysTook(event)   // every pane's keys come through here first
-    if (Sc.hit(event, "closeWindow")) { root.putAway(); return true }
+    if (Sc.hit(event, "closeWindow")) { root.closeWindowKey(); return true }
     if (root.onMac && Sc.fromEvent(event) === "Ctrl+M") { root.minimizeWindow(); return true }
     if (Sc.hit(event, "zoomIn")) { root.zoomBy(1); return true }
     if (Sc.hit(event, "zoomOut")) { root.zoomBy(-1); return true }
@@ -6190,6 +6190,14 @@ Item {
   // window's own place (FloatingWindow.keep). Full screen, it comes out of
   // full screen first: a full-screen window hidden left its Space behind,
   // black (2026-11-29).
+  // Cmd+W itself (2026-12-09, the review: it hid the window from inside
+  // a tab): as a browser's, it closes a tab while one is open beside the
+  // note, the one the keys are in or else the one shown, and puts the page
+  // away only once none is.
+  function closeWindowKey() {
+    if (root.besideOn && root.besides.length > 0 && root.beside) { root.closeBeside(""); return }
+    root.putAway()
+  }
   function putAway() {
     if (root.overlayOpen) { root.dismiss(); return }
     if (!root.windowOpen) return
@@ -10080,9 +10088,14 @@ Item {
     else if (seq === "Del" && root.keysFieldAtEnd()) root.resetKey(row)
     else if (seq === "Shift+Del" && root.keysFieldAtEnd()) root.clearKey(row)
     // A MacBook's delete key is Backspace (Del is Fn+⌫): with nothing typed
-    // to find, it resets and clears as Del does.
+    // to find, it resets and clears as Del does. With words typed it is the
+    // field's; Cmd+⌫ resets there (2026-12-09, the review: a row found
+    // could not be reset from the keys), as it moves a file to the Trash
+    // in Finder, and Cmd+Shift+⌫ clears.
     else if (root.onMac && seq === "Backspace" && keysSheet.keysFieldRef.text === "") root.resetKey(row)
     else if (root.onMac && seq === "Shift+Backspace" && keysSheet.keysFieldRef.text === "") root.clearKey(row)
+    else if (root.onMac && seq === "Ctrl+Backspace") root.resetKey(row)
+    else if (root.onMac && seq === "Ctrl+Shift+Backspace") root.clearKey(row)
     else if (seq === "Ctrl+Z" && root.keysUndo.length > 0 && (keysSheet.keysFieldRef.text === "" || !keysSheet.keysFieldRef.canUndo)) root.undoKey()
     else return false                               // typing: it finds
     return true

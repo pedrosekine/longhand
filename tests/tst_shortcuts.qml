@@ -167,7 +167,7 @@ TestCase {
     verify(Sc.hit(ev(Qt.Key_Ampersand, Qt.ControlModifier), "pane1"))
     verify(Sc.hit(ev(Qt.Key_Eacute, Qt.ControlModifier), "pane2"))
     verify(Sc.hit(ev(Qt.Key_QuoteDbl, Qt.ControlModifier), "pane3"))
-    var proj = Qt.platform.os === "osx" ? Qt.MetaModifier : Qt.AltModifier
+    var proj = Qt.platform.os === "osx" ? Qt.MetaModifier | Qt.AltModifier : Qt.AltModifier
     verify(Sc.hit(ev(Qt.Key_Ccedilla, proj), "projectKey"))
     compare(Sc.digitOf(ev(Qt.Key_Ccedilla, proj)), 9)
     compare(Sc.digitOf(ev(Qt.Key_7, proj)), 7)
@@ -314,8 +314,9 @@ TestCase {
       verify(!Sc.check("bold", "Alt+B").ok)
       verify(Sc.check("bold", "Alt+B").reason.indexOf("would be typed") >= 0)
       verify(Sc.check("listPage", "Alt+P").ok)            // a list: nothing is typed there
-      compare(Sc.projectKeyLabel(3), "Ctrl+3")
-      verify(Sc.hit(ev(Qt.Key_3, Qt.MetaModifier), "projectKey"))
+      compare(Sc.projectKeyLabel(3), "Ctrl+Opt+3")
+      verify(Sc.hit(ev(Qt.Key_3, Qt.MetaModifier | Qt.AltModifier), "projectKey"))
+      verify(!Sc.hit(ev(Qt.Key_3, Qt.MetaModifier), "projectKey"))   // Mission Control's desktop 3
       verify(!Sc.hit(ev(Qt.Key_3, Qt.AltModifier), "projectKey"))
     } else compare(Sc.projectKeyLabel(3), "Alt+3")
     Sc.assign("projectKey", "Ctrl+Alt+5")
@@ -335,7 +336,7 @@ TestCase {
     compare(Sc.typedKey("ctrl+opt+="), "Alt+Super+=")
     compare(Sc.typedKey("ctrl+cmd+f"), "Ctrl+Super+F")
     verify(Sc.rows("ctrl+cmd+f").some(function (r) { return r.id === "pin" }))
-    verify(Sc.rows("ctrl+3").some(function (r) { return r.id === "projectKey" }))
+    verify(Sc.rows("ctrl+opt+3").some(function (r) { return r.id === "projectKey" }))
   }
 
   function test_moving_a_key() {
@@ -454,8 +455,9 @@ TestCase {
   // Reaching a project from the keyboard (plan.md item 19, 2026-11-17).
   function test_reaching_a_project() {
     verify(Sc.hit(ev(Qt.Key_O, Qt.ControlModifier), "switcher"))
-    // Alt+digit; on a Mac the Control key and the digit (Opt+7 types |).
-    var projMod = Qt.platform.os === "osx" ? Qt.MetaModifier : Qt.AltModifier
+    // Alt+digit; on a Mac Control and Option with the digit (Opt+7 types |,
+    // Control+7 is Mission Control's seventh desktop).
+    var projMod = Qt.platform.os === "osx" ? Qt.MetaModifier | Qt.AltModifier : Qt.AltModifier
     verify(Sc.hit(ev(Qt.Key_7, projMod), "projectKey"))
     verify(!Sc.hit(ev(Qt.Key_0, projMod), "projectKey"))
     verify(Sc.hit(ev(Qt.Key_Backtab, Qt.ShiftModifier), "calProjects"))
@@ -479,10 +481,10 @@ TestCase {
     var prow = Sc.rows("first second project").filter(function (r) { return r.id === "projectKey" })[0]
     var onMac = Qt.platform.os === "osx"
     compare(prow.keys.join(","), onMac ? "Cmd+Opt+1…9" : "Ctrl+Alt+1…9")
-    compare(prow.own.join(","), onMac ? "Ctrl+1…9" : "Alt+1…9")
+    compare(prow.own.join(","), onMac ? "Ctrl+Opt+1…9" : "Alt+1…9")
     verify(Sc.rows(onMac ? "cmd+opt+7" : "ctrl+alt+7").some(function (r) { return r.id === "projectKey" }))
     Sc.reset("projectKey")
-    compare(Sc.rows("first second project").filter(function (r) { return r.id === "projectKey" })[0].keys.join(","), onMac ? "Ctrl+1…9" : "Alt+1…9")
+    compare(Sc.rows("first second project").filter(function (r) { return r.id === "projectKey" })[0].keys.join(","), onMac ? "Ctrl+Opt+1…9" : "Alt+1…9")
   }
 
   function test_clear_count_and_search() {

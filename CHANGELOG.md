@@ -77,7 +77,22 @@ a group with nothing in it.
   autonomy and folders sheets' keys are in the keys sheet, and can be
   moved.
 
+### Keys
+- **On a Mac, `Cmd+W` closes the tab first.** With tabs open beside the
+  note it closes the one shown; with none it puts the page away.
+- **On a Mac, a project is `Ctrl+Opt` and its digit.** `Ctrl+1`…`9` are
+  Mission Control's desktops.
+- **Reset a key you found, on a Mac.** With words typed in the keys sheet,
+  `Cmd+⌫` gives the row back its own key and `Cmd+Shift+⌫` clears it.
+
 ### Fixed
+- **Settings boxes wait for Enter.** Walking the settings with ↑↓ passes
+  the name, language and calendar boxes without typing into them or
+  saving; Enter (or a click, or a paste) goes in, Enter keeps, Esc goes
+  back as it was.
+- **Trying a theme needs a rest.** The mouse crossing the themes no longer
+  changes the page under it; resting on one a moment tries it, and "make
+  your own" names the theme it copies.
 - **Writing on a new item no longer moves the page.** The first letter
   on a new bullet, checkbox, numbered line, quote or heading used to push
   every line below it down a little; an empty item is now as tall as a
