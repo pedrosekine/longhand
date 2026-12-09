@@ -396,7 +396,7 @@ Item {
     if (root.placeGone(place)) {
       if (!retried) { root.goAgain = d; root.vaultIndex = null; root.needIndex(); return }
       if (d < 0) root.backStack = from.slice(0, -1); else root.foreStack = from.slice(0, -1)
-      root.showHint("“" + Links.baseOf(place.pdf || place.file) + "” is no longer in the vault: passed over")
+      root.showHint("“" + Links.baseOf(place.beside ? place.beside.rel : place.pdf || place.file) + "” is no longer in the vault: passed over")
       if (from.length > 1) root.goBack(d, true)
       return
     }
@@ -999,7 +999,7 @@ Item {
   // What the middle is decides it only once it is known (the paper read,
   // the note loaded): until then the pane is left as it was.
   readonly property string paneFits: root.pdfShown
-    ? (!root.paper.shown ? "day" : !pdfPane || pdfPane.read.pdf !== root.pdfRel ? "" : root.paper.paneAskable(pdfPane) ? "room" : "day")
+    ? (!pdfPane || pdfPane.read.pdf !== root.pdfRel ? "" : !root.paper.shown ? "day" : root.paper.paneAskable(pdfPane) ? "room" : "day")
     : root.dayNote ? "day" : !svc.ready || root.noteRel === "" ? "" : "day"      // a note has no chat of its own (2026-12-01)
   property bool paneFollows: false      // the middle moved with the pane open: it follows once paneFits is known
   // A paper's or note's chat with words in its box, the middle moved
@@ -5034,7 +5034,7 @@ Item {
     // one unseen.
     if (root.cardOpen) {
       var pressed = Sc.fromEvent(event)
-      var away = ["whatsNew", "pane1", "sideSpace", "pane2", "dashGo", "pane3", "roomSwap", "sidebar", "dayChat", "linkBack", "linkForward", "day",
+      var away = ["whatsNew", "pane1", "sideSpace", "pane2", "dashGo", "pane3", "roomSwap", "sidebar", "dayChat", "tabNext", "tabPrev", "linkBack", "linkForward", "day",
                   "paneLeft", "paneRight", "paneFlip", "today", "switcher", "findAll", "projectKey"]
       for (var a = 0; a < away.length && pressed !== ""; a++) {
         if (Sc.keysOf(away[a]).indexOf(pressed) < 0) continue
@@ -5088,6 +5088,11 @@ Item {
       var fp = sidebar.filesPaneRef
       var r = fp.shown[fp.pick]
       return r && !r.none && vault !== "" ? vault + "/" + r.rel.replace(/\/$/, "") : ""
+    }
+    // The sheet beside the note, its tab's: what is read there.
+    if (root.here === "beside" && root.beside) {
+      var br = root.beside.rel
+      return Links.isAbs(br) ? br : vault !== "" ? vault + "/" + br : ""
     }
     if (root.cardOpen) {
       if (root.cardDoc && root.cardDoc.rel) return vault !== "" ? vault + "/" + root.cardDoc.rel : root.cardDoc.rel
@@ -7516,7 +7521,9 @@ Item {
       : { kind: kind, rel: t.rel, name: t.name, page: t.page || 0, heading: t.heading || "" }
     if (have) root.besides = root.besides.map(function (x) { return x.rel === b.rel ? b : x })
     else root.besides = root.besides.concat([b])
-    root.besideText = ""
+    // The same note shown again keeps its words: its file is not read
+    // again (the same path), so they would stay "…".
+    if (!root.beside || root.beside.rel !== b.rel) root.besideText = ""
     root.beside = b
     root.used("beside", kind)
     // As tabs the note's tab hides it: the keys go to it, so it shows.
@@ -7537,6 +7544,9 @@ Item {
   function cycleTab(d) {
     var list = root.tabsList
     if (list.length < 2) { root.showHint("one tab open · " + root.keyName("paneRight") + " moves between panes"); return }
+    // The tabs are the note's: over the dashboard, a PDF or a sheet they
+    // are hidden, and the keys would go into a sheet not shown.
+    if (!root.besideOn) { root.showHint("the tabs show with the note"); return }
     var cur = root.here === "beside" && root.beside ? root.beside.rel
       : root.here === "center" ? "middle"
       : root.chatSide === "beside" && root.beside ? root.beside.rel : "middle"
@@ -7566,11 +7576,21 @@ Item {
     var i = -1
     for (var k = 0; k < root.besides.length; k++) if (root.besides[k].rel === b.rel) i = k
     var rest = root.besides.filter(function (x) { return x.rel !== b.rel })
+    root.letGoTab(b.rel)
     root.besides = rest
     var next = rest.length === 0 ? null : rest[Math.min(Math.max(i, 0), rest.length - 1)]
     root.besideText = ""
     root.beside = next
     return next
+  }
+  // A paper's tab closed with its chat in the pane: the pane back to the
+  // day's, so it follows the tabs again (held to a tab gone, chatFollowTab
+  // took it for a chat chosen by hand and stopped following).
+  function letGoTab(rel) {
+    if (root.paneHeld === "" || root.paneHeld !== rel) return
+    if (root.paper.besideOn) root.paper.stash()
+    root.paneHeld = ""
+    if (root.noteRoom) root.paneTo(false)
   }
   // A tab closed is a step in Back's history (2026-12-07, the review: Esc
   // closed a tab and nothing brought it back): Back opens it again, at its
@@ -7580,6 +7600,7 @@ Item {
       var other = root.besides.filter(function (x) { return x.rel === rel })[0]
       if (!other) return
       root.noteClosed(other)
+      root.letGoTab(rel)
       root.besides = root.besides.filter(function (x) { return x.rel !== rel })
       root.used("beside", "close")
       return
@@ -7686,9 +7707,15 @@ Item {
       : !root.dashOpen && root.noteRel !== "" ? root.tabOf(root.noteRel) : null
     var entry = !was ? null : { kind: was.kind === "paper" ? "pdf" : "note", rel: was.rel, name: was.name, page: was.page || 0, heading: "" }
     root.keepBesidePage()
+    // The note's words as written, not as last saved (the save waits a
+    // moment; a day not written in yet has no file): saved now, and shown
+    // in its tab from the editor while its file is read.
+    var words = entry && entry.kind === "note" ? root.firstLines(svc.joinHeader(editor.text), 100000) : ""
+    if (entry && entry.kind === "note") root.flush()
     if (entry && !root.besides.some(function (x) { return x.rel === entry.rel })) {
       root.besides = root.besides.map(function (x) { return x.rel === b.rel ? entry : x })
-      root.besideText = ""
+      root.besideText = words
+      root.besideOwn = words !== "" ? entry.rel : ""
       root.beside = entry
     } else root.dropBeside()
     root.used("tab", "write")
@@ -7703,8 +7730,14 @@ Item {
     id: besideFile
     path: root.beside && root.beside.kind === "note" && svc.configured ? svc.config.vault + "/" + root.beside.rel : ""
     printErrors: false
-    onLoaded: root.besideText = root.firstLines(text(), 100000)
+    onLoaded: {
+      // Given from the editor (besideWrite): the file may not hold them yet.
+      var own = root.besideOwn !== "" && !!root.beside && root.besideOwn === root.beside.rel && root.besideText !== ""
+      root.besideOwn = ""
+      if (!own) root.besideText = root.firstLines(text(), 100000)
+    }
   }
+  property string besideOwn: ""
 
   // The way back, said (3A): where Back goes, by name, for the header's
   // chip and its list.
@@ -10576,7 +10609,8 @@ Item {
       else if (root.projFocus === root.projects.length) root.showHint("archive a project: Del on its row")
       return true
     }
-    if (event.key === Qt.Key_Left && root.archiveOpen && root.foldRow >= 0 && root.projFocus >= root.foldRow) {
+    // ← alone: Ctrl+← goes on to the calendar, a month back.
+    if (Sc.fromEvent(event) === "Left" && root.archiveOpen && root.foldRow >= 0 && root.projFocus >= root.foldRow) {
       root.archiveOpen = false
       root.projFocus = root.foldRow
       return true
@@ -11581,6 +11615,7 @@ Item {
   // are, and opened. Esc closes the card; the work goes on in the hint.
   property bool addOpen: false
   property string addFrom: "center"
+  property string addTag: ""             // the project the card was opened in (zoteroAddPaper)
   // "" (nothing looked up), "looking", "found", "failed", "adding",
   // "getting" (its PDF), "needs" (only the person can get it), "done".
   property string addPhase: ""
@@ -11605,6 +11640,9 @@ Item {
     if (root.switcherOpen) root.switcherDone()
     root.used("project-paper", "zotero-add")
     root.addOpen = true
+    // The project it adds to, as it was opened: one still being added
+    // goes on to its own, whichever project the card opens in again.
+    if (!zoteroAddProc.running && root.addPhase !== "getting") root.addTag = root.projectTag
     Qt.callLater(function () { if (root.addCard) { root.addCard.fieldRef.forceActiveFocus(); root.addCard.fieldRef.selectAll() } })
     // Still adding the last one: the card shows how that goes.
     if (zoteroAddProc.running || root.addPhase === "getting") return
@@ -11620,10 +11658,13 @@ Item {
     root.addText = root.addPaperLike(t) ? t : ""
     if (root.addText !== "") root.addPaperFind()
   }
-  function closeAddPaper() {
+  // `quietly`: the page went on elsewhere (another project, the
+  // dashboard, settings; AddPaperCard.qml), the keys left where they went.
+  function closeAddPaper(quietly) {
     if (!root.addOpen) return
     root.addOpen = false
     addPaperLook.stop()
+    if (quietly) return
     if (!root.pdfShown && !root.focusPane(root.addFrom)) root.focusCenter()
   }
   // Typed or pasted into the field: looked up once it reads as a paper's.
@@ -18908,6 +18949,23 @@ Item {
       height: root.tabsH
       z: 44
       color: root.sunk
+      // Many tabs share the bar's width, each name shorter, never past it.
+      clip: true
+      // The tabs by id, changed only when one opens or closes: a tab shown
+      // or its page kept makes a new tabsList, and its own model would
+      // build every tab again.
+      property var tabIds: []
+      function syncTabs() {
+        var ids = root.tabsList.map(function (t) { return t.id })
+        if (ids.join("\n") !== tabsBar.tabIds.join("\n")) tabsBar.tabIds = ids
+      }
+      Connections { target: root; function onTabsListChanged() { tabsBar.syncTabs() } }
+      Component.onCompleted: tabsBar.syncTabs()
+      readonly property int wordMax: {
+        var n = Math.max(1, tabsBar.tabIds.length)
+        var room = tabsBar.width - root.sp(12) - root.sp(30) - n * (root.sp(24) + root.sp(4)) - (n - 1) * root.sp(22)
+        return Math.max(root.sp(40), Math.min(root.sp(n > 3 ? 150 : 260), Math.floor(room / n)))
+      }
       Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: root.border }
       Row {
         id: tabsRow
@@ -18915,12 +18973,13 @@ Item {
         height: parent.height
         spacing: root.sp(4)
         Repeater {
-          model: root.tabsList
+          model: tabsBar.tabIds
           Rectangle {
             id: tabBox
-            required property var modelData
-            readonly property bool on: root.tabShown(modelData)
-            readonly property bool sheetTab: !!modelData.sheet
+            required property string modelData
+            readonly property var tab: root.tabsList.filter(function (t) { return t.id === tabBox.modelData })[0] || { id: tabBox.modelData, name: "" }
+            readonly property bool on: root.tabShown(tab)
+            readonly property bool sheetTab: !!tab.sheet
             height: tabsRow.height
             width: tabWord.width + root.sp(24) + (sheetTab ? tabClose.width + root.sp(6) : 0)
             color: on ? (sheetTab && root.beside && root.beside.kind === "pdf" ? root.sunk : root.sheetColor) : "transparent"
@@ -18931,8 +18990,8 @@ Item {
               anchors.verticalCenter: parent.verticalCenter
               textFormat: Text.PlainText
               elide: Text.ElideRight
-              width: Math.min(implicitWidth, root.sp(root.tabsList.length > 3 ? 150 : 260))
-              text: parent.modelData.name
+              width: Math.min(implicitWidth, tabsBar.wordMax)
+              text: tabBox.tab.name
               color: tabArea.containsMouse && !tabCloseArea.containsMouse && root.handOn ? root.accent : parent.on ? root.foreground : root.dim
               font.family: root.fontFamily
               font.styleName: root.fontStyle
@@ -18945,7 +19004,7 @@ Item {
               cursorShape: Qt.PointingHandCursor
               acceptedButtons: Qt.LeftButton | Qt.MiddleButton
               onClicked: function (mouse) {
-                var m = parent.modelData
+                var m = tabBox.tab
                 // A middle click closes a paper's tab, as a browser's does.
                 if (mouse.button === Qt.MiddleButton) { if (m.sheet) root.closeBeside(m.id); return }
                 if (m.sheet) root.showBeside(m.id, true); else root.focusCenter()
@@ -18957,7 +19016,9 @@ Item {
               id: tabClose
               objectName: "tabClose"
               visible: parent.sheetTab
-              opacity: parent.on || tabArea.containsMouse ? 1 : 0
+              // Under the hand on its own × too: that one takes the hover
+              // from the tab's, and the × went as it was reached.
+              opacity: parent.on || tabArea.containsMouse || tabCloseArea.containsMouse ? 1 : 0
               anchors.right: parent.right
               anchors.rightMargin: root.sp(10)
               anchors.verticalCenter: parent.verticalCenter
@@ -18972,7 +19033,7 @@ Item {
                 anchors.margins: -root.sp(4)
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: root.closeBeside(tabBox.modelData.id)
+                onClicked: root.closeBeside(tabBox.modelData)
               }
               Tip { host: root; shown: tabCloseArea.containsMouse; text: root.tip("Close this tab (Back opens it again)", "besideClose") }
             }

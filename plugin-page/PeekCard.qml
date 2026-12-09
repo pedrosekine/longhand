@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Pdf
 import qs.Commons
+import "Links.js" as Links
 
 // The peek (2026-12-06, Pedro's pick 1A on the canvas,
 // docs/explorations/peek-beside): a card under a citation's or a link's
@@ -144,7 +145,7 @@ Rectangle {
           active: card.pdfPath !== ""
           sourceComponent: Component {
             Item {
-              PdfDocument { id: doc; source: "file://" + card.pdfPath }
+              PdfDocument { id: doc; source: Links.fileUrl(card.pdfPath) }
               PdfPageImage {
                 anchors.fill: parent
                 document: doc

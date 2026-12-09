@@ -2867,6 +2867,17 @@ def peek_pass() -> None:
         check(p.wait(lambda: panes()["here"] == "beside"), f"…Ctrl+Shift+Tab: the one before ({panes()})")
         p.call("focusCenter")
         time.sleep(0.3)
+        # Over the dashboard the tabs are hidden: Ctrl+Tab leaves the keys
+        # there, never in a sheet not shown (the review, 2026-12-09).
+        p.call("dash")
+        p.wait(lambda: p.call("dashOpen") == "true", 3)
+        p.call("dashKey", TAB, CTRL)
+        time.sleep(0.5)
+        check(panes()["here"] == "center", f"…over the dashboard Ctrl+Tab keeps the keys there ({panes()}, {p.call('hint')!r})")
+        p.call("dash")
+        p.wait(lambda: p.call("dashOpen") == "false", 3)
+        p.call("focusCenter")
+        time.sleep(0.3)
         p.call("closeBeside")
         p.wait(lambda: beside() is None)
         p.call("clickLink", cite_at, True)
@@ -2884,6 +2895,16 @@ def peek_pass() -> None:
         check(p.wait(lambda: (beside() or {}).get("kind") == "note" and "Method chapter notes" in (beside() or {}).get("rel", ""))
               and p.call("noteRel") == day_rel,
               f"Alt+Enter twice on a note's link opens it in a tab, the note kept ({beside()}, {p.call('noteRel')!r})")
+        # Opened in a tab again while it is the tab shown: its words stay
+        # (the review, 2026-12-09: they went to "…", its file not read again).
+        p.call("openInTab", "Method chapter notes.md")
+        time.sleep(0.5)
+        check((beside() or {}).get("text", 0) > 0, f"…opened in a tab again: its words still shown ({beside()})")
+        # Ctrl+Shift+C in it: its path, not the note's.
+        p.call("focusPane", "beside")
+        p.wait(lambda: panes()["here"] == "beside", 3)
+        check(p.call("exportPath").endswith("/Method chapter notes.md"), f"…the path copied in its tab is its own ({p.call('exportPath')!r})")
+        p.call("focusCenter")
         # Enter in a note's tab: written in, the day taking its tab.
         p.call("showBeside", (beside() or {}).get("rel", ""))
         time.sleep(0.3)
@@ -3246,6 +3267,20 @@ def laptop_pass() -> None:
         b = bs()
         check(len(b["list"]) == 1 and b["shown"].endswith("resch2024geosocial.pdf") and b["bar"],
               f"…the first tab's ×: the other kept, its tab still there ({b})")
+        if small:
+            # Its chat open on the paper's tab, the tab closed (the review,
+            # 2026-12-09): the pane back to the day's chat, held to nothing,
+            # so it follows the tabs again (held to a tab gone, it never did).
+            p.call("focusPane", "beside")
+            p.call("pageKey", KEY_3, CTRL)
+            p.wait(lambda: p.call("dayShown") == "true", 6)
+            p.wait(lambda: room()["held"].endswith("resch2024geosocial.pdf"), 4)
+            held = room()["held"]
+            p.call("closeTab", bs()["shown"])
+            check(p.wait(lambda: not room()["room"] and room()["held"] == "", 3) and held.endswith("resch2024geosocial.pdf"),
+                  f"…a paper's tab closed with its chat open: the day's chat again ({held} → {room()})")
+            p.call("closePanes")
+            time.sleep(0.4)
         p.call("closeBeside")
         p.call("pageKey", 0x01000000, 0)
         time.sleep(0.6)

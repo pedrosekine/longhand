@@ -42,13 +42,22 @@ BorderSurface {
     target: bs.page
     function onBesideChanged() {
       var b = bs.page.beside
-      if (b && b.kind === "pdf" && pdfLoader.item) pdfLoader.item.pageAfter = { page: Math.max(0, (b.page || 1) - 1), y: 0 }
+      // A tab with no page of its own (opened without #page) opens where
+      // it was last read (PdfPane.arrive), not at page 1.
+      if (b && b.kind === "pdf" && pdfLoader.item) pdfLoader.item.pageAfter = b.page > 0 ? { page: b.page - 1, y: 0 } : null
+      // A note's tab from its top, not where the one before was scrolled.
+      if (b && b.kind === "note" && b.rel !== bs.noteWas) noteFlick.contentY = 0
+      bs.noteWas = b && b.kind === "note" ? b.rel : ""
     }
   }
+  property string noteWas: ""
   function backToNote() {
     if (bs.page.here === "center") bs.front = false
   }
   function takeKeys() {
+    // Not shown at all (the dashboard, a PDF, a sheet over the note): the
+    // keys stay where they are, never in a sheet no one sees.
+    if (!bs.page.besideOn) return
     var shown = bs.visible
     bs.front = true
     // Folded away (one at a time), it is shown first, then given the keys.
@@ -56,6 +65,7 @@ BorderSurface {
     else later.call(bs.giveKeys)
   }
   function giveKeys() {
+    if (!bs.page.besideOn) return
     if (pdfLoader.item) pdfLoader.item.keysRef.forceActiveFocus()
     else noteKeys.forceActiveFocus()
   }
