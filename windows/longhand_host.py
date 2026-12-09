@@ -210,8 +210,10 @@ STARTING = 30.0
 
 def lock_path() -> str:
     """The file whose lock makes a Longhand the one for its config: beside
-    its socket on macOS and Linux (/tmp under the uid, XDG_RUNTIME_DIR),
-    under the person's own temporary folder on Windows, where the name is a
+    its socket on macOS and Linux (XDG_RUNTIME_DIR, else a folder of the
+    person's own, ~/Library/Caches/Longhand or ~/.cache/longhand: no other
+    user can make it first, as in /tmp until 2026-12-09), under the
+    person's own temporary folder on Windows, where the name is a
     pipe's. Per person and per config, as the socket is: a sandbox's is
     its own."""
     name = instance_name()

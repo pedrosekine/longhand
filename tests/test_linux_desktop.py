@@ -113,6 +113,15 @@ def main() -> int:
     other = ld.instance_name()
     os.environ["XDG_CONFIG_HOME"] = str(home / ".config")
     check(other != name, "…another config's is another socket (a sandbox does not answer for the real one)")
+    run_dir = os.environ.pop("XDG_RUNTIME_DIR")
+    os.environ["XDG_CACHE_HOME"] = str(tmp / "cache")
+    cached = ld.instance_name()
+    check(cached.startswith(str(tmp / "cache" / "longhand") + "/") and (tmp / "cache" / "longhand").stat().st_mode & 0o077 == 0,
+          f"…without XDG_RUNTIME_DIR, in the person's cache folder, which only they may enter, not /tmp ({cached})")
+    os.environ["XDG_CACHE_HOME"] = str(tmp / ("x" * 90))
+    check(ld.instance_name().startswith(f"/tmp/longhand-{os.getuid()}-"), "…/tmp under the uid only when that is too long for a socket")
+    os.environ["XDG_RUNTIME_DIR"] = run_dir
+    del os.environ["XDG_CACHE_HOME"]
 
     # An Exec word with a space or a quote in it, as the spec reads it back.
     check(ld.exec_word("/opt/venv/bin/longhand") == "/opt/venv/bin/longhand", "a plain path is written as it is")

@@ -119,14 +119,25 @@ def scripts_dir() -> Path:
 def instance_name() -> str:
     """The Unix socket the running Longhand listens on, one for each config
     (a sandbox's is not the real one's): in XDG_RUNTIME_DIR, the person's
-    own folder for such things, else /tmp under the uid, as on macOS. A
-    full path, so `longhand toggle` reaches it without Qt (Qt's own name
-    would put it in Qt's temporary folder, which a test moves)."""
+    own folder for such things, else the person's cache folder
+    (~/.cache/longhand, made 0700; until 2026-12-09 /tmp, where another
+    user could make the socket or its lock first), else /tmp under the uid
+    when that path is too long for a socket. A full path, so `longhand
+    toggle` reaches it without Qt (Qt's own name would put it in Qt's
+    temporary folder, which a test moves)."""
     config = str(config_home())
     digest = hashlib.md5(os.path.abspath(config).encode("utf-8")).hexdigest()[:12]
     run = os.environ.get("XDG_RUNTIME_DIR")
     if run and os.path.isdir(run):
         return os.path.join(run, f"longhand-{digest}.sock")
+    folder = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "longhand"
+    path = str(folder / f"longhand-{digest}.sock")
+    if len(path.encode("utf-8")) < 100:
+        try:
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            return path
+        except OSError:
+            pass
     return f"/tmp/longhand-{os.getuid()}-{digest}.sock"
 
 
