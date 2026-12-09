@@ -11707,6 +11707,8 @@ Item {
     zoteroGetProc.running = true
   }
   function zoteroGot(item, r) {
+    // Stopped by the person (stopZoteroGet): its end says nothing.
+    if (item !== "" && item === root.zoteroStopped) { root.zoteroStopped = ""; return }
     if (!r || !r.state) r = { state: "failed", say: "Longhand could not do it" }
     root.addPaperGot(item, r)
     if (r.state === "here") {
@@ -11787,6 +11789,26 @@ Item {
   function stopZoteroWait(p) {
     var g = root.zoteroGetOf(p)
     if (g && g.state === "waiting") { root.setZoteroGet(p.zotero.item, null); root.showHint("stopped waiting for it") }
+  }
+  // The card's PDF being got, stopped: Esc in the list, or its Stop
+  // (2026-12-09, the audit: a slow fetch could not be called off). Not
+  // once Zotero is asked or the file is going in: never stopped halfway.
+  // True when the key was this one's.
+  property string zoteroStopped: ""
+  function stopZoteroGet() {
+    var p = root.zoteroCardPaper, g = root.zoteroGetOf(p)
+    if (!g || g.state !== "getting" || !zoteroGetProc.running || root.zoteroGetting !== p.zotero.item) return false
+    var seen = (g.steps || []).map(function (s) { return s.step })
+    if (seen.indexOf("ask") >= 0 || seen.indexOf("add") >= 0 || seen.indexOf("open") >= 0) {
+      root.showHint("it is going into Zotero now: not stopped halfway")
+      return true
+    }
+    root.used("project-paper", "zotero-stop")
+    root.zoteroStopped = p.zotero.item
+    root.setZoteroGet(p.zotero.item, null)
+    zoteroGetProc.running = false
+    root.showHint("stopped getting it · " + root.keyName("listOpen") + " tries again")
+    return true
   }
   function zoteroBrowser(p) {
     if (!p || !p.zotero) return
@@ -11897,6 +11919,15 @@ Item {
     if (!root.addOpen) return
     root.addOpen = false
     addPaperLook.stop()
+    // A look still under way is called off (2026-12-09, the audit: a slow
+    // one went on after Esc); it writes nothing, so nothing is left half
+    // done. An add goes on, as the card says.
+    if (zoteroAddProc.running && zoteroAddProc.mode === "look" && !zoteroAddProc.next) {
+      zoteroAddProc.ended = true
+      zoteroAddProc.running = false
+      root.addPhase = ""
+      root.addLook = null
+    }
     if (quietly) return
     if (!root.pdfShown && !root.focusPane(root.addFrom)) root.focusCenter()
   }
@@ -11960,7 +11991,25 @@ Item {
     var seq = Sc.fromEvent(event)
     if (seq === "Esc") { root.closeAddPaper(); return true }
     if (seq === "Enter") { root.addPaperGo(); return true }
+    if (Sc.hit(event, "listAddPaper")) { root.addAnother(); return true }
     return false                           // the field takes the rest (Ctrl+V pastes)
+  }
+  // Another paper, from the card once one is in (2026-12-09, the audit:
+  // the card stayed on the one added, with no way on but Esc and Alt+N
+  // again): the field emptied for the next. Not while one is going in.
+  function addAnother() {
+    if (["adding", "getting"].indexOf(root.addPhase) >= 0) { root.showHint("still adding the last one: the next once it is in"); return }
+    root.used("project-paper", "zotero-add-another")
+    addPaperLook.stop()
+    root.addPhase = ""
+    root.addLook = null
+    root.addResult = null
+    root.addSay = ""
+    root.addSteps = []
+    root.addText = ""
+    root.addLooked = ""
+    root.addTag = root.projectTag
+    if (root.addCard) root.addCard.fieldRef.forceActiveFocus()
   }
   function zoteroAddLine(r) {
     if (!r) return

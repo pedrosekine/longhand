@@ -489,7 +489,7 @@ var actions = [
   // inside it is ← and Backspace, so the sidebar's depth never adds an Esc.
   // In the lists it went back one list at a time until then, and the
   // sidebar opened again where it was left, so it took up to four.
-  { id: "calBack", group: "calendar", places: ["calendar", "lists"], does: "Close the sidebar (back where you were; letters being typed stop first)", keys: ["Esc"] },
+  { id: "calBack", group: "calendar", places: ["calendar", "lists"], does: "Close the sidebar (back where you were; letters being typed stop first, and a Zotero paper's PDF being got on its card is stopped first)", keys: ["Esc"] },
 
   // One walk under the calendar (plan.md item 19, 2026-11-17): the arrows
   // go on from one list into the next; Tab only skips a list.
@@ -524,7 +524,7 @@ var actions = [
   // docs/zotero.md, Next 1): each paper got as Enter gets one, several at
   // once, nothing opened; what only the person can get waits for them.
   { id: "listGetAll", group: "lists", places: ["lists"], does: "Inside a project: get every PDF of To get into Zotero at once (those that need your browser wait for Enter)", keys: ["Alt+A"] },
-  { id: "listAddPaper", group: "lists", places: ["lists"], does: "Inside a project: add the paper whose DOI or link you copied to its Zotero collection, and get its PDF", keys: ["Alt+N"] },
+  { id: "listAddPaper", group: "lists", places: ["lists"], does: "Inside a project: add the paper whose DOI or link you copied to its Zotero collection, and get its PDF (on its card, once one is in: another)", keys: ["Alt+N"] },
   { id: "listScholar", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: search Google Scholar for its title, and take its PDF from Downloads", keys: ["Alt+G"] },
   { id: "listCopyTitle", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: copy its title", keys: ["Alt+T"] },
   { id: "listCopyDoi", group: "lists", places: ["lists"], does: "Inside a project, a Zotero paper: copy its DOI", keys: ["Alt+D"] },
