@@ -894,7 +894,7 @@ Item {
   }
   // What the split's word says on hover: its three ways.
   readonly property string paneTip: root.paneAlone
-    ? root.tips([[root.paneTucked ? "Show the chat: the paper waits in a strip" : "Show the middle: the chat waits in a strip", "paneFlip"]])
+    ? root.tips([["Show the middle: the chat waits in a strip", "paneLeft"]])
     : root.tips([[root.paneSplit === "reading" ? "To discussing: the chat wide, the middle at its least" : "Back to reading: the middle wide", "paneFlip"],
                  ["Nudge the edge", "paneWider"],
                  ["Drag the edge: any width, " + root.paneSplit + " remembers it", ""]])
@@ -11184,6 +11184,10 @@ Item {
       return true
     }
     if (!mods && ch === "#") return true
+    // ← → Home End move in a box: here there is nothing to move through,
+    // and the letters are kept rather than lost (2026-12-09, the review).
+    if (root.sideTyped !== "" && (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) === 0
+        && [Qt.Key_Left, Qt.Key_Right, Qt.Key_Home, Qt.Key_End].indexOf(event.key) >= 0) return true
     if (Sc.lone[event.key]) return false
     // Anything else ends the typing and is the key it always was.
     root.sideTyping = false

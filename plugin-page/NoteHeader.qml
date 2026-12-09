@@ -247,7 +247,9 @@ Item {
       // Wider than the word, so it is easy to hit (2026-11-25, the mouse pass).
       anchors.topMargin: -page.sp(5); anchors.bottomMargin: -page.sp(5)
       anchors.leftMargin: -page.sp(3); anchors.rightMargin: -page.sp(3)
-      enabled: page.status === ""
+      // Only while the date is shown: under the tabs it was an unseen
+      // place to click (2026-12-09, the review).
+      enabled: dateText.opacity > 0
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       onClicked: page.dateClicked()

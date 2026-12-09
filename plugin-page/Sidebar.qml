@@ -387,9 +387,10 @@ BorderSurface {
       anchors.fill: parent
       hoverEnabled: true
       cursorShape: Qt.IBeamCursor
-      // A click while letters are in it clears them, as Esc does.
-      onClicked: { page.focusPane("left"); if (!page.sideTyping) page.sideReachStart(); else { page.sideTyped = ""; page.sideTyping = false } }
-      Tip { host: page; shown: parent.containsMouse; text: page.sideTyping && page.sideTyped !== "" ? page.tip("Clear the letters", "") : page.tip("Find a project: type its letters wherever the sidebar has the keys", "sideReach") }
+      // A click while letters are in it keeps them, as a click in a box
+      // does (2026-12-09, the review: it cleared them); Esc clears.
+      onClicked: { page.focusPane("left"); if (!page.sideTyping) page.sideReachStart() }
+      Tip { host: page; shown: parent.containsMouse; text: page.sideTyping && page.sideTyped !== "" ? page.tip("Esc clears the letters", "") : page.tip("Find a project: type its letters wherever the sidebar has the keys", "sideReach") }
     }
   }
   EdgeFade { flick: timeFlick; atTop: true }
@@ -1248,19 +1249,21 @@ BorderSurface {
   }
   readonly property bool hintShown: page.here === "left" && !page.addingProject
 
-  // Where the scrolling stops: above the hint while it shows, else above
-  // the rule over the foot.
+  // Where the scrolling stops: above the hint, which keeps its place
+  // while the keys are elsewhere, so the lists do not grow and shrink
+  // with where the keys are (2026-12-09, the review).
   Item {
     id: footTop
     anchors.left: parent.left
     anchors.right: parent.right
-    anchors.bottom: sidebar.hintShown ? keysHint.top : footRule.top
+    anchors.bottom: keysHint.top
     anchors.bottomMargin: page.sp(8)
     height: 0
   }
   Flow {
     id: keysHint
-    visible: sidebar.hintShown
+    opacity: sidebar.hintShown ? 1 : 0
+    enabled: sidebar.hintShown
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.bottom: footRule.top

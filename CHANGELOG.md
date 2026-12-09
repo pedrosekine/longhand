@@ -86,6 +86,16 @@ a group with nothing in it.
   `Cmd+⌫` gives the row back its own key and `Cmd+Shift+⌫` clears it.
 
 ### Fixed
+- **A save that did not land stays said.** With tabs open, "not saved
+  yet" stays at the right of the tabs until the write lands, rather than
+  passing where the tabs left no room.
+- **Many tabs scroll.** Past the bar's width the tabs scroll, the one
+  shown kept in view; at rest the bar names the key to the next tab.
+- **Quieter edges.** The sidebar's lists keep their height wherever the
+  keys are; a click in its find box keeps your letters, and ← or → no
+  longer drops them; the date hidden under the tabs is no longer a place
+  to click; one at a time, the chat's "the chat" goes to the middle, as
+  its tip says.
 - **Digit keys work on every layout.** A digit held with Ctrl, Alt or
   Super is read from where the key sits: on Windows `Ctrl+Alt+1` and
   `Ctrl+Alt+3` work with a German or French keyboard outside a box (in

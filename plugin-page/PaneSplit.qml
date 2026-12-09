@@ -110,12 +110,20 @@ Item {
     cursorShape: Qt.PointingHandCursor
     // Flipped, the edge is where the preview was: it goes until the hand
     // comes back, rather than at once pointing the other way.
-    onClicked: { page.splitPeek = false; page.flipPane() }
+    // One at a time there is no split to flip: the click does what the
+    // tip says, the middle shown and the chat in its strip, as the
+    // middle's strip does the other way (2026-12-09, the review).
+    onClicked: {
+      page.splitPeek = false
+      if (!page.paneAlone) page.flipPane()
+      else if (page.tabsFront === "beside") page.focusPane("beside")
+      else page.focusCenter()
+    }
     // The other split's edge drawn while this is pointed at.
-    onContainsMouseChanged: if (split.visible) page.splitPeek = containsMouse
+    onContainsMouseChanged: if (split.visible) page.splitPeek = containsMouse && !page.paneAlone
   }
   // Hidden while pointed at (a flip from under it, the pane gone): no
   // preview left behind.
   onVisibleChanged: if (!visible) page.splitPeek = false
-  Tip { host: split.page; act: "paneFlip"; shown: area.containsMouse; text: split.page.paneTip }
+  Tip { host: split.page; act: split.page.paneAlone ? "paneLeft" : "paneFlip"; shown: area.containsMouse; text: split.page.paneTip }
 }
