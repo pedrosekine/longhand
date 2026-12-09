@@ -97,7 +97,12 @@ ShellRoot {
         // and the note changed outside meanwhile.
         if (ticks > 3) { svc.saving = true; console.log("WANT outside"); next() } break
       case 11: if (root.answered("outside") && svc.changedDuring) { svc.save(svc.body + "mine\\n"); next() } break
-      case 12: if (!svc.saving) { say("OUTSIDE"); console.log("BEFORE " + JSON.stringify(root.before)); Qt.quit() } break
+      case 12: if (!svc.saving) { say("OUTSIDE"); console.log("BEFORE " + JSON.stringify(root.before)); console.log("WANT ro"); next() } break
+      // Refused twice, and the page kept the words elsewhere (Page.setAside):
+      // the service lets go, and another day opens.
+      case 13: if (root.answered("ro")) { svc.save(svc.body + "never written\n"); next() } break
+      case 14: if (svc.refusals >= 2) { say("TWICE refusals=" + svc.refusals); svc.letGo(); svc.openDate("2000-01-01"); next() } break
+      case 15: if (svc.ready && svc.noteDate === "2000-01-01") { say("LEFT"); Qt.quit() } break
       }
     }
   }
@@ -191,7 +196,13 @@ def main() -> int:
     before = line(out, "BEFORE")
     check('"kept words\\ntyped\\nrefused words\\nwhile refused\\n"' in before,
           f"…and the page is told what the file held before it ({before!r})")
-    check("LATE" not in out, "every step came")
+    twice = line(out, "TWICE")
+    check("saving=true" in twice, f"refused again after its retry, still held ({twice!r})")
+    left = line(out, "LEFT")
+    check("path=2000-01-01.md" in left and "saving=false" in left and 'writeError=""' in left,
+          f"let go (its words kept aside by the page): another day opens ({left!r})")
+    check(note.is_dir() or "never written" not in note.read_text(), "…and the refused note is left as it was on disk")
+    check("LATE step=" not in out, "every step came")
     check(not any(w in out for w in ("ReferenceError", "TypeError", "Unable to assign", "is not a type", "non-existent property")),
           "…with no QML errors")
     if failures:

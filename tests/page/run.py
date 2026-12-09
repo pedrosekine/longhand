@@ -7725,6 +7725,25 @@ def checks() -> int:
         p.call("pageKey", 0x50, CTRL)
         check(p.wait(lambda: nested.read_text() == "- a point\n  Only mine.\n- the next\n"),
               f"Ctrl+P unwraps a private callout under a list item, its indent kept ({nested.read_text()!r})")
+        # A note the disk refuses again and again, and another asked for
+        # (2026-12-09): its words are kept in the state folder, said, and the
+        # other note opens; the refused one is left as it was on disk.
+        if os.name != "nt" and not (hasattr(os, "geteuid") and os.geteuid() == 0):
+            stuck = course / "Stuck.md"
+            stuck.write_text("Before.\n")
+            p.call("openFile", "Studies/Course A/Stuck.md", "false")
+            p.wait(lambda: "Before." in p.call("text"))
+            stuck.chmod(0o444)
+            p.call("cursor", len(p.call("text")))
+            p.call("type", "Not on disk.")
+            p.call("openFile", "Studies/Course A/Journal.md", "false")
+            aside = lambda: sorted((p.state / "longhand").glob("unsaved Stuck *.md"))
+            check(p.wait(lambda: bool(aside()) and "Not on disk." in aside()[-1].read_text() and "Out loud." in p.call("text"),
+                         timeout=12),
+                  f"refused twice, another note asked for: its words kept aside, the other opens ({aside()}, {p.call('hint')!r})")
+            check("kept in" in p.call("hint"), f"…and it says where ({p.call('hint')!r})")
+            check(stuck.read_text() == "Before.\n", "…the refused note left as it was")
+            stuck.chmod(0o644)
         p.call("openFile", "Studies/Course A/Locked.md", "false")
         check(p.wait(lambda: look()["sunk"]), f"a note marked private: the whole sheet is sunk ({look()})")
         # A box in a private block (2026-10-27): drawn as a box, never bound
