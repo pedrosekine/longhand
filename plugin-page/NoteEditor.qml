@@ -493,20 +493,25 @@ Item {
   // The minute, for what the clock changes: a deadline's pill turns late,
   // and "today" becomes "yesterday" at midnight (Rows.doLabel), without
   // waiting for the line to be written on.
+  // Only while the page shows (2026-12-09): put away, it read the clock
+  // every minute for no one; shown again, it reads it at once.
   property double now: Date.now()
   property string today: new Date().toDateString()
+  property bool showing: true
+  onShowingChanged: if (ed.showing) ed.readClock()
+  function readClock() {
+    var d = new Date()
+    ed.now = d.getTime()
+    if (d.toDateString() !== ed.today) {
+      ed.today = d.toDateString()
+      if (ed.rows.length > 0) ed.syncRows()
+    }
+  }
   Timer {
     interval: 60000
-    running: true
+    running: ed.showing
     repeat: true
-    onTriggered: {
-      var d = new Date()
-      ed.now = d.getTime()
-      if (d.toDateString() !== ed.today) {
-        ed.today = d.toDateString()
-        if (ed.rows.length > 0) ed.syncRows()
-      }
-    }
+    onTriggered: ed.readClock()
   }
 
   // A line's date the person kept as words, the line written on since:

@@ -18569,6 +18569,7 @@ Item {
             }
             onWidthChanged: root.scheduleRepaint()
             onHeightChanged: root.scheduleRepaint()
+            showing: root.showing
             onReturnFinished: function (lineIndex, lineText) { root.lineFinished(lineIndex, lineText) }
             onListLeft: function (lineIndex) { root.listLeft(lineIndex) }
             onPrivateUnwrap: root.togglePrivateBlock()
