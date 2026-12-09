@@ -424,9 +424,11 @@ Item {
     onLoaded: {
       root.needsSetup = false
       try {
+        var was = root.notesWhere()
         root.config = JSON.parse(text())
         root.configError = root.configured ? "" : "config.json needs vault and daily.dir"
         if (root.configured) root.runPreflight()
+        if (was !== "" && root.configured && root.notesWhere() !== was) root.notesMoved()
       } catch (e) {
         root.config = ({})
         root.configError = "config.json is not valid JSON: " + e
@@ -443,6 +445,16 @@ Item {
   // The first run wrote the config: a file that was not there is not
   // watched, so it is read again by hand.
   function reloadConfig() { configFile.reload() }
+  // Where the notes are, as the config says: the folder and its daily
+  // notes' folder and names. Another, read while the page was set up
+  // already (Settings → Your notes), is `notesMoved`: `configured` stays
+  // true, so nothing else said so, and the note open, the projects and
+  // the files stayed the old folder's until a restart (2026-12-09).
+  function notesWhere() {
+    var c = root.config
+    return c && c.vault && c.daily && c.daily.dir ? [c.vault, c.daily.dir, c.daily.format || ""].join("\n") : ""
+  }
+  signal notesMoved()
 
   readonly property string pageFsPy: Links.fromFileUrl(Qt.resolvedUrl("page_fs.py").toString())
 

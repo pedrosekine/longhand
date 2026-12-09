@@ -4623,6 +4623,33 @@ Item {
     root.hypr(["state"])
   }
 
+  // Another notes folder, chosen in Settings (Service.notesMoved,
+  // 2026-12-09): the page was set up already, so afterSetup never ran, and
+  // what was typed went on into the old folder's note while the projects,
+  // the tasks and the files stayed the old folder's until a restart. What
+  // was typed is written first, to the note it was typed in (its file is
+  // the old folder's still); the sheets beside, the way back and a paper
+  // in the middle were the old folder's, and go; then all that is read
+  // from the folder is read again, and today's note opened in the new one
+  // (once the write in flight has landed, as openNote waits).
+  function notesMoved() {
+    if (root.setupPending || !svc.configured) return
+    root.flush()
+    while (root.dropBeside()) {}
+    root.backStack = []
+    root.foreStack = []
+    if (pdfPane) pdfPane.keep()
+    root.pdfRel = ""
+    if (root.projectOpen) { root.projectOpen = false; root.sections = [] }
+    root.refreshProjects()
+    root.loadHorizon()
+    agent.reload()
+    root.refreshTasks()
+    root.pendingFile = null
+    if (svc.saving) root.pendingStamp = svc.todayStamp()
+    else { root.pendingStamp = ""; svc.openToday() }
+  }
+
   // The first note's welcome (2026-11-29, the first five minutes): faint
   // words where the empty note is, on today's note after the first run,
   // until the first thing is typed (kept in page.json, so it outlasts a
@@ -15974,6 +16001,7 @@ Item {
   Service {
     id: svc
     onConfiguredChanged: root.afterSetup()
+    onNotesMoved: root.notesMoved()
     // A model chosen in Settings after "not now" (it is open only then, not
     // while the page starts): what the agent's side reads at the start, read now.
     onAgentModelChanged: if (agentModel && root.settingsOpen) { agent.reload(); root.loadHorizon() }
