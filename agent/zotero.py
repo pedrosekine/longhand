@@ -150,12 +150,27 @@ def kept_json(f: Path):
     return data
 
 
+def same_mode(tmp: str | Path, f: Path) -> None:
+    """The file about to replace `f` given `f`'s permissions, or a plain
+    file's (rw-r--r--) for a new one: mkstemp makes it the owner's alone,
+    and a ledger or note in the vault stayed so (2026-12-09 review)."""
+    try:
+        mode = f.stat().st_mode & 0o777
+    except OSError:
+        mode = 0o644
+    try:
+        os.chmod(tmp, mode)
+    except OSError:
+        pass
+
+
 def write_json(f: Path, data, indent: int | None = None) -> None:
     """`data` written to `f` whole or not at all (another reader never sees
     half of it); OSError when it cannot be."""
     f.parent.mkdir(parents=True, exist_ok=True)
     _JSON.pop(str(f), None)                   # read anew, whatever the file system's clock
     fd, tmp = tempfile.mkstemp(dir=f.parent, prefix=f".{f.stem}-")
+    same_mode(tmp, f)
     try:
         with os.fdopen(fd, "w") as out:
             json.dump(data, out, ensure_ascii=False, indent=indent)
@@ -474,22 +489,25 @@ def pinned(cfg: dict, fresh: bool = False) -> dict[str, str]:
     return {str(c): str(i) for c, i in keys.items() if c and i} if isinstance(keys, dict) else {}
 
 
-def pin(cfg: dict, new: dict[str, str]) -> None:
+def pin(cfg: dict, new: dict[str, str]) -> dict[str, str]:
     """Add keys to the ledger. One already there keeps its paper (the first
-    to be given it, on whichever computer)."""
+    to be given it, on whichever computer). Returns the ledger as it is
+    now, so a writer can tell whether its key went to another paper in
+    the meantime ({} when there is no ledger)."""
     f = ledger_file(cfg)
     if not f or not new:
-        return
+        return {}
     with held(f):
         keys = pinned(cfg, fresh=True)
         add = {c: i for c, i in new.items() if c not in keys}
         if not add:
-            return
+            return keys
         keys.update(add)
         try:
             write_json(f, {"version": LEDGER, "keys": dict(sorted(keys.items()))}, indent=1)
         except OSError:
             pass
+        return keys
 
 
 def settle(cfg: dict, lib: dict | None) -> None:
