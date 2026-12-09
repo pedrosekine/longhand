@@ -242,6 +242,7 @@ var actions = [
   // edited on purpose (2026-12-07, the review: there was no way), as a
   // name is renamed elsewhere in Longhand.
   { id: "citeEdit", group: "move", places: ["note", "peek"], does: "Edit the citation at the cursor: written out, the cursor in it, until it leaves (Alt+click too)", keys: ["F2"] },
+  { id: "citeForm", group: "move", places: ["note", "peek"], does: "Switch the citation at the cursor between (Gero 1996) and Gero (1996), in the text", keys: ["Shift+F2"] },
   // One history for whatever the middle shows (2026-10-27): a link
   // followed, the note ↔ the dashboard, a day before or after, a file
   // opened. Ctrl+[ ] are Notion's and Craft's back and forward, free since
@@ -278,7 +279,7 @@ var actions = [
   { id: "mentionUp", group: "mention", places: ["mention"], does: "Previous project", keys: ["Up"] },
   { id: "mentionDown", group: "mention", places: ["mention"], does: "Next project", keys: ["Down"] },
   { id: "mentionPick", group: "mention", places: ["mention"], does: "Write its #tag", keys: ["Enter", "Tab"] },
-  { id: "mentionClass", group: "mention", places: ["mention"], does: "New section (# Name #tag)", keys: ["Shift+Enter"] },
+  { id: "mentionClass", group: "mention", places: ["mention"], does: "New section (# Name #tag); on a paper, cite it in the text, Gero (1996)", keys: ["Shift+Enter"] },
   { id: "mentionClose", group: "mention", places: ["mention"], does: "Close the list", keys: ["Esc"] },
   // Citing a paper (docs/zotero.md, "Citing", 2026-12-06): `[@` lists the
   // library; Alt+Enter (followLink) on a citation opens its paper.
@@ -286,6 +287,8 @@ var actions = [
   { id: "citeDown", group: "cite", places: ["cite"], does: "Next paper", keys: ["Down"] },
   { id: "citePick", group: "cite", places: ["cite"], does: "Cite it, [@key]", keys: ["Enter"] },
   { id: "citePage", group: "cite", places: ["cite"], does: "Cite it and write its page, [@key, p. ]", keys: ["Tab"] },
+  // In the text (2026-12-09): `@key`, read "Gero (1996)" (Cites.js).
+  { id: "citeInText", group: "cite", places: ["cite"], does: "Cite it in the text, @key: reads Gero (1996)", keys: ["Shift+Enter"] },
   { id: "citeClose", group: "cite", places: ["cite"], does: "Close the list", keys: ["Esc"] },
   // The peek and the sheet beside (2026-12-06, 1A + 2A): Enter opens here,
   // Shift+Enter beside, as Ctrl+O's Enter and Shift+Enter open two ways.

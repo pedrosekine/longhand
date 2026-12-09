@@ -7,8 +7,13 @@
 //   [@eckert2003can, p. 3]               with a locator
 //   [see @gero1996design; @dorst2011core]  several, with words around
 //   [-@gero1996design]                   the year alone (the name is in the sentence)
-// A bare @word is never one here: `@` at a word's start calls a project in
-// the writing pane, and people write handles and addresses. A link is a
+// In the text (2026-12-09, the last Zotero step): a bare `@key` is Pandoc's
+// narrative citation, printed "Gero (1996)", its page after it in brackets:
+//   @gero1996design argues            Gero (1996) argues
+//   @gero1996design [p. 3] argues      Gero (1996, p. 3) argues
+// Only a key the library knows is one (`knowKeys`): `@` at a word's start
+// calls a project while writing, and people write handles and addresses,
+// which stay words. The export reads the same (agent/cites.py). A link is a
 // file and a citation a paper (Pedro, 2026-12-05): `[[x]]` and `[text](url)`
 // are never read as citations.
 //
@@ -24,6 +29,16 @@
 
 var KEY_HEAD = "[A-Za-z0-9_]"
 var KEY_BODY = "[A-Za-z0-9_:.#$%&+?<>~/-]"
+// A bare @key in the text: after a space, a bracket or a line's start, never
+// inside a word (an address) or after a backslash.
+var BARE = new RegExp("(^|[^A-Za-z0-9_@\\\\\\[\\-])@(" + KEY_HEAD + KEY_BODY + "*)", "g")
+// Its page, in brackets right after it: ` [p. 3]`, no @ inside.
+var AFTER = /^ ?\[([^\[\]@\n]*)\](?![(\[])/
+// Which keys the library has, for a bare @key (the page sets it as the
+// library is read; until then none is one).
+var KNOWN = null
+function knowKeys(fn) { KNOWN = fn || null }
+
 // One bracket holding at least one @key: never `[[`, never a markdown
 // link's text (`](`), never an image's (`![`).
 var GROUP = /\[([^\[\]\n]*)\]/g
@@ -59,6 +74,24 @@ function inLine(s) {
     if (keys.length === 0) continue
     out.push({ at: at, end: end, kind: "cite", keys: keys, inner: [at + 1, end - 1], target: "", heading: "", url: "" })
   }
+  if (KNOWN === null) return out
+  var groups = out.slice()
+  BARE.lastIndex = 0
+  var b
+  while ((b = BARE.exec(s)) !== null) {
+    var markAt = b.index + b[1].length
+    var bkey = trimKey(b[2])
+    BARE.lastIndex = markAt + 1 + Math.max(1, bkey.length)
+    if (bkey === "" || !KNOWN(bkey)) continue
+    if (groups.some(function (g) { return markAt >= g.at && markAt < g.end })) continue
+    var kend = markAt + 1 + bkey.length
+    var tail = AFTER.exec(s.substring(kend))
+    var cend = tail ? kend + tail[0].length : kend
+    out.push({ at: markAt, end: cend, kind: "cite", narrative: true, keys: [{ key: bkey, at: markAt + 1, end: kend, mark: markAt }],
+               inner: [markAt + 1, kend], locator: tail ? String(tail[1]).trim() : "", target: "", heading: "", url: "" })
+    if (tail) BARE.lastIndex = cend
+  }
+  out.sort(function (x, y) { return x.at - y.at })
   return out
 }
 
@@ -70,6 +103,14 @@ function inLine(s) {
 // { text, faint }.
 function shown(s, c, paperOf) {
   s = String(s)
+  // In the text: "Gero (1996)", its page in the brackets, "Gero (1996, p. 3)".
+  if (c.narrative) {
+    var np = paperOf ? paperOf(c.keys[0].key) : null
+    if (!np) return [{ text: c.keys[0].key, faint: true }]
+    var who = np.authors || String(np.label || "").replace(/\s*\d{4}[a-z]?$/, "") || c.keys[0].key
+    var when = [np.year || "n.d."].concat(c.locator ? [c.locator] : []).join(", ")
+    return [{ text: who + " (" + when + ")", faint: false }]
+  }
   var out = [{ text: "(", faint: false }], pos = c.at + 1
   for (var i = 0; i < c.keys.length; i++) {
     var k = c.keys[i]
@@ -94,6 +135,10 @@ function keyAt(c, col) {
 
 // The page a citation names (`p. 3`, `pp. 3-4`, `page 3`), 0 when none.
 function pageOf(s, c, key) {
+  if (c.narrative) {
+    var nm = /\b(?:pp?\.|pages?)\s*(\d+)/i.exec(c.locator || "")
+    return nm ? parseInt(nm[1], 10) : 0
+  }
   var after = String(s).substring(key.end, c.end - 1).split(";")[0]
   var m = /\b(?:pp?\.|pages?)\s*(\d+)/i.exec(after)
   return m ? parseInt(m[1], 10) : 0

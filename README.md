@@ -344,7 +344,11 @@ in Zotero's own reader is drawn on the page beside your marks. Nothing is
 written to Zotero but what you ask for: `Alt+N` in the project opens a box
 to paste a paper's DOI or a link to it into, shows what it found and where
 it goes, and Enter adds it to the project's Zotero collection and gets its
-PDF; "Just added" lists the week's additions. Enter does what the row is: a section or a box goes to the note, a
+PDF; "Just added" lists the week's additions. A PDF in your vault that
+neither Zotero nor a `.bib` knows is given a citation key by the DOI on its
+first page (looked up at doi.org, kept in the vault's `.longhand/`), shown
+in the PDF's foot; with no DOI on it, "give its DOI" there takes one
+pasted. Enter does what the row is: a section or a box goes to the note, a
 paper opens where it was left, a question opens its paper on that mark, a
 fold opens.
 Each section says what its tagged heading says, when it was written and
@@ -726,7 +730,8 @@ the CSL style: numbered for a numeric one (IEEE), `apalike` for APA,
 `plainnat` otherwise; a journal's own `.bst` goes in in Overleaf.
 
 **Citations.** A section that cites papers from Zotero (`[@eckert2003can, p. 4]`,
-`[see @a; @b]`, `[-@key]`; docs/zotero.md) has them set in a citation style
+`[see @a; @b]`, `[-@key]`, or in the sentence, `@eckert2003can` for
+"Eckert and Clarkson (2003)"; docs/zotero.md) has them set in a citation style
 and a list of the papers it cites, in the PDF and in Word: under the
 section's own heading for it (References, Literatur…), else at the end. The
 papers' details come from Zotero itself (kept, so it works while Zotero is

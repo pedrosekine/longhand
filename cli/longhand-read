@@ -83,6 +83,7 @@ import names as namelib  # noqa: E402  (a paper's and a note's shown names)
 import projects as projlib  # noqa: E402  (a project's file: its Zotero line)
 import zotero as zot  # noqa: E402  (the person's Zotero library, read where it is)
 import getpdf  # noqa: E402  (a Zotero paper's missing PDF, got and put into Zotero)
+import pdfkeys  # noqa: E402  (a vault PDF's own citation key, by its DOI)
 
 CONFIG_PATH = Path(os.environ.get("LONGHAND_CONFIG")
                    or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "longhand" / "config.json")
@@ -1330,6 +1331,11 @@ def state(cfg: dict, rel: str, path: Path, note: Note | None) -> dict:
         z = zot.about(cfg, zk) or {"key": zk}
         out["zotero"] = {**z, "projects": zotero_projects(cfg, z), "annotations": zotero_marks(cfg, zk)}
         out["name"] = paper_name(cfg, rel)
+    # How it is cited (2026-12-09): its key, or why it has none yet; the
+    # foot shows it, and "new" has the pane look it up (`key`).
+    out["key"] = pdf_key(cfg, rel)
+    if out["key"] and out["key"]["state"] == "new" and note_doi(note):
+        out["key"]["state"] = "due"
     if not note:
         return out
     out["note"] = note.path.relative_to(Path(cfg["vault"])).as_posix() if note.path.is_relative_to(Path(cfg["vault"])) else str(note.path)
@@ -1679,7 +1685,51 @@ def paper_name(cfg: dict, pdf: str, near: str = "") -> str:
     z = zot.about(cfg, zk) if zk else {}
     if z.get("label"):
         return z["label"]
-    return bibs(cfg).paper(pdf, near)[0]
+    name, title = bibs(cfg).paper(pdf, near)
+    if not title and not outside(pdf):
+        # Known by its DOI (agent/pdfkeys.py): as its record has it.
+        name = (pdfkeys.known(cfg).get(pdf) or {}).get("csl") and pdfkeys.state(cfg, pdf)["label"] or name
+    return name
+
+
+def pdf_key(cfg: dict, rel: str, near: str = "") -> dict | None:
+    """How the vault's PDF is cited (agent/pdfkeys.py, 2026-12-09): one a
+    .bib names by its key is cited by that key ("bib"); any other by the
+    key its DOI gave it. None for a PDF outside the vault (Zotero's carry
+    their key)."""
+    if outside(rel):
+        return None
+    if bibs(cfg).cite(rel, near):
+        stem = Path(rel).stem.lower()
+        ck = next((k for k in zot.vault_papers(cfg) if k.lower() == stem), Path(rel).stem)
+        return {"pdf": rel, "state": "bib", "citekey": ck, "doi": "", "say": "", "label": "", "title": "",
+                "authors": "", "year": ""}
+    return pdfkeys.state(cfg, rel)
+
+
+def note_doi(note: "Note | None") -> str:
+    """The DOI the reading note's frontmatter gives (`doi:`), "" when none."""
+    return pdfkeys.dois_in(note.field("doi"))[0] if note and pdfkeys.dois_in(note.field("doi")) else ""
+
+
+def cmd_pdf_keys(cfg: dict, rels: list[str], doi: str = "") -> dict:
+    """Looks up the PDFs that are due (agent/pdfkeys.py: never looked at,
+    changed, their note's DOI new, doi.org failed an hour ago), or the one
+    PDF the person gave a DOI for; a line each as it is done, then all."""
+    out = []
+    for rel in rels:
+        if outside(rel) or not (Path(cfg["vault"]) / rel).is_file() or bibs(cfg).cite(rel):
+            continue
+        nd = note_doi(load_note(cfg, rel))
+        if doi:
+            got = pdfkeys.look(cfg, rel, doi, "given")
+        elif pdfkeys.due(cfg, rel, nd):
+            got = pdfkeys.look(cfg, rel, nd, "note") if nd else pdfkeys.look(cfg, rel)
+        else:
+            got = pdfkeys.state(cfg, rel)
+        print(json.dumps({"step": "key", **got}, ensure_ascii=False), flush=True)
+        out.append(got)
+    return {"papers": out}
 
 
 def paper_row(cfg: dict, pdf: str, note: "Note | None", near: str = "") -> dict:
@@ -1694,7 +1744,12 @@ def paper_row(cfg: dict, pdf: str, note: "Note | None", near: str = "") -> dict:
     # A paper Zotero keeps is cited as Zotero has it, and is literature.
     cite = {"authors": z["authors"], "year": z["year"], "title": z["title"]} if z.get("authors") or z.get("title") \
         else bibs(cfg).cite(pdf, near)
-    return {"pdf": pdf, "title": Path(pdf).stem, "kind": "paper" if lit or zk else "document",
+    # A vault PDF known by its DOI (2026-12-09) is cited as its record has it.
+    key = pdf_key(cfg, pdf, near) if not zk else None
+    if not cite and key and key["title"]:
+        cite = {"authors": key["authors"], "year": key["year"], "title": key["title"]}
+    return {"pdf": pdf, "title": Path(pdf).stem, "kind": "paper" if lit or zk or (key and key["citekey"]) else "document",
+            "key": key,
             "zotero": {"key": zk, "item": z.get("item", ""), "citekey": z.get("citekey", ""), "state": "here"} if zk else None,
             "missing": not (Path(cfg["vault"]) / pdf).is_file(),
             "note": note.path.relative_to(Path(cfg["vault"])).as_posix() if note else "",
@@ -1735,18 +1790,22 @@ def cmd_cites(cfg: dict) -> dict:
     # is marked in it, and the projects its note is tagged with.
     reading = notes_by_pdf(cfg)
     homes = project_homes(cfg, folder)
+    # And (2026-12-09) the vault's PDFs given a key of their own by their
+    # DOI (agent/pdfkeys.py), listed the same way.
     for ck, it in index.items():
-        if not it["key"].startswith("bib:"):
+        if not it["key"].startswith(("bib:", "pdf:")):
             continue
         pdf = it.get("pdf") or ""
+        bib = it.get("bib") or ""
         note = reading.get(pdf) if pdf else None
         marks = note.marks() if note else []
         out["papers"].append({"key": ck, "aliases": [], "item": it["key"], "label": it["label"], "authors": it["authors"],
                               "year": it["year"], "title": it["title"], "venue": it["venue"], "type": it["type"],
-                              "state": "here" if pdf else "none", "say": "PDF here" if pdf else "in " + it["bib"] + ", no PDF",
-                              "path": pdf, "open": "", "select": "", "bib": it["bib"],
+                              "state": "here" if pdf else "none",
+                              "say": "PDF here" if pdf else "in " + bib + ", no PDF" if bib else "its PDF was moved",
+                              "path": pdf, "open": "", "select": "", "bib": bib,
                               "projects": sorted(set(note.tags() if note else [])
-                                                 | {t for h, t in homes if any(x.startswith(h + "/") for x in (pdf, it["bib"]) if x)}),
+                                                 | {t for h, t in homes if any(x.startswith(h + "/") for x in (pdf, bib) if x)}),
                               "note": note.path.relative_to(Path(cfg["vault"])).as_posix() if note else "",
                               "h": sum(1 for m in marks if m["kind"] == "h"), "q": sum(1 for m in marks if m["kind"] == "q")})
     groups: dict[str, list[dict]] = {}
@@ -1906,6 +1965,10 @@ def main() -> int:
     wp = sub.add_parser("zotero-wait", help="a PDF of this paper downloaded since a time, in Downloads")
     wp.add_argument("--item", required=True)
     wp.add_argument("--since", type=float, required=True, help="seconds since the epoch")
+    kp = sub.add_parser("pdf-keys", help="give the vault's PDFs their citation keys, by the DOI each names "
+                        "(looked up at doi.org; a JSON line a PDF, then all)")
+    kp.add_argument("--pdfs", required=True, help="the PDFs, vault-relative, separated by newlines")
+    kp.add_argument("--doi", default="", help="the DOI (or a link to the article) the person gave the one PDF")
     rp = sub.add_parser("reading")
     rp.add_argument("--days", type=int, default=7)
     pp = sub.add_parser("papers")
@@ -1978,6 +2041,10 @@ def main() -> int:
             print(json.dumps(getpdf.waiting(cfg, a.item, a.since), ensure_ascii=False))
         except getpdf.Failed as e:
             print(json.dumps({"state": e.state, "say": e.say}, ensure_ascii=False))
+        return 0
+    if a.cmd == "pdf-keys":
+        rels = [r for r in a.pdfs.split("\n") if r.strip()]
+        print(json.dumps(cmd_pdf_keys(cfg, rels[:1] if a.doi else rels, a.doi.strip()), ensure_ascii=False))
         return 0
     if a.cmd == "days":
         print(json.dumps(cmd_days(cfg), ensure_ascii=False))

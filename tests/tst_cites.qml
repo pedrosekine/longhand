@@ -125,6 +125,39 @@ Item {
       verify(html.indexOf("(Eckert") < 0, "the reading itself is the editor's, over the line")
     }
 
+    function test_in_the_text() {
+      // 2026-12-09: a bare @key the library knows is Pandoc's narrative
+      // citation, "Gero (1996)", its page in brackets after it.
+      var papers = { gero1996design: { label: "Gero 1996", authors: "Gero", year: "1996" },
+                     eckert2003can: { label: "Eckert and Clarkson 2003", authors: "Eckert and Clarkson", year: "2003" } }
+      var of = function (k) { return papers[k] || null }
+      Cites.knowKeys(function (k) { return !!papers[k] })
+      try {
+        var s = "As @gero1996design argues, and @eckert2003can [p. 3] shows; mail a@gero1996design or @someone. [@gero1996design]"
+        var c = Cites.inLine(s)
+        compare(c.length, 3, "two in the text, one in brackets; an address and an unknown handle are words")
+        verify(c[0].narrative)
+        compare(s.substring(c[0].at, c[0].end), "@gero1996design")
+        compare(Cites.shownText(Cites.shown(s, c[0], of)), "Gero (1996)")
+        compare(s.substring(c[1].at, c[1].end), "@eckert2003can [p. 3]", "its page, in brackets right after it, is the citation's")
+        compare(Cites.shownText(Cites.shown(s, c[1], of)), "Eckert and Clarkson (2003, p. 3)")
+        compare(Cites.pageOf(s, c[1], c[1].keys[0]), 3)
+        verify(!c[2].narrative, "a key in brackets is the bracketed form")
+        compare(Cites.inLine("@gero1996design.")[0].keys[0].key, "gero1996design", "the sentence's full stop is not the key's")
+        compare(Cites.inLine("`@gero1996design`").length, 1, "read here; code is Emph's to leave out")
+        compare(Emph.linksIn("`@gero1996design` x").length, 0, "in code it is code")
+        // Drawn: the @ to nothing, the key in the citation colour; one piece to the cursor.
+        verify(Emph.has("As @gero1996design argues"))
+        var html = Emph.html("As @gero1996design argues", "mono", { color: "#00f", missing: "#999", source: "#555", reveal: -1, cite: "#a52",
+                                                                   known: function () { return true }, citeKnown: function () { return true } })
+        verify(html.indexOf("@</span><span style=\"color:#a52\">gero1996design</span>") >= 0, html)
+        compare(Emph.stops("As @gero1996design argues").filter(function (x) { return x.arrow }).length, 1, "one piece to the arrows")
+      } finally {
+        Cites.knowKeys(null)
+      }
+      compare(Cites.inLine("As @gero1996design argues").length, 0, "until the library is read, no bare key is one")
+    }
+
     function test_the_page_it_names() {
       var s = "[@a, p. 12; @b, pp. 3-4] [@c]"
       var c = Cites.inLine(s)

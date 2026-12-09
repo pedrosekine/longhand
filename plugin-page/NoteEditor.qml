@@ -650,7 +650,7 @@ Item {
       var er = ed.rows[Rows.rowAt(ed.rows, ed.cursorPosition)]
       var ebase = er.start + er.prefixLen
       var ecol = ed.cursorPosition - ebase
-      var inLink = er.body.indexOf("[") >= 0 && !!Links.at(Emph.linksIn(er.body), ecol)
+      var inLink = /[\[@]/.test(er.body) && !!Links.at(Emph.linksIn(er.body), ecol)
       if (!inLink && !ed.insideWord(er, ecol)) {
         var to = Emph.stepFor(er.body, ecol, Emph.KIND[marker])
         if (to >= 0) {
@@ -694,7 +694,7 @@ Item {
     var r = ed.rows[Rows.rowAt(ed.rows, ed.cursorPosition)]
     var base = r.start + r.prefixLen, body = r.body
     var col = Math.max(0, Math.min(body.length, ed.cursorPosition - base))
-    var links = body.indexOf("[") >= 0 ? Emph.linksIn(body) : []
+    var links = /[\[@]/.test(body) ? Emph.linksIn(body) : []
     var l = links.length > 0 ? Links.at(links, col) : null
     if (l) return { a: base + l.at, b: base + l.end }
     var a = col, b = col
@@ -1073,7 +1073,7 @@ Item {
     var r = ed.rows[i]
     var hide = ed.hiddenIn(i).slice()
     var prose = r.kind !== "code" && r.kind !== "front" && r.kind !== "image"
-    if (prose && r.body.indexOf("[") >= 0) {
+    if (prose && /[\[@]/.test(r.body)) {
       var item = ed.rowItem(i)
       var reveal = item ? item.revealLink : -1
       var ls = Emph.linksIn(r.body)
@@ -2676,7 +2676,7 @@ Item {
         // html — `plain` is the body, character for character, and the only
         // thing the editor ever looks at.
         readonly property bool prose: kind !== "code" && kind !== "front" && kind !== "image"
-        readonly property bool rich: prose && Emph.has(body)          // drawn with its emphasis
+        readonly property bool rich: prose && Emph.has(body) || row.links.length > 0   // drawn with its emphasis
         readonly property bool richText: rich || (prose && ed.leading > 0)   // drawn as rich text, for either
         // Qt's rich-text line-height is a share of the font's own line, so
         // the leading in ems is asked for in this row's face and size.
@@ -2685,7 +2685,9 @@ Item {
         onLeadPctChanged: row.show()
         // Its links (Emph.linksIn), and the one being edited — the cursor in
         // it — which is drawn as written.
-        readonly property var links: kind !== "code" && kind !== "front" && kind !== "image" && body.indexOf("[") >= 0 ? Emph.linksIn(body) : []
+        // Read again as the library is (resolveVersion): a bare @key is a
+        // citation only once the library knows it (Cites.knowKeys).
+        readonly property var links: { var v = ed.resolveVersion; return kind !== "code" && kind !== "front" && kind !== "image" && /[\[@]/.test(body) ? Emph.linksIn(body) : [] }
         readonly property int revealLink: {
           if (links.length === 0 || ed.focusedRow !== index || !ed.rows[index]) return -1
           var l = Links.at(links, ed.cursorPosition - ed.rows[index].start - ed.rows[index].prefixLen)

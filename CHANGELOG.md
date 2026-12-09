@@ -47,6 +47,14 @@ a group with nothing in it.
   puts it in the project's Zotero collection, gets its PDF and opens it,
   each step ticked as it happens. A "Just added" list at the top of the
   project's papers keeps the week's additions.
+- **Cite a paper in the sentence.** "Gero (1996) shows…": in the `@`
+  list, Shift+Enter on a paper (or a click on its "in the text" chip)
+  writes `@key`, drawn as the name with the year in brackets. Shift+F2
+  on a citation, or its peek card, switches it between the two forms.
+- **Cite the PDFs Zotero doesn't have.** A PDF in your vault is looked
+  up by the DOI on its first page and given a citation key, shown in the
+  PDF's foot (a click copies it) and offered by `@`. No DOI on it: click
+  "give its DOI" in the foot and paste it.
 
 ### Fixed
 - **Writing on a new item no longer moves the page.** The first letter

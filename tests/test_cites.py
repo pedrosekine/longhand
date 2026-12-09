@@ -230,6 +230,8 @@ def end_to_end() -> None:
     text = re.sub(r"<[^>]+>", "", xml)
     check("Eckert" in text and "Clarkson" in text and "2003" in text and "Gero" in text,
           f"…the citations set and the papers listed ({text[:300]!r})")
+    check(re.search(r"Eckert (?:&amp;|&|and) Clarkson \(2003\) shows", text) is not None,
+          f"…one in the text as the style writes it there: names, then the year in brackets ({text[:400]!r})")
     check("@alice" in text and "(alice" not in text, "…a handle left as written")
     check("nobody2020x" in text, "…and the unknown key shown, not dropped")
     asked = [a for a in fake.asked if a.startswith("csljson:")]

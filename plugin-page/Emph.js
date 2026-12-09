@@ -134,7 +134,7 @@ function arrowsIn(s) {
   if (!/<-|->/.test(s)) return []
   for (var d = 0; d < DRAWN.length; d++) if (s.indexOf(DRAWN[d]) >= 0) return []
   var code = /`/.test(s) ? parse(s, 0).filter(function (n) { return n.kind === "code" }) : []
-  var links = /\[/.test(s) ? linksIn(s) : []
+  var links = /[\[@]/.test(s) ? linksIn(s) : []
   var out = []
   for (var i = 0; i < s.length; i++) {
     for (var f = 0; f < ARROW_FORMS.length; f++) {
@@ -163,7 +163,7 @@ function anyIn(nodes) {
 // Is there anything here to draw? A body without one of these characters
 // never needs parsing, and a row without emphasis stays plain text.
 function has(s) {
-  return (/[*_`~]/.test(s) && anyIn(parse(s))) || (/\[/.test(s) && linksIn(s).length > 0) || arrowsIn(s).length > 0
+  return (/[*_`~]/.test(s) && anyIn(parse(s))) || (/[\[@]/.test(s) && linksIn(s).length > 0) || arrowsIn(s).length > 0
 }
 
 // Links (docs/files.md, 2026-10-27) are drawn the same way: the brackets
@@ -311,6 +311,9 @@ function citeHtml(l) {
   // line fell over it, and the cursor after it was a dot): the first given
   // the width the reading takes, the last none, the rest 1 px.
   if (st.citeWidth && st.citeDrawn !== false) return overHtml(l)
+  // In the text, `@key`: the @ to nothing, the key in the citation colour.
+  if (l.narrative)
+    return HIDDEN + "@</span><span style=\"color:" + colour + "\">" + esc(SRC.substring(l.at + 1, l.end)) + "</span>"
   var out = "<span style=\"color:" + colour + "\">(", pos = l.at + 1
   for (var i = 0; i < l.keys.length; i++) {
     var k = l.keys[i]
@@ -325,7 +328,7 @@ function citeHtml(l) {
 // Whether a body draws characters other than its own (a citation's
 // brackets), so its field is read back by `readBack`.
 function swaps(s) {
-  return s.indexOf("@") >= 0 && s.indexOf("[") >= 0 && linksIn(s).some(function (l) { return l.kind === "cite" })
+  return s.indexOf("@") >= 0 && linksIn(s).some(function (l) { return l.kind === "cite" })
 }
 
 // A field's text read back as the body, when what it drew differs from the
@@ -358,7 +361,7 @@ function runsIn(nodes, out) {
 }
 
 function parseWithLinks(s) {
-  var ls = /\[/.test(s) ? linksIn(s) : []
+  var ls = /[\[@]/.test(s) ? linksIn(s) : []
   LINKS = ls
   var nodes = parse(s, 0)
   LINKS = []
@@ -384,7 +387,7 @@ function stops(s) {
 // side … if I backspace it, I'm gonna delete the whole reference"): the
 // cursor stands before it or after it, never in its letters.
 function atomsIn(s) {
-  if (s.indexOf("[") < 0 || s.indexOf("@") < 0) return []
+  if (s.indexOf("@") < 0) return []
   return linksIn(s).filter(function (l) { return l.kind === "cite" }).map(function (l) { return { at: l.at, end: l.end } })
 }
 

@@ -86,6 +86,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Peek at the link or citation the cursor is in; again: open it in a tab (Ctrl+click too) | `Alt+Enter` | in the note |
 | Open the link or citation the cursor is in, in a tab beside the note | `Alt+Shift+Enter` | in the note |
 | Edit the citation at the cursor: written out, the cursor in it, until it leaves (Alt+click too) | `F2` | in the note, in a peek (the card under a citation or link) |
+| Switch the citation at the cursor between (Gero 1996) and Gero (1996), in the text | `Shift+F2` | in the note, in a peek (the card under a citation or link) |
 | Back: where the middle was before (a link, a day, the dashboard, a file) | `Ctrl+[` · `Ctrl+Alt+←` | everywhere |
 | On again, after going back | `Ctrl+]` · `Ctrl+Alt+→` | everywhere |
 
@@ -111,7 +112,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Previous project | `↑` | while @ or # lists tags, or @ blocks, tasks, notes and papers in the day's box |
 | Next project | `↓` | while @ or # lists tags, or @ blocks, tasks, notes and papers in the day's box |
 | Write its #tag | `Enter` · `Tab` | while @ or # lists tags, or @ blocks, tasks, notes and papers in the day's box |
-| New section (# Name #tag) | `Shift+Enter` | while @ or # lists tags, or @ blocks, tasks, notes and papers in the day's box |
+| New section (# Name #tag); on a paper, cite it in the text, Gero (1996) | `Shift+Enter` | while @ or # lists tags, or @ blocks, tasks, notes and papers in the day's box |
 | Close the list | `Esc` | while @ or # lists tags, or @ blocks, tasks, notes and papers in the day's box |
 
 ## [@ a paper
@@ -122,6 +123,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Next paper | `↓` | while [@ lists the library's papers |
 | Cite it, [@key] | `Enter` | while [@ lists the library's papers |
 | Cite it and write its page, [@key, p. ] | `Tab` | while [@ lists the library's papers |
+| Cite it in the text, @key: reads Gero (1996) | `Shift+Enter` | while [@ lists the library's papers |
 | Close the list | `Esc` | while [@ lists the library's papers |
 
 ## Peek and beside
