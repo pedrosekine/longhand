@@ -7177,7 +7177,7 @@ Item {
     if (Sc.hit(event, "peekBeside")) { root.peekGo(true); return true }
     if (Sc.hit(event, "peekHere")) { root.peekGo(false); return true }
     if (Sc.hit(event, "peekUp")) { root.peekScroll = Math.max(0, root.peekScroll - root.sp(40)); return true }
-    if (Sc.hit(event, "peekDown")) { root.peekScroll += root.sp(40); return true }
+    if (Sc.hit(event, "peekDown")) { root.peekScroll = Math.min(peekCard.scrollMax, root.peekScroll + root.sp(40)); return true }
     if (Sc.hit(event, "peekClose")) { root.peek = null; return true }
     if (Sc.hit(event, "citeEdit") && root.peek.link && root.peek.link.kind === "cite") { root.peekEditCite(); return true }
     var mod = event.key === Qt.Key_Shift || event.key === Qt.Key_Control || event.key === Qt.Key_Alt || event.key === Qt.Key_Meta
