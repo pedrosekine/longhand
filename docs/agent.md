@@ -494,7 +494,10 @@ turns and what came of its proposals (not from the note), three to six
 lines, each its own line so Settings can correct or forget it; an empty
 answer means nothing was worth carrying. The student's corrections are
 applied as it is written. Each day is briefed once (its state says so), so
-a brief forgotten line by line does not come back. A day whose note is
+a brief forgotten line by line does not come back. A brief that fails
+never fails the run it came before (the student's message): it is tried
+again an hour later, then two, four, and given up after four tries
+(2026-12-09; it was tried before every message for a week). A day whose note is
 marked private gets none: what was said there does not travel; one marked
 private (or put before the horizon) after its brief was written stops
 travelling then (2026-12-09). Every payload carries the last three briefs, after the knowledge files; Settings

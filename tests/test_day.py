@@ -41,6 +41,9 @@ n = len([f for f in os.listdir(d) if f.startswith("call-")])
 stdin = sys.stdin.read()
 json.dump({"argv": args, "stdin": stdin}, open(os.path.join(d, f"call-{n}.json"), "w"))
 reply = {"reply": f"answer {n}", "knowledge": [], "read": []}
+if stdin.startswith("# Brief") and os.environ.get("STUB_BRIEF_FAIL"):
+    print(json.dumps({"type": "error", "error": {"name": "APIError", "data": {"message": "brief boom"}}}))
+    sys.exit(0)
 if stdin.startswith("# Brief"):
     reply["reply"] = "" if "just hello" in stdin else "- Decided to email Frauenberger first.\\n- The scooter can wait.\\n- The supervisor is Neffke now."
 if "PROPOSE" in args[-1] + stdin:
@@ -286,6 +289,17 @@ def briefs(tmp: pathlib.Path, env: dict, bindir: pathlib.Path) -> None:
     n = len(calls())
     agent("day", "--message", "and now?")
     check(len(calls()) == n + 1, "once written, no brief is asked for again")
+    # A brief that fails never fails the student's message, and is not
+    # asked for again at the next one (2026-12-09).
+    five = day_of(5, ["what now?", "The essay."])
+    r = subprocess.run([sys.executable, str(AGENT), "day", "--message", "a brief fails"],
+                       capture_output=True, text=True, env=dict(env, STUB_BRIEF_FAIL="1"))
+    tries = json.loads((daily / f"{five}.json").read_text())["day"].get("brief_tries") or {}
+    check(r.returncode == 0 and "brief boom" in r.stderr and tries.get("n") == 1 and "brief boom" in tries.get("error", ""),
+          f"a brief that fails is kept as tried, and the message is answered ({r.returncode}, {tries})")
+    n = len(calls())
+    agent("day", "--message", "and again?")
+    check(len(calls()) == n + 1, "…and it waits before it is tried again")
     nbk = json.loads(agent("notebook").stdout)
     check(nbk["files"] and nbk["files"][-1]["file"] == f"days/{one}.md", "Settings lists the brief, after the agent's own notes")
 

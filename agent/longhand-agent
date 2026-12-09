@@ -6912,6 +6912,10 @@ def brief_payload(cfg: dict, date: dt.date, turns: list[dict]) -> str:
     return "\n".join(parts) + "\n"
 
 
+BRIEF_TRIES = 4       # a brief that fails this often is given up
+BRIEF_WAIT = 1        # hours before a failed brief is tried again, doubled each time
+
+
 def ensure_briefs(cfg: dict) -> list[str]:
     """The first run of a day writes the briefs the days before it are
     missing: each of the last BRIEF_DAYS days whose conversation the agent
@@ -6919,56 +6923,101 @@ def ensure_briefs(cfg: dict) -> list[str]:
     so a brief the student forgot line by line is not written again. A
     day whose note is marked private gets none — what was said there does
     not travel into the days after. Runs that start together (the page's
-    plan and the morning pass) wait for each other."""
-    STATE_HOME.mkdir(parents=True, exist_ok=True)
-    written = []
-    today = dt.date.today()
-    with open(STATE_HOME / "briefs.lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        for back in range(BRIEF_DAYS, 0, -1):
-            date = today - dt.timedelta(days=back)
-            paths = Paths(cfg, date)
-            if not paths.state.exists():
-                continue
-            state = load_state(paths)
-            day = state.get("day") or {}
-            if day.get("brief") or not any(t["role"] == "agent" and t.get("text") for t in day.get("turns") or []):
-                continue
-            at = dt.datetime.now().isoformat(timespec="seconds")
-            try:
-                private = note_is_private(blocklib.split(paths.note.read_text()))
-            except FileNotFoundError:
-                private = False
-            private = private or before_horizon(cfg, date)
-            if private:
-                day["brief"] = {"at": at, "skipped": "the note is private"}
-                write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
-                continue
-            payload = brief_payload(cfg, date, day["turns"])
-            now = Paths(cfg, today)
-            now.payloads.mkdir(parents=True, exist_ok=True)
-            payload_file = now.payloads / f"{dt.datetime.now():%Y%m%d-%H%M%S}-brief-{date.isoformat()}.md"
-            payload_file.write_text(payload)               # logged before inference
-            result = run_model(dict(cfg, agent=cfg.get("dayAgent", "longhand-day")), now, payload,
-                               message="Write the day's brief. The context follows on stdin.")
-            payload_file.with_suffix(".events.jsonl").write_text(result["events"])
-            text = "" if result["error"] else parse_reply(result["text"])["reply"].strip()[:BRIEF_CHARS]
-            state = load_state(paths)                      # read again: the page may have written meanwhile
-            day = day_of(state)
-            if text:
-                target = paths.knowledge / BRIEFS_DIR / f"{date.isoformat()}.md"
-                body = nb.enforce(text, nb.corrections(paths.knowledge))
-                write_atomic(paths, target, f"# {date:%A} {date.day} {date:%B} — the day in brief\n\n{body.rstrip()}\n")
-                written.append(target.name)
-            # An error is tried again by the next run; an empty answer is the agent's word that
-            # nothing in the day is worth carrying.
-            if not result["error"]:
-                day["brief"] = {"at": at, "file": f"{BRIEFS_DIR}/{date.isoformat()}.md" if text else "",
-                                "cost": result["cost"], "payload": str(payload_file),
-                                "prompt": result.get("prompt", ""), "model": result.get("model", "")}
-                write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
-            record_cost(now.ledger, at, paths.stamp, "brief", "", result)
+    plan and the morning pass) wait for each other.
+
+    A brief is never the reason a run fails (2026-12-09: it runs before the
+    student's message, and an error in it failed the message): a failure
+    is kept on its day (`brief_tries`), tried again after BRIEF_WAIT hours,
+    doubled each time, and given up after BRIEF_TRIES."""
+    written: list[str] = []
+    try:
+        STATE_HOME.mkdir(parents=True, exist_ok=True)
+        today = dt.date.today()
+        with open(STATE_HOME / "briefs.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            for back in range(BRIEF_DAYS, 0, -1):
+                date = today - dt.timedelta(days=back)
+                try:
+                    brief_of(cfg, date, today, written)
+                except Exception as e:  # noqa: BLE001 — a brief is never a reason a run fails
+                    brief_failed(cfg, date, str(e) or type(e).__name__)
+    except Exception as e:  # noqa: BLE001
+        print(f"warning: the days' briefs were not written: {e}", file=sys.stderr)
     return written
+
+
+def brief_failed(cfg: dict, date: dt.date, error: str) -> None:
+    """A brief that could not be written, kept on its day: when, how often,
+    why; given up after BRIEF_TRIES."""
+    print(f"warning: the brief of {date.isoformat()} was not written: {' '.join(error.split())[:200]}", file=sys.stderr)
+    try:
+        paths = Paths(cfg, date)
+        state = load_state(paths)
+        day = day_of(state)
+        tries = dict(day.get("brief_tries") or {})
+        tries = {"n": int(tries.get("n") or 0) + 1, "at": dt.datetime.now().isoformat(timespec="seconds"),
+                 "error": " ".join(error.split())[:300]}
+        day["brief_tries"] = tries
+        if tries["n"] >= BRIEF_TRIES:
+            day["brief"] = {"at": tries["at"], "skipped": f"could not be written ({tries['n']} tries)"}
+        write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+    except Exception as e:  # noqa: BLE001
+        print(f"warning: the brief's failure was not kept: {e}", file=sys.stderr)
+
+
+def brief_of(cfg: dict, date: dt.date, today: dt.date, written: list[str]) -> None:
+    """One day's brief, when it is missing and due (`ensure_briefs`)."""
+    paths = Paths(cfg, date)
+    if not paths.state.exists():
+        return
+    state = load_state(paths)
+    day = state.get("day") or {}
+    if day.get("brief") or not any(t["role"] == "agent" and t.get("text") for t in day.get("turns") or []):
+        return
+    tries = day.get("brief_tries") or {}
+    try:
+        last = dt.datetime.fromisoformat(str(tries.get("at") or ""))
+    except ValueError:
+        last = None
+    if last and dt.datetime.now() - last < dt.timedelta(hours=BRIEF_WAIT * 2 ** max(0, int(tries.get("n") or 1) - 1)):
+        return
+    at = dt.datetime.now().isoformat(timespec="seconds")
+    try:
+        private = note_is_private(blocklib.split(paths.note.read_text()))
+    except FileNotFoundError:
+        private = False
+    private = private or before_horizon(cfg, date)
+    if private:
+        day["brief"] = {"at": at, "skipped": "the note is private"}
+        write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+        return
+    payload = brief_payload(cfg, date, day["turns"])
+    now = Paths(cfg, today)
+    now.payloads.mkdir(parents=True, exist_ok=True)
+    payload_file = now.payloads / f"{dt.datetime.now():%Y%m%d-%H%M%S}-brief-{date.isoformat()}.md"
+    payload_file.write_text(payload)               # logged before inference
+    result = run_model(dict(cfg, agent=cfg.get("dayAgent", "longhand-day")), now, payload,
+                       message="Write the day's brief. The context follows on stdin.")
+    payload_file.with_suffix(".events.jsonl").write_text(result["events"])
+    record_cost(now.ledger, at, paths.stamp, "brief", "", result)
+    # An error is tried again later (`brief_failed`); an empty answer is the
+    # agent's word that nothing in the day is worth carrying.
+    if result["error"]:
+        brief_failed(cfg, date, str(result["error"]))
+        return
+    text = parse_reply(result["text"])["reply"].strip()[:BRIEF_CHARS]
+    state = load_state(paths)                      # read again: the page may have written meanwhile
+    day = day_of(state)
+    if text:
+        target = paths.knowledge / BRIEFS_DIR / f"{date.isoformat()}.md"
+        body = nb.enforce(text, nb.corrections(paths.knowledge))
+        write_atomic(paths, target, f"# {date:%A} {date.day} {date:%B} — the day in brief\n\n{body.rstrip()}\n")
+        written.append(target.name)
+    day.pop("brief_tries", None)
+    day["brief"] = {"at": at, "file": f"{BRIEFS_DIR}/{date.isoformat()}.md" if text else "",
+                    "cost": result["cost"], "payload": str(payload_file),
+                    "prompt": result.get("prompt", ""), "model": result.get("model", "")}
+    write_atomic(paths, paths.state, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
 
 
 def talk_payload(cfg: dict, item: dict, ledger: dict, key: str, tasks: list[dict], fresh: str, message: str) -> str:
