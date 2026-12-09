@@ -38,6 +38,8 @@ import hashlib
 import json
 from pathlib import Path
 
+import dsync
+
 FOLDER = "conversation"
 PER_SUBJECT = 12      # a subject's last turns carried with a message
 TODAY = 24            # today's turns elsewhere carried with a message
@@ -108,13 +110,9 @@ class Log:
                 new.append(dict(t, host=self.host))
         if not new:
             return []
-        self.folder.mkdir(parents=True, exist_ok=True)
-        try:
-            cut = self.mine.is_file() and not self.mine.read_bytes().endswith(b"\n") and self.mine.stat().st_size > 0
-        except OSError:
-            cut = False
-        with open(self.mine, "a", encoding="utf-8") as f:
-            f.write(("\n" if cut else "") + "".join(json.dumps(t, ensure_ascii=False) + "\n" for t in new))
+        # A line cut short is ended first; its last byte is looked at, not
+        # the whole log read (dsync.append_jsonl).
+        dsync.append_jsonl(self.mine, new)
         return new
 
 

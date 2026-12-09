@@ -6171,13 +6171,6 @@ def margin_proposable(cfg: dict, block: dict) -> tuple[dict, str]:
     return data, hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
-def margin_proposable_parts(data: dict, again: bool = False) -> list[str]:
-    return ["", "# What you may propose about this box" + (", as it stands now" if again else ""), "",
-            "Computed by local code; trust it. A `do-date` or a `drop` names a `key` from these lists, exactly; "
-            "a drop of a deadline with no line names its number (`deadline`). Nothing else may be proposed this way.",
-            "", "```json", json.dumps(data, indent=1, ensure_ascii=False, default=str), "```"]
-
-
 def day_payload(cfg: dict, paths: Paths, visible: list[dict], private: bool, message: str, pointed: list[str],
                 proposable: dict | None = None, memory: list[str] | None = None) -> str:
     """The day conversation's first message of the day: what the margin
