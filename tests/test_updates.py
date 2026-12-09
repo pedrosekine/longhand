@@ -438,6 +438,174 @@ def from_the_app():
         upkeep.spawn = subprocess.Popen
 
 
+def getting_ready():
+    """How it updates (2026-12-09, Settings → Updates): the mode read; a
+    newer release got ready in the background (its archive in the state
+    folder, checked, kept apart), the update installing from it; a stale
+    one let go; a clone's `git fetch`, the update a merge with nothing
+    downloaded; the update on the way out only by the person's Quit with
+    "install on quit", and not started again."""
+    import tarfile
+    fresh_state()
+    check(updates.mode() == "tell", "how it updates: tell me, unless chosen")
+    settings({"updateMode": "ready"})
+    check(updates.mode() == "ready", "…get it ready, as chosen")
+    settings({"updateMode": "sometimes"})
+    check(updates.mode() == "tell", "…a word it does not know: tell me")
+
+    keep = {k: getattr(upkeep, k) for k in ("release_copy", "run_install", "quit_running", "hosted", "reload_window",
+                                             "ROOT", "spawn", "update", "kept_choices")}
+    env_keep = {k: os.environ.get(k) for k in ("LONGHAND_INSTALLED", "LONGHAND_ARCHIVE_URL")}
+    try:
+        # A release copy (the version pinned, as the page's test pins it).
+        os.environ["LONGHAND_INSTALLED"] = "v0.1.0"
+        upkeep.release_copy = lambda: True
+        upkeep.hosted = lambda: False
+        upkeep.quit_running = lambda: False
+        upkeep.reload_window = lambda: None
+        upkeep.kept_choices = lambda: []
+        archives = TMP / "archives"
+        archives.mkdir(exist_ok=True)
+
+        def make(tag, good=True):
+            src = TMP / f"src-{tag}" / f"longhand-{tag.lstrip('v')}" / "tools"
+            src.mkdir(parents=True, exist_ok=True)
+            if good:
+                (src / "install").write_text("#!/bin/sh\n")
+            else:
+                (src / "readme").write_text("not a release\n")
+            ext = "zip" if os.name == "nt" else "tar.gz"
+            out = archives / f"{tag}.{ext}"
+            if ext == "zip":
+                import shutil
+                shutil.make_archive(str(out)[:-4], "zip", src.parent.parent)
+            else:
+                with tarfile.open(out, "w:gz") as t:
+                    t.add(src.parent, arcname=src.parent.name)
+        make("v0.2.0")
+        make("v0.4.0", good=False)
+        os.environ["LONGHAND_ARCHIVE_URL"] = archives.as_uri() + "/{tag}.{ext}"
+        updates.remember(latest="v0.1.0")
+        out = io.StringIO()
+        check(upkeep.prepare(out) == 0 and updates.ready() is None and "nothing to get ready" in out.getvalue(),
+              "nothing newer: nothing got ready")
+        updates.remember(latest="v0.2.0")
+        check(updates.status()["ready"] is None, "a newer one seen, not ready yet")
+        out = io.StringIO()
+        check(upkeep.prepare(out) == 0, "got ready: " + out.getvalue().strip().replace(chr(10), " / "))
+        got = updates.ready()
+        check(got and got["tag"] == "v0.2.0" and got["kind"] == "release" and pathlib.Path(got["file"]).is_file()
+              and pathlib.Path(got["file"]).parent == upkeep.ready_folder(),
+              f"…its archive kept in the state folder's ready/, apart from the copy running ({got})")
+        check(updates.status()["ready"]["tag"] == "v0.2.0" and updates.status()["mode"] == "tell",
+              "…said by `longhand version --json`, with the mode")
+        check(not (upkeep.app_folder() / upkeep.PREPARE_LOCK).exists(), "…its lock gone")
+        out = io.StringIO()
+        check(upkeep.prepare(out) == 0 and "ready already" in out.getvalue(), "asked again: ready already, nothing downloaded")
+
+        # The update takes it: the installer told to install from it.
+        seen = []
+
+        def installed_from(argv, env=None):
+            seen.append(dict(env or {}))
+            return 0, ""
+        upkeep.run_install = installed_from
+        said = []
+        upkeep.update_release(said.append, None)
+        check(seen and seen[-1].get("LONGHAND_TARBALL") == got["file"] and seen[-1].get("LONGHAND_VERSION") == "v0.2.0",
+              "the update installs from what was got ready, with nothing to download")
+        check(any("got ready earlier" in line for line in said), "…and says so")
+        check(updates.ready() is None and not upkeep.ready_folder().exists(), "…which is let go of once installed")
+
+        # Not a release, or a newer one since.
+        updates.remember(latest="v0.4.0")
+        out = io.StringIO()
+        check(upkeep.prepare(out) == 1 and updates.ready() is None and "not a release" in out.getvalue(),
+              "an archive that is not a release of Longhand's: refused, nothing ready")
+        updates.remember(latest="v0.2.0")
+        upkeep.prepare(io.StringIO())
+        updates.remember(latest="v0.3.0")
+        check(updates.ready() is None and updates.status()["ready"] is None, "a newer release since: what was ready is not")
+        upkeep.tidy_ready()
+        check(not updates.ready_path().exists() and not upkeep.ready_folder().exists(), "…and goes at the next update")
+        updates.remember(latest="v0.5.0")
+        out = io.StringIO()
+        check(upkeep.prepare(out) == 1 and "could not be downloaded" in out.getvalue(), "offline (no archive): said, nothing ready")
+
+        # On the way out: only with install on quit, something ready, no update that failed unseen.
+        updates.remember(latest="v0.2.0")
+        upkeep.prepare(io.StringIO())
+        started = []
+        upkeep.spawn = lambda argv, **kw: started.append(argv)
+        settings({"updateMode": "ready"})
+        check(not upkeep.after_quit(4242) and not started, "quitting with get it ready: nothing installed on the way out")
+        settings({"updateMode": "quit"})
+        updates.write_json(updates.result_path(), {"ok": False, "why": "disk full"})
+        check(not upkeep.after_quit(4242) and not started, "…install on quit, but the last update failed unseen: not tried again")
+        updates.result_path().unlink()
+        check(upkeep.after_quit(4242) and started and started[-1][-3:] == ["app-update", "--after-quit", "4242"],
+              f"…install on quit: the update started, to wait for Longhand to end ({started[-1][-3:] if started else None})")
+        (upkeep.app_folder() / upkeep.LOCK).unlink(missing_ok=True)
+        ran = []
+
+        def played(out=None, ended=None, restart=True):
+            ran.append(restart)
+            ended(0, "v0.1.0", "v0.2.0")
+            return 0
+        upkeep.update = played
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead.wait()
+        check(upkeep.app_update(dead.pid) == 0 and ran == [False], "…it runs once Longhand has ended, and does not start it again")
+        check("as Longhand quit" in (upkeep.app_folder() / upkeep.APP_LOG).read_text(), "…said so in its log")
+        upkeep.update = keep["update"]
+        upkeep.clear_ready()
+
+        # A clone: `git fetch`, and the update a merge.
+        os.environ.pop("LONGHAND_INSTALLED", None)
+        upkeep.release_copy = lambda: False
+        genv = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
+                    GIT_COMMITTER_EMAIL="t@t", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+        def g(where, *a):
+            return subprocess.run(["git", "-C", str(where), *a], env=genv, capture_output=True, text=True, check=True,
+                                  stdin=subprocess.DEVNULL).stdout.strip()
+        origin = TMP / "origin"
+        origin.mkdir()
+        g(origin, "init", "-q", "-b", "main")
+        g(origin, "commit", "-q", "--allow-empty", "-m", "one")
+        g(origin, "tag", "v0.1.0")
+        mine = TMP / "mine"
+        subprocess.run(["git", "clone", "-q", str(origin), str(mine)], env=genv, check=True, capture_output=True)
+        g(origin, "commit", "-q", "--allow-empty", "-m", "two")
+        g(origin, "tag", "v0.2.0")
+        upkeep.ROOT = mine
+        os.environ.update({k: genv[k] for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")})
+        updates.remember(latest="v0.2.0")
+        before = g(mine, "rev-parse", "HEAD")
+        out = io.StringIO()
+        check(upkeep.prepare(out) == 0, f"a clone got ready: {out.getvalue().strip()}")
+        got = updates.ready(updates.installed(mine))
+        check(got and got["kind"] == "clone" and got["commit"] == g(origin, "rev-parse", "HEAD")
+              and g(mine, "rev-parse", "HEAD") == before, "…fetched, the checkout as it was")
+        said = io.StringIO()
+        upkeep.update(out=said)
+        check(g(mine, "rev-parse", "HEAD") == got["commit"] and "got ready earlier" in said.getvalue()
+              and "git merge --ff-only" in said.getvalue(), "the update a merge of what was fetched, nothing downloaded")
+        check(updates.ready(updates.installed(mine)) is None and not updates.ready_path().exists(), "…and let go of")
+    finally:
+        for k, v in keep.items():
+            setattr(upkeep, k, v)
+        for k, v in env_keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        os.environ.pop("GIT_CONFIG_GLOBAL", None)
+        os.environ.pop("GIT_CONFIG_NOSYSTEM", None)
+        settings({})
+        upkeep.clear_ready()
+
+
 def main() -> int:
     versions()
     which()
@@ -448,6 +616,7 @@ def main() -> int:
     changelog()
     laid_out()
     from_the_app()
+    getting_ready()
     print("PASS" if failures == 0 else f"{failures} FAILED")
     return 1 if failures else 0
 

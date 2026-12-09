@@ -55,6 +55,12 @@ a group with nothing in it.
   up by the DOI on its first page and given a citation key, shown in the
   PDF's foot (a click copies it) and offered by `@`. No DOI on it: click
   "give its DOI" in the foot and paste it.
+- **Choose how updates reach you.** Settings → Updates, "How it
+  updates": *Tell me* (the line under the date, as before), *Get it
+  ready* (the new version downloads in the background, and updating is
+  one restart with nothing to wait for) or *Install on quit* (it
+  downloads, then installs when you quit Longhand; on Omarchy when you
+  put the page away). What's new shows when you are back.
 
 ### Fixed
 - **Writing on a new item no longer moves the page.** The first letter

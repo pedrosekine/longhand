@@ -73,7 +73,7 @@ Rectangle {
   })
 
   readonly property string label: card.working ? (card.failed ? "UPDATE STOPPED" : "UPDATING")
-    : card.release ? "UPDATE AVAILABLE"
+    : card.release ? (up.isReady ? "READY TO INSTALL" : "UPDATE AVAILABLE")
     : card.justUpdated ? "UPDATED"
     : card.shown && card.shown.newer ? "NOT INSTALLED YET"
     : card.shown && !card.shown.mine ? "AN EARLIER VERSION"
@@ -82,7 +82,8 @@ Rectangle {
     : card.shown ? card.shown.tag : up.version
   readonly property string headline: {
     if (card.working) return card.failed ? "The update didn't finish" : "Updating to " + up.latest
-    if (card.release) return card.outlines.length > 0 && card.outlines[0].title ? card.outlines[0].title : "Longhand " + up.latest + " is out"
+    if (card.release) return card.outlines.length > 0 && card.outlines[0].title ? card.outlines[0].title
+      : "Longhand " + up.latest + (up.isReady ? " is ready" : " is out")
     if (card.justUpdated) return "You're on " + card.shown.tag
     if (card.shown && card.shown.title) return card.shown.title
     return "Longhand " + (card.shown ? card.shown.tag : up.version !== "" ? up.version : "(its version unknown)")
@@ -102,7 +103,8 @@ Rectangle {
     if (card.release) {
       var pub = up.status && up.status.published ? "Released " + up.status.published + "  ·  " : ""
       var behind = up.status && up.status.behind ? up.status.behind.length : 0
-      var how = up.status && up.status.kind === "clone" ? "  ·  a git pull, then the install again"
+      var how = up.isReady ? (page.inShell ? "  ·  downloaded, it takes a few seconds" : "  ·  downloaded, one restart to finish")
+        : up.status && up.status.kind === "clone" ? "  ·  a git pull, then the install again"
         : page.inShell ? "  ·  the page reloads by itself" : "  ·  what you typed is saved first"
       return pub + card.changes(card.laid.total) + (behind > 1 ? " in " + behind + " versions" : "") + how
     }
@@ -133,7 +135,7 @@ Rectangle {
       { act: "", key: "Esc", words: "Hide, keep writing", shown: true }
     ])
     : card.release ? [
-      { act: "whatsNewUpdate", words: "Update now", primary: true, shown: true },
+      { act: "whatsNewUpdate", words: up.isReady && !page.inShell ? "Restart to update" : "Update now", primary: true, shown: true },
       { act: "", key: "Esc", words: "Later", shown: true },
       { act: "whatsNewHide", words: "Skip this version", quiet: true, shown: up.notice },
       { act: "whatsNewRelease", words: "GitHub", quiet: true, end: true, shown: true }
@@ -246,7 +248,7 @@ Rectangle {
       readonly property string at: up.status && up.status.progress ? String(up.status.progress.step || "") : ""
       readonly property var steps: [
         { id: "saved", words: "What you typed is saved" },
-        { id: "fetch", words: "Getting " + up.latest },
+        { id: "fetch", words: up.isReady ? "Taking " + up.latest + ", downloaded already" : "Getting " + up.latest },
         { id: "install", words: "Installing" },
         { id: "restart", words: page.inShell ? "Reloading the page" : "Opening Longhand again" }
       ]
