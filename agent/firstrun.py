@@ -512,7 +512,12 @@ def write(cfg_path: Path, vault: str, daily: dict, model: str, create: bool = Fa
 
 def point_obsidian(vault: Path, daily: dict) -> None:
     """Obsidian's daily-notes settings set to Longhand's folder and format,
-    the file as it was kept as daily-notes.json.bak (once)."""
+    the file as it was kept as daily-notes.json.bak (once). Only in an
+    Obsidian vault: a folder without `.obsidian/` is not made into one (a
+    "change Obsidian's setting" answered for another folder reached a new
+    one, 2026-12-09)."""
+    if not (vault / ".obsidian").is_dir():
+        return
     f = vault / ".obsidian" / "daily-notes.json"
     try:
         old = json.loads(f.read_text(encoding="utf-8"))

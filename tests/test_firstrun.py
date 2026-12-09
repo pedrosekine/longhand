@@ -236,6 +236,11 @@ def main() -> int:
     check(bak.is_file() and json.loads(bak.read_text())["format"] == "dddd, MMMM Do YYYY"
           and json.loads((worded / ".obsidian" / "daily-notes.json").read_text())["format"] == "YYYY-MM-DD",
           "…with Obsidian's old settings kept beside them")
+    # "Change Obsidian's setting" answered for a vault, then Back and a new
+    # folder: that folder is not made into an Obsidian vault (2026-12-09).
+    plain = tmp / "Plain" / "Notes"
+    firstrun.write(tmp / "c8" / "config.json", str(plain), {}, "none", create=True, obsidian=True)
+    check(plain.is_dir() and not (plain / ".obsidian").exists(), "a folder that is not Obsidian's gets no .obsidian/")
 
     # --- the model, later (Settings → The agent)
     mp = tmp / "m1" / "config.json"

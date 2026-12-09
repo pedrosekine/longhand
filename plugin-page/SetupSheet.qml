@@ -441,7 +441,11 @@ FocusScope {
     var o = setup.options[i]
     if (!o) return
     if (setup.step === "notes") {
+      // Another folder: Obsidian's daily notes are asked about again, for
+      // that one. "Change Obsidian's setting" answered for a vault, then
+      // Back and "A new notes folder", wrote .obsidian/ there (2026-12-09).
       setup.vault = null
+      setup.obsidianToo = false
       setup.been = o.key === "vault" && !!o.vault.longhand
       if (o.key === "vault") {
         setup.vault = o.vault
@@ -460,7 +464,8 @@ FocusScope {
       }
     } else if (setup.step === "missing") {
       if (o.key === "other") { setup.step = "path"; soon.call(pathField.forceActiveFocus); return }
-      setup.notes = { path: setup.checked.path, create: true, daily: null, typed: true }
+      setup.obsidianToo = false
+      setup.notes ={ path: setup.checked.path, create: true, daily: null, typed: true }
       setup.notesTaken()
       return
     } else if (setup.step === "daily") {
@@ -638,6 +643,7 @@ FocusScope {
       return
     }
     setup.vault = c.obsidian ? { daily: c.daily, obsidian: c.obsidianDaily, longhand: c.longhand } : null
+    setup.obsidianToo = false
     setup.been = !!c.longhand
     setup.notes = { path: c.path, create: false, daily: c.obsidian ? c.daily : null, typed: true }
     keys.forceActiveFocus()
