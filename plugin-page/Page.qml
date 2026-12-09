@@ -354,7 +354,8 @@ Item {
       root.landOnLink()
       return
     }
-    if (root.vaultIndex === null) { root.needIndex(); root.showHint("reading the vault's names…"); return }
+    // Followed once the names are read (indexProc), not dropped.
+    if (root.vaultIndex === null) { root.followAgain = { link: l, from: from || "" }; root.needIndex(); root.showHint("reading the vault's names…"); return }
     var rel = Links.resolve(root.vaultIndex, l.target, from || root.noteRel, l.kind !== "md")
     if (rel === "" && !retried) {
       root.followAgain = { link: l, from: from || "" }
@@ -364,18 +365,18 @@ Item {
     }
     if (rel === "") { root.showHint("no note “" + l.target + "” in the vault"); return }
     if (/\.pdf$/i.test(rel)) {
-      root.remember()
-      root.openPdf(rel)
       // [[paper.pdf#page=12|p. 12]], as every mark in a reading note links
-      // its page: opened there (2026-11-27: the page was left out).
+      // its page: opened there (2026-11-27: the page was left out), in its
+      // tab when it has one.
       var pm = /^page=(\d+)$/.exec(l.heading)
-      if (pm) pdfPane.pageAfter = { page: parseInt(pm[1]) - 1, y: 0 }
+      root.openPdf(rel, pm ? { page: parseInt(pm[1]) } : null)
       return
     }
     if (!/\.md$/i.test(rel)) { Qt.openUrlExternally(Links.fileUrl(svc.config.vault + "/" + rel)); return }
-    root.remember()
     var heading = l.heading.charAt(0) === "^" ? "" : l.heading
     var block = l.heading.charAt(0) === "^" ? l.heading.substring(1) : ""
+    if (root.toTab(rel, { heading: heading, block: block })) return
+    root.remember()
     var daily = String(svc.config.daily.dir).replace(/^\/+|\/+$/g, "")
     var stem = rel.replace(/^.*\//, "").replace(/\.md$/i, "")
     root.pendingLink = { heading: heading, block: block }
@@ -927,9 +928,11 @@ Item {
   // radius for both, Hyprland's rounding, and that stands.
   readonly property int overlayRadius: Style.overlayRadius !== undefined ? Style.overlayRadius : Style.cornerRadius
   property var privatePaint: []         // [{ y, h }]: the private blocks, in editor coordinates
-  function openPdf(rel) {
-    if (rel === "") return
-    if (root.toTab(rel)) return
+  // `at`: where in it ({ page (from 1), flash: { page, words }, mark }),
+  // here or in its tab when it has one (toTab). True when it opened here.
+  function openPdf(rel, at) {
+    if (rel === "") return false
+    if (root.toTab(rel, at)) return false
     // The paper already in the middle (back to it from the dashboard, a
     // link to it): no step, and the agent's pane is left as it is.
     if (rel !== root.pdfRel) { root.remember(); root.middleMoves() }
@@ -951,6 +954,13 @@ Item {
     if (root.refFiles.length === 0) root.loadRefFiles()   // the names its chat's quotes are said by
     root.pdfRel = rel
     root.showNote()
+    // Kept until it is open and fitted (PdfPane.showPending).
+    if (at && pdfPane) {
+      if (at.page > 0) pdfPane.pageAfter = { page: at.page - 1, y: 0 }
+      if (at.flash) pdfPane.flashAfter = at.flash
+      if (at.mark) pdfPane.showAfter = at.mark
+    }
+    return true
   }
   // The project a paper belongs to (plan.md item 15, step 1), guessed when
   // it is plain: the project of the line its link was followed from, else
@@ -3286,7 +3296,7 @@ Item {
     if (!o) return
     root.used("open", o.kind)
     if (o.kind === "file") { if (/\.pdf$/i.test(o.rel)) root.openPdf(o.rel); else root.openFile(o.rel, false) }
-    else if (o.kind === "day") root.openNote(o.date)
+    else if (o.kind === "day") { if (!root.toTab(root.dayRel(o.date))) root.openNote(o.date) }
     else if (o.kind === "task") {
       var t = root.taskOfKey(o.key)
       if (t && t.date) root.openNote(t.date)
@@ -7099,16 +7109,14 @@ Item {
     if (!p) { root.showHint("no paper has the key “" + k.key + "” · type [@ to pick one"); return }
     var page = r ? Cites.pageOf(r.body, l, k) : 0
     if (p.state === "here" && p.path) {
-      root.remember()
-      root.openPdf(p.path)
-      if (page > 0) pdfPane.pageAfter = { page: page - 1, y: 0 }
       root.used("cite", "open")
+      root.openPdf(p.path, page > 0 ? { page: page } : null)
       return
     }
     // A bibliography's paper with no PDF here (no Zotero item): its
     // reading notes if it has some, else only said.
     if (!p.select) {
-      if (p.note) { root.remember(); root.openFile(p.note, false); return }
+      if (p.note) { root.openFile(p.note, false); return }
       root.showHint((p.label || p.key) + " · " + (p.say || "no PDF here"))
       return
     }
@@ -7223,11 +7231,8 @@ Item {
     root.used("peek", beside ? "beside" : "here")
     if (beside) root.openBeside(t)
     else {
-      if (t.kind === "paper" && t.rel !== "") {
-        root.remember()
-        root.openPdf(t.rel)
-        if (t.page > 0) pdfPane.pageAfter = { page: t.page - 1, y: 0 }
-      } else root.followLink(t.link)
+      if (t.kind === "paper" && t.rel !== "") root.openPdf(t.rel, t.page > 0 ? { page: t.page } : null)
+      else root.followLink(t.link)
     }
   }
   // The card's own keys, ahead of the note's: anything else closes it and
@@ -7729,15 +7734,40 @@ Item {
   }
   // A path opened here that is already open in a tab (Pedro, 2026-12-09:
   // "switch to the tab"): that tab shown, the keys in it, not a second copy
-  // in the note's place. Not on the way Back (it puts the note's place back
-  // as it was), nor over a PDF in the middle, where the tabs do not show.
-  function toTab(rel) {
-    if (!rel || root.travelling || root.pdfRel !== "") return false
+  // in the note's place, and at the place asked for (`at`: a paper's
+  // { page (from 1), flash, mark }, a note's { heading, block, line, words };
+  // what the note's place was set to land on for it goes to the tab too).
+  // Not on the way Back (it puts the note's place back as it was). Over a
+  // PDF in the middle a paper opens there, as ever (the tabs do not show);
+  // a note leaves the PDF for the note under it and its tab, a step back.
+  function toTab(rel, at) {
+    if (!rel || root.travelling) return false
+    var paper = /\.pdf$/i.test(rel)
+    if (paper && root.pdfRel !== "") return false
     var b = root.besides.filter(function (x) { return x.rel === rel })[0]
-    if (!b) return false
+    // Also in the note's place (a day stepped to): landed on there.
+    if (!b || root.shownHere(rel)) return false
+    var want = Object.assign({}, at || {})
+    if (!paper) {
+      var pl = root.pendingLink
+      if (pl && pl.at === undefined && !want.heading && !want.block) { want.heading = pl.heading || ""; want.block = pl.block || "" }
+      if (want.line === undefined && root.pendingLine > 0) { want.line = root.pendingLine; want.words = root.pendingWords }
+      root.pendingLink = null
+      root.pendingLine = -1
+      root.pendingWords = ""
+    }
+    if (root.pdfRel !== "") { root.remember(); root.middleMoves(); if (pdfPane) pdfPane.keep(); root.pdfRel = "" }
     root.used("tab", "again")
     root.showNote()
+    var upd = paper ? (want.page > 0 ? { page: want.page } : null) : want.heading ? { heading: want.heading } : null
+    if (upd) {
+      root.keepBesidePage()
+      b = Object.assign({}, root.besides.filter(function (x) { return x.rel === rel })[0], upd)
+      root.besides = root.besides.map(function (x) { return x.rel === rel ? b : x })
+      if (root.beside && root.beside.rel === rel) root.beside = b
+    }
     root.showBeside(rel, true)
+    if (root.besideSheetRef) root.besideSheetRef.landAt(rel, want)
     root.showHint(b.name + " is open in a tab")
     return true
   }
@@ -7759,7 +7789,7 @@ Item {
   // landing, as a link's, at `heading`).
   function openRelHere(rel, heading) {
     if (/\.pdf$/i.test(rel)) { root.openPdf(rel); return }
-    if (root.toTab(rel)) return
+    if (root.toTab(rel, { heading: heading || "" })) return
     var stem = root.dayOfRel(rel)
     root.pendingLink = { heading: heading || "", block: "" }
     if (stem !== "") { if (stem === svc.noteDate && root.pdfRel === "") root.landOnLink(); else root.openNote(stem) }
@@ -9317,8 +9347,7 @@ Item {
       root.used("paper-talk", "quote-other")
       if (root.pdfShown && prel === root.pdfRel) { pdfPane.flash(ppage, pwords); return }
       if (root.paper.besideOn && prel === root.paper.rel) { root.paper.item.flash(ppage, pwords); return }
-      root.openPdf(prel)
-      pdfPane.flashAfter = { page: ppage, words: pwords }
+      root.openPdf(prel, { flash: { page: ppage, words: pwords } })
       return
     }
     var m = /^cite:([^#]+)(?:#(\d+))?$/.exec(String(link))
@@ -9329,12 +9358,14 @@ Item {
     root.used("citation")
     if (daily !== "" && path.indexOf(daily + "/") === 0 && /\.md$/.test(path) && path.slice(daily.length + 1).indexOf("/") < 0) {
       var stem = path.slice(daily.length + 1).replace(/\.md$/, "")
+      if (root.toTab(path, { line: line })) return
       root.pendingLine = line
       if (stem === svc.noteDate && svc.ready) root.landOnLine()
       else root.openNote(stem)
       return
     }
     if (/\.md$/i.test(path)) {
+      if (root.toTab(path, { line: line })) return
       root.pendingLine = line
       var ro = svc.agentRoot !== "" && (path === svc.agentRoot || path.indexOf(svc.agentRoot + "/") === 0)
       if (path === svc.filePath && svc.ready) { root.showNote(); root.landOnLine() }
@@ -9342,10 +9373,9 @@ Item {
       return
     }
     if (/\.pdf$/i.test(path)) {
-      root.openPdf(path)
       // Kept until it is open and fitted (2026-11-27: a PDF not open yet
       // dropped the jump, its pages not read by the next moment).
-      if (line > 0) pdfPane.pageAfter = { page: line - 1, y: 0 }
+      root.openPdf(path, line > 0 ? { page: line } : null)
       return
     }
     Qt.openUrlExternally(Links.fileUrl(svc.config.vault + "/" + path))
@@ -11280,6 +11310,7 @@ Item {
     if (root.exportOpen) { root.exportFromDash = false; root.closeExport() }
     if (/\.pdf$/i.test(item.path || "")) { root.openPdf(item.path); return }
     var same = svc.ready && (item.date ? item.date === svc.noteDate && root.dayNote : item.path === svc.filePath)
+    if (root.toTab(item.date ? root.dayRel(item.date) : item.path, { line: line, words: line > 0 ? (words || "") : "" })) return
     root.pendingLine = line
     root.pendingWords = line > 0 ? (words || "") : ""
     if (same && line > 0) root.remember()
@@ -11458,7 +11489,6 @@ Item {
     root.used("document", "open")
     var vault = svc.configured ? svc.config.vault + "/" : ""
     if (vault !== "" && String(d.path).indexOf(vault) === 0 && /\.pdf$/i.test(d.path)) {
-      root.remember()
       root.openPdf(String(d.path).slice(vault.length))
       return
     }
@@ -11582,7 +11612,6 @@ Item {
       root.showHint(item.indexOf("bib:") === 0 ? (r.say || "saved beside its bibliography") + ", and on the Shelf" : "in Zotero now, and on the Shelf")
       if (r.pdf) {
         root.projectRowKey = "p:" + r.pdf
-        root.remember()
         root.openPdf(r.pdf)
       }
       root.refreshProjectPapers()
@@ -12030,7 +12059,7 @@ Item {
     if (r.kind === "section" || r.kind === "box") { root.sectionFocus = r.index; root.openSection(r.section, r.box || null); root.teachTab(); return }
     if (r.kind === "doc") {
       if (r.doc) root.openDocument(r.doc)
-      else { root.remember(); root.openPdf(r.pdf) }
+      else root.openPdf(r.pdf)
       return
     }
     // A Zotero paper with no PDF here: its PDF got and put into Zotero
@@ -12038,9 +12067,7 @@ Item {
     if (r.paper && r.away) { root.zoteroAct(r.paper); return }
     if (r.paper) {
       root.used("project-paper")
-      root.remember()
-      root.openPdf(r.paper.pdf)
-      if (r.kind === "question" && pdfPane) pdfPane.showAfter = r.id
+      root.openPdf(r.paper.pdf, r.kind === "question" ? { mark: r.id } : null)
       root.teachTab()
     }
   }
@@ -15412,7 +15439,9 @@ Item {
 
   function openCalendarDay(d) {
     root.calFocus = d
-    root.openNote(Days.stemFor(d, svc.dailyFormat(), root.dayIndex))
+    var stem = Days.stemFor(d, svc.dailyFormat(), root.dayIndex)
+    if (root.toTab(root.dayRel(stem))) return
+    root.openNote(stem)
     root.showNote()
   }
   // Alt+Enter, Ctrl+click or a middle click on a day: its note in a tab; a

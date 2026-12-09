@@ -752,7 +752,6 @@ BorderSurface {
               page.focusPane("left")
               page.readToday.at = readCell.index
               if (mouse.button === Qt.MiddleButton || (mouse.modifiers & Qt.ControlModifier)) { page.openInTab(readCell.modelData.pdf); return }
-              page.remember()
               page.openPdf(readCell.modelData.pdf)
             }
             Tip { host: page; shown: parent.containsMouse; text: page.tips([["Open it where it was left", "listOpen"], ["In a tab (Ctrl+click, middle click)", "openTab"]]) }

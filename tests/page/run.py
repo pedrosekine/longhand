@@ -3003,9 +3003,11 @@ def peek_pass() -> None:
         if "thesisdraft" in projs:
             p.call("openProject", projs.index("thesisdraft"))
             # Yesterday is under the fold of the earlier days: Enter opens it.
-            p.wait(lambda: "fold|fold:earlier" in json.loads(p.call("projectRows"))["rows"], 8)
-            p.call("pickProjectRow", "fold:earlier")
-            p.call("sideKey", ENTER, 0)
+            # Not folded (the pass run alone, the project's only day): Enter
+            # there would open the section itself, here.
+            if p.wait(lambda: "fold|fold:earlier" in json.loads(p.call("projectRows"))["rows"], 8):
+                p.call("pickProjectRow", "fold:earlier")
+                p.call("sideKey", ENTER, 0)
             p.wait(lambda: any(r.startswith("section|") for r in json.loads(p.call("projectRows"))["rows"]), 8)
             prow = json.loads(p.call("projectRows"))["rows"]
             check(any(r.startswith("section|") for r in prow), f"the project lists yesterday's section ({prow})")
@@ -3045,6 +3047,52 @@ def peek_pass() -> None:
             p.call("openRelHere", tab_rel, "")
             check(p.wait(lambda: tabbed("Method chapter notes") and "open in a tab" in p.call("hint")),
                   f"a note open in a tab, opened again: its tab shown, not a second copy ({beside()}, {p.call('noteRel')!r}, {p.call('hint')!r})")
+            # …and opened for a place in it (2026-12-09, the review): the
+            # place goes to its tab; nothing is left for the note's place to
+            # land on later, and Back gains no step (the note did not move).
+            pend = lambda: json.loads(p.call("pendings"))  # noqa: E731
+            steps = pend()["back"]
+            p.call("focusCenter")
+            p.call("followTo", "Method chapter notes", "Sources")
+            check(p.wait(lambda: tabbed("Method chapter notes") and (beside() or {}).get("heading") == "Sources"),
+                  f"[[note#Heading]], the note in a tab: its tab, at the heading ({beside()}, {p.call('noteRel')!r})")
+            check(pend()["link"] is None and pend()["line"] == -1 and pend()["words"] == "" and pend()["back"] == steps,
+                  f"…nothing left waiting for the note's place, no step back ({pend()}, {steps})")
+            # Over a PDF in the middle a note with a tab is shown in its tab,
+            # the PDF left for the note (a step back to it), not opened twice.
+            tp = "Readings/tabpaper.pdf"
+            (p.vault / "Readings").mkdir(exist_ok=True)
+            text_pdf(p.vault / tp, "A paper in a tab", pages=4)
+            p.call("freshIndex")
+            p.call("openPdfHere", tp)
+            p.wait(lambda: p.call("pdfOpen") == tp)
+            p.call("openFile", tab_rel, False)
+            check(p.wait(lambda: p.call("pdfOpen") == "" and tabbed("Method chapter notes") and pend()["backPdf"] == tp),
+                  f"a note with a tab, opened over a PDF: its tab, the PDF a step back ({p.call('pdfOpen')!r}, {beside()}, {pend()})")
+            # A paper's #page=N link, the paper in a tab: its tab, at that
+            # page; the middle's reader is not left to go there later.
+            p.call("openInTab", tp)
+            p.wait(lambda: (beside() or {}).get("rel") == tp)
+            p.call("focusCenter")
+            p.call("followTo", tp, "page=3")
+            check(p.wait(lambda: (beside() or {}).get("rel") == tp and pend()["besidePage"] == 3 and p.call("pdfOpen") == "", 8),
+                  f"[[paper.pdf#page=3]], the paper in a tab: its tab at p. 3, nothing opened here ({beside()}, {pend()}, {p.call('pdfOpen')!r})")
+            check(pend()["pageAfter"] is None, f"…the middle's reader not left a page to go to ({pend()})")
+            # The calendar's Enter on a day with a tab: that tab.
+            yrel = day_rel.rsplit("/", 1)[0] + f"/{YDAY}.md"
+            p.call("openInTab", yrel)
+            p.wait(lambda: (beside() or {}).get("rel") == yrel)
+            p.call("focusCenter")
+            p.call("showBeside", tab_rel)
+            y, m, d = (int(x) for x in YDAY.split("."))
+            p.call("calendarOpen", y, m, d)
+            check(p.wait(lambda: tabbed(YDAY) and "open in a tab" in p.call("hint")),
+                  f"the calendar's Enter on a day with a tab: that tab, the note kept ({beside()}, {p.call('noteRel')!r}, {p.call('hint')!r})")
+            for _ in range(4):
+                if beside() is None:
+                    break
+                p.call("closeBeside")
+                p.wait(lambda: beside() is None, 1)
         p.call("closeBeside")
         p.wait(lambda: beside() is None)
         # The note already in the note's tab: shown there, not twice.
