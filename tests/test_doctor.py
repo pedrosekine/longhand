@@ -116,7 +116,10 @@ def main() -> int:
     (rel / "tools" / "doctor").write_bytes(DOCTOR.read_bytes())
     (rel / "RELEASE").write_text("v0.0.1\n")
     rr = subprocess.run([sys.executable, str(rel / "tools" / "doctor")], capture_output=True, text=True,
-                        env=dict(base_env, PATH=os.pathsep.join([str(pathlib.Path(sys.executable).parent), "/usr/bin", "/bin"]),
+                        env=dict(base_env, PATH=os.pathsep.join(d for d in [str(pathlib.Path(sys.executable).parent), "/usr/bin", "/bin"]
+                                                                # CI's venv holds an installed longhand-agent (macOS):
+                                                                # this copy must find none.
+                                                                if not (pathlib.Path(d) / "longhand-agent").exists()),
                                  HOME=str(tmp / "release-home"), USERPROFILE=str(tmp / "release-home")))
     cli = next((l for l in rr.stdout.splitlines() if "cli:longhand-agent" in l), "")
     check(cli.startswith("FAIL") and "the one-line install again" in cli and "install." in cli and "tools/install" not in cli,

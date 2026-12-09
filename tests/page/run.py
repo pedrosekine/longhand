@@ -1255,7 +1255,8 @@ def first_run() -> None:
         check(p.wait(lambda: ns()["view"] == "main" and "moved-notes" in ns()["said"], 10)
               and (moved / "Daily").is_dir() and (p.notes / "agents" / "longhand").is_dir(),
               f"…back in Settings, saying the new folder; the old folder left as it was ({ns()['view']}, {ns()['said']})")
-        check(p.wait(lambda: str(moved) in st()["svc"]["note"] and st()["svc"]["ready"], 10)
+        # By its folder's name: on Windows the page says C:/…, Python C:\… (or RUNNER~1).
+        check(p.wait(lambda: "/moved-notes/" in st()["svc"]["note"].replace("\\", "/") and st()["svc"]["ready"], 10)
               and "words before the move" not in p.call("text"),
               f"…and the page with it: today's note in the new folder open ({st()['svc']['note']})")
         check(str(moved) not in old_note and "words before the move" in pathlib.Path(old_note).read_text(),
