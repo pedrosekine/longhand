@@ -213,7 +213,8 @@ BorderSurface {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        keys: "↑↓ pick a kind · ←→ ask me · do it and tell me · never · Space or Enter the next, round · Esc back to settings"
+        keys: "↑↓ pick a kind · " + page.keyName("autonomyLess") + page.keyName("autonomyMore")
+          + " ask me · do it and tell me · never · " + page.keyName("autonomyNext") + " the next, round · Esc back to settings"
       }
     }
   }

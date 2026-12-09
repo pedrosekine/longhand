@@ -259,9 +259,9 @@ BorderSurface {
         Repeater {
           model: page.checkinAsking
             ? [{ text: "skip it", act: "yes", key: "Enter", tip: "" }, { text: "keep answering", act: "no", key: "Esc", tip: "" }]
-            : [{ text: page.checkinLeft === 0 ? "keep this week" : page.checkinLeft + " to go", act: "keep", key: "Enter",
+            : [{ text: page.checkinLeft === 0 ? "keep this week" : page.checkinLeft + " to go", act: "keep", key: page.keyName("checkinKeep"),
                  tip: page.checkinLeft === 0 ? "Keep these answers for this week" : "Answer every line first: 1–7, or ←→" },
-               { text: "skip this week", act: "skip", key: "Del", tip: "Skip this week's check-in (it asks first once anything is answered)" }]
+               { text: "skip this week", act: "skip", key: page.keyName("checkinSkip"), tip: "Skip this week's check-in (it asks first once anything is answered)" }]
           Text {
             required property var modelData
             textFormat: Text.PlainText
@@ -330,7 +330,9 @@ BorderSurface {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         keys: page.checkinAsking ? "Enter skips the week · any other key keeps answering"
-          : "↑↓ a line · ←→ or 1–7 a step · Backspace clears it · Enter keeps the week · Del skips it · Esc back"
+          : "↑↓ a line · " + page.keyName("checkinLess") + page.keyName("checkinMore") + " or 1–7 a step · "
+            + page.keyName("checkinClear") + " clears it · " + page.keyName("checkinKeep") + " keeps the week · "
+            + page.keyName("checkinSkip") + " skips it · Esc back"
       }
     }
   }

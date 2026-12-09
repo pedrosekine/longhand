@@ -345,8 +345,11 @@ BorderSurface {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        keys: "↑↓ pick a folder · Space or Enter (or a click) switches it · on the horizon, ←→ a month, "
-          + "Shift a year, Backspace the default, Space whether one may be attached · Esc back to settings"
+        keys: "↑↓ pick a folder · " + page.keyName("foldersSwitch") + " (or a click) switches it · on the horizon, "
+          + page.keyName("horizonEarlier") + page.keyName("horizonLater") + " a month, "
+          + page.keyName("horizonYearEarlier") + " " + page.keyName("horizonYearLater") + " a year, "
+          + page.keyName("horizonDefault") + " the default, " + page.keyName("foldersSwitch")
+          + " whether one may be attached · Esc back to settings"
       }
     }
   }
