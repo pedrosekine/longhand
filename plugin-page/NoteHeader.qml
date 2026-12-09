@@ -26,7 +26,7 @@ Item {
   LogoMark {
     id: seal
     objectName: "seal"
-    visible: !page.noteService.needsSetup && !(page.setupSheet && page.setupSheet.visible)     // the sheet has its own, over its name
+    visible: !page.inSetup && !(page.setupSheet && page.setupSheet.visible)     // the sheet has its own, over its name
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.verticalCenter: dateText.verticalCenter
     width: Math.round(dateText.implicitHeight * 1.05)
@@ -59,7 +59,7 @@ Item {
     host: page
     act: "pane2"
     words: "dashboard"
-    place: !page.noteService.needsSetup
+    place: !page.inSetup
     anchors.top: seal.bottom
     anchors.topMargin: page.sp(6)
     anchors.horizontalCenter: seal.horizontalCenter
@@ -73,7 +73,7 @@ Item {
     id: sideDoor
     page: header.page
     side: "left"
-    visible: !page.noteService.needsSetup
+    visible: !page.inSetup
     open: page.sidebarOpen
     act: "sidebar"
     anchors.left: parent.left
@@ -86,7 +86,7 @@ Item {
     id: agentDoor
     page: header.page
     side: "right"
-    visible: !page.noteService.needsSetup
+    visible: !page.inSetup
     open: page.rightView !== ""
     act: "day"
     anchors.right: parent.right
@@ -94,7 +94,7 @@ Item {
     // Both of the pane's keys, so the pair is remembered (2026-10-27).
     tip: page.tips([[page.rightView !== "" ? "Close the agent's pane" : "The agent's pane: the day's chat", "day"],
                     ["Go there; in it, close it", "pane3"], ["The day's chat ↔ this one", "roomSwap"]])
-    onClicked: { if (!page.noteService.needsSetup) { page.used("agent-door"); page.toggleRight() } }
+    onClicked: { if (!page.inSetup) { page.used("agent-door"); page.toggleRight() } }
   }
   KeyBadge {
     host: page
@@ -113,7 +113,7 @@ Item {
   Rectangle {
     id: backChip
     objectName: "backChip"
-    visible: page.backStack.length > 0 && page.status === "" && !page.noteService.needsSetup
+    visible: page.backStack.length > 0 && page.status === "" && !page.inSetup
     anchors.left: sideDoor.visible ? sideDoor.right : parent.left
     anchors.leftMargin: sideDoor.visible ? page.sp(10) : 0
     anchors.verticalCenter: dateText.verticalCenter
@@ -236,7 +236,7 @@ Item {
       host: page
       act: "sidebar"
       words: "sidebar"
-      place: !page.noteService.needsSetup
+      place: !page.inSetup
       anchors.top: parent.bottom
       anchors.topMargin: page.sp(6)
       anchors.horizontalCenter: parent.horizontalCenter

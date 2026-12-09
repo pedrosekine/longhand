@@ -1034,6 +1034,12 @@ def first_run() -> None:
                   f"…Not now (Esc) its one button: the config is written, nothing to go back to ({b})")
             check("commented out, not deleted" in s["details"][0], f"…the person's own line for one of them said to be kept ({s['details'][0]!r})")
             check(s["mark"] == "4 of 4", f"…the last of the four steps this run showed ({s['mark']!r})")
+            # The config is written by now: still the sheet's moment, so no
+            # door in the header around it, and Ctrl held shows nothing over
+            # it (2026-12-09).
+            p.call("ctrlHold", "true")
+            check(p.call("inSetup") == "true" and p.call("ctrlShown") == "false",
+                  f"…the header's doors and the held Ctrl's keys wait for the sheet ({p.call('inSetup')}, {p.call('ctrlShown')})")
             p.call("setupKey", enter)
             ours, binds = p.hypr / "longhand.lua", p.hypr / "bindings.lua"
             check(p.wait(lambda: ours.is_file() and 'o.bind("SUPER + ALT + equal", "Page (today\'s note)"' in ours.read_text(), 15)

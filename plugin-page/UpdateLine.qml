@@ -22,7 +22,7 @@ Item {
   readonly property string mode: up.failed ? "failed" : up.startError !== "" ? "startError" : up.updating ? "updating"
     : up.notice && !line.quiet ? "notice" : ""
   readonly property string words: said.text      // what it says (the page's test reads it)
-  visible: mode !== "" && !page.whatsNewOpen && !page.noteService.needsSetup
+  visible: mode !== "" && !page.whatsNewOpen && !page.inSetup
   height: visible ? row.implicitHeight : 0
 
   Flow {

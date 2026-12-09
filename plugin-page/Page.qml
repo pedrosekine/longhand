@@ -193,6 +193,12 @@ Item {
   function focusSetupKeys(which) { var s = root[which]; if (s && s.setupRef) s.setupRef.focusKeys() }
   function releaseSetupHold() { if (!root.setupSheet || !root.setupSheet.shown) root.setupHeld = false }
   property bool setupHeld: false
+  // The first run's sheet is up: with no config yet, and still once it is
+  // written while the keys' question is asked or `setup write` runs. The
+  // header's doors, the update line and the held Ctrl's strip wait for it
+  // (2026-12-09: they went by needsSetup alone, and showed around the
+  // sheet, clickable, for its last question).
+  readonly property bool inSetup: svc.needsSetup || (!!root.setupSheet && root.setupSheet.shown)
   property bool sidebarLoaded: false
   property bool marginLoaded: false
   property bool dayPaneLoaded: false
@@ -5328,6 +5334,7 @@ Item {
   property var caretAt: null        // where the note's cursor was when they showed
   function ctrlLetGo() { ctrlWait.stop(); root.ctrlShown = false }
   function ctrlShow() {
+    if (root.inSetup) return
     root.caretAt = null
     if (root.centerView === "note" && editor.focusedRow >= 0) {
       var r = editor.cursorRect
@@ -15558,7 +15565,7 @@ Item {
   // the middle. The agent's pane has its own door at the line's right end
   // (PaneIcon), so the seal no longer opens it (it did from 2026-10-21).
   function sealClicked() {
-    if (svc.needsSetup) return
+    if (root.inSetup) return
     root.used("seal")
     if (root.dashOpen && !root.keysOpen && !root.settingsOpen) root.toggleDash()
     else root.showDash()
@@ -15568,13 +15575,13 @@ Item {
   // The date, at the left, is the door to the left sidebar (2026-10-21):
   // a click lands on the side where the thing appears.
   function sideDoorClicked() {
-    if (svc.needsSetup) return
+    if (root.inSetup) return
     root.used("side-door")
     root.toggleSidebar()
   }
 
   function dateClicked() {
-    if (svc.needsSetup) return
+    if (root.inSetup) return
     root.used("date")
     // The date clicked asks for the calendar, not the row the keys were on.
     root.sideLast = null

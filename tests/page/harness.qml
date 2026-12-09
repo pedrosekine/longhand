@@ -398,6 +398,8 @@ ShellRoot {
     function ctrlHold(on: bool): void { if (on) page.ctrlShow(); else page.ctrlLetGo() }
     function ctrlKey(id: string): string { return page.ctrlKey(id) }
     function ctrlStrip(): string { return JSON.stringify(page.ctrlStripItems) }
+    // The first run's sheet up: the header's doors and the update line wait.
+    function inSetup(): bool { return page.inSetup }
     // A hint drawn on demand, for a look at it (tools, not the suite).
     function tipDemo(text: string, x: real, y: real): void {
       var c = Qt.createComponent(Qt.resolvedUrl("page/Tip.qml"))
