@@ -123,6 +123,10 @@ ShellRoot {
     }
     function notesKey(k: int): string { return String(page.notesItem.setupRef.key({ key: k })) }
     function notesTypePath(t: string): void { page.notesItem.setupRef.typePath(t) }
+    // The notes folder not there (a folder moved or renamed): what the
+    // page says, and its card's way to choose it again.
+    function problem(): string { return JSON.stringify({ problem: page.problem, missing: page.noteService.vaultMissing }) }
+    function chooseNotes(): void { page.chooseNotes() }
     // opencode's models (2026-11-29): the filter typed into, and a key in it.
     function modelType(t: string): void { page.modelItem.setupRef.filterText = t }
     function modelFilterKey(k: int): string { return String(page.modelItem.setupRef.filterKey({ key: k, text: "", modifiers: 0 })) }

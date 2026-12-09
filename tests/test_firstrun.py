@@ -346,6 +346,16 @@ def main() -> int:
     firstrun.write(nm, str(top), {}, "none")
     firstrun.set_vault(nm, str(other), {})
     check(json.loads(nm.read_text())["daily"]["template"] == "", "with no model: no template of the agent's")
+    # The same notes moved and found again (2026-12-09): a folder with no
+    # daily-note settings of its own keeps the person's daily folder and
+    # names, or the days written before would not be found.
+    mv = tmp / "v3" / "config.json"
+    firstrun.write(mv, str(top), {"dir": "Journal", "format": "YYYY.MM.DD", "template": ""}, "none")
+    moved_to = tmp / "MovedNotes"
+    (moved_to / "Journal").mkdir(parents=True)
+    firstrun.set_vault(mv, str(moved_to), {})
+    d = json.loads(mv.read_text())["daily"]
+    check(d["dir"] == "Journal" and d["format"] == "YYYY.MM.DD", f"a folder moved and found again: its daily notes as they were ({d})")
 
     # --- Tab in the typed path
     fs = tmp / "Folders"

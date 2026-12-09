@@ -353,6 +353,10 @@ LOCAL = {"accept", "projects", "project", "project-page", "sections", "next", "d
          "note", "export", "checkin", "conversation", "find", "shelf"}
 if cmd in LOCAL:
     sys.exit(run([sys.executable, agent, *argv]))
+# The notes' folder looked at and changed (moved_vault_pass); the rest of
+# setup (detect: the machine's own vaults and programs) stays out.
+if cmd == "setup" and len(argv) > 1 and argv[1] in ("check", "vault", "complete"):
+    sys.exit(run([sys.executable, agent, *argv]))
 if cmd == "run":
     time.sleep(2)
     sys.exit(run([sys.executable, os.path.join(os.path.dirname(chatstub), "runstub.py"), daily, *argv]))
@@ -487,6 +491,9 @@ fi
 [ "$1" = next ] && [ -e "{self.stub}/slow-next" ] && {{ s=$(cat "{self.stub}/slow-next"); sleep "${{s:-2}}"; }}
 case "$1" in
   accept|projects|project|project-page|sections|next|dated|tasks|box|timetable|plan|proposals|proposal|talk|thread|rate|notebook|autonomy|day|search|horizon|note|export|checkin|conversation|find|shelf) exec "{ROOT}/agent/longhand-agent" "$@" ;;
+  # The notes' folder looked at and changed (moved_vault_pass); the rest
+  # of setup (detect: the machine's own vaults and programs) stays out.
+  setup) case "$2" in check|vault|complete) exec "{ROOT}/agent/longhand-agent" "$@" ;; esac ;;
   run) sleep 2; exec python3 "{runstub}" "{self.vault}/agents/longhand/daily" "$@" ;;
   chat) sleep 2; exec python3 "{chatstub}" "{self.vault}/agents/longhand/daily" "$@" ;;
 esac
@@ -497,7 +504,7 @@ esac
         (cfg / "longhand" / "config.json").write_text(json.dumps({
             "vault": self.vault.as_posix(), "daily": {"dir": "Daily", "format": "YYYY.MM.DD"}, "horizon": "2000-01-01",
             # The stub by its path, not its name: on Windows a name is looked
-            # up with PATHEXT (the agent's `_win_cmd`), which passes over the
+            # up with PATHEXT (the agent's `_program_cmd`), which passes over the
             # stub (no extension) for an opencode installed on the machine.
             "opencode": (bindir / "opencode").as_posix(),
             "runner": self.runner.as_posix(), "check": (ROOT / "cli" / "longhand-check").as_posix(),
@@ -1780,6 +1787,44 @@ def one_state_pass() -> None:
               and p.wait(lambda: re.search(r"- \[ \] Essay draft 📅 2030-01-05( \^t\w+)? \^d" + str(eid), p.note(YDAY)) is not None, 5),
               f"Ctrl+L again: open on its row, its card and its line ({card()}, {p.note(YDAY)!r})")
         p.call("talkKey", KEY_ESC, 0)
+    finally:
+        p.close()
+
+
+def moved_vault_pass() -> None:
+    """The notes folder moved or renamed (2026-12-09): the page says it is
+    not there and asks where it is now, as Settings → Your notes does; it
+    said to copy config.example.json, a path only a clone has, and to edit
+    JSON. Chosen again, the page is back on the notes there."""
+    down, enter = 0x01000015, 0x01000004
+    p = Page()
+    try:
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Still here.\n")
+        cfg = json.loads(p.cfg_file.read_text())
+        gone = p.tmp / "gone-notes"
+        p.cfg_file.write_text(json.dumps(dict(cfg, vault=gone.as_posix())))
+        p.call("summon", "{}")
+        pr = lambda: json.loads(p.call("problem"))  # noqa: E731
+        check(p.wait(lambda: pr()["missing"] == gone.as_posix(), 15) and "not there" in pr()["problem"]
+              and "config.example.json" not in pr()["problem"], f"a folder not there: said so ({pr()})")
+        p.call("chooseNotes")
+        ns = lambda: json.loads(p.call("notesState"))  # noqa: E731
+        check(p.wait(lambda: ns()["visible"] and ns()["found"] and ns()["step"] == "notes", 15)
+              and "not there now" in ns()["explain"], f"…its button: where the notes are, asked again ({ns()})")
+        other = ns()["titles"].index("Another folder")
+        for _ in range(len(ns()["titles"])):
+            if ns()["pick"] == other:
+                break
+            p.call("notesKey", down)
+        p.call("notesKey", enter)
+        p.call("notesTypePath", p.vault.as_posix())
+        if p.wait(lambda: ns()["step"] == "daily", 5):
+            p.call("notesKey", enter)                   # Obsidian left as it is
+        check(p.wait(lambda: json.loads(p.cfg_file.read_text())["vault"].rstrip("/") == p.vault.resolve().as_posix(), 20),
+              f"…the folder found again, in the config ({json.loads(p.cfg_file.read_text())['vault']})")
+        check(p.wait(lambda: pr()["problem"] == "" and pr()["missing"] == "", 10), f"…and nothing is wrong now ({pr()})")
+        check(p.wait(lambda: "Still here." in p.call("text"), 10) and json.loads(p.cfg_file.read_text())["daily"]["format"] == "YYYY.MM.DD",
+              f"…today's note there open, its daily notes' names as they were ({p.call('text')[:60]!r})")
     finally:
         p.close()
 
@@ -3462,6 +3507,7 @@ def checks() -> int:
     updates_pass()
     one_chat_pass()
     one_state_pass()
+    moved_vault_pass()
     card_rename_pass()
     archive_pass()
     fonts_pass()

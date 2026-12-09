@@ -27,13 +27,6 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WINDOWS = os.name == "nt"
 MACOS = sys.platform == "darwin"
-# Where the commands come from: tools/install links them into ~/.local/bin
-# on Omarchy; on Windows/macOS `pip install -e windows|macos` makes them beside
-# Longhand's Python (tools/install runs it and links them).
-INSTALL = (
-    "`pip install -e windows` (from the repo, into Longhand's Python)" if WINDOWS
-    else "tools/install"
-)
 # What each optional program is for, in the summary's words.
 FEATURE = {"pdftotext": "PDF reading", "pdfinfo": "PDF reading",
            "gitleaks": "secret scrubbing", "pdftoppm": "OCR", "tesseract": "OCR", "qpdf": "OCR"}
@@ -73,6 +66,25 @@ def tilde(text: str) -> str:
     Windows, whose cmd has no ~)."""
     home = str(pathlib.Path.home())
     return text if WINDOWS or len(home) < 2 else text.replace(home + "/", "~/")
+
+
+# Where the commands come from: tools/install links them into ~/.local/bin
+# on Omarchy; on Windows/macOS `pip install -e windows|macos` makes them beside
+# Longhand's Python (tools/install runs it and links them). Said by its
+# whole path, so it runs from any folder. In a copy the one-line install
+# made (a RELEASE file at its top and no .git, as tools/upkeep.py tells it)
+# nobody knows where tools/install is, so the fix there is the one line
+# again, which installs over it (2026-12-09: "run tools/install" named a
+# path only a clone has).
+RELEASE_COPY = (ROOT / "RELEASE").is_file() and not (ROOT / ".git").exists()
+ONE_LINE = ("`irm https://raw.githubusercontent.com/pedrosekine/longhand/main/install.ps1 | iex`" if WINDOWS
+            else "`curl -fsSL https://raw.githubusercontent.com/pedrosekine/longhand/main/install.sh | sh`")
+INSTALL = (
+    f"the one-line install again: {ONE_LINE}" if RELEASE_COPY
+    else "`pip install -e windows` (from the repo, into Longhand's Python)" if WINDOWS
+    else f"`{tilde(str(ROOT / 'tools' / 'install'))}`"
+)
+PLUGINS_INSTALL = INSTALL if RELEASE_COPY else f"`{tilde(str(ROOT / 'tools' / 'install-plugins'))} --restart`"
 PLUGINS = ("longhand.page", "longhand.pomo", "longhand.deadline")
 
 # A model route: its prefix, the config key that can name its program, and
@@ -181,7 +193,8 @@ def diagnose() -> tuple[list[tuple[str, str, str]], bool]:
     if cfg is not None:
         vault = pathlib.Path(os.path.expanduser(str(cfg["vault"])))
         if not vault.is_dir():
-            rows.append(("fail", "vault", f"folder not found: {vault} — update \"vault\" in {cfg_p}"))
+            rows.append(("fail", "vault", f"folder not found: {vault} — moved? Longhand asks where it is now "
+                                          "(Settings → Your notes)"))
         else:
             rows.append(("ok", "vault", str(vault)))
             daily_dir = vault / str(cfg["daily"]["dir"]).strip("/")
@@ -382,7 +395,7 @@ def _omarchy_rows() -> list[tuple[str, str, str]]:
     if not missing_plugins:
         rows.append(("ok", "omarchy plugins", str(plugins_dir)))
     else:
-        rows.append(("warn", "omarchy plugins", f"missing {', '.join(missing_plugins)} — run `tools/install-plugins --restart`"))
+        rows.append(("warn", "omarchy plugins", f"missing {', '.join(missing_plugins)} — run {PLUGINS_INSTALL}"))
     # The page's window runs in a process of its own (linux/omarchy-window):
     # the bar's seal and the page's keys start it by this command.
     window = os.environ.get("LONGHAND_WINDOW") or _bin_found("longhand-window")
@@ -390,7 +403,7 @@ def _omarchy_rows() -> list[tuple[str, str, str]]:
         rows.append(("ok", "page window", tilde(window)))
     else:
         rows.append(("fail", "page window", "longhand-window not on PATH or in ~/.local/bin (the bar's seal and the keys "
-                                            "open the page with it) — run tools/install"))
+                                            f"open the page with it) — run {INSTALL}"))
 
     shell_json = xdg_cfg / "omarchy" / "shell.json"
     if shell_json.is_file():
@@ -413,9 +426,9 @@ def _omarchy_rows() -> list[tuple[str, str, str]]:
                 rows.append(("ok", "shell.json", "all 3 plugins enabled"))
             if unlisted:
                 rows.append(("warn", "shell.json", f"not in plugins[] nor in the bar's layout: {', '.join(unlisted)}"
-                                                   " — run tools/install"))
+                                                   f" — run {INSTALL}"))
             if unseen:
-                rows.append(("warn", "bar", f"switched on but not in the bar: {', '.join(unseen)} — run tools/install"
+                rows.append(("warn", "bar", f"switched on but not in the bar: {', '.join(unseen)} — run {INSTALL}"
                                             f" (it puts them there), or `omarchy plugin enable {unseen[0]}`"
                                             + (" and the others" if len(unseen) > 1 else "")))
         except (OSError, ValueError):
@@ -444,7 +457,7 @@ def _linux_desktop_rows() -> list[tuple[str, str, str]]:
     if host:
         rows.append(("ok", "page (longhand)", host))
     else:
-        rows.append(("fail", "page (longhand)", "longhand not on PATH or in ~/.local/bin — run tools/install"))
+        rows.append(("fail", "page (longhand)", f"longhand not on PATH or in ~/.local/bin — run {INSTALL}"))
     try:
         import importlib.util
         spec = importlib.util.spec_from_file_location("longhand_linux_desktop", ROOT / "windows" / "linux_desktop.py")

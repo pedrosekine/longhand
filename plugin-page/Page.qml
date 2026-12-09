@@ -9095,6 +9095,12 @@ Item {
     Qt.callLater(root.focusSetupKeys, "notesSheet")
   }
   function closeNotes() { root.closeModel() }
+  // The notes folder not there (a moved or renamed folder, the problem's
+  // card): the same question, in Settings, from the card's button or key.
+  function chooseNotes() {
+    if (!root.settingsOpen) root.toggleSettings()
+    root.openNotes()
+  }
   function openNotesFolder() {
     if (!svc.config || !svc.config.vault) return
     root.used("notes-folder", "open")
@@ -17119,7 +17125,10 @@ Item {
           onVisibleChanged: if (visible && root.showing) Qt.callLater(problemCard.forceActiveFocus)
           // The page's own keys work here too (2026-11-25): settings, the
           // keys, the zoom, the window's shape.
-          Keys.onPressed: function (event) { if (root.anywhereKey(event)) event.accepted = true }
+          Keys.onPressed: function (event) {
+            if (root.anywhereKey(event)) { event.accepted = true; return }
+            if (svc.vaultMissing !== "" && Sc.hit(event, "problemNotes")) { root.chooseNotes(); event.accepted = true }
+          }
           Keys.onEscapePressed: if (root.overlayOpen) root.dismiss()
           Column {
             id: problemCol
@@ -17135,16 +17144,30 @@ Item {
               font.styleName: root.fontStyle
               font.pixelSize: root.fs(Style.font.body)
             }
+            // What to do about it, in the page (2026-12-09: it said to copy
+            // config.example.json, a path only a clone has, and to edit
+            // JSON). A folder moved or renamed: where it is now, chosen as
+            // Settings → Your notes chooses it. Anything else wrong with the
+            // config: where it is, and that Settings opens it.
             Text {
               visible: svc.configError !== ""
               width: parent.width
               textFormat: Text.PlainText
               wrapMode: Text.WordWrap
-              text: "Copy config.example.json to " + svc.configPath + ", set \"vault\" to your Obsidian folder, and run `longhand-agent install`."
+              text: svc.vaultMissing !== "" ? "Moved or renamed? Choose where your notes are now; nothing in them changes."
+                : "It is " + svc.configPath + ": Settings → Advanced opens it."
               color: root.dim
               font.family: root.fontFamily
               font.styleName: root.fontStyle
               font.pixelSize: root.fs(Style.font.bodySmall)
+            }
+            PageButton {
+              visible: svc.vaultMissing !== ""
+              page: root
+              primary: true
+              text: "Choose notes folder…"
+              key: root.keyName("problemNotes")
+              onClicked: root.chooseNotes()
             }
             Text {
               visible: root.overlayOpen

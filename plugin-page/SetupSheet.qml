@@ -361,6 +361,8 @@ FocusScope {
   readonly property string explain: {
     if (setup.step === "notes")
       return setup.detecting && !setup.found ? "Looking for your Obsidian vaults…"
+        : setup.notesOnly && svc.vaultMissing !== "" ? "Your notes were in " + setup.tilde(setup.currentVault)
+          + ", which is not there now. Choose where they are; Obsidian is left as it is unless you ask."
         : setup.notesOnly ? "Your notes are in " + setup.tilde(setup.currentVault) + ". From another folder on, Longhand writes each day's note there; "
           + "nothing in this one is moved or removed, and Obsidian is left as it is unless you ask."
         : "Longhand writes a note for each day, as Markdown files in a folder of yours. An Obsidian vault works as it is."

@@ -103,6 +103,24 @@ def main() -> int:
     }))
     r2 = subprocess.run([sys.executable, str(DOCTOR)], env=base_env, capture_output=True, text=True)
     check(r2.returncode == 1 and "FAIL vault" in r2.stdout, "missing vault folder fails cleanly")
+    vault_row = next((l for l in r2.stdout.splitlines() if l.startswith("FAIL vault")), "")
+    check("Settings → Your notes" in vault_row and "config.json" not in vault_row,
+          f"…saying the page asks where it is now, not to edit the config ({vault_row!r})")
+    # A copy the one-line install made (a RELEASE file at its top, no .git):
+    # no tools/install anyone knows of, so the fix is the one line again
+    # (2026-12-09: the doctor named a path only a clone has).
+    rel = tmp / "release-copy"
+    (rel / "tools").mkdir(parents=True)
+    (rel / "tools" / "doctor").write_bytes(DOCTOR.read_bytes())
+    (rel / "RELEASE").write_text("v0.0.1\n")
+    rr = subprocess.run([sys.executable, str(rel / "tools" / "doctor")], capture_output=True, text=True,
+                        env=dict(base_env, PATH=os.pathsep.join([str(pathlib.Path(sys.executable).parent), "/usr/bin", "/bin"]),
+                                 HOME=str(tmp / "release-home"), USERPROFILE=str(tmp / "release-home")))
+    cli = next((l for l in rr.stdout.splitlines() if "cli:longhand-agent" in l), "")
+    check(cli.startswith("FAIL") and "the one-line install again" in cli and "install." in cli and "tools/install" not in cli,
+          f"…and in a copy the one-line install made, its fix is the one line again ({cli!r})")
+    check("tools/install" in next((l for l in r2.stdout.splitlines() if "cli:" in l and "FAIL" in l), "tools/install"),
+          "…while a clone's is tools/install, by its whole path")
 
     # 3. Healthy vault + daily folder + template → passes (exit 0).
     vault = tmp / "vault"

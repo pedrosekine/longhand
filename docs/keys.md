@@ -426,6 +426,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 |---|---|---|
 | In the folder's path: complete the folder's name (several: they are listed) | `Tab` | in the first run's questions, and the model's from Settings |
 | In the folder's path: choose it in the file chooser (not on Omarchy) | `Ctrl+B` | in the first run's questions, and the model's from Settings |
+| Your notes folder not there (moved, renamed): choose where it is now | `Enter` | while the page says your notes folder is not there |
 
 ## Typing (the text field's own, not changeable)
 
