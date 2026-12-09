@@ -123,7 +123,11 @@ CHAT_STUB = """import datetime, json, os, pathlib, sys, time
 at = datetime.datetime.now().isoformat(timespec="seconds")   # as the runner does: the one conversation orders by it
 daily, args = pathlib.Path(sys.argv[1]), sys.argv[2:]
 h = args[args.index("--hash") + 1]
-msg = args[args.index("--message") + 1]
+# The page sends `--message=…`, so a message starting with "-" is not read
+# as an option (2026-12-09).
+msg = next((a[len("--message="):] for a in args if a.startswith("--message=")), None)
+if msg is None:
+    msg = args[args.index("--message") + 1]
 stem = args[args.index("--date") + 1]
 path = daily / (stem + ".json")
 # With `fail` in the stub's folder, the run fails before writing anything,
