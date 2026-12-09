@@ -723,7 +723,7 @@ Item {
         id: fieldSays
         readonly property var parsed: (card.editKind === "when" || card.editKind === "due") && field.text.trim() !== ""
           ? Dates.read(field.text.trim(), new Date()) : null
-        visible: (card.editKind === "when" || card.editKind === "due") && !card.doc
+        visible: (card.editKind === "when" || card.editKind === "due") && !card.doc && !cardDays.visible
         x: page.sp(10)
         y: fieldsCol.y + fieldsCol.height + page.sp(8)
         width: side.width - x
@@ -737,6 +737,37 @@ Item {
         font.styleName: page.fontStyle
         font.pixelSize: page.fs(Style.font.caption)
       }
+      // The days asked for most, a click each, while nothing new is typed
+      // (2026-12-09, as under the dashboard's field).
+      Row {
+        id: cardDays
+        visible: (card.editKind === "when" || card.editKind === "due") && !card.doc && page.handOn && page.dashWhenError === ""
+          && (field.text.trim() === "" || field.text === page.dashFieldStart)
+        x: page.sp(10)
+        y: fieldsCol.y + fieldsCol.height + page.sp(8)
+        spacing: page.sp(10)
+        Repeater {
+          model: ["today", "tomorrow", "next week"]
+          Text {
+            required property string modelData
+            textFormat: Text.PlainText
+            text: modelData
+            color: dayArea.containsMouse ? page.accent : page.dim
+            font.underline: dayArea.containsMouse
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.caption)
+            MouseArea {
+              id: dayArea
+              anchors.fill: parent
+              anchors.margins: -page.sp(3)
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: { field.text = modelData; page.dashWhenText = modelData; page.commitDashWhen() }
+            }
+          }
+        }
+      }
     }
 
     // Under the fields: its links, its documents, its series.
@@ -747,7 +778,7 @@ Item {
       QC.ScrollBar.vertical: ScrollMark { id: shelfBar; page: card.page }
       TouchScroll { flickable: shelfFlick }
       x: side.x
-      y: side.y + fieldsCol.height + (fieldSays.visible ? fieldSays.height + page.sp(8) : 0) + page.sp(16)
+      y: side.y + fieldsCol.height + (fieldSays.visible ? fieldSays.height + page.sp(8) : cardDays.visible ? cardDays.height + page.sp(8) : 0) + page.sp(16)
       width: side.width
       height: Math.max(0, side.y + side.height - y)
       contentWidth: width

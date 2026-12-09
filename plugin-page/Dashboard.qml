@@ -1917,7 +1917,7 @@ BorderSurface {
         // hand on the mouse; the keys type them ("tom", Enter).
         Row {
           id: quickDays
-          visible: page.dashFieldKind === "when" && dashWhenField.text.trim() === "" && page.handOn
+          visible: page.dashFieldKind === "when" && (dashWhenField.text.trim() === "" || dashWhenField.text === page.dashFieldStart) && page.handOn
           anchors.verticalCenter: parent.verticalCenter
           spacing: page.sp(10)
           Repeater {
