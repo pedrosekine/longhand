@@ -1934,9 +1934,9 @@ Item {
     // A mark's, when no acronym is under the pointer.
     readonly property var m: !d && pane.hoverMark !== "" ? pane.markTip(pane.hoverMark) : null
     // Zotero's, when neither is: what it is, read-only here.
-    readonly property var z: !d && !m && pane.hoverZotero ? pane.hoverZotero.a : null
+    readonly property var zot: !d && !m && pane.hoverZotero ? pane.hoverZotero.a : null
     readonly property Item anchor: d && pane.hoverAcro ? pane.hoverAcro.item : m && pane.hoverMarkAt ? pane.hoverMarkAt.item
-      : z ? pane.hoverZotero.item : pane.hoverMarkAt ? pane.hoverMarkAt.item : null
+      : zot ? pane.hoverZotero.item : pane.hoverMarkAt ? pane.hoverMarkAt.item : null
     readonly property point at: {
       pane.tipOn
       if (!anchor) return Qt.point(0, 0)
@@ -1948,7 +1948,7 @@ Item {
     // hint (docs/hints.md, A), and warm with them: it opens and closes as
     // one of the page's (2026-11-25, the mouse pass). Enter still acts on
     // what is under the pointer, shown or not.
-    readonly property bool has: pane.tipOn && (d !== null || m !== null || z !== null)
+    readonly property bool has: pane.tipOn && (d !== null || m !== null || zot !== null)
     // Not over words being selected, or selected with their pill up: the
     // tip lay over the same passage (2026-11-27).
     visible: has && page.handOn && !selectionPill.visible && !(pane.view && pane.view.selecting)
@@ -1993,7 +1993,7 @@ Item {
         wrapMode: Text.WordWrap
         textFormat: Text.StyledText
         text: acroTipBox.m ? acroTipBox.m.line
-          : acroTipBox.z ? pane.zoteroLine(acroTipBox.z)
+          : acroTipBox.zot ? pane.zoteroLine(acroTipBox.zot)
           : !acroTipBox.d ? "" : "<b>" + acroTipBox.d.short + "</b>&nbsp;&nbsp;"
           + (acroTipBox.d.defined ? pane.esc(acroTipBox.d.long) : "<i>not spelled out in this paper</i>")
         color: page.foreground
@@ -2004,7 +2004,7 @@ Item {
       Text {
         id: acroTipMore
         textFormat: Text.PlainText
-        text: acroTipBox.m ? acroTipBox.m.more : acroTipBox.z ? "marked in Zotero · read-only here, changed in Zotero" : !acroTipBox.d ? ""
+        text: acroTipBox.m ? acroTipBox.m.more : acroTipBox.zot ? "marked in Zotero · read-only here, changed in Zotero" : !acroTipBox.d ? ""
           : !acroTipBox.d.defined ? (page.paper.paneAskable(pane) ? "Enter or a click asks the paper's chat, as a guess" : "")
           : acroTipBox.here ? "spelled out here"
           : "p. " + acroTipBox.d.page + " · Enter or a click goes there"
