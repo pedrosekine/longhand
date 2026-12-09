@@ -400,11 +400,14 @@ Item {
 
   // The flags for the text as it is: carried from before an edit when
   // `carried` is given, and whatever the tag claims now added to them.
+  // Each is given anew only when it changed (2026-12-09): every line reads
+  // them, and a keystroke in a project's view gave all three anew, so
+  // every line asked again whether it was drawn and what its marks said.
   function refold(carried) {
     if (ed.focusTag === "") {
-      ed.shown = null
-      ed.foldAbove = []
-      ed.foldBelow = []
+      if (ed.shown !== null) ed.shown = null
+      if (ed.foldAbove.length > 0) ed.foldAbove = []
+      if (ed.foldBelow.length > 0) ed.foldBelow = []
       return
     }
     var lines = ed.text.split("\n")
@@ -412,9 +415,15 @@ Item {
     if (carried && carried.length === m.length) for (var i = 0; i < m.length; i++) m[i] = m[i] || carried[i]
     if (!Focus.any(m)) { ed.focusTag = ""; return }       // nothing of it left: the whole day
     var f = Focus.folds(m, lines)
-    ed.shown = m
-    ed.foldAbove = f.above
-    ed.foldBelow = f.below
+    if (!ed.sameList(ed.shown, m)) ed.shown = m
+    if (!ed.sameList(ed.foldAbove, f.above)) ed.foldAbove = f.above
+    if (!ed.sameList(ed.foldBelow, f.below)) ed.foldBelow = f.below
+  }
+  function sameList(a, b) {
+    if (a === b) return true
+    if (!a || !b || a.length !== b.length) return false
+    for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+    return true
   }
 
   // The drawn line nearest to i (i itself when drawn), looking `dir` first.
@@ -2628,8 +2637,12 @@ Item {
         // lines before it carries their mark above its words; the last
         // drawn line, the mark for those after it.
         readonly property bool folded: !ed.isShown(index)
-        readonly property int foldTop: !folded && (ed.foldAbove[index] || 0) > 0 ? ed.foldSize : 0
-        readonly property int foldBottom: !folded && (ed.foldBelow[index] || 0) > 0 ? ed.foldSize : 0
+        // How many lines each mark counts (0: no mark there), read as numbers
+        // so the marks are made again only when a count changes.
+        readonly property int foldTopN: folded ? 0 : ed.foldAbove[index] || 0
+        readonly property int foldBottomN: folded ? 0 : ed.foldBelow[index] || 0
+        readonly property int foldTop: foldTopN > 0 ? ed.foldSize : 0
+        readonly property int foldBottom: foldBottomN > 0 ? ed.foldSize : 0
         visible: !folded
         // The sunk paper's margin is inside its first and last lines
         // (2026-11-13): the page draws the paper over exactly these rows,
@@ -2685,9 +2698,11 @@ Item {
 
         // The folds' marks: how many written lines of the day are folded
         // there. A click (the pointer's, see hitTest) opens the whole day.
+        // Only the marks a row has are made (2026-12-09: both were, for
+        // every line of every note, folded or not).
         Repeater {
-          model: [{ at: "top", n: row.foldTop > 0 ? ed.foldAbove[row.index] : 0 },
-                  { at: "bottom", n: row.foldBottom > 0 ? ed.foldBelow[row.index] : 0 }]
+          model: (row.foldTopN > 0 ? [{ at: "top", n: row.foldTopN }] : [])
+            .concat(row.foldBottomN > 0 ? [{ at: "bottom", n: row.foldBottomN }] : [])
           Item {
             required property var modelData
             visible: modelData.n > 0
