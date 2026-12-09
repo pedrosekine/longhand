@@ -2002,10 +2002,14 @@ Item {
         var got = null
         try { got = JSON.parse(zoteroSendOut.text) } catch (e) { got = null }
         if (got) root.zoteroSent(got)
-        Qt.callLater(root.nextZoteroSend)
+        zoteroSendNext.restart()
       }
     }
+    // Its output may end before it does: the next is started once it has
+    // (2026-12-09 review: the queue stalled when `running` was still true).
+    onRunningChanged: if (!running) zoteroSendNext.restart()
   }
+  Timer { id: zoteroSendNext; interval: 0; onTriggered: root.nextZoteroSend() }
 
   // Citation keys for the vault's own PDFs (2026-12-09, Pedro: "go ahead
   // with the two"; agent/pdfkeys.py): a PDF in no Zotero library and no
@@ -2058,10 +2062,12 @@ Item {
           if (got.papers.some(function (p) { return p.citekey })) root.loadCites(true)
           if (root.projectOpen) root.refreshProjectPapers()
         }
-        Qt.callLater(root.nextPdfKeys)
+        pdfKeysNext.restart()
       }
     }
+    onRunningChanged: if (!running) pdfKeysNext.restart()      // as zoteroSendProc's
   }
+  Timer { id: pdfKeysNext; interval: 0; onTriggered: root.nextPdfKeys() }
   property var pendingSection: null  // a heading to land on once its note is open
   property var tasks: []
   onTasksChanged: {
