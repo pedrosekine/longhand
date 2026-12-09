@@ -929,6 +929,7 @@ Item {
   property var privatePaint: []         // [{ y, h }]: the private blocks, in editor coordinates
   function openPdf(rel) {
     if (rel === "") return
+    if (root.toTab(rel)) return
     // The paper already in the middle (back to it from the dashboard, a
     // link to it): no step, and the agent's pane is left as it is.
     if (rel !== root.pdfRel) { root.remember(); root.middleMoves() }
@@ -7726,6 +7727,20 @@ Item {
     root.tabHints++
     Qt.callLater(function () { root.showHint(root.keyName("openTab") + " or Ctrl+click opens it in a tab, the note kept") })
   }
+  // A path opened here that is already open in a tab (Pedro, 2026-12-09:
+  // "switch to the tab"): that tab shown, the keys in it, not a second copy
+  // in the note's place. Not on the way Back (it puts the note's place back
+  // as it was), nor over a PDF in the middle, where the tabs do not show.
+  function toTab(rel) {
+    if (!rel || root.travelling || root.pdfRel !== "") return false
+    var b = root.besides.filter(function (x) { return x.rel === rel })[0]
+    if (!b) return false
+    root.used("tab", "again")
+    root.showNote()
+    root.showBeside(rel, true)
+    root.showHint(b.name + " is open in a tab")
+    return true
+  }
   function openInTab(rel, heading, pageNo) {
     var t = root.tabOf(rel, heading, pageNo)
     if (!t) { root.showHint("this opens here only · " + root.keyName("listOpen")); return false }
@@ -7744,6 +7759,7 @@ Item {
   // landing, as a link's, at `heading`).
   function openRelHere(rel, heading) {
     if (/\.pdf$/i.test(rel)) { root.openPdf(rel); return }
+    if (root.toTab(rel)) return
     var stem = root.dayOfRel(rel)
     root.pendingLink = { heading: heading || "", block: "" }
     if (stem !== "") { if (stem === svc.noteDate && root.pdfRel === "") root.landOnLink(); else root.openNote(stem) }
@@ -15445,6 +15461,7 @@ Item {
   // it (middleMoves).
   function openFile(rel, readOnly) {
     if (/\.pdf$/i.test(rel)) { root.openPdf(rel); return }
+    if (root.toTab(rel)) return
     if (rel !== "" && (rel !== svc.filePath || root.pdfRel !== "")) { root.remember(); root.middleMoves() }
     if (pdfPane) pdfPane.keep()
     root.pdfRel = ""

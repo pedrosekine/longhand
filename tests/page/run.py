@@ -3033,6 +3033,14 @@ def peek_pass() -> None:
             p.call("switcherPickAt", at[0])
             p.call("switcherKey", ENTER, ALT)
         check(p.wait(lambda: tabbed("Method chapter notes")), f"Ctrl+O: Alt+Enter opens it in a tab, the note kept ({beside()})")
+        # Opened plainly while it has a tab (2026-12-09, Pedro: "switch to
+        # the tab"): its tab shown, the note's place kept, no second copy.
+        if beside():
+            tab_rel = beside()["rel"]
+            p.call("focusCenter")
+            p.call("openRelHere", tab_rel, "")
+            check(p.wait(lambda: tabbed("Method chapter notes") and "open in a tab" in p.call("hint")),
+                  f"a note open in a tab, opened again: its tab shown, not a second copy ({beside()}, {p.call('noteRel')!r}, {p.call('hint')!r})")
         p.call("closeBeside")
         p.wait(lambda: beside() is None)
         # The note already in the note's tab: shown there, not twice.

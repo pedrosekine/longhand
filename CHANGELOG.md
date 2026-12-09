@@ -107,7 +107,8 @@ a group with nothing in it.
 - **Tabs behave.** Closing a paper's tab gives the chat back to the tabs.
   `Ctrl+Tab` no longer takes the keys while a sheet is over the page. A
   PDF opens where you left it, re-opening a note's tab no longer blanks
-  it, and a long row of tabs fits the bar. On the Mac, the project keys
+  it, and a long row of tabs fits the bar. Opening a note or PDF that
+  already has a tab switches to that tab instead of opening it twice. On the Mac, the project keys
   for page, week, get all and add a paper work (`Ctrl+Alt+…`).
 - **Themes.** Clearing a theme's paper colour no longer makes the theme
   disappear. Mid-light papers get dark words. A family's base face stays
