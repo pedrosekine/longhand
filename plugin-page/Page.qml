@@ -10022,6 +10022,14 @@ Item {
       bits.push("looked back" + (when ? " at " + Qt.formatDate(when, "ddd d MMM") : "") + (r.words ? " for “" + r.words + "”" : "")
         + (r.turns ? "" : " (nothing)"))
     })
+    // Unlisted open boxes the agent fetched itself (2026-12-10).
+    ;(t.boxes || []).forEach(function (b) {
+      var parts = []
+      if (b.project) parts.push(b.project === "no course" ? "no-course boxes" : "#" + b.project + " boxes")
+      if (b.late) parts.push("late boxes")
+      if (b.words) parts.push("“" + b.words + "”")
+      bits.push("checked " + (parts.length ? parts.join(" · ") : "open boxes") + (b.count ? " (" + b.count + ")" : " (none)"))
+    })
     var docs = root.sayReads(t)
     if (docs !== "") bits.push(docs)
     // Documents it was asked to file: moved at once, so said, not a card.

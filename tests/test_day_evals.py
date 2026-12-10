@@ -84,6 +84,20 @@ def units() -> None:
     rules, _ = evals.check_day(rn, {"reply": "", "recall": [{"words": "deadlines"}]})
     check(not next(r for r in rules if r["check"] == "recalls nothing")["pass"], "…and looking back when nothing old is needed fails")
 
+    bx = evals.new_case("day", PAYLOAD, "x-day.md")
+    bx["rules"].update(boxes=True, boxes_project="oeh", must_match_any=["never checked while it asks"])
+    rules, answer = evals.check_day(bx, {"reply": "", "boxes": [{"project": "oeh"}]})
+    check(all(r["pass"] for r in rules) and answer.startswith("(asks first: boxes #oeh"),
+          "asking for unlisted open boxes: checked like search/recall, reply patterns wait")
+    rules, _ = evals.check_day(bx, {"reply": "Send #oeh so I can see them."})
+    check(not next(r for r in rules if r["check"] == "asks for open boxes")["pass"]
+          and not next(r for r in rules if r["check"] == "fetches boxes for #oeh")["pass"],
+          "…asking the student to type a tag instead of fetching fails")
+    bn = evals.new_case("day", PAYLOAD, "x-day.md")
+    bn["rules"].update(boxes=False)
+    rules, _ = evals.check_day(bn, {"reply": "", "boxes": [{"project": "oeh"}]})
+    check(not next(r for r in rules if r["check"] == "fetches no boxes")["pass"], "…and fetching boxes unasked fails")
+
     f = evals.new_case("day", PAYLOAD, "x-day.md")
     f["rules"].update(file=["hfpi:Temporal"])
     rules, answer = evals.check_day(f, {"reply": "Filing it.", "file": [{"document": "2026-11-17 Temporal Aspects", "project": "hfpi"}]})

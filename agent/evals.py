@@ -65,7 +65,7 @@ def new_case(job: str, payload: str, source: str, note: str = "", answer: str = 
     if job == "day":
         brief = payload.startswith("# Brief")
         rules = {"must_not_match": [], "must_match_any": [], "silence_ok": False,
-                 "search": None, "search_words": [], "read": None, "recall": None,
+                 "search": None, "search_words": [], "read": None, "recall": None, "boxes": None,
                  "propose": [], "no_propose": [], "max_proposals": planlib.MAX_PROPOSALS,
                  "brief_lines": [3, 6] if brief else None}
         return {"job": job, "created": dt.date.today().isoformat(), "source": source, "note": note,
@@ -240,6 +240,14 @@ def check_day(case: dict, reply: dict) -> tuple[list[dict], str]:
     reads = [str(q.get("file") or q.get("document") or "") for q in reply.get("read") or []]
     recalls = [" ".join(x for x in (str(q.get("day") or ""), str(q.get("words") or "")) if x)
                for q in reply.get("recall") or [] if isinstance(q, dict)]
+    box_qs = [q for q in reply.get("boxes") or [] if isinstance(q, dict)
+              and (str(q.get("project") or q.get("course") or "").strip()
+                   or str(q.get("words") or "").strip() or q.get("late") is True)]
+    boxes_asked = [" ".join(x for x in (
+        f"#{str(q.get('project') or q.get('course')).strip().lstrip('#')}"
+        if str(q.get("project") or q.get("course") or "").strip() else "",
+        "late" if q.get("late") is True else "",
+        str(q.get("words") or "").strip()) if x) for q in box_qs]
     data = _day_data(case["payload"])
     props = []
     if data and reply.get("proposals"):
@@ -251,7 +259,7 @@ def check_day(case: dict, reply: dict) -> tuple[list[dict], str]:
                                     days, {"next": 1, "items": []}, today, data.get("open_boxes") or [], [], allowed,
                                     asked=True)
     out = []
-    fetching = bool(asked or reads or recalls)
+    fetching = bool(asked or reads or recalls or boxes_asked)
     if r.get("search") is not None:
         out.append({"check": "asks to search" if r["search"] else "answers without searching",
                     "pass": bool(asked) == bool(r["search"]), "why": " | ".join(asked) or "no search"})
@@ -271,6 +279,14 @@ def check_day(case: dict, reply: dict) -> tuple[list[dict], str]:
         out.append({"check": f"recalls {r['recall_day']}",
                     "pass": any(str(q.get("day") or "") == r["recall_day"] for q in reply.get("recall") or [] if isinstance(q, dict)),
                     "why": " | ".join(recalls) or "nothing"})
+    if r.get("boxes") is not None:
+        out.append({"check": "asks for open boxes" if r["boxes"] else "fetches no boxes",
+                    "pass": bool(boxes_asked) == bool(r["boxes"]), "why": " | ".join(boxes_asked) or "nothing"})
+    if r.get("boxes_project"):
+        want_proj = str(r["boxes_project"]).strip().lstrip("#").lower()
+        out.append({"check": f"fetches boxes for #{want_proj}",
+                    "pass": any(str(q.get("project") or q.get("course") or "").strip().lstrip("#").lower() == want_proj for q in box_qs),
+                    "why": " | ".join(boxes_asked) or "nothing"})
     if not fetching:
         if not text:
             out.append({"check": "says something", "pass": bool(r.get("silence_ok")), "why": "silent"})
@@ -332,7 +348,7 @@ def check_day(case: dict, reply: dict) -> tuple[list[dict], str]:
     answer = text or "(silence)"
     if fetching:
         answer = "(asks first: " + " | ".join([f"search “{w}”" for w in asked] + [f"read {x}" for x in reads]
-                                              + [f"recall {x}" for x in recalls]) + ")"
+                                              + [f"recall {x}" for x in recalls] + [f"boxes {x}" for x in boxes_asked]) + ")"
     if files:
         answer += "\n\nWhat it asked local code to file (the `file` key; local code files it after this answer):\n" + "\n".join(
             f"- {f.get('document', '')} → #{f.get('project', '')}" for f in files)
