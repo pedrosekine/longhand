@@ -101,6 +101,22 @@ def names_course(text: str, course: dict) -> bool:
     return any(re.search(r"(?<![a-z0-9])" + re.escape(n) + r"(?![a-z0-9])", t) for n in _names(course))
 
 
+def named_line(text: str, course: dict) -> tuple[int, str]:
+    """The page (1 or 2) and the line on it that names the course, cut to
+    a readable length around the name; (0, "") when no one line does (the
+    name runs across two). What the card quotes, so the reason is the
+    page's own words rather than "it names the course" (2026-12-10)."""
+    for n, page in enumerate(text.split("\f")[:2], 1):
+        for line in page.splitlines():
+            line = re.sub(r"\s+", " ", line).strip()
+            if line and names_course(line, course):
+                return n, line if len(line) <= LINE_MAX else line[:LINE_MAX - 1].rstrip() + "…"
+    return 0, ""
+
+
+LINE_MAX = 70
+
+
 def first_pages(p: Path) -> str:
     try:
         r = subprocess.run(["pdftotext", "-l", "2", str(p), "-"], capture_output=True, text=True, timeout=30)
@@ -119,6 +135,36 @@ def pdf_info(p: Path) -> dict:
         k, _, v = line.partition(":")
         out[k.strip()] = v.strip()
     return out
+
+
+# What a document was made with, as its own fields say: "Typst",
+# "PowerPoint", "LaTeX via pandoc". Shown beside it on the dashboard; a
+# typesetter's PDF that names the person is their own writing (`mine`).
+TYPESETTER = re.compile(r"typst|latex|pdftex|xetex|luatex|xdvipdfmx|pandoc", re.I)
+
+
+def made_with(info: dict) -> str:
+    t = info.get("Creator") or info.get("Producer") or ""
+    t = re.sub(r"[®™©]|\(.*?\)|\bfor Microsoft 365\b|\bMicrosoft\b|\bv?\d+(\.\d+)+\w*", " ", html.unescape(t))
+    words = [w.strip("/,;:-") for w in t.split()]
+    return " ".join([w for w in words if w][:3])[:32]
+
+
+def mine(info: dict, text: str, me: str) -> bool:
+    """The person's own writing: a typesetter's PDF (Typst, LaTeX, pandoc:
+    what Longhand's export makes) that names them as its author, in its
+    own fields or at the head of its first page (2026-12-10: three test
+    exports of the thesis's chapter 2, left in a folder in Downloads, were
+    proposed for filing in Master Thesis). A handout a lecturer typeset
+    does not name the student."""
+    me = re.sub(r"\s+", " ", me or "").strip().casefold()
+    if len(me) < 4:
+        return False
+    made = " ".join(info.get(k) or "" for k in ("Creator", "Producer"))
+    if not TYPESETTER.search(made):
+        return False
+    head = [re.sub(r"\s+", " ", l).strip().casefold() for l in page_one(text).splitlines() if l.strip()][:5]
+    return me in html.unescape(info.get("Author") or "").casefold() or any(me in l for l in head)
 
 
 def title_of(p: Path, info: dict) -> str:
@@ -216,10 +262,14 @@ def inbox_pdfs(inbox: Path) -> list[Path]:
 
 
 def scan(inbox: Path, courses: list[dict], events: list[dict], cache: dict, now: dt.datetime,
-         matches=None) -> list[dict]:
-    """The inbox's PDFs that belong to a course, each with why. `cache`
-    (updated in place) remembers what the first pages said, keyed by a hash
-    of name, time and size; a non-match is remembered as nothing."""
+         matches=None, me: str = "") -> list[dict]:
+    """The inbox's PDFs that belong to a course, each with why, and what
+    the dashboard says of it to be told apart without opening it: where it
+    is (`place`, from the inbox's own name), its pages, its size and what
+    made it. `cache` (updated in place) remembers what the first pages
+    said, keyed by a hash of name, time and size; a non-match is
+    remembered as nothing. `me`, the person's name (the export's author):
+    their own writing is never proposed (`mine`)."""
     out = []
     if not inbox.is_dir():
         return out
@@ -246,14 +296,20 @@ def scan(inbox: Path, courses: list[dict], events: list[dict], cache: dict, now:
                 pages = first_pages(p)
                 c = next((c for c in courses if names_course(pages, c)), None)
                 if c:
-                    hit = {"tag": c["tag"], "how": "contents"}
+                    n, line = named_line(pages, c)
+                    hit = {"tag": c["tag"], "how": "contents", "page": n, "line": line}
             cache[key] = hit
+        if hit and hit.get("how") == "contents" and "line" not in hit:
+            c = next((c for c in courses if c["tag"] == hit["tag"]), None)
+            if c:                          # remembered before the line was kept
+                hit["page"], hit["line"] = named_line(first_pages(p), c)
         why = ""
         course = None
         if hit:
             course = next((c for c in courses if c["tag"] == hit["tag"]), None)
             if course:
                 why = (f"its name says {course['name']}" if hit["how"] == "name"
+                       else f"page {hit['page']} says “{hit['line']}”" if hit.get("line")
                        else f"its first page names {course['name']}")
         if course is None:
             at = class_at(got, events, courses, matches) if matches else None
@@ -264,14 +320,32 @@ def scan(inbox: Path, courses: list[dict], events: list[dict], cache: dict, now:
         if course is None:
             continue
         # A match, read for what makes it personal, once (by name it was
-        # looked at above): only what would be proposed is read.
-        seen.add("p:" + key)
+        # looked at above): only what would be proposed is read. And what
+        # the card says of it, with whether it is the person's own writing.
+        seen.update(("p:" + key, "i:" + key))
         if "p:" + key not in cache:
             cache["p:" + key] = personal("", first_pages(p))
         if cache["p:" + key]:
             continue
+        who = hashlib.sha1(me.encode()).hexdigest()[:12] if me else ""
+        if not isinstance(cache.get("i:" + key), dict) or cache["i:" + key].get("me") != who:
+            info = pdf_info(p)
+            try:
+                n = int(info.get("Pages") or 0)
+            except ValueError:
+                n = 0
+            cache["i:" + key] = {"pages": n, "made": made_with(info), "me": who,
+                                 "mine": mine(info, first_pages(p), me)}
+        about = cache["i:" + key]
+        if about["mine"]:
+            continue
+        try:
+            place = p.relative_to(inbox.parent).as_posix()
+        except ValueError:
+            place = p.name
         out.append({"src": str(p), "tag": course["tag"], "course": course["name"], "why": why,
-                    "got": got.isoformat(timespec="minutes")})
+                    "got": got.isoformat(timespec="minutes"), "place": place, "pages": about["pages"],
+                    "size": st.st_size, "made": about["made"]})
     for key in [k for k in cache if k not in seen and not k.startswith("paper:")]:
         del cache[key]                     # a file gone, renamed, or past the window
     return out
@@ -549,8 +623,23 @@ def proposals(found: list[dict], ledger_items: list[dict], vault: Path, projects
         seen.add(doc)
         name = file_name(p, dt.datetime.fromisoformat(f["got"]))
         out.append({"kind": "file", "key": "", "doc": doc, "src": f["src"], "name": name,
-                    "project": f["tag"], "title": f["course"], "why": f["why"]})
+                    "project": f["tag"], "title": f["course"], "why": f["why"],
+                    **{k: f[k] for k in DETAILS if k in f}})
+    # Two that would be filed under one name in one course — with each
+    # other, or with one already waiting — each say which file they are
+    # (2026-12-10: three cards read "2026-12-06 Chapter 2" alike). The
+    # dated name and the file's own are enough to tell them apart.
+    waiting = {(x.get("project"), x.get("name")) for x in ledger_items
+               if x.get("kind") == "file" and x.get("status") == "open"}
+    names = [(x["project"], x["name"]) for x in out]
+    for x in out:
+        if names.count((x["project"], x["name"])) > 1 or (x["project"], x["name"]) in waiting:
+            x["name"] = f"{Path(x['name']).stem} ({Path(x['src']).stem}).pdf"
     return out
+
+
+# What the dashboard says of a document waiting to be filed (scan).
+DETAILS = ("place", "pages", "size", "made")
 
 
 def file_one(item: dict, vault: Path, projects_dir: str, guard) -> str:

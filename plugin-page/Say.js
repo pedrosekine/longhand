@@ -161,6 +161,21 @@ function asideIn(d, now) {
 // something it proposes.
 function askKind(x) { return x.told ? "told" : x.kind === "question" ? "question" : "proposal" }
 
+// A document waiting to be filed, as it is now: where it is, its pages,
+// its size, what made it (2026-12-10: three cards read "Chapter 2" alike,
+// and only opening each said they were the student's own test exports).
+// The dashboard's foot says it for the row the keys are on.
+function fileFrom(x) {
+  var bits = [x.place || String(x.filed || x.src || "").split(/[\\/]/).pop()]
+  if (x.pages > 0) bits.push(x.pages + (x.pages === 1 ? " page" : " pages"))
+  if (x.size > 0) bits.push(sizeWord(x.size))
+  if (x.made) bits.push(x.made)
+  return bits.filter(function (b) { return b !== "" }).join("  ·  ")
+}
+function sizeWord(n) {
+  return n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1048576).toFixed(1).replace(/\.0$/, "") + " MB"
+}
+
 // What a proposal or a told row says, by its kind.
 function sayAsk(x, under, now) {
   var what = x.kind === "do-date" ? "do " + sayDate(x.date, now) + (under ? "" : " · " + (x.title || ""))

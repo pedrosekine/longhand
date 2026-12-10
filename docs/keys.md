@@ -333,6 +333,8 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | The paper's acronyms: each underlined on the pages, and a list to find one by its letters or words | `a` | in a PDF |
 | Its contents, as the PDF lists them: a list to go to a heading from (as it is typed, it narrows) | `t` | in a PDF |
 | On what is under the pointer (or the mark clicked): an acronym, to where the paper spells it out (back: the back key); a question, its answer in the paper's chat; else (a highlight, a question not asked) the paper's chat with it attached | `Enter` | in a PDF |
+| In a document the agent proposes to file, opened from its row on the dashboard: file it as the row says, and back to the dashboard | `e` | in a PDF |
+| In a document the agent proposes to file, opened from its row on the dashboard: decline it, and back to the dashboard | `d` | in a PDF |
 | Let go of the mark clicked (a click on the page away from it does too) or the words selected; then close it, back to the note (beside the note: back to the note, the paper kept as its tab) | `Esc` | in a PDF |
 
 ## A paper's marks and chat

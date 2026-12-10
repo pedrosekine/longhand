@@ -6556,7 +6556,27 @@ def checks() -> int:
         check("Rechnung" not in p.call("dashRows"), "…and the invoice beside it is not listed")
         check(p.call("rowAuthor", fi) == "agent", "…as the agent's proposal")
         p.call("dashFocus", fi)
-        check(p.call("dashKey", 0x20, 0) == "true", "Space files it")
+        # Known without opening it (2026-12-10): the foot says where it is
+        # and what it is. Then looked at in the page's own reader, not in
+        # another program, its foot saying the answers.
+        check(p.call("dashPlace").startswith("Downloads/DTM_handout.pdf  ·  1 page  ·  "),
+              f"the foot says where the document is and what it is ({p.call('dashPlace')!r})")
+        src = str(inbox / "DTM_handout.pdf").replace("\\", "/")
+        check(p.call("dashKey", KEY_RETURN, 0) == "true" and p.wait(lambda: p.call("pdfOpen").replace("\\", "/") == src)
+              and p.call("dashOpen") == "false" and p.call("pdfAsking") == "true",
+              f"Enter opens it in the page's reader ({p.call('pdfOpen')!r})")
+        check(p.wait(lambda: "e file it in Design Theory" in p.call("pdfStatus") and "d decline" in p.call("pdfStatus")),
+              f"…its foot says the answers and their keys ({p.call('pdfStatus')!r})")
+        check(src not in p.call("recentRels"),
+              "…and it is not kept among the recent files: it is about to move")
+        p.call("pdfKey", KEY_ESC, 0)
+        check(p.wait(lambda: p.call("dashOpen") == "true") and p.call("pdfOpen") == ""
+              and json.loads(p.call("dashRows"))[int(p.call("dashFocusAt"))].get("file") == frow["file"],
+              "Esc goes back to the dashboard, on its row")
+        p.call("dashKey", KEY_RETURN, 0)
+        p.wait(lambda: p.call("pdfAsking") == "true")
+        check(p.call("pdfKey", 0x45, 0) == "true" and p.wait(lambda: p.call("dashOpen") == "true") and p.call("pdfOpen") == "",
+              "E in the reader files it, back on the dashboard")
         filed = p.vault / "projects" / "dtm" / "docs" / f"{TODAY_ISO} DTM handout.pdf"
         check(p.wait(lambda: filed.is_file() and not (inbox / "DTM_handout.pdf").exists()),
               "…moved from the inbox into projects/dtm/docs/")

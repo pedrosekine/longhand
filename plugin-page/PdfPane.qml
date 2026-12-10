@@ -496,6 +496,14 @@ Item {
   // Words the agent quoted, shown where they are for a moment (never kept).
   property var flashBoxes: []
   property string flashMissed: ""
+  // Opened from a row that proposes filing it (page.peekDocument): the foot
+  // says the answers, E and D give them.
+  readonly property bool asking: !pane.beside && !!page.pdfAsk && page.pdfAsk.src === pane.rel
+  readonly property string askLine: !pane.asking ? "" : page.keyName("pdfFileIt") + " file it in " + (page.pdfAsk.title || page.pdfAsk.project)
+    + " as “" + pane.cutTo(String(page.pdfAsk.name || "").replace(/\.pdf$/i, ""), 48) + "”   ·   "
+    + page.keyName("pdfDecline") + " decline   ·   " + page.keyName("pdfClose") + " back"
+  readonly property string statusLine: footStatus.visible ? footStatus.text : ""
+  function cutTo(t, n) { return t.length <= n ? t : t.slice(0, n - 1).replace(/\s+$/, "") + "…" }
   // Marks are kept only for a PDF in the vault, or one Zotero keeps
   // (longhand-read says which, 2026-12-06), with words in it.
   readonly property bool markable: rel !== "" && (!Links.isAbs(rel) || !!read.zotero) && read.text !== false
@@ -1808,6 +1816,9 @@ Item {
     // Back from a definition gone to, before the page's own back.
     if (pane.jumpBack && Sc.hit(event, "linkBack")) { pane.jumpReturn(); return true }
     if (page.anywhereKey(event)) return true
+    // A document the agent proposes to file, looked at first: its answers.
+    if (pane.asking && Sc.hit(event, "pdfFileIt")) return page.answerPeek("accept")
+    if (pane.asking && pane.picked === "" && Sc.hit(event, "pdfDecline")) return page.answerPeek("decline")
     if (page.chatSelectionKey(event, !!(pane.view && pane.view.selectedText !== ""))) return true
     // Ctrl+C: the words selected, as one line (copySelection).
     if (pane.view && pane.view.selectedText !== "" && Sc.fromEvent(event) === "Ctrl+C") return pane.copySelection()
@@ -2765,7 +2776,7 @@ Item {
     // (2026-12-09, the audit: dark, the size, find, the key, "in Zotero ✓"
     // and back all went while one was picked). Picked by the keys, with no
     // pill, the foot says their keys.
-    readonly property bool fullStatus: pane.error !== "" || !pane.ready || pane.readError !== "" || pane.footSaid !== ""
+    readonly property bool fullStatus: pane.error !== "" || !pane.ready || pane.readError !== "" || pane.footSaid !== "" || pane.asking
       || pane.flashMissed !== "" || !!pane.ocrProgress || (pane.picked !== "" && !pickPill.visible)
     // Narrow (a split, a tab beside the note), the foot's words go one by
     // one, the least needed first, rather than the line's end being cut
@@ -2794,6 +2805,7 @@ Item {
         : !pane.ready ? "reading…"
         : pane.readError !== "" ? pane.readError
         : pane.footSaid !== "" ? pane.footSaid
+        : pane.asking ? pane.askLine
         : pane.flashMissed !== "" ? "those words are " + pane.flashMissed
         : pane.ocrProgress ? "page " + (pane.current + 1) + " of " + pane.pages + " · reading the scan, page " + Math.max(1, pane.ocrProgress.page) + " of " + (pane.ocrProgress.pages || pane.pages) + "…"
         : "page " + (pane.current + 1) + " / " + pane.pages + "   "
@@ -2802,7 +2814,7 @@ Item {
           // are in the keys sheet, and on its hover.
           + (page.paper.paneAskable(pane) ? page.keyName("pdfGo") + " chat · " : "")
           + page.keyName("pdfNote") + " comment · " + page.keyName("keys") + " keys"
-      color: pane.error !== "" || pane.readError !== "" ? page.urgent : page.faint
+      color: pane.error !== "" || pane.readError !== "" ? page.urgent : pane.asking && pane.footSaid === "" ? page.dim : page.faint
       font.family: page.fontFamily
       font.styleName: page.fontStyle
       font.pixelSize: page.fs(Style.font.caption)

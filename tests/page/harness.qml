@@ -381,6 +381,12 @@ ShellRoot {
     function backChip(): string { return JSON.stringify({ shown: page.backStack.length > 0, label: page.backLabel }) }
     function notePlace(): string { return JSON.stringify(page.notePlace) }
     function pdfOpen(): string { return page.pdfRel }
+    // A document the agent proposes to file, looked at first (2026-12-10).
+    function pdfStatus(): string { return page.pdfItem ? page.pdfItem.statusLine : "" }
+    function pdfAsking(): bool { return !!page.pdfItem && page.pdfItem.asking }
+    function recentRels(): string { return JSON.stringify(page.recentRels) }
+    function dashFocusAt(): int { return page.taskFocus }
+    function dashPlace(): string { return page.placeOf(page.taskRows[page.taskFocus]) }
     function rowBox(line: int): string { var e = page.editorItem, it = e.rowItem(line)
       return JSON.stringify(it ? { h: it.height, field: it.field.height, line: e.lineHeight, caret: it.field.cursorRectangle.height, y: it.y } : null) }
     // Where in the window a position of the note is drawn (its middle, half a line down).
