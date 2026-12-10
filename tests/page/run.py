@@ -3557,6 +3557,26 @@ def pad_pass() -> None:
     def panes():
         return json.loads(p.call("panes"))
 
+    def pad_layer():
+        """The pad's layer as Hyprland has it: its place and size, and its
+        monitor's size, the layer's place counted from that monitor."""
+        try:
+            mons = json.loads(subprocess.run(["hyprctl", "monitors", "-j"], capture_output=True, text=True).stdout)
+            layers = json.loads(subprocess.run(["hyprctl", "layers", "-j"], capture_output=True, text=True).stdout)
+        except (ValueError, OSError):
+            return {}
+        for name, mon in layers.items():
+            for level in mon.get("levels", {}).values():
+                for lay in level:
+                    if lay.get("namespace") == "longhand-page":
+                        m = next((x for x in mons if x.get("name") == name), None)
+                        if not m:
+                            return {}
+                        scale = m.get("scale") or 1
+                        return {"x": lay["x"] - m["x"], "y": lay["y"] - m["y"], "w": lay["w"], "h": lay["h"],
+                                "screen": {"w": round(m["width"] / scale), "h": round(m["height"] / scale)}}
+        return {}
+
     def shot(name):
         if SHOTS:
             SHOTS.mkdir(parents=True, exist_ok=True)
@@ -3574,7 +3594,11 @@ def pad_pass() -> None:
         b = pb()
         check(b["shown"] and b["padH"] <= b["padW"] * 760 / 430 + 1 and b["sheet"]["cw"] == b["padW"] and b["sheet"]["ch"] == b["padH"],
               f"the pad: 430 wide, at most 760 tall ({b})")
-        if b["screen"] and not b["inScreen"]:
+        if "x" not in b and HOST != "qt":
+            # quickshell's PanelWindow has no x and y: Hyprland says where
+            # the layer is, on which monitor.
+            b = dict(b, **pad_layer())
+        if b.get("screen") and "x" in b and not b["inScreen"]:
             check(abs(b["w"] - b["padW"]) <= 1 and abs(b["h"] - b["padH"]) <= 1
                   and abs(b["x"] + b["w"] + b["gap"] - b["screen"]["w"]) <= 2 and abs(b["y"] + b["h"] + b["gap"] - b["screen"]["h"]) <= 2,
                   f"…its window that size, in the screen's bottom-right corner ({b})")
