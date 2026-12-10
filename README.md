@@ -251,9 +251,12 @@ nothing.
 
 ## The page
 
-`plugin-page/` is a full-screen overlay for `omarchy-shell`: today's note as a
-blank sheet in the current theme, saved on every keystroke. `SUPER+ALT+=` or
-the `󰏫` bar glyph opens it, `Esc` closes. `SUPER+ALT+\` opens the same
+`plugin-page/` is the page for `omarchy-shell`: today's note as a blank
+sheet in the current theme, saved on every keystroke. `SUPER+ALT+=` or the
+`󰏫` bar glyph slides it in as a pad in the screen's bottom-right corner
+(at most 760 px tall, nothing dimmed, the note alone: the sidebar, the
+chat or the dashboard asked for there open the window), `Esc` slides it
+away. `SUPER+ALT+\` opens the same
 sheet as a normal window to tile beside something; `F11` (or `Ctrl+Alt+P`)
 keeps the overlay as that window, and in the window fills the screen and
 back. The note is drawn, not shown as markdown: headings set large,

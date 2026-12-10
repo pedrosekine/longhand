@@ -3541,6 +3541,130 @@ def laptop_pass() -> None:
         p.close()
 
 
+def pad_pass() -> None:
+    """The overlay as a pad (2026-12-10, Pedro's A2; sketches in the
+    project's notepad/ folder): Super+Alt+= brings the note alone, 430 px
+    wide and at most 760 tall, in the screen's bottom-right corner, nothing
+    dimmed; anything more than the note (the sidebar, the dashboard) opens
+    in the window; Esc slides it out; F11 keeps it as the window. It takes
+    the keyboard while it is up, so it runs with --overlay (or --only pad)."""
+    CTRL, KEY_1, KEY_ESC, KEY_F11 = 0x04000000, 0x31, 0x01000000, 0x0100003a
+    p = Page()
+
+    def shape():
+        return json.loads(p.call("state"))
+
+    def panes():
+        return json.loads(p.call("panes"))
+
+    def pad_layer():
+        """The pad's layer as Hyprland has it: its place and size, and its
+        monitor's size, the layer's place counted from that monitor."""
+        try:
+            mons = json.loads(subprocess.run(["hyprctl", "monitors", "-j"], capture_output=True, text=True).stdout)
+            layers = json.loads(subprocess.run(["hyprctl", "layers", "-j"], capture_output=True, text=True).stdout)
+        except (ValueError, OSError):
+            return {}
+        for name, mon in layers.items():
+            for level in mon.get("levels", {}).values():
+                for lay in level:
+                    if lay.get("namespace") == "longhand-page":
+                        m = next((x for x in mons if x.get("name") == name), None)
+                        if not m:
+                            return {}
+                        scale = m.get("scale") or 1
+                        return {"x": lay["x"] - m["x"], "y": lay["y"] - m["y"], "w": lay["w"], "h": lay["h"],
+                                "screen": {"w": round(m["width"] / scale), "h": round(m["height"] / scale)}}
+        return {}
+
+    def shot(name):
+        if SHOTS:
+            SHOTS.mkdir(parents=True, exist_ok=True)
+            time.sleep(0.8)
+            p.call("shot", str(SHOTS / f"pad-{name}.png"))
+            time.sleep(0.4)
+    try:
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "# Reading for the seminar\n\nThe place to write should come to the reader.\n\n"
+                                            "- [ ] ask Ana for the sensor files\n- [ ] essay draft\n")
+        p.call("closeAll")
+        p.call("summon", "{}")
+        check(p.wait(lambda: shape()["overlay"] and shape()["ready"]), f"{{}} brings the pad up ({shape()})")
+        time.sleep(0.5)
+        pb = lambda: json.loads(p.call("padBox"))  # noqa: E731
+        b = pb()
+        check(b["shown"] and b["padH"] <= b["padW"] * 760 / 430 + 1 and b["sheet"]["cw"] == b["padW"] and b["sheet"]["ch"] == b["padH"],
+              f"the pad: 430 wide, at most 760 tall ({b})")
+        if "x" not in b and HOST != "qt":
+            # quickshell's PanelWindow has no x and y: Hyprland says where
+            # the layer is, on which monitor.
+            b = dict(b, **pad_layer())
+        if b.get("screen") and "x" in b and not b["inScreen"]:
+            check(abs(b["w"] - b["padW"]) <= 1 and abs(b["h"] - b["padH"]) <= 1
+                  and abs(b["x"] + b["w"] + b["gap"] - b["screen"]["w"]) <= 2 and abs(b["y"] + b["h"] + b["gap"] - b["screen"]["h"]) <= 2,
+                  f"…its window that size, in the screen's bottom-right corner ({b})")
+        check(b["sheet"]["x"] == 0 and b["sheet"]["w"] == b["sheet"]["cw"], f"…the note fills it ({b['sheet']})")
+        # The seal after the short date, its own size (2026-12-10: swapped
+        # anchors stretched it into a huge seal in the middle).
+        sl, dt = b["seal"], b["date"]
+        check(sl and dt and sl["w"] <= dt["h"] * 1.2 and sl["x"] >= dt["x"] + dt["w"],
+              f"…the seal beside the day, at its size ({sl}, {dt})")
+        shot("1-open")
+        lay = json.loads(p.call("layout"))
+        check(lay["chars"] >= 30 and lay["bar"]["x"] + lay["bar"]["w"] <= lay["x"] + lay["w"],
+              f"…its lines hold {lay['chars']:.0f} characters, the scroll bar inside it ({lay})")
+        hw = lambda: json.loads(p.call("headerWords"))  # noqa: E731
+        check(p.wait(lambda: "window" in hw(), 2), f"the pad's header offers \"window\", the way to the rest ({hw()})")
+        # Anything more than the note moves the sheet to the window,
+        # where it opens: the sidebar's key here.
+        p.call("pageKey", KEY_1, CTRL)
+        check(p.wait(lambda: shape()["window"] and not shape()["overlay"], 3) and p.wait(lambda: panes()["panes"][0] == "left", 2),
+              f"Ctrl+1 in the pad: the window, the sidebar open in it ({shape()}, {panes()})")
+        p.call("closePanes")
+        # The dashboard asked for (the bar glyph's right button) opens
+        # in the window, never in the pad.
+        p.call("closeAll")
+        p.call("summon", '{"view":"dashboard"}')
+        check(p.wait(lambda: shape()["window"] and not shape()["overlay"], 3) and p.wait(lambda: panes()["center"] == "dash", 3),
+              f"the dashboard asked for: the window, on the dashboard ({shape()}, {panes()})")
+        p.call("dash")
+        # Esc puts the pad away, once it has slid out.
+        p.call("closeAll")
+        p.call("summon", "{}")
+        check(p.wait(lambda: shape()["overlay"] and shape()["ready"], 3), f"the pad again ({shape()})")
+        time.sleep(0.4)
+        p.call("pageKey", KEY_ESC, 0)
+        check(p.wait(lambda: not shape()["overlay"], 2) and not pb()["leaving"], f"Esc: the pad slides out and goes ({pb()})")
+        p.call("summon", "{}")
+        check(p.wait(lambda: shape()["overlay"] and shape()["ready"], 3), f"…and comes back ({shape()})")
+        time.sleep(0.4)
+        sl, dt = pb()["seal"], pb()["date"]
+        check(sl and dt and sl["w"] <= dt["h"] * 1.2 and sl["x"] >= dt["x"] + dt["w"],
+              f"…after the window, the seal still beside the day, at its size ({sl}, {dt})")
+        check(p.call("pageKey", KEY_F11, 0) == "true" and p.wait(lambda: shape()["window"] and not shape()["overlay"], 3),
+              f"F11: from the pad to the window ({shape()})")
+        # In the window F11 is full screen, the compositor's: the window
+        # stays a window and the overlay does not come back (2026-11-27).
+        p.call("pageKey", KEY_F11, 0)
+        time.sleep(0.5)
+        check(shape()["window"] and not shape()["overlay"], f"…F11 in the window: still the window, not the overlay ({shape()})")
+        p.call("pageKey", KEY_F11, 0)
+        time.sleep(0.5)
+        # The window in front with the keys: the overlay's key leaves it be.
+        if shape()["active"]:
+            p.call("summon", "{}")
+            time.sleep(0.3)
+            check(shape()["window"] and not shape()["overlay"],
+                  f"the overlay asked for over the window in front: the window stays ({shape()})")
+        p.call("closeAll")
+        p.call("summon", "{}")
+        check(p.wait(lambda: shape()["overlay"], 3), f"{{}} again: the overlay ({shape()})")
+        p.call("summon", '{"shape":"alongside"}')
+        check(p.wait(lambda: shape()["window"] and not shape()["overlay"], 3),
+              f"the window asked for takes the sheet back from the overlay ({shape()})")
+    finally:
+        p.close()
+
+
 def checks() -> int:
     theme_switch()
     first_run()
@@ -3558,6 +3682,8 @@ def checks() -> int:
     add_paper_pass()
     pdf_keys_pass()
     zotero_write_pass()
+    if "--overlay" in sys.argv:
+        pad_pass()
     p = Page()
     try:
         # 0. The first open after the shell starts asks the note for the keys
@@ -7264,47 +7390,7 @@ def checks() -> int:
               f"…closed, the keys go back to the pane they came from ({panes()})")
         p.call("closePanes")
 
-        # 14b. the overlay, on purpose only: it covers the screen and takes
-        # the keyboard while it is up, so it runs with --overlay (a few
-        # seconds). Its geometry is also checked offscreen (tst_layout).
-        if "--overlay" in sys.argv:
-            p.call("closeAll")
-            p.call("summon", "{}")
-            check(p.wait(lambda: shape()["overlay"] and shape()["ready"]), f"{{}} brings the overlay up ({shape()})")
-            time.sleep(0.5)
-            lay = json.loads(p.call("layout"))
-            check(79.5 <= lay["chars"] <= 80.5 and lay["x"] > 0, f"the overlay's note holds 80 characters, centred ({lay})")
-            check(lay["bar"]["x"] + lay["bar"]["w"] <= lay["x"] + lay["w"],
-                  f"…its scroll bar inside the card, at its edge ({lay})")
-            p.call("pageKey", KEY_1, CTRL)
-            p.call("pageKey", KEY_3, CTRL)
-            check(p.wait(against, 2), f"…the panes inside its margin, the note between them ({p.call('sides')})")
-            p.call("closePanes")
-            hw = lambda: json.loads(p.call("headerWords"))
-            check(p.wait(lambda: "window" in hw(), 2), f"the overlay's header offers \"window\" ({hw()})")
-            check(p.call("pageKey", KEY_F11, 0) == "true" and p.wait(lambda: shape()["window"] and not shape()["overlay"], 3),
-                  f"F11: from the overlay to the window ({shape()})")
-            # In the window F11 is full screen, the compositor's: the window
-            # stays a window and the overlay does not come back (2026-11-27).
-            p.call("pageKey", KEY_F11, 0)
-            time.sleep(0.5)
-            check(shape()["window"] and not shape()["overlay"], f"…F11 in the window: still the window, not the overlay ({shape()})")
-            p.call("pageKey", KEY_F11, 0)
-            time.sleep(0.5)
-            # The window in front with the keys: the overlay's key leaves it be.
-            if shape()["active"]:
-                p.call("summon", "{}")
-                time.sleep(0.3)
-                check(shape()["window"] and not shape()["overlay"],
-                      f"the overlay asked for over the window in front: the window stays ({shape()})")
-            p.call("closeAll")
-            p.call("summon", "{}")
-            check(p.wait(lambda: shape()["overlay"], 3), f"{{}} again: the overlay ({shape()})")
-            p.call("summon", '{"shape":"alongside"}')
-            check(p.wait(lambda: shape()["window"] and not shape()["overlay"], 3),
-                  f"the window asked for takes the sheet back from the overlay ({shape()})")
-        else:
-            print("skip the overlay: python3 tests/page/run.py --overlay")
+        # 14b. the overlay, the pad since 2026-12-10: pad_pass, with --overlay.
 
         # 15. coming back where you left (docs/navigation.md, "Checkpoints"):
         # a pane closing gives the keys back to the pane they came from, at

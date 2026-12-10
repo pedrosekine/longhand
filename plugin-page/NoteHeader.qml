@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import "Days.js" as Days
 
 // Moved out of Page.qml on 2026-12-09 (the split of the page into its
 // parts): the note's header line over the sheet: the seal at its centre,
@@ -27,7 +28,13 @@ Item {
     id: seal
     objectName: "seal"
     visible: !page.inSetup && !(page.setupSheet && page.setupSheet.visible)     // the sheet has its own, over its name
-    anchors.horizontalCenter: parent.horizontalCenter
+    // In the pad it follows the short date, leaving the right side its
+    // room for "window" beside the statuses (2026-12-10). Placed by x, not
+    // by swapping anchors: with left and horizontalCenter both set for a
+    // moment as the pad opened, the anchors stretched it and its width
+    // binding was lost — a huge seal in the middle (Pedro's screenshot).
+    x: page.pad ? (backToday.visible ? backToday.x + backToday.width : dateText.x + dateText.width) + page.sp(14)
+                : Math.round((parent.width - width) / 2)
     anchors.verticalCenter: dateText.verticalCenter
     width: Math.round(dateText.implicitHeight * 1.05)
     height: width
@@ -73,7 +80,9 @@ Item {
     id: sideDoor
     page: header.page
     side: "left"
-    visible: !page.inSetup
+    // Not in the pad (2026-12-10): there "window" is the one door to the
+    // panes, and the header's room goes to it and the date.
+    visible: !page.inSetup && !page.pad
     open: page.sidebarOpen
     act: "sidebar"
     anchors.left: parent.left
@@ -86,7 +95,7 @@ Item {
     id: agentDoor
     page: header.page
     side: "right"
-    visible: !page.inSetup
+    visible: !page.inSetup && !page.pad
     open: page.rightView !== ""
     act: "day"
     anchors.right: parent.right
@@ -222,11 +231,14 @@ Item {
     anchors.leftMargin: backChip.visible || sideDoor.visible ? page.sp(10) : 0
     // A file's name can be long: it stops short of the seal, leaving
     // room for the way back (2026-10-27).
-    width: Math.min(implicitWidth, Math.max(Math.min(page.sp(80), seal.x - x - page.sp(18)),
+    width: page.pad ? Math.min(implicitWidth, page.sp(170)) : Math.min(implicitWidth, Math.max(Math.min(page.sp(80), seal.x - x - page.sp(18)),
       seal.x - x - page.sp(36) - (backToday.visible ? backToday.implicitWidth : 0)))
     elide: Text.ElideRight
     textFormat: Text.PlainText
-    text: page.noteLabel + (page.noteService.readOnly ? " · the agent's, to read" : "")
+    // In the pad, where half a 430 px header is little room, a day is
+    // said short: "Thu 10 Dec" (2026-12-10).
+    text: (page.pad && page.dayNote && page.noteService.configured ? Days.shortLabel(page.noteService.noteDate, page.noteService.dailyFormat()) : page.noteLabel)
+      + (page.noteService.readOnly ? " · the agent's, to read" : "")
     color: dateArea.containsMouse && page.handOn ? page.accent : page.sidebarOpen ? page.foreground : page.noteService.isToday ? page.dim : page.foreground
     font.family: page.fontFamily
     font.styleName: page.fontStyle
@@ -272,7 +284,7 @@ Item {
     anchors.left: dateText.right
     anchors.leftMargin: page.sp(12)
     anchors.verticalCenter: dateText.verticalCenter
-    width: Math.max(0, Math.min(implicitWidth, seal.x - page.sp(18) - x))
+    width: page.pad ? implicitWidth : Math.max(0, Math.min(implicitWidth, seal.x - page.sp(18) - x))
     elide: Text.ElideRight
     textFormat: Text.PlainText
     // Short of room (a long file name, a narrow window), the name
@@ -281,7 +293,7 @@ Item {
       : page.beforeHorizon ? "back to today · before the agent's horizon"
       : page.agentDay ? "back to today" : "back to today · agent off for this note"
     TextMetrics { id: backFull; font: backToday.font; text: backToday.full }
-    text: seal.x - dateText.x - page.sp(36) - dateText.implicitWidth >= backFull.width ? full : "today"
+    text: !page.pad && seal.x - dateText.x - page.sp(36) - dateText.implicitWidth >= backFull.width ? full : "today"
     color: todayArea.containsMouse && page.handOn ? page.accent : page.faint
     font.family: page.fontFamily
     font.styleName: page.fontStyle
@@ -367,14 +379,16 @@ Item {
       + (pdfPrivate.visible ? pdfPrivate.implicitWidth + gap : 0)
       + (agentStatus.visible ? agentStatus.implicitWidth + 1 + 2 * gap : 0)
       + (savedDot.visible ? savedDot.width : 0)
-    readonly property bool askWanted: page.noteAskable && noteHere
+    // Not in the pad, which holds the note alone (2026-12-10): there
+    // "window" is the way to everything else, and it gets the room.
+    readonly property bool askWanted: page.noteAskable && noteHere && !page.pad
     // The note's chat says its words whole, or goes: "chat" alone
     // said little (2026-12-02).
     readonly property bool askFits: askWanted && kept + noteAskFull.width + gap <= room
     readonly property real asked: askFits ? noteAskFull.width + gap : 0
     readonly property bool pinFits: !page.alongside && kept + asked + pinWord.implicitWidth + gap <= room
     // The switcher's door gives way first.
-    readonly property bool findFits: kept + asked + (pinFits ? pinWord.implicitWidth + gap : 0) + findDoor.implicitWidth + gap <= room
+    readonly property bool findFits: !page.pad && kept + asked + (pinFits ? pinWord.implicitWidth + gap : 0) + findDoor.implicitWidth + gap <= room
     anchors.right: agentDoor.visible ? agentDoor.left : parent.right
     anchors.rightMargin: agentDoor.visible ? gap : 0
     anchors.verticalCenter: parent.verticalCenter
@@ -452,7 +466,7 @@ Item {
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: page.togglePin()
-        Tip { host: page; act: "pin"; shown: parent.containsMouse; text: page.tip("Keep it open as a window beside your work", "pin") }
+        Tip { host: page; act: "pin"; shown: parent.containsMouse; text: page.tip("The whole of Longhand as a window: the sidebar, the chat, the dashboard", "pin") }
       }
     }
 

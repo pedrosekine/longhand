@@ -84,7 +84,7 @@ the keys Longhand has elsewhere:
 
 | Key | Command | What it does |
 |---|---|---|
-| Super+Alt+= | `longhand toggle` | the page over everything (full screen), and away |
+| Super+Alt+= | `longhand toggle` | the note as a pad by the side (full screen here, the pad in its corner), and away |
 | Super+Alt+\ | `longhand summon alongside` | the page as a window |
 | Super+Alt+P | `pomo toggle` | the timer: start, pause, resume |
 | Super+Alt+N | `pomo skip` | the timer: on to the next phase |

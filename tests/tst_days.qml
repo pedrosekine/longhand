@@ -45,4 +45,11 @@ TestCase {
     compare(Days.addDays(new Date(2026, 9, 31), 1).getMonth(), 10)
   }
 
+  // The pad's header says a day short (2026-12-10).
+  function test_short_label() {
+    var y = new Date().getFullYear()
+    compare(Days.shortLabel(y + "-12-10", "YYYY-MM-DD"), "Thu 10 Dec".replace("Thu", ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(y, 11, 10).getDay()]))
+    compare(Days.shortLabel("2025-03-08", "YYYY-MM-DD"), "Sat 8 Mar 2025")
+    compare(Days.shortLabel("notes", "YYYY-MM-DD"), "notes")
+  }
 }
