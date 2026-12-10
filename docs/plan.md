@@ -1283,6 +1283,17 @@ this list, with *Open, in order* above. Each says why it waits.
 No work unless they bite; each says what would tell. The first four came
 from 2026-09/10 and still stand.
 
+- **A document looked at before it is filed** (built 2026-12-10,
+  docs/agent.md "The inbox is the Downloads folder"): the dashboard's foot
+  says where the file is and what it is, the row quotes the page line that
+  matched, Enter opens it in the page's reader with `E` to file and `D`
+  to decline, the student's own exports are not proposed, and two that
+  would share a name say which file they are. Not built: a picture of
+  page 1 on the row. What would tell: `usage.tsv`'s `document open`
+  against the filings answered, and whether a filing is still answered
+  in another program, or declined after a look that the foot could have
+  saved.
+
 - **Find and replace, pictures pasted, the fuller right click** (built
   2026-12-09, the UX audit's editor items; docs/navigation.md "One find",
   docs/files.md "Images"). Replace is `Ctrl+Alt+F` (Ctrl+H is today's

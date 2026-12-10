@@ -1018,10 +1018,47 @@ Item {
       if (parts.indexOf(String(all[k].tag).toLowerCase()) >= 0) return all[k].tag
     return ""
   }
+  // A document the agent proposes to file, looked at before it is
+  // answered (2026-12-10: it opened in another program, "a weird
+  // experience", and the card alone did not say what it was): in the
+  // page's own reader, read-only, Esc back to the dashboard on its row,
+  // and the reader's foot says the two answers with their keys. Not kept
+  // among the recent files: it is about to move. One already filed (told)
+  // opens the same way, from where it went, with nothing to answer.
+  property var pdfAsk: null
+  function peekDocument(row) {
+    var it = row.item, path = it.filed || it.src
+    root.used("document", "open")
+    root.pdfAsk = row.kind === "proposal" ? it : null
+    if (!root.openPdf(path)) { root.pdfAsk = null; return }
+    root.pdfToDash = true
+  }
+  // E or D in it: filed or declined as on the dashboard, and back there.
+  function answerPeek(how) {
+    var it = root.pdfAsk
+    if (!it || root.pdfRel !== it.src) return false
+    // Closed first: the reader lets go of the file before it is moved.
+    root.closePdf()
+    if (how === "accept") root.acceptPlanned({ kind: "proposal", item: it })
+    else {
+      root.rememberSettled(it, "declined")
+      root.resolveProposal(it, "decline", "")
+      root.showHint("declined “" + String(it.name || "").replace(/\.pdf$/i, "") + "”")
+    }
+    return true
+  }
+  // What the dashboard's foot says of the row the keys are on.
+  function placeOf(row) {
+    return !row ? "" : row.kind === "task" ? Say.taskWhere(row.task, row.under, root.allProjects)
+      : row.kind === "deadline" ? root.deadlineWhere(row.deadline)
+      : (row.kind === "proposal" || row.kind === "told") && row.item.kind === "file" ? Say.fileFrom(row.item) : ""
+  }
+
   function closePdf() {
     if (!root.pdfShown) return
     var dash = root.pdfToDash
     root.pdfToDash = false
+    root.pdfAsk = null
     root.middleMoves()
     if (pdfPane) pdfPane.keep()
     root.pdfRel = ""
@@ -1245,7 +1282,10 @@ Item {
   }
   readonly property string exportTarget: root.exportPlace.path
   readonly property bool exportReplaces: root.exportPlace.replaces
-  onPdfRelChanged: root.noteRecent(root.pdfRel)
+  onPdfRelChanged: {
+    if (root.pdfAsk && root.pdfRel !== root.pdfAsk.src) root.pdfAsk = null
+    if (!root.pdfAsk) root.noteRecent(root.pdfRel)
+  }
   onNoteRelChanged: {
     root.noteRecent(root.noteRel)
     if (root.exportOpen && root.noteRel !== root.exportFor) root.closeExport()
@@ -14282,9 +14322,7 @@ Item {
     // Enter on anything the agent offers — a proposal, a question, what it
     // did on its own — is a conversation with it (2026-10-20: writing back
     // means there is something to talk about). A document to file opens.
-    if ((row.kind === "proposal" || row.kind === "told") && row.item.kind === "file") {
-      Qt.openUrlExternally(Links.fileUrl(row.item.filed || row.item.src)); root.used("document", "open"); return
-    }
+    if ((row.kind === "proposal" || row.kind === "told") && row.item.kind === "file") { root.peekDocument(row); return }
     if (row.kind === "proposal" || row.kind === "question" || row.kind === "told") { root.openTalk(row.item); return }
     if (row.kind === "band") { root.toggleBand(row); return }
     if (row.kind === "task") root.goToTask(row.task)

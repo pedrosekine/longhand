@@ -4537,7 +4537,8 @@ def inbox_pass(cfg: dict, ledger: dict, at: str) -> int:
     events = timetable.sessions(cfg, STATE_HOME, fetch=False) or []
     cache = doclib.load_cache(INBOX_CACHE)
     try:
-        found = doclib.scan(inbox, courses, events, cache, now, timetable.matches)
+        found = doclib.scan(inbox, courses, events, cache, now, timetable.matches,
+                            me=(cfg.get("export") or {}).get("author") or "")
     except OSError as e:
         # macOS refused the folder (Files and Folders), or it is not
         # there: the other proposals stand, the inbox's waiting ones too
@@ -4548,11 +4549,19 @@ def inbox_pass(cfg: dict, ledger: dict, at: str) -> int:
     doclib.save_cache(INBOX_CACHE, cache)
     # One that no longer matches a course (2026-11-18: personal documents are
     # never one's) is moot, and its name and path are not kept.
-    matched = {f["src"] for f in found}
+    matched = {f["src"]: f for f in found}
     for x in planlib.open_items(ledger):
         if x["kind"] == "file" and not x.get("auto") and x.get("src") and x["src"] not in matched:
             x.update(status="moot", resolved=at, src="", name="", title="")
             n += 1
+        elif x["kind"] == "file" and not x.get("auto") and x.get("src") in matched:
+            # One waiting since before the dashboard said where it is and
+            # quoted its page (2026-12-10), or whose file changed: told again.
+            f = matched[x["src"]]
+            fresh = {k: f[k] for k in ("why",) + doclib.DETAILS if k in f}
+            if any(x.get(k) != v for k, v in fresh.items()):
+                x.update(fresh)
+                n += 1
     paths = Paths(cfg, now.date())
     new = doclib.proposals(found, ledger["items"], paths.vault, cfg.get("projectsDir", "projects"),
                            skip={x["sha256"] for x in load_exports()})

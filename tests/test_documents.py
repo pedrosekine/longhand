@@ -69,11 +69,15 @@ def check(cond, what):
         failures += 1
 
 
-def pdf(path: pathlib.Path, text: str, title: str = "", when: dt.datetime | None = None, pages: int = 1) -> None:
-    """A PDF whose text pdftotext reads back: `text` on its first page, and
-    "Page N" on each of the others when there are more."""
-    texts = [text] + [f"Page {n}" for n in range(2, pages + 1)]
-    info = f"<< /Title ({title}) >>" if title else "<< >>"
+def pdf(path: pathlib.Path, text: str, title: str = "", when: dt.datetime | None = None, pages: int = 1,
+        creator: str = "", author: str = "") -> None:
+    """A PDF whose text pdftotext reads back: `text` on its first page (a
+    list: one line each), and "Page N" on each of the others when there
+    are more."""
+    first = text if isinstance(text, list) else [text]
+    texts = [first] + [[f"Page {n}"] for n in range(2, pages + 1)]
+    fields = {"Title": title, "Creator": creator, "Author": author}
+    info = "<< " + " ".join(f"/{k} ({v})" for k, v in fields.items() if v) + " >>"
     # 1 catalog, 2 pages, 3 font, 4 info, then a page and its stream each.
     kids = " ".join(f"{5 + 2 * i} 0 R" for i in range(len(texts)))
     objs = [b"<< /Type /Catalog /Pages 2 0 R >>",
@@ -81,7 +85,7 @@ def pdf(path: pathlib.Path, text: str, title: str = "", when: dt.datetime | None
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
             info.encode()]
     for i, t in enumerate(texts):
-        stream = f"BT /F1 12 Tf 72 720 Td ({t}) Tj ET".encode()
+        stream = ("BT /F1 12 Tf 72 720 Td " + " 0 -16 Td ".join(f"({line}) Tj" for line in t) + " ET").encode()
         objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {6 + 2 * i} 0 R "
                     "/Resources << /Font << /F1 3 0 R >> >> >>".encode())
         objs.append(b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream")
@@ -277,7 +281,14 @@ def main() -> int:
     by = {x["project"]: x for x in files}
     check(len(files) == 3, f"three documents proposed for filing ({[x['name'] for x in files]})")
     check(by.get("dtm", {}).get("why", "").startswith("its name says Design Theory"), "one by its name")
-    check("first page names Human Factors" in by.get("hfpi", {}).get("why", ""), "one by its first page (& read as and)")
+    check(by.get("hfpi", {}).get("why") == "page 1 says “Slides for Human Factors and Psychology of Interaction”",
+          f"one by its first page (& read as and), the line that names it quoted ({by.get('hfpi', {}).get('why')!r})")
+    # What the dashboard says of it, to know it without opening it
+    # (2026-12-10): where it is, its pages, its size, what made it.
+    hf = by.get("hfpi", {})
+    check(hf.get("place") == f"{inbox.name}/PIC_Ethnographic_Methods.pdf" and hf.get("pages") == 1
+          and hf.get("size") == (inbox / "PIC_Ethnographic_Methods.pdf").stat().st_size and "made" in hf,
+          f"…with where it is, its pages and its size ({ {k: hf.get(k) for k in ('place', 'pages', 'size', 'made')} })")
     check("downloaded during Interdisciplinary Seminar" in by.get("intsem", {}).get("why", ""), "one by the class it was downloaded in")
     check(by.get("intsem", {}).get("name") == f"{yday.isoformat()} The Seven Deadly Myths of Autonomous Systems.pdf",
           f"…named by its date and its own title, cleaned ({by.get('intsem', {}).get('name')})")
@@ -294,6 +305,41 @@ def main() -> int:
 
     again = json.loads(agent("proposals").stdout)
     check(len([x for x in again["open"] if x["kind"] == "file"]) == 3, "asked again: the same three, not six")
+
+    # The person's own writing (2026-12-10: three test exports of a
+    # thesis chapter, in a folder in Downloads, were proposed for the
+    # thesis): a typesetter's PDF that names them is never proposed. A
+    # handout typeset by someone else is, and so is a Word file naming them.
+    own = inbox / "compare"
+    own.mkdir()
+    pdf(own / "typst-minimal.pdf", ["Chapter 2", "A. Student", "Design Theory · 6 December 2026"], title="Chapter 2",
+        creator="Typst 0.15.1")
+    pdf(own / "xelatex-minimal.pdf", ["Chapter 2", "Notes", "Design Theory"], title="Chapter 2",
+        creator="LaTeX via pandoc", author="A. Student")
+    pdf(own / "slides-dtm.pdf", ["Week 5", "Prof. Other", "Design Theory"], title="Week 5", creator="LaTeX with beamer")
+    cfg.write_text(json.dumps(dict(json.loads(cfg.read_text()), export={"author": "A. Student"})))
+    files = [x for x in json.loads(agent("proposals").stdout)["open"] if x["kind"] == "file"]
+    srcs = {pathlib.Path(x["src"]).name: x for x in files}
+    check("typst-minimal.pdf" not in srcs and "xelatex-minimal.pdf" not in srcs,
+          f"the person's own exports are never proposed, named on the page or in their fields ({sorted(srcs)})")
+    check("slides-dtm.pdf" in srcs and srcs["slides-dtm.pdf"].get("made") == "LaTeX with beamer"
+          and srcs["slides-dtm.pdf"].get("place") == f"{inbox.name}/compare/slides-dtm.pdf",
+          f"…a lecturer's typeset slides are, saying what made them and where they are ({srcs.get('slides-dtm.pdf')})")
+    # Two that would be filed under one name: each says which file it is.
+    pdf(own / "notes-a.pdf", ["DTM notes"], title="DTM notes")
+    pdf(own / "notes-b.pdf", ["DTM notes, again"], title="DTM notes")
+    two = [{"src": str(own / f), "tag": "dtm", "course": "Design Theory & Methods", "why": "", "got": "2026-12-06T22:14"}
+           for f in ("notes-a.pdf", "notes-b.pdf")]
+    named = sorted(x["name"] for x in doclib.proposals(two, [], vault, "projects"))
+    check(named == ["2026-12-06 DTM notes (notes-a).pdf", "2026-12-06 DTM notes (notes-b).pdf"],
+          f"…two files that would be filed under one name are told apart by their own ({named})")
+    waiting = [{"kind": "file", "status": "open", "project": "dtm", "name": "2026-12-06 DTM notes.pdf", "doc": "x"}]
+    named = [x["name"] for x in doclib.proposals(two[:1], waiting, vault, "projects")]
+    check(named == ["2026-12-06 DTM notes (notes-a).pdf"], f"…and one named as a document already waiting ({named})")
+    for f in list(own.iterdir()):
+        f.unlink()
+    own.rmdir()
+    agent("proposals")
 
     # A second paper from the same class, downloaded once the first is
     # already waiting, is proposed too, and the first stays (2026-11-17: it
@@ -519,7 +565,8 @@ def main() -> int:
     found = doclib.scan(deep, courses, [], seen, dt.datetime.now())
     check([pathlib.Path(x["src"]).name for x in found] == ["DTM_syllabus.pdf"],
           f"a PDF one folder down is proposed; two down, a hidden folder, or no match is not ({[x['src'] for x in found]})")
-    check(len(seen) == 2 and "Rechnung" not in json.dumps(seen), "…and the cache still keeps only hashes")
+    check(len(seen) == 3 and "Rechnung" not in json.dumps(seen) and "syllabus" not in json.dumps(seen),
+          f"…and the cache still keeps only hashes, and what the match was made with ({seen})")
 
     downloads_folder(tmp)
     refused_inbox(tmp)

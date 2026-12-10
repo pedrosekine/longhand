@@ -249,7 +249,10 @@ setting, {key:settingsChange} changes the one picked or opens it, and
 With `inbox` set in the config, PDFs in Downloads (or one folder inside
 it) that belong to a course (named for it, or downloaded during one of its
 classes) are proposed in the dashboard for filing into the course's documents; nothing else in the
-folder is ever listed. A course's documents are in its project in the
+folder is ever listed. The dashboard's foot says where the file is and what it is;
+{key:dashOpen} opens it in the page's own reader, where {key:pdfFileIt} files it and
+{key:pdfDecline} declines it. A PDF that is your own export (made by Typst or LaTeX and
+naming you) is never proposed. A course's documents are in its project in the
 sidebar; the agent sees their titles and can ask to read one. To file one
 yourself, ask the day's conversation ("put the two papers from today's
 class into hfpi"): it is filed at once into the project you name, the

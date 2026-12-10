@@ -1768,8 +1768,8 @@ BorderSurface {
         anchors.baseline: dashHint.baseline
         elide: Text.ElideRight
         textFormat: Text.PlainText
-        text: !row ? "" : row.kind === "task" ? Say.taskWhere(row.task, row.under, page.allProjects)
-          : row.kind === "deadline" ? page.deadlineWhere(row.deadline) : ""
+        // A document to file: where it is and what it is (page.placeOf).
+        text: page.placeOf(row)
         color: page.dim
         font.family: page.fontFamily
         font.styleName: page.fontStyle

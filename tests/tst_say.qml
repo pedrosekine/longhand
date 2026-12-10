@@ -123,6 +123,16 @@ TestCase {
     compare(Say.sayAsk({ kind: "steps", steps: ["outline it", "draft the intro"] }, false, now), "steps: outline it · draft the intro")
   }
 
+  // A document to file, as it is now (2026-12-10): where, pages, size, maker.
+  function test_a_document_s_place() {
+    compare(Say.fileFrom({ place: "Downloads/compare/typst-minimal.pdf", pages: 2, size: 56788, made: "Typst" }),
+            "Downloads/compare/typst-minimal.pdf  ·  2 pages  ·  55 KB  ·  Typst")
+    compare(Say.fileFrom({ place: "Downloads/brochure.pdf", pages: 1, size: 4149293, made: "" }), "Downloads/brochure.pdf  ·  1 page  ·  4 MB")
+    // One waiting since before it was said: its file's name, from its path.
+    compare(Say.fileFrom({ src: "/home/s/Downloads/Sozialbroschuere_web.pdf" }), "Sozialbroschuere_web.pdf")
+    compare(Say.fileFrom({ src: "C:\\Users\\s\\Downloads\\a.pdf", size: 300 }), "a.pdf  ·  1 KB")
+  }
+
   function test_a_deadline_row_s_second_line() {
     var at = Math.floor(now.getTime() / 1000), day = 86400
     var d = { id: 6, status: "open", project: "intsem", due: at + 3 * day, grade: "" }

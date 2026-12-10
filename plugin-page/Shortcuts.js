@@ -623,6 +623,8 @@ var actions = [
   // when it is asked for.
   { id: "pdfContents", group: "pdf", places: ["pdf"], does: "Its contents, as the PDF lists them: a list to go to a heading from (as it is typed, it narrows)", keys: ["T"] },
   { id: "pdfGo", group: "pdf", places: ["pdf"], does: "On what is under the pointer (or the mark clicked): an acronym, to where the paper spells it out (back: the back key); a question, its answer in the paper's chat; else (a highlight, a question not asked) the paper's chat with it attached", keys: ["Enter"] },
+  { id: "pdfFileIt", group: "pdf", places: ["pdf"], does: "In a document the agent proposes to file, opened from its row on the dashboard: file it as the row says, and back to the dashboard", keys: ["E"] },
+  { id: "pdfDecline", group: "pdf", places: ["pdf"], does: "In a document the agent proposes to file, opened from its row on the dashboard: decline it, and back to the dashboard", keys: ["D"] },
   { id: "pdfClose", group: "pdf", places: ["pdf"], does: "Let go of the mark clicked (a click on the page away from it does too) or the words selected; then close it, back to the note (beside the note: back to the note, the paper kept as its tab)", keys: ["Esc"] },
   { id: "paperUp", group: "paper", places: ["paper"], does: "The mark above (the PDF goes to it)", keys: ["Up", "K"] },
   { id: "paperDown", group: "paper", places: ["paper"], does: "The mark below (the PDF goes to it)", keys: ["Down", "J"] },

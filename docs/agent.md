@@ -1035,8 +1035,34 @@ classes is the agent seeing nothing of it.
 ## Documents: consulted, never carried
 
 Course documents are for the agent to consult — no space in git, no tokens,
-nothing — unless needed. The student does not read them in Longhand; opening
-the PDF is better.
+nothing — unless needed. ~~The student does not read them in Longhand; opening
+the PDF is better.~~ *Since 2026-12-10 they do, before filing one:* the page
+has had its own PDF reader since 2026-10-27, and a document opened in another
+program to check it was "a weird experience" (the student). The filing row
+had said only the name it would be given, so three test exports of the
+thesis's chapter 2, left in a folder in Downloads, were three cards reading
+"2026-12-06 Chapter 2" alike. Now:
+
+- **The foot says what it is.** For the row the keys are on, the
+  dashboard's foot says where the file is now (`Downloads/<folder>/<its
+  name>`), its pages, its size and what made it ("Typst", "PowerPoint"),
+  read on this machine from the PDF's own fields. The row's reason quotes
+  the page: `page 1 says “…”`, the line that names the course, rather
+  than "its first page names …".
+- **Enter opens it in the page's reader**, read-only, never among the
+  recent files (it is about to move). Its foot says the answers:
+  `E` files it as the row says, `D` declines it, `Esc` goes back to the
+  dashboard on its row. A document filed on its own (told) opens there too,
+  from where it went.
+- **The person's own writing is not proposed.** A PDF made by a typesetter
+  (Typst, LaTeX, pandoc: what the export makes) that names the person
+  (the export's `author`) in its fields or at the head of its first page.
+  A handout a lecturer typeset does not name the student.
+- **Two that would get one name each say which file they are**:
+  `2026-12-06 Chapter 2 (typst-minimal).pdf`, with each other or with one
+  already waiting.
+- Not built, to evaluate in use: a picture of page 1 on the row the keys
+  are on. The reader answers the same question, and a picture costs memory.
 
 - **The inbox is the Downloads folder.** Local code, on this machine, finds
   PDFs that belong to a course — its code, title or tag in the file name
