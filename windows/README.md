@@ -226,7 +226,7 @@ From anywhere, as Hyprland's keys with Win for Super (`hotkeys.py`):
 | | |
 |---|---|
 | `Win+Alt+\` | the page as a window |
-| `Win+Alt+=` | the page over everything, and away |
+| `Win+Alt+=` | the note as a pad in the screen's corner, and away |
 | `Win+Alt+P` | the timer: start, pause, resume |
 | `Win+Alt+N` | the timer: on to the next phase |
 | `Win+Alt+O` | the timer's popup |
