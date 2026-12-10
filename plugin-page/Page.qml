@@ -1065,6 +1065,8 @@ Item {
   // among the recent files: it is about to move. One already filed (told)
   // opens the same way, from where it went, with nothing to answer.
   property var pdfAsk: null
+  // Sketch only (2026-12-10): how a card from the agent says itself.
+  property string cardSketch: ""
   function peekDocument(row) {
     var it = row.item, path = it.filed || it.src
     root.used("document", "open")

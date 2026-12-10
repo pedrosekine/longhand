@@ -1242,6 +1242,23 @@ ShellRoot {
     function talkKey(key: int, mods: int): bool { return page.talkKey({ key: key, text: "", modifiers: mods }) }
     function dash(): void { page.toggleDash() }
     function setOrder(o: string): void { page.setOrder(o) }
+    function cardSketch(v: string): void { page.cardSketch = v }
+    // Where the rail's card from the agent is drawn, in the window.
+    function sketchCard(t: string): string {
+      function walk(it) {
+        if (!it) return null
+        if (it.fileAsk === true && it.visible) return it
+        var kids = it.children || []
+        for (var i = 0; i < kids.length; i++) { var f = walk(kids[i]); if (f) return f }
+        if (it.contentItem && it.contentItem !== it) return walk(it.contentItem)
+        return null
+      }
+      var c = walk(page.dashItem)
+      if (!c) return "null"
+      var pt = c.mapToItem(null, 0, 0)
+      return JSON.stringify({ x: Math.round(pt.x), y: Math.round(pt.y), w: Math.round(c.width), h: Math.round(c.height) })
+    }
+    function sketchCols(): string { return JSON.stringify({ cols: page.weekColumns(), rail: page.dashItem ? page.dashItem.boardRail : null }) }
     // The task's card as it is drawn this frame (TaskCard.qml): its box,
     // and each step under it, by the page's one state (rowShut).
     function taskCard(): string {

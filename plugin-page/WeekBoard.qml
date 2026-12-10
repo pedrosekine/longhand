@@ -1,8 +1,10 @@
 import QtQuick
 import QtQuick.Controls as QC
 import QtQuick.Shapes
+import QtQuick.Pdf
 import qs.Commons
 import "Say.js" as Say
+import "Links.js" as Links
 
 // The board (2026-12-01, docs/explorations/dashboard-week): the next seven
 // days a column each, at the left a rail of what has no day (Unplanned), and
@@ -23,6 +25,16 @@ Item {
   required property Item dash
   readonly property var pal: page.palette
   clip: true
+  // Sketch C (2026-12-10): the card the keys or the mouse are on, peeked
+  // beside the rail.
+  property Item peekFrom: null
+  function skAnswer(i, act) {
+    dash.dashKeysRef.forceActiveFocus()
+    dash.pointAt(i)
+    if (act === "dashDone") page.tickFocused()
+    else if (act === "dashDrop") page.dropFocused()
+    else page.openFocused()
+  }
 
   // Drawn from `page.boardRows`: the dashboard's rows, and while a card of
   // the day's chat is shown on the board, the copies of what it would move
@@ -183,6 +195,20 @@ Item {
     readonly property string kind: row.kind
     readonly property bool asks: kind === "proposal" || kind === "question" || kind === "told"
     readonly property bool sel: page.taskFocus === index && page.here === "center" && page.stripAt < 0
+    // Sketch (2026-12-10, Pedro: the rail's card cut its words short): a
+    // document to file said as the thing first, then what is asked.
+    readonly property bool fileAsk: asks && !!row.item && row.item.kind === "file"
+    readonly property string sk: fileAsk ? page.cardSketch : ""
+    readonly property bool onIt: sel || cardArea.containsMouse && page.handOn
+    readonly property bool whole: sk === "A" || sk === "B" && onIt
+    readonly property string docName: !fileAsk ? "" : String(row.item.name || "").replace(/\.pdf$/i, "").replace(/^\d{4}-\d\d-\d\d /, "")
+    readonly property string docFacts: !fileAsk ? "" : ["PDF", row.item.pages > 0 ? row.item.pages + " pages" : "",
+      "in " + String(row.item.place || "").split("/")[0]].filter(function (b) { return b !== "" }).join(" · ")
+    readonly property bool peekMe: sk === "C" && onIt
+    onPeekMeChanged: {
+      if (peekMe) board.peekFrom = card
+      else if (board.peekFrom === card) board.peekFrom = null
+    }
     // The agent's lines about this box, and the one the keys are on.
     readonly property var asksIn: modelData.asks || []
     readonly property bool askSel: page.here === "center" && page.stripAt < 0
@@ -290,7 +316,7 @@ Item {
       }
       Tip {
         host: page
-        shown: parent.containsMouse
+        shown: parent.containsMouse && card.sk === ""
         text: card.kind === "task"
           ? page.tips((card.chatCan ? [["Open task", "dashOpen"], ["Go to its line", "dashLine"]] : [["Go to its line", "dashOpen"]])
                       .concat([["Done", "dashDone"], ["Reschedule", "dashWhen"], ["—"], ["Every key here", "keysHere"]]))
@@ -398,10 +424,10 @@ Item {
           width: Math.max(0, parent.width - cardBox.width - cardHead.spacing
                           - (cardPrio.visible ? cardPrio.implicitWidth + cardHead.spacing : 0)
                           - (cardLock.visible ? cardLock.width + cardHead.spacing : 0))
-          text: board.title(card.row)
+          text: card.sk !== "" ? card.docName : board.title(card.row)
           textFormat: Text.PlainText
           wrapMode: Text.Wrap   // a word longer than a narrow column breaks, not under the bar
-          maximumLineCount: 3
+          maximumLineCount: card.sk === "" ? 3 : card.whole ? 12 : 2
           elide: Text.ElideRight
           font.strikeout: card.shut
           color: card.shut ? page.faint : card.isLate ? page.urgent : page.foreground
@@ -416,7 +442,7 @@ Item {
         x: cardBox.width + cardHead.spacing
         width: Math.max(0, parent.width - x)
         spacing: page.sp(6)
-        visible: card.hasMeta
+        visible: card.hasMeta || card.sk !== ""
         Text {
           visible: !card.asks && card.courseText !== ""
           text: card.courseText
@@ -456,8 +482,67 @@ Item {
           font.styleName: page.fontStyle
           font.pixelSize: page.fs(Style.font.caption)
         }
+        // Sketch: what is asked, in the accent; then what it is and why.
         Text {
-          visible: card.asks
+          visible: card.sk !== ""
+          width: parent.width
+          wrapMode: Text.Wrap
+          maximumLineCount: card.whole ? 4 : 1
+          elide: Text.ElideRight
+          textFormat: Text.PlainText
+          text: "◇ file it in " + (card.fileAsk ? (card.row.item.title || card.row.item.project) : "") + "?"
+          color: page.accent
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.caption)
+        }
+        Text {
+          visible: card.whole
+          width: parent.width
+          wrapMode: Text.Wrap
+          textFormat: Text.PlainText
+          text: card.docFacts + (card.fileAsk && card.row.item.why ? " · " + card.row.item.why : "")
+          color: page.faint
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.pixelSize: page.fs(Style.font.caption)
+        }
+        // Its answers, under it while the keys or the mouse are on it.
+        Item { visible: card.whole && card.onIt; width: parent.width; height: page.sp(2) }
+        Repeater {
+          model: card.whole && card.onIt ? [{ act: "dashDone", say: "file it" }, { act: "dashDrop", say: "decline" }, { act: "dashOpen", say: "read it" }] : []
+          Row {
+            id: skWord
+            required property var modelData
+            spacing: page.sp(4)
+            KeyCaps {
+              visible: card.sel
+              page: board.page
+              size: Math.round(page.fs(Style.font.caption) * 0.92)
+              key: page.keyName(skWord.modelData.act)
+              anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: skWord.modelData.say
+              color: skWordArea.containsMouse ? page.accent : skWord.modelData.act === "dashDone" ? page.foreground : page.dim
+              MouseArea {
+                id: skWordArea
+                anchors.fill: parent
+                anchors.margins: -page.sp(3)
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: board.skAnswer(card.index, skWord.modelData.act)
+              }
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.caption)
+            }
+          }
+        }
+        Text {
+          visible: card.asks && card.sk === ""
           width: parent.width
           elide: Text.ElideRight
           textFormat: Text.PlainText
@@ -905,6 +990,183 @@ Item {
           readonly property int moreDays: more - (after ? 1 : 0)
           text: page.tip((moreDays === 0 ? "" : moreDays === 1 ? "1 more day" : moreDays + " more days")
                          + (after ? (moreDays > 0 ? ", then a" : "A") + last.band.text.slice(1) : ""), "dashUnfold")
+        }
+      }
+    }
+  }
+
+  // Sketch C: the document peeked beside its card, as the note's peek
+  // (PeekCard.qml) says a paper: what it is, its first page, what the
+  // answer does, its keys at its foot.
+  Rectangle {
+    id: skPeek
+    readonly property var it: board.peekFrom ? board.peekFrom.row.item : null
+    readonly property int small: page.fs(Style.font.caption)
+    property point at: Qt.point(0, 0)
+    function place() {
+      if (!board.peekFrom) return
+      var p = board.peekFrom.mapToItem(board, board.peekFrom.width, 0)
+      at = Qt.point(p.x + page.sp(10), Math.max(0, Math.min(p.y - page.sp(4), board.height - height - page.sp(8))))
+    }
+    Connections { target: board; function onPeekFromChanged() { skPeek.place() } }
+    onHeightChanged: place()
+    visible: !!it
+    x: at.x
+    y: at.y
+    z: 6
+    width: page.sp(470)
+    height: skCol.implicitHeight + page.sp(22)
+    radius: Style.cornerRadius
+    color: page.background
+    border.width: 1
+    border.color: page.border
+    Column {
+      id: skCol
+      x: page.sp(16)
+      y: page.sp(12)
+      width: skPeek.width - page.sp(32)
+      spacing: page.sp(8)
+      Row {
+        width: parent.width
+        spacing: page.sp(10)
+        Text {
+          id: skKind
+          anchors.baseline: skName.baseline
+          text: "PDF"
+          color: page.faint
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.letterSpacing: page.sp(0.6)
+          font.pixelSize: Math.round(skPeek.small * 0.85)
+        }
+        Text {
+          id: skName
+          width: parent.width - skKind.width - parent.spacing
+          wrapMode: Text.Wrap
+          textFormat: Text.PlainText
+          text: board.peekFrom ? board.peekFrom.docName : ""
+          color: page.foreground
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.weight: Font.DemiBold
+          font.pixelSize: page.fs(Style.font.bodySmall)
+        }
+      }
+      Text {
+        width: parent.width
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        text: !skPeek.it ? "" : [skPeek.it.pages > 0 ? skPeek.it.pages + " pages" : "", skPeek.it.made || "",
+                                  "in " + String(skPeek.it.place || "").replace(/\/[^/]*$/, "")].filter(function (b) { return b }).join(" · ")
+        color: page.faint
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: skPeek.small
+      }
+      Row {
+        width: parent.width
+        spacing: page.sp(14)
+        Rectangle {
+          id: skThumb
+          property real ratio: 1.3
+          width: ratio < 1 ? page.sp(150) : page.sp(92)
+          height: Math.round(width * ratio)
+          radius: 2
+          color: "white"
+          border.width: 1
+          border.color: page.border
+          Loader {
+            anchors.fill: parent
+            anchors.margins: 1
+            active: !!skPeek.it
+            sourceComponent: Component {
+              Item {
+                PdfDocument {
+                  id: skDoc
+                  source: Links.fileUrl(skPeek.it.src)
+                  onStatusChanged: if (status === PdfDocument.Ready) { var z = pagePointSize(0); if (z.width > 0) skThumb.ratio = z.height / z.width }
+                }
+                PdfPageImage {
+                  anchors.fill: parent
+                  document: skDoc
+                  currentFrame: 0
+                  asynchronous: true
+                  fillMode: Image.PreserveAspectFit
+                  sourceSize.width: Math.round(width * 2)
+                }
+              }
+            }
+          }
+        }
+        Column {
+          width: parent.width - skThumb.width - parent.spacing
+          spacing: page.sp(6)
+          Text {
+            width: parent.width
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: !skPeek.it ? "" : "◇ File it in " + (skPeek.it.title || skPeek.it.project) + "?"
+            color: page.accent
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.bodySmall)
+          }
+          Text {
+            width: parent.width
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: !skPeek.it ? "" : "Moves it out of " + String(skPeek.it.place || "").replace(/\/[^/]*$/, "")
+              + " into the course's documents, as “" + String(skPeek.it.name || "") + "”."
+            color: page.dim
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: skPeek.small
+          }
+          Text {
+            width: parent.width
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: !skPeek.it ? "" : "Why: " + (skPeek.it.why || "")
+            color: page.faint
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: skPeek.small
+          }
+        }
+      }
+      Flow {
+        width: parent.width
+        spacing: page.sp(16)
+        Repeater {
+          model: [{ act: "dashDone", say: "file it" }, { act: "dashDrop", say: "decline" }, { act: "dashOpen", say: "read it" }]
+          Row {
+            id: skHint
+            required property var modelData
+            spacing: page.sp(6)
+            KeyCaps {
+              page: board.page
+              size: Math.round(skPeek.small * 0.92)
+              key: page.keyName(skHint.modelData.act)
+              anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: skHint.modelData.say
+              color: skHintArea.containsMouse ? page.accent : page.dim
+              MouseArea {
+                id: skHintArea
+                anchors.fill: parent
+                anchors.margins: -page.sp(3)
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: if (board.peekFrom) board.skAnswer(board.peekFrom.index, skHint.modelData.act)
+              }
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: skPeek.small
+            }
+          }
         }
       }
     }
