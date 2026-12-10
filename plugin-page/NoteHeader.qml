@@ -29,10 +29,12 @@ Item {
     objectName: "seal"
     visible: !page.inSetup && !(page.setupSheet && page.setupSheet.visible)     // the sheet has its own, over its name
     // In the pad it follows the short date, leaving the right side its
-    // room for "window" beside the statuses (2026-12-10).
-    anchors.horizontalCenter: page.pad ? undefined : parent.horizontalCenter
-    anchors.left: page.pad ? (backToday.visible ? backToday.right : dateText.right) : undefined
-    anchors.leftMargin: page.pad ? page.sp(14) : 0
+    // room for "window" beside the statuses (2026-12-10). Placed by x, not
+    // by swapping anchors: with left and horizontalCenter both set for a
+    // moment as the pad opened, the anchors stretched it and its width
+    // binding was lost — a huge seal in the middle (Pedro's screenshot).
+    x: page.pad ? (backToday.visible ? backToday.x + backToday.width : dateText.x + dateText.width) + page.sp(14)
+                : Math.round((parent.width - width) / 2)
     anchors.verticalCenter: dateText.verticalCenter
     width: Math.round(dateText.implicitHeight * 1.05)
     height: width

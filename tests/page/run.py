@@ -3603,6 +3603,11 @@ def pad_pass() -> None:
                   and abs(b["x"] + b["w"] + b["gap"] - b["screen"]["w"]) <= 2 and abs(b["y"] + b["h"] + b["gap"] - b["screen"]["h"]) <= 2,
                   f"…its window that size, in the screen's bottom-right corner ({b})")
         check(b["sheet"]["x"] == 0 and b["sheet"]["w"] == b["sheet"]["cw"], f"…the note fills it ({b['sheet']})")
+        # The seal after the short date, its own size (2026-12-10: swapped
+        # anchors stretched it into a huge seal in the middle).
+        sl, dt = b["seal"], b["date"]
+        check(sl and dt and sl["w"] <= dt["h"] * 1.2 and sl["x"] >= dt["x"] + dt["w"],
+              f"…the seal beside the day, at its size ({sl}, {dt})")
         shot("1-open")
         lay = json.loads(p.call("layout"))
         check(lay["chars"] >= 30 and lay["bar"]["x"] + lay["bar"]["w"] <= lay["x"] + lay["w"],
@@ -3632,6 +3637,9 @@ def pad_pass() -> None:
         p.call("summon", "{}")
         check(p.wait(lambda: shape()["overlay"] and shape()["ready"], 3), f"…and comes back ({shape()})")
         time.sleep(0.4)
+        sl, dt = pb()["seal"], pb()["date"]
+        check(sl and dt and sl["w"] <= dt["h"] * 1.2 and sl["x"] >= dt["x"] + dt["w"],
+              f"…after the window, the seal still beside the day, at its size ({sl}, {dt})")
         check(p.call("pageKey", KEY_F11, 0) == "true" and p.wait(lambda: shape()["window"] and not shape()["overlay"], 3),
               f"F11: from the pad to the window ({shape()})")
         # In the window F11 is full screen, the compositor's: the window

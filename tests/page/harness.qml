@@ -49,7 +49,17 @@ ShellRoot {
     // place in it.
     function padBox(): string {
       var w = page.padPanel, c = page.contentItemRef
-      return JSON.stringify({ shown: w.visible, x: w.x, y: w.y, w: w.width, h: w.height,
+      var named = function (it, name) {
+        if (!it) return null
+        if (it.objectName === name) return it
+        var kids = it.children || []
+        for (var i = 0; i < kids.length; i++) { var f = named(kids[i], name); if (f) return f }
+        return null
+      }
+      var seal = named(c, "seal"), date = named(c, "dateText")
+      return JSON.stringify({ seal: seal ? { x: seal.x, w: seal.width, h: seal.height } : null,
+                              date: date ? { x: date.x, w: date.width, h: date.implicitHeight } : null,
+                              shown: w.visible, x: w.x, y: w.y, w: w.width, h: w.height,
                               padW: page.padWidth, padH: page.padHeight, gap: page.padGap,
                               screen: w.screen ? { w: w.screen.width, h: w.screen.height } : null, inScreen: page.padInScreen, leaving: page.padLeaving,
                               opened: page.opened, beyond: page.beyondNote,
