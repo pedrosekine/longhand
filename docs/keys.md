@@ -185,8 +185,10 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | A view of rows down | `PgDn` | in the dashboard |
 | The day before (in the week, on the board); elsewhere up to the row's band, and on a band, fold it | `←` · `h` | in the dashboard |
 | The day after (in the week, on the board); elsewhere open a folded band, and on an open one, into it | `→` · `l` | in the dashboard |
-| By date: collapse every band (the words above the list too) | `Shift+←` · `Shift+H` | in the dashboard |
-| By date: expand every band (the words above the list too) | `Shift+→` · `Shift+L` | in the dashboard |
+| On the board: carry the task a day earlier (from today: no day). By date: collapse every band | `Shift+←` · `Shift+H` | in the dashboard |
+| On the board: carry the task a day later. By date: expand every band | `Shift+→` · `Shift+L` | in the dashboard |
+| On the board: carry the task up its day (it stays where you put it) | `Shift+↑` · `Shift+K` | in the dashboard |
+| On the board: carry the task down its day | `Shift+↓` · `Shift+J` | in the dashboard |
 | Open the task: its card over the page, with its dates, its priority, what the note says under it and its conversation; on what the agent proposes, asks or did, its chat | `Enter` | in the dashboard |
 | Go to its line, in its note | `Shift+Enter` | in the dashboard, in a task's card |
 | Done (again: not done); on the agent's proposal, accept | `Space` · `e` · `Ctrl+L` | in the dashboard, in a task's card |

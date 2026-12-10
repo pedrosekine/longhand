@@ -411,6 +411,33 @@ TestCase {
     compare(rows.slice(none + 1, none + 1 + names.length), names.map(function (n) { return "later " + n }))
   }
 
+  // 2026-12-10 (Pedro's pick A): a card put somewhere in a day by hand
+  // stays there, in the week and on the board, and in Unplanned; one that
+  // came since goes after the placed ones; After keeps its dates; a key
+  // is a box's day and words, or a deadline's number.
+  function test_a_day_keeps_the_order_cards_were_put_in() {
+    var tasks = [task("a", { date: "2026-10-12", when: "2026-10-14" }), task("b", { date: "2026-10-12", when: "2026-10-14" }),
+                 task("c", { date: "2026-10-12", when: "2026-10-14" }), task("new", { date: "2026-10-13", when: "2026-10-14" }),
+                 task("x", { date: "2026-10-12" }), task("y", { date: "2026-10-12" })]
+    var deadlines = [deadline(7, "open", sec(10, 14, 17, 0))]
+    var key = function (t) { return Next.keyOf({ kind: "task", task: t }) }
+    compare(key(tasks[0]), "t2026-10-12|a")
+    compare(Next.keyOf({ kind: "deadline", deadline: deadlines[0] }), "d7")
+    var order = { "2026-10-14": ["t2026-10-12|c", "d7", "t2026-10-12|a", "t2026-10-12|b"], none: ["t2026-10-12|y"] }
+    ;["board", "week"].forEach(function (o) {
+      var rows = said(Next.rows(state({ order: o, tasks: tasks, deadlines: deadlines, dayOrder: order })))
+      var wed = rows.indexOf("band:Wednesday 14 5")
+      verify(wed > 0, o + ": " + rows)
+      compare(rows.slice(wed + 1, wed + 6), ["c", "d7", "a", "b", "new"], o)
+      var none = rows.indexOf("band:Unplanned 2")
+      compare(rows.slice(none + 1, none + 3), ["y", "x"], o)
+    })
+    // With nothing placed, as before: by the day, then as written.
+    var plain = said(Next.rows(state({ order: "board", tasks: tasks, deadlines: deadlines })))
+    var w = plain.indexOf("band:Wednesday 14 5")
+    compare(plain.slice(w + 1, w + 6), ["a", "b", "c", "new", "d7"])
+  }
+
   function test_a_band_named_by_its_own_heading() {
     var stray = task("confirm the scope", { project: "thesis", claimed: "dtm", path: ["Speculative Environments"] })
     var own = task("read Martin's thesis", { project: "thesis", claimed: "thesis", path: ["Master Thesis"] })

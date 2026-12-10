@@ -13,9 +13,12 @@
 //   folds        by date, the bands folded or unfolded (`bandOpen`)
 //   weekStart    the first day of a week (0 Sunday … 6 Saturday), as the
 //                calendar has it; Monday when not given
+//   dayOrder     the week's and the board's order inside a day, as cards
+//                were put there by hand: { "yyyy-MM-dd" or "none": [keyOf] }
 //   now          the moment it is asked, when not given
 .pragma library
 .import "Say.js" as Say
+.import "Task.js" as Task
 
 function taskOfAnchor(tasks, id) {
   for (var i = 0; i < tasks.length; i++) if (tasks[i].anchor === id) return tasks[i]
@@ -311,6 +314,29 @@ function byDate(b, s, now) {
   return rows
 }
 
+// A row's identity across the list being read again, as Page.rowKey has it
+// for a box or a deadline: a deadline by its number, a box by its day and
+// its words alone (never its facts, which a move changes).
+function keyOf(row) {
+  if (!row) return ""
+  if (row.kind === "deadline") return "d" + row.deadline.id
+  if (row.kind === "task") return "t" + row.task.date + "|" + String(Task.wordsOf(row.task.text)).replace(/\s+/g, " ").trim()
+  return ""
+}
+
+// A day's cards in the order they were put there by hand on the board
+// (2026-12-10, Pedro's pick A): the ones placed, as placed, then the ones
+// that came since, in their own order. What is closed is never placed.
+function placed(items, keys) {
+  if (!keys || keys.length === 0) return items
+  var at = {}
+  for (var i = 0; i < keys.length; i++) at[keys[i]] = i
+  var known = [], rest = []
+  items.forEach(function (x) { var k = keyOf(x.row); if (at[k] !== undefined) known.push(x); else rest.push(x) })
+  steady(known, function (a, b) { return at[keyOf(a.row)] - at[keyOf(b.row)] })
+  return known.concat(rest)
+}
+
 // The week (2026-12-01, docs/explorations/dashboard-week): a band for
 // each of the next seven days, today first, each row on the day it is to
 // be worked on (⏳), else the day it is due, as by date; what is late is
@@ -319,12 +345,15 @@ function byDate(b, s, now) {
 // shown ("After Tue 8"; "Later" until 2026-12-02, read as a priority put
 // on it rather than a date). In the week a run of empty days is one band;
 // on the board (`order` "board") every day keeps its own, a column each
-// (WeekBoard.qml), "After" the last of them.
+// (WeekBoard.qml), "After" the last of them. Inside a day and in
+// Unplanned, a card put somewhere by hand stays there (`dayOrder`); After
+// stays in date order.
 function byWeek(b, s, now) {
   var y = now.getFullYear(), m = now.getMonth(), d = now.getDate()
   function dayStart(k) { return new Date(y, m, d + k).getTime() }
   var N = 7
   var foldFree = s.order !== "board"
+  var order = s.dayOrder || {}
   var days = []
   for (var k = 0; k < N; k++) days.push({ k: k, ms: dayStart(k), open: [], shut: [] })
   var later = []
@@ -364,6 +393,7 @@ function byWeek(b, s, now) {
   for (var e = 0; e < N; e++) {
     var dd = days[e]
     steady(dd.open, byMs)
+    dd.open = placed(dd.open, order[Qt.formatDate(new Date(dd.ms), "yyyy-MM-dd")])
     var items = dd.open.concat(dd.shut)
     if (foldFree && items.length === 0 && e > 0) { run.push(dd); continue }
     flush()
@@ -371,7 +401,7 @@ function byWeek(b, s, now) {
          { today: e === 0, ms: dd.ms, free: items.length === 0 })
   }
   flush()
-  if (rest.length > 0) band("none", "Unplanned", rest.map(function (t) { return { row: { kind: "task", task: t } } }))
+  if (rest.length > 0) band("none", "Unplanned", placed(rest.map(function (t) { return { row: { kind: "task", task: t } } }), order.none))
   if (later.length > 0) band("later", "After " + Qt.formatDate(new Date(dayStart(N - 1)), "ddd d"), later)
   return rows
 }

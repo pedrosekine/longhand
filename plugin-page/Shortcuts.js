@@ -374,8 +374,13 @@ var actions = [
   // By date, the bands fold (2026-11-03), as the files' folders do.
   { id: "dashFold", group: "dash", places: ["dash"], does: "The day before (in the week, on the board); elsewhere up to the row's band, and on a band, fold it", keys: ["Left", "H"] },
   { id: "dashUnfold", group: "dash", places: ["dash"], does: "The day after (in the week, on the board); elsewhere open a folded band, and on an open one, into it", keys: ["Right", "L"] },
-  { id: "dashFoldAll", group: "dash", places: ["dash"], does: "By date: collapse every band (the words above the list too)", keys: ["Shift+Left", "Shift+H"] },
-  { id: "dashUnfoldAll", group: "dash", places: ["dash"], does: "By date: expand every band (the words above the list too)", keys: ["Shift+Right", "Shift+L"] },
+  // On the board Shift carries the card the arrows move the cursor over
+  // (2026-12-10, dragging between days): a day earlier or later, or up and
+  // down its day; what is done while Shift is held is one Ctrl+Z.
+  { id: "dashFoldAll", group: "dash", places: ["dash"], does: "On the board: carry the task a day earlier (from today: no day). By date: collapse every band", keys: ["Shift+Left", "Shift+H"] },
+  { id: "dashUnfoldAll", group: "dash", places: ["dash"], does: "On the board: carry the task a day later. By date: expand every band", keys: ["Shift+Right", "Shift+L"] },
+  { id: "dashCarryUp", group: "dash", places: ["dash"], does: "On the board: carry the task up its day (it stays where you put it)", keys: ["Shift+Up", "Shift+K"] },
+  { id: "dashCarryDown", group: "dash", places: ["dash"], does: "On the board: carry the task down its day", keys: ["Shift+Down", "Shift+J"] },
   { id: "dashOpen", group: "dash", places: ["dash"], does: "Open the task: its card over the page, with its dates, its priority, what the note says under it and its conversation; on what the agent proposes, asks or did, its chat", keys: ["Enter"] },
   { id: "dashLine", group: "dash", places: ["dash", "card"], does: "Go to its line, in its note", keys: ["Shift+Enter"] },
   { id: "dashDone", group: "dash", places: ["dash", "card"], does: "Done (again: not done); on the agent's proposal, accept", keys: ["Space", "E", "Ctrl+L"] },

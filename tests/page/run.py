@@ -1870,6 +1870,144 @@ def moved_vault_pass() -> None:
         p.close()
 
 
+def board_drag_pass() -> None:
+    """Carrying a task to another day on the board (2026-12-10, Pedro: "the
+    ability of dragging items from one column to another… let's make this
+    a beautiful experience"). A card is its line: a drop on a day writes its
+    ⏳ there and nothing else; Unplanned takes it off; inside a day the card
+    stays where it was put (Pedro's pick A), kept beside the notes and not
+    in them; Shift and the arrows carry it the same way, and one Ctrl+Z
+    takes back a whole carry."""
+    SHIFT, CTRL = 0x02000000, 0x04000000
+    LEFT, UP, RIGHT, DOWN, KEY_Z = 0x01000012, 0x01000013, 0x01000014, 0x01000015, 0x5A
+    day = lambda n: (dt.date.today() + dt.timedelta(days=n)).isoformat()  # noqa: E731
+    p = Page()
+    try:
+        (p.daily / f"{YDAY}.md").write_text(header(YDAY) + "## Errands\n\n"
+                                            "- [ ] Call the landlord\n"
+                                            "- [ ] Renew the ticket\n"
+                                            f"- [ ] Book the plotter ⏳ {day(0)}\n"
+                                            f"- [ ] Print the poster ⏳ {day(0)}\n")
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Today's page.\n")
+        p.open_fresh()
+        p.resize(1406, 850)
+        # A deadline, due the day after tomorrow, bound as its line is left.
+        due = dt.date.today() + dt.timedelta(days=2)
+        p.call("cursorEnd")
+        p.call("type", f"- [ ] Essay outline due {due.strftime('%a').lower()} 17:00")
+        p.call("cursor", 1)
+        check(p.wait(lambda: "^d1" in p.note() and f"📅 {day(2)}" in p.note(), 8), f"a deadline due {day(2)} ({p.note()!r})")
+        p.call("dash")
+        p.call("setOrder", "board")
+        cols = lambda: {c["id"]: c["titles"] for c in json.loads(p.call("boardCols"))}  # noqa: E731
+        st = lambda: json.loads(p.call("boardState"))  # noqa: E731
+        line = lambda words: next((ln for ln in p.note(YDAY).splitlines() if words in ln), "")  # noqa: E731
+        check(p.wait(lambda: cols().get("none") == ["Call the landlord", "Renew the ticket"] and len(cols().get(day(0), [])) == 2, 8),
+              f"the board: two tasks with no day, two today ({cols()})")
+
+        def shot(name):
+            if SHOTS:
+                SHOTS.mkdir(parents=True, exist_ok=True)
+                time.sleep(0.5)
+                p.call("shot", str(SHOTS / f"board-{name}.png"))
+                time.sleep(0.5)
+
+        # The mouse: from Unplanned to tomorrow.
+        check(p.call("boardPress", "Call the landlord") == "true", "a card is pressed")
+        check(p.call("boardMove", day(1), -1) == "true", "…and carried over tomorrow")
+        s = st()
+        check(s["lifted"] and s["over"] == day(1) and s["slotCol"] == day(1) and s["at"] == 0,
+              f"…it is lifted, and a room opens in tomorrow ({s})")
+        check(s["words"].get(day(1)) == "do tomorrow", f"…whose head says what a drop does ({s['words']})")
+        shot("1-carried")
+        p.call("boardRelease")
+        check(p.wait(lambda: f"Call the landlord ⏳ {day(1)}" in line("Call the landlord"), 5),
+              f"let go there: its line has tomorrow's ⏳, and nothing else changed ({line('Call the landlord')!r})")
+        check(p.wait(lambda: cols().get(day(1)) == ["Call the landlord"], 5), f"…and it is in tomorrow's column ({cols()})")
+        check("do tomorrow" in p.call("hint"), f"…said under the list ({p.call('hint')!r})")
+        check(p.wait(lambda: not st()["lifted"], 3), "…and it has landed")
+
+        # Into a day, above the card there.
+        p.call("boardDrag", "Book the plotter", day(1), 0)
+        check(p.wait(lambda: cols().get(day(1)) == ["Book the plotter", "Call the landlord"], 5),
+              f"dropped above the card in tomorrow, it stands above it ({cols()})")
+        check(f"⏳ {day(1)}" in line("Book the plotter"), f"…its line moved to tomorrow ({line('Book the plotter')!r})")
+
+        # Inside a day: only its place, which the note never holds.
+        before = p.note(YDAY)
+        p.call("boardDrag", "Call the landlord", day(1), 0)
+        check(p.wait(lambda: cols().get(day(1)) == ["Call the landlord", "Book the plotter"], 5),
+              f"inside a day, a card stays where it is put ({cols()})")
+        check(p.note(YDAY) == before, "…and the note is as it was")
+        check(len(st()["order"].get(day(1), [])) == 2, f"…the order kept beside it ({st()['order']})")
+        check(p.call("dashKey", KEY_Z, CTRL) == "true", "Ctrl+Z on the board")
+        check(p.wait(lambda: cols().get(day(1)) == ["Book the plotter", "Call the landlord"], 5),
+              f"…puts it back where it was in the day ({cols()})")
+
+        # The keys: Shift carries the card the cursor is on.
+        rows = json.loads(p.call("dashRows"))
+        at = next((n for n, r in enumerate(rows) if r.get("text") == "Print the poster"), -1)
+        p.call("dashFocus", at)
+        check(p.call("dashKey", RIGHT, SHIFT) == "true", "Shift+→ carries the task a day later")
+        check(p.wait(lambda: f"⏳ {day(1)}" in line("Print the poster"), 5), f"…its line says so ({line('Print the poster')!r})")
+        p.call("dashKey", RIGHT, SHIFT)
+        check(p.wait(lambda: f"⏳ {day(2)}" in line("Print the poster"), 5), f"…and again, a day more ({line('Print the poster')!r})")
+        check(p.wait(lambda: "Print the poster" in cols().get(day(2), []), 5), f"…drawn on that day ({cols()})")
+        p.call("dashKey", KEY_Z, CTRL)
+        check(p.wait(lambda: f"⏳ {day(0)}" in line("Print the poster"), 5),
+              f"one Ctrl+Z takes the whole carry back ({line('Print the poster')!r})")
+        rows = json.loads(p.call("dashRows"))
+        p.call("dashFocus", next((n for n, r in enumerate(rows) if r.get("text") == "Print the poster"), -1))
+        p.call("dashKey", LEFT, SHIFT)
+        check(p.wait(lambda: "⏳" not in line("Print the poster"), 5),
+              f"Shift+← from today: no day, its ⏳ taken off ({line('Print the poster')!r})")
+        check(p.wait(lambda: "Print the poster" in cols().get("none", []), 5), f"…and it is in Unplanned ({cols()})")
+        p.call("dashKey", KEY_Z, CTRL)
+        check(p.wait(lambda: f"⏳ {day(0)}" in line("Print the poster"), 5), "…Ctrl+Z, back on today")
+        # Up and down a day.
+        rows = json.loads(p.call("dashRows"))
+        p.call("dashFocus", next((n for n, r in enumerate(rows) if r.get("text") == "Call the landlord"), -1))
+        before = p.note(YDAY)
+        p.call("dashKey", UP, SHIFT)
+        check(p.wait(lambda: cols().get(day(1)) == ["Call the landlord", "Book the plotter"], 5),
+              f"Shift+↑ carries it up its day ({cols()})")
+        check(p.note(YDAY) == before, "…which the note does not hold")
+        p.call("dashKey", DOWN, SHIFT)
+        check(p.wait(lambda: cols().get(day(1)) == ["Book the plotter", "Call the landlord"], 5), f"…Shift+↓ down again ({cols()})")
+
+        # A deadline keeps its day: never Unplanned; on another day only
+        # the day to work on it (⏳) is written, its date (📅) stays; past
+        # its date the board says so; on its own day again, ⏳ comes off.
+        dline = lambda: next((ln for ln in p.note().splitlines() if "Essay outline" in ln), "")  # noqa: E731
+        check(p.wait(lambda: "Essay outline" in cols().get(day(2), []), 5), f"the deadline is on its day ({cols()})")
+        was = dline()
+        p.call("boardPress", "Essay outline")
+        p.call("boardMove", day(3), -1)
+        s = st()
+        check(s["words"].get(day(3)) == "after it is due" and s["words"].get(day(2)) == "due",
+              f"carried past its day: “after it is due”, and its day marked ({s['words']})")
+        shot("3-deadline-late")
+        p.call("boardMove", "none", -1)
+        check(st()["slotCol"] == day(2), f"…over Unplanned no room opens: it would go back ({st()})")
+        p.call("boardRelease")
+        check(p.wait(lambda: "a deadline keeps its day" in p.call("hint"), 3), f"let go there, it is put back and told why ({p.call('hint')!r})")
+        check(dline() == was, f"…its line as it was ({dline()!r})")
+        p.call("boardDrag", "Essay outline", day(3), -1)
+        check(p.wait(lambda: f"⏳ {day(3)}" in dline() and f"📅 {day(2)}" in dline() and dline().endswith("^d1"), 5),
+              f"on a later day, its ⏳ is written and its 📅 stays ({dline()!r})")
+        check(p.wait(lambda: "Essay outline" in cols().get(day(3), []), 5), f"…drawn there ({cols()})")
+        rows = json.loads(p.call("dashRows"))
+        p.call("dashFocus", next((n for n, r in enumerate(rows) if r.get("text") == "Essay outline"), -1))
+        p.call("dashKey", LEFT, SHIFT)
+        check(p.wait(lambda: "⏳" not in dline() and f"📅 {day(2)}" in dline(), 5),
+              f"Shift+← onto its own day: ⏳ comes off, its line as written ({dline()!r})")
+        p.call("dashKey", LEFT, SHIFT)
+        check(p.wait(lambda: f"⏳ {day(1)}" in dline(), 5), f"…a day before it is due: ⏳ {day(1)} ({dline()!r})")
+        shot("2-after")
+    finally:
+        p.close()
+
+
 def card_rename_pass() -> None:
     """A task's words rewritten in its card (2026-12-07, Pedro: "this
     accent box over text does not look good"): Ctrl+E writes over the

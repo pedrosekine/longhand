@@ -352,6 +352,31 @@ The live page test's `one_state` pass (`tests/page/run.py --only one_state`)
 ticks a bound box and a step with the card open and checks the card in the
 same frame.
 
+## Moving a card on the board (2026-12-10)
+
+Pedro asked to drag cards from one day to another on the board, "a
+beautiful experience". A card is its line, so a move writes one thing:
+
+| Dropped on | The line |
+|---|---|
+| another day | `⏳ <that day>`; words, box, project, `📅` and `^dN` untouched |
+| Unplanned | its `⏳` taken off; a deadline is refused ("a deadline keeps its day") |
+| a deadline's own due day | its `⏳` taken off: on that day it needs none |
+| a day after a deadline is due | allowed, its `⏳` written; the column says "after it is due" |
+| After the week | asks which day (the `t` field, the day after the week offered) |
+| its own day, higher or lower | nothing: see below |
+
+The line never moves between notes, and a closed card cannot be lifted.
+Inside a day a card stays where it was put (Pedro's pick A over a day that
+sorts itself). That order is not in any note: it is the page's own state,
+`dayOrder` in page.json, by card (`Next.keyOf`: a deadline by its number, a
+box by its note's day and words), on this machine only; days gone by drop
+theirs. A card with no place kept goes below the ones that have one.
+
+The keys do the same: `Shift+←/→` carry the card a day (from today, `←`
+takes its day off), `Shift+↑/↓` (`Shift+K/J`) move it inside its day. A
+carry made while Shift is held is one Ctrl+Z step; a drag is one step.
+
 ## Parked
 
 - **A project as one continuous page:** every section of a project in one

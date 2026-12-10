@@ -33,6 +33,18 @@ a group with nothing in it.
   note alone: the sidebar, the chat or the dashboard asked for there
   (`Ctrl+1`, `Ctrl+3`, or "window" in its header) open Longhand's window
   instead. `Esc` slides it away.
+- **Drag a task to another day on the board.** Pick a card up with the
+  mouse and the days make room for it; the day under it says what the drop
+  will do ("do tomorrow", "after it is due"). Letting go writes the new
+  `⏳` day on the task's line and changes nothing else; Unplanned takes the
+  day off. Inside a day the card stays where you put it. `Ctrl+Z` puts it
+  back.
+
+### Keys
+- **Carry a task with Shift and the arrows.** On the board, `Shift+←` and
+  `Shift+→` carry the task the cursor is on a day earlier or later, and
+  `Shift+↑` and `Shift+↓` move it up and down its day. A run of presses
+  while Shift is held is one `Ctrl+Z`.
 
 ## v0.9.0 — 2026-12-09
 
