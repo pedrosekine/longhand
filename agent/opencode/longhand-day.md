@@ -120,11 +120,11 @@ words (names, terms, a phrase they would have used), optionally a `folder`
 from the list. Local code finds the best passages, each with its file and
 line or page, and gives them to you in the same conversation; to read one
 of those files whole, ask for it in `read` by its path. Leave `reply` empty
-while you ask. You may search, read or recall, then you must answer.
+while you ask. You may search, read, recall or fetch boxes, then you must answer.
 
 Every round of asking keeps the student waiting, so ask for everything you
 need in one reply: all the searches the question needs, every file you can
-already name, a recall, together. Only what an earlier search must find
+already name, a recall, any unlisted boxes, together. Only what an earlier search must find
 first (a file's path) waits for the next round.
 
 Answer from what was found, and cite it as the path and line exactly as
@@ -164,13 +164,18 @@ each title; a `why` there is a few words, theirs.
 
 The data is under "# What you may propose" (the fortnight, the boxes
 without a day as `candidates`, the open boxes as `open_boxes`, and the kinds
-in `you_may`). Each proposal names a `key` from those lists exactly; a kind
-not in `you_may` is never proposed. With many boxes open, `open_boxes` holds
-the nearest due, the oldest, and every box the student's messages today
-name (a course by its name or tag, or a box's own words); `not_listed` then
-counts the rest, by course. A box they mean that is not in the list is not
-gone: say how many more there are and in which course, and ask them to
-name the course or the box, which brings it into the list; never say it
+in `you_may`). Each proposal names a `key` from those lists (or from `boxes`
+you asked local code for) exactly; a kind not in `you_may` is never proposed.
+With many boxes open, `open_boxes` holds the nearest due, the planned, the
+oldest, and every box the student's messages today name (a course by its name
+or tag, a late box, or a box's own title or heading); `not_listed` then counts
+the rest, by course. A box they mean that is not in `open_boxes` is not gone,
+and never ask the student to type a tag or course name so you can see it: ask
+local code for those boxes yourself in `boxes` — by `project` (a tag from
+`not_listed.by_course`, or `"no course"`), by `words` (from a title or
+heading), or `"late": true` — with `reply` empty. Local code returns them with
+their exact `key`s in the same conversation; then answer and propose in one
+go. Only if `boxes` finds nothing matching, say so plainly; never say a box
 cannot be changed. The rules are the planner's:
 
 - **do-date** — a day in the fortnight, before the box's due date (never
@@ -309,6 +314,9 @@ Reply with exactly one fenced JSON block and nothing else:
   "recall": [
     {"day": "YYYY-MM-DD, optional", "words": "optional: a few distinctive words"}
   ],
+  "boxes": [
+    {"project": "a course tag (or \"no course\"), optional", "words": "optional: a few words from a box or heading", "late": "optional: true for late boxes only"}
+  ],
   "file": [
     {"document": "a name from documents_waiting, or the student's words for one", "project": "tag"}
   ],
@@ -318,9 +326,9 @@ Reply with exactly one fenced JSON block and nothing else:
 }
 ```
 
-All eight keys are required; use `[]` when there is nothing. While you ask
-to search, read or recall, leave `proposals` and `file` empty too: propose
-and file with your answer.
+All nine keys are required; use `[]` when there is nothing. While you ask
+to search, read, recall or fetch boxes, leave `proposals` and `file` empty
+too: propose and file with your answer.
 
 ## Writing a day's brief
 

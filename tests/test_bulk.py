@@ -47,7 +47,24 @@ n = len([f for f in os.listdir(d) if f.startswith("call-")])
 stdin = sys.stdin.read()
 json.dump({"argv": args, "stdin": stdin}, open(os.path.join(d, f"call-{n}.json"), "w"))
 reply = {"reply": f"answer {n}", "knowledge": [], "read": []}
-if "BULK" in args[-1] + stdin:
+if "FETCHBOXES" in args[-1] + stdin and "# What you asked for" not in args[-1] + stdin:
+    reply = {"reply": "", "knowledge": [], "read": [], "search": [], "recall": [],
+             "boxes": [{"project": "oeh"}], "proposals": [], "file": [], "open": []}
+elif "# What you asked for" in args[-1] + stdin and "## Open boxes in #oeh" in args[-1] + stdin:
+    seen = ""
+    for f in sorted(os.listdir(d)):
+        if f.startswith("call-"):
+            c = json.load(open(os.path.join(d, f)))
+            seen += c["stdin"] + c["argv"][-1]
+    data = json.loads(re.findall(r"# What you may propose.*?```json\\n(.*?)\\n```", seen, re.S)[-1])
+    today = data["fortnight"][0]["date"]
+    fetched = json.loads(re.search(r"## Open boxes in #oeh.*?```json\\n(.*?)\\n```", args[-1] + stdin, re.S).group(1))
+    reply = {"reply": f"proposed {len(fetched)} oeh boxes", "knowledge": [], "read": [], "search": [], "recall": [],
+             "boxes": [], "file": [], "open": [],
+             "proposals": [{"kind": "do-date", "key": b["key"], "date": today, "why": "fetched"} for b in fetched]}
+elif "EMPTY_BOXES" in args[-1] + stdin:
+    reply = {"reply": "no round two", "knowledge": [], "read": [], "boxes": [{"project": "", "words": "", "late": False}]}
+elif "BULK" in args[-1] + stdin:
     seen = ""
     for f in sorted(os.listdir(d)):
         if f.startswith("call-"):
@@ -84,6 +101,39 @@ def units() -> None:
           "…by its name or its tag too, and words that name none name none (nor does a word that only holds a short tag)")
     check(plan.named_boxes(every, projects, ["move the critical review to friday"]) == {"respro\t- Critical Review"},
           "a box is named by its own words")
+    # Heading path (`where`) and late/overdue mentions also bring boxes in,
+    # and scheduled (`when`) boxes sort ahead of older undated quiet notes.
+    headed = [{"key": f"\t- old note {i}", "title": f"old note {i}", "age": 60 - i % 5, "date": "2026-10-01",
+               "away": True, "kind": "note"} for i in range(45)] \
+        + [{"key": "oeh\t- Beer - Artan", "title": "Beer - Artan", "project": "oeh", "path": ["Christmas Party"],
+            "when": "2026-11-30", "age": 6, "date": "2026-11-26", "kind": "task"},
+           {"key": "oeh\t- Cost plan", "title": "Cost plan", "project": "oeh", "path": ["Meeting with David about Christmas Party"],
+            "age": 5, "date": "2026-11-27", "kind": "note"}]
+    every_h = plan.open_boxes(headed, [], today, limit=None)
+    shown_h = plan.open_boxes(headed, [], today)
+    check(any(b["key"] == "oeh\t- Beer - Artan" and b["late"] for b in shown_h),
+          "planned/late boxes sort ahead of older undated quiet notes in open_boxes")
+    check(plan.named_boxes(every_h, projects, ["bring the christmas party tasks for friday"])
+          == {"oeh\t- Beer - Artan", "oeh\t- Cost plan"},
+          "named_boxes matches words in a box's heading path (`where`), not only its title")
+    check(plan.named_boxes(every_h, projects, ["move my late tasks to friday"]) == {"oeh\t- Beer - Artan"},
+          "named_boxes includes late boxes when the student asks about late tasks")
+    # query_boxes: what the agent uses in the lookup loop for unlisted boxes.
+    q_oeh, q_total = plan.query_boxes(every, projects, project="#oeh")
+    check(len(q_oeh) == 21 and q_total == 21 and all(b["project"] == "oeh" for b in q_oeh),
+          "query_boxes finds every open box of a project by tag")
+    check(plan.query_boxes(every, projects, project="ÖH")[1] == 21
+          and plan.query_boxes(every, projects, project="Students Union")[1] == 21,
+          "…and resolves umlauts and project names")
+    q_none, _ = plan.query_boxes(every, projects, project="no course")
+    check(len(q_none) == 46 and all(b["project"] == "" for b in q_none),
+          "…and finds boxes with no course")
+    q_where, _ = plan.query_boxes(every_h, projects, project="", words="christmas party")
+    check({b["key"] for b in q_where} == {"oeh\t- Beer - Artan", "oeh\t- Cost plan"},
+          "query_boxes matches words in heading paths too, and empty project means any course")
+    q_late, _ = plan.query_boxes(every_h, projects, project="oeh", late=True)
+    check([b["key"] for b in q_late] == ["oeh\t- Beer - Artan"],
+          "query_boxes filters late boxes, combined with project")
     with_named = plan.open_boxes(tasks, [], today, named=named)
     check(len(with_named) == plan.MAX_BOXES + 21 and with_named[:plan.MAX_BOXES] == shown,
           "the boxes the words name are in the list too, after the forty it always holds")
@@ -179,6 +229,31 @@ def main() -> int:
           f"with more open boxes than its list holds, the agent is told how many are not in it, by course ({data.get('not_listed')})")
     check("AN OLD COPY" not in calls()[-1]["stdin"] and "The union's party" in calls()[-1]["stdin"],
           "…and the sync's copy of a knowledge file is not read to it")
+
+    # An empty boxes query does not trigger a lookup round.
+    n_before = len(calls())
+    agent("day", "--message", "EMPTY_BOXES")
+    check(len(calls()) == n_before + 1 and state()["day"]["turns"][-1]["text"] == "no round two",
+          "an empty boxes query does not start a pointless lookup round")
+
+    # The student does not name the course or tag, so its 21 boxes are still
+    # not_listed; the agent fetches them itself via `boxes` in the same turn
+    # and proposes all 21 without asking the student to send `#oeh`.
+    n_before = len(calls())
+    agent("day", "--message", "FETCHBOXES bring those remaining ones to today")
+    check(len(calls()) == n_before + 2
+          and shown(calls()[-2]) is None
+          and "## Open boxes in #oeh" in calls()[-1]["argv"][-1],
+          "when boxes are unlisted, the agent fetches them itself in the lookup loop")
+    turn_f = state()["day"]["turns"][-1]
+    cards_f = turn_f.get("proposals") or []
+    check(len(cards_f) == 21 and all(c["kind"] == "do-date" and c["date"] == day and c["project"] == "oeh" for c in cards_f),
+          f"…and proposes all 21 fetched boxes in the same answer ({len(cards_f)})")
+    check(turn_f.get("boxes") == [{"project": "oeh", "words": "", "late": False, "count": 21}],
+          f"…and the turn records the boxes lookup ({turn_f.get('boxes')})")
+
+    # Reset open proposals so the explicit-name bulk check below records cleanly.
+    (tmp / "state" / "longhand" / "proposals.json").unlink()
 
     # He names the course, as he says it: its boxes come into the list, and
     # every one of them gets its card.

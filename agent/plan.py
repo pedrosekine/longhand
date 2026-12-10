@@ -196,12 +196,12 @@ def open_boxes(tasks: list[dict], deadlines: list[dict], today: dt.date, limit: 
     """Every open box the agent may see, for the actions that are not about a
     day: a priority, steps under it, dropping it, whether it is done. Quiet
     and shelved ones too (`quiet`) — a box gone quiet is what dropping is
-    for. Nearest due first, then the oldest. With more than `limit`, the
-    first of them and, in a conversation, the ones the student's words
-    name (`named`, their keys; MAX_NAMED of them): until 2026-12-02 the cut
-    was by age alone, and "bring my ÖH tasks to today" met a list holding
-    none of the twenty-one, written a week before (`left_out` says what a
-    list does not hold)."""
+    for. Nearest due first, then nearest planned (`when`), then the oldest.
+    With more than `limit`, the first of them and, in a conversation, the
+    ones the student's words name (`named`, their keys; MAX_NAMED of them):
+    until 2026-12-02 the cut was by age alone, and "bring my ÖH tasks to
+    today" met a list holding none of the twenty-one, written a week before
+    (`left_out` says what a list does not hold)."""
     by_anchor = {x["id"]: x for x in deadlines}
     out = []
     for t in tasks:
@@ -219,7 +219,7 @@ def open_boxes(tasks: list[dict], deadlines: list[dict], today: dt.date, limit: 
                     "steps_under_it": t.get("details") or 0, "written": t.get("date", ""),
                     "age_days": t.get("age", 0), "quiet": bool(t.get("away")), "kind": t.get("kind") or "task",
                     "deadline": t["anchor"] if t.get("anchor") in by_anchor else 0})
-    out.sort(key=lambda b: (b["due"] or "9999", -b["age_days"]))
+    out.sort(key=lambda b: (b["due"] or "9999", b["when"] or "9999", -b["age_days"]))
     if limit is None:
         return out
     extra = [b["key"] for b in out[limit:] if b["key"] in (named or ())][:MAX_NAMED]
@@ -259,11 +259,13 @@ SMALL_WORDS = {"this", "that", "with", "from", "have", "into", "about", "your", 
 
 def named_boxes(boxes: list[dict], projects: list[dict], said: list[str]) -> set[str]:
     """The keys of the open boxes the student's words name: every box of a
-    project they name (its tag, alone or after a `#`; or its name), and a
-    box one of whose own longer words they say ("anything about the bike"
-    names "fix the bike light"). Wide on purpose: only what a list shows is
-    decided by this, MAX_NAMED of them at most; what may be changed is
-    checked against every open box."""
+    project they name (its tag, alone or after a `#`; or its name), every
+    late box when they ask about late or overdue ones, and any box one of
+    whose own longer words — in its title or heading path (`where`) — they
+    say ("christmas party tasks" names boxes under a "Christmas Party"
+    heading). Wide on purpose: only what a list shows is decided by this,
+    MAX_NAMED of them at most; what may be changed is checked against every
+    open box."""
     words = " " + "  ".join(folds(" ".join(said))) + " "
     if not words.strip():
         return set()
@@ -277,15 +279,62 @@ def named_boxes(boxes: list[dict], projects: list[dict], said: list[str]) -> set
         if any(has("#" + t) or (len(t) > 2 and has(t)) for t in folds(tag)) \
                 or any(len(n) > 4 and has(n) for n in folds(name)):
             tags.add(tag.lower())
+    want_late = has("late") or has("overdue")
     out = set()
     for b in boxes:
         if b.get("project") and b["project"].lower() in tags:
             out.add(b["key"])
             continue
-        own = {w for w in folds(b.get("title") or "")[0].split() if len(w) > 3 and w not in SMALL_WORDS}
+        if want_late and b.get("late"):
+            out.add(b["key"])
+            continue
+        own = {w for part in (b.get("title") or "", b.get("where") or "")
+               for w in folds(part)[0].split() if len(w) > 3 and w not in SMALL_WORDS}
         if any(has(w) for w in own):
             out.add(b["key"])
     return out
+
+
+def query_boxes(boxes: list[dict], projects: list[dict], project: str = "", words: str = "",
+                late: bool = False, limit: int = MAX_NAMED) -> tuple[list[dict], int]:
+    """Open boxes the agent asked local code to fetch (`boxes` lookup):
+    by project tag/name (or "no course"), by words in a box's title,
+    heading path or project, and/or only late boxes. Returns `(shown, total)`
+    so the agent knows when more matched than `limit`."""
+    cand = list(boxes)
+    proj = str(project or "").strip()
+    if proj:
+        low = proj.lstrip("#").strip().lower()
+        if low in ("no course", "none"):
+            cand = [b for b in cand if not b.get("project")]
+        else:
+            want_forms = set(folds(low))
+            target = low
+            for p in projects:
+                tag, name = str(p.get("tag") or ""), str(p.get("name") or "")
+                if (want_forms & set(folds(tag))) or (want_forms & set(folds(name))):
+                    target = tag.lower()
+                    break
+            cand = [b for b in cand if (b.get("project") or "").lower() == target]
+    if late:
+        cand = [b for b in cand if b.get("late")]
+    q = str(words or "").strip()
+    if q:
+        raw_toks = [w for w in folds(q)[0].split() if w]
+        toks = [w for w in raw_toks if len(w) > 1 and w not in SMALL_WORDS] or [w for w in raw_toks if len(w) > 1] or raw_toks
+        names = {str(p.get("tag") or "").lower(): str(p.get("name") or "") for p in projects}
+        all_hits, any_hits = [], []
+        for idx, b in enumerate(cand):
+            ptag = str(b.get("project") or "")
+            hay_forms = folds(" ".join((b.get("title") or "", b.get("where") or "", ptag, names.get(ptag.lower(), ""))))
+            hay = " " + "  ".join(hay_forms) + " "
+            matched = sum(1 for tok in toks if (tok in hay if len(tok) >= 4 else f" {tok} " in hay))
+            if matched == len(toks):
+                all_hits.append(b)
+            elif matched > 0:
+                any_hits.append((-matched, idx, b))
+        cand = all_hits if all_hits else [b for _, _, b in sorted(any_hits)]
+    return cand[:limit], len(cand)
 
 
 def inputs_hash(cands: list[dict], days: list[dict]) -> str:

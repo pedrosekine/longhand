@@ -430,15 +430,19 @@ of the ÖH related tasks that have no date for today?" was answered, twice,
 that none of those boxes could be scheduled. Four limits met, each made
 for a plan nobody asked for, none for a student asking:
 
-- *The list was the forty oldest* (`MAX_BOXES`, nearest due then oldest):
-  of 81 open boxes, his 21 were a week old and not in it. Now a
-  conversation's list also holds every box the student's words name
-  (`plan.named_boxes`: a project by its tag or name, "ÖH" for `#oeh`; a
-  box by one of its own longer words), this message's and the earlier
+- *The list was the forty oldest* (`MAX_BOXES`, nearest due, then planned
+  `when`, then oldest): of 81 open boxes, his 21 were a week old and not in
+  it. Now a conversation's list also holds every box the student's words name
+  (`plan.named_boxes`: a project by its tag or name, "ÖH" for `#oeh`; late
+  boxes when they ask about late/overdue ones; a box by one of its own longer
+  words in its title or heading path `where`), this message's and the earlier
   ones of the chat, so the list stands still while they go on about them;
-  and `not_listed` counts the rest by course, so the agent says "eleven
-  more in thesis" in place of "none". What a proposal is checked against
-  is every open box, whatever the list showed.
+  and `not_listed` counts the rest by course. When a box they mean is still
+  not in the list, the agent fetches it itself via `boxes` in the lookup loop
+  (`day_fetch`, `plan.query_boxes`: by `project`, `words`, or `late: true`)
+  instead of asking the student to type a course or tag in another message.
+  What a proposal is checked against is every open box, whatever the list
+  showed.
 - *A day could go only to one of twelve candidates* (`MAX_CANDIDATES`,
   the nearest due): now, asked, to any open box.
 - *A box with no date and no priority is a note box*, "thinking, not
