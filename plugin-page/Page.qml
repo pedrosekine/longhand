@@ -165,6 +165,7 @@ Item {
   readonly property var whatsNewItem: whatsNewCard   // what's new (tests/page)
   readonly property alias noteBarItem: noteBar        // the note's scroll bar (tests/page)
   readonly property alias contentItemRef: content
+  readonly property alias padPanel: panel           // the pad's layer (tests/page: padBox)
   // Lazy sheet/pane handles (built on first open by their Loaders below).
   readonly property var dash: dashLoader.item
   readonly property var settingsSheet: settingsSheetLoader.item
@@ -535,7 +536,45 @@ Item {
   readonly property alias readToday: readTodayPart
   property bool overlayOpen: false
   property bool windowOpen: false
-  readonly property bool opened: overlayOpen          // what the shell's toggle asks
+  // The overlay is a pad (2026-12-10, Pedro: "a notepad that sits by the
+  // side of your desk"): tall and narrow in the screen's bottom-right
+  // corner, sliding in from the edge, nothing dimmed, so the paper or page
+  // beside it stays readable. At most 760 px tall: on a laptop it is
+  // nearly the screen's height, on a 27" monitor still a pad and not a
+  // strip (sketches in the project's notepad/ folder, version A2). It
+  // holds the note and nothing else: what opens anything more (the
+  // sidebar, the chat, the dashboard, settings, a paper, a tab) moves the
+  // sheet to the window first (padElsewhere).
+  readonly property bool pad: overlayOpen
+  readonly property int padGap: Style.space(10)
+  readonly property int padWidth: Style.space(430)
+  readonly property int padHeight: {
+    var h = panel.screen ? panel.screen.height : 0
+    var cap = Style.space(760)
+    return h > 0 ? Math.max(Style.space(320), Math.min(cap, h - Style.space(56))) : cap
+  }
+  // Off Hyprland, where a program may not place its windows (GNOME, KDE,
+  // Sway), the overlay still covers the screen (shim PanelWindow): the pad
+  // is drawn in its corner, the rest lightly dimmed.
+  readonly property bool padInScreen: root.overlayOpen && panel.width > root.padWidth + root.padGap * 2 + 1
+  // Put away, it slides back out before it goes (close); `opened` is
+  // false meanwhile, so the key pressed again brings it back.
+  property bool padLeaving: false
+  property real padShift: 0
+  readonly property bool opened: overlayOpen && !padLeaving   // what the shell's toggle asks
+  // What is more than the note: shown, it is the window's, not the pad's.
+  // The tabs beside the note are kept, only not shown in the pad (besideOn).
+  readonly property bool beyondNote: root.sidebarOpen || root.marginOpen || root.dayOpen || root.dashOpen
+    || root.settingsOpen || root.keysOpen || root.pdfShown || root.exportOpen || root.addOpen
+    || root.switcherOpen || root.whatsNewOpen || root.peek !== null
+  // Asked for in the pad (its key, a click on a link, the header's word),
+  // the sheet goes to the window first, as F11 takes it, and what was
+  // asked for opens there, the keys where they went (togglePin).
+  function padElsewhere() {
+    if (!root.overlayOpen || root.pinning || !root.beyondNote) return
+    root.togglePin()
+  }
+  onBeyondNoteChanged: if (root.beyondNote && root.overlayOpen) Qt.callLater(root.padElsewhere)
   readonly property bool showing: overlayOpen || windowOpen
   // The window in full screen (a Mac's Window menu says Exit, not Enter).
   readonly property bool windowFullScreen: windowOpen && win.visibility === Window.FullScreen
@@ -745,7 +784,7 @@ Item {
   }
   // What is kept clear at the window's edges: nothing in the window, the
   // overlay's margin on the overlay. The side panes stand against it.
-  readonly property int edge: root.alongside ? 0 : root.sheetMargin
+  readonly property int edge: root.alongside || root.pad ? 0 : root.sheetMargin
   // One at a time (Layout.paneRange), the middle keeps its own width: the
   // chat is drawn over it, or waits in a strip at the window's edge.
   readonly property int rightSpace: !((root.marginOpen && !root.wideOpen) || root.dayBesideNote) ? 0
@@ -764,7 +803,7 @@ Item {
   readonly property bool wideOpen: root.dashOpen || root.keysOpen || root.settingsOpen
   readonly property int wideX: root.sideSpace + (root.alongside ? 0 : root.sheetMargin)
   readonly property int wideWidth: (root.alongside ? content.width : content.width - root.sheetMargin * 2) - root.sideSpace
-  readonly property int sheetPadding: alongside ? root.sp(28) : root.sp(44)
+  readonly property int sheetPadding: alongside || pad ? root.sp(28) : root.sp(44)
   readonly property int marginGap: root.sp(18)
   readonly property int gutter: root.sp(18)
   // The right pane beside the note: takes the room the note leaves, up to
@@ -4281,7 +4320,8 @@ Item {
       if (updater.newer && root.whatsNewMode !== "release") root.whatsNewMode = "release"
     }
     var s = updater.status
-    if (!s || !s.whatsNew || root.whatsNewOpen || !root.showing || svc.needsSetup || !svc.configured) return
+    // Not in the pad, which holds the note alone: the next time the window opens.
+    if (!s || !s.whatsNew || root.whatsNewOpen || !root.showing || root.pad || svc.needsSetup || !svc.configured) return
     root.showWhatsNew("installed")
     root.whatsNewUpdated = true           // "You're on v…" rather than the notes alone
   }
@@ -4910,13 +4950,18 @@ Item {
     // `{"open": path}`: a file given to the page (openGiven).
     var given = payload.open ? String(payload.open) : ""
     var fresh = !root.showing
-    if (payload.shape === "alongside" || ((goto || toDash || given) && root.windowOpen && !root.overlayOpen)) {
+    // The pad holds the note alone: the dashboard, a file given, the
+    // first run's questions or a problem to fix open in the window, and
+    // so does the window already showing more than its note.
+    var padFits = !toDash && given === "" && !svc.needsSetup && root.problem === "" && !(root.windowOpen && root.beyondNote)
+    if (payload.shape === "alongside" || ((goto || toDash || given) && root.windowOpen && !root.overlayOpen) || (!padFits && !root.overlayOpen)) {
       // Already a window (maybe on another workspace): bring it here. The
       // app launcher waits for a window to appear or take focus, and says
       // "Launching…" over the page until one does.
       if (root.windowOpen && !root.overlayOpen) root.raiseWindow()
       root.windowOpen = true
-      if (root.overlayOpen) root.dismiss()
+      // The sheet straight to the window, as F11 takes it: no slide.
+      if (root.overlayOpen) { root.pinning = true; root.dismiss(); root.pinning = false }
     } else if (root.windowActive) {
       // The window is in front with the keys: the overlay over it would
       // show the same sheet a little larger and leave the window empty
@@ -4926,7 +4971,9 @@ Item {
       root.showHint("already open here · " + root.keyName("pin") + " for full screen")
       return
     } else {
+      var arriving = !root.overlayOpen || root.padLeaving
       root.overlayOpen = true
+      if (arriving) root.padArrive()
     }
     if (fresh) {
       if (pdfPane) pdfPane.keep()
@@ -4941,6 +4988,14 @@ Item {
       root.projectOpen = false
       root.marginFocus = -1
       root.projectOpen = false
+      // The pad holds the note alone: what the window was left showing
+      // waits for the window (2026-12-10).
+      if (root.overlayOpen) {
+        if (root.keysOpen) root.toggleKeys()
+        if (root.settingsOpen) root.toggleSettings()
+        root.dayOpen = false
+        root.peek = null
+      }
       // `@` can call a project without the sidebar ever being opened.
       root.refreshProjects()
       root.loadHorizon()
@@ -4974,6 +5029,7 @@ Item {
       else if (!fresh) root.openNote(goto.stem)
     }
     Qt.callLater(editor.focusNote)
+    if (root.overlayOpen && root.beyondNote) Qt.callLater(root.padElsewhere)
     if (toDash) Qt.callLater(root.showDash)
     if (given !== "") {
       // Opened from nothing, the day's note is on its way first: the file
@@ -6478,6 +6534,44 @@ Item {
   // What the shell calls to hide the page: the overlay goes, the window
   // (if open) stays and gets the sheet back.
   function close() {
+    // The pad slides back out first, what was typed saved at once
+    // (closeNow when it is out). Moved to the window it goes at once.
+    if (root.overlayOpen && !root.pinning && panel.visible && Style.duration(140) > 0) {
+      if (!root.padLeaving) {
+        root.leftLine(root.lastLine)
+        root.flush()
+        root.padLeaving = true
+        padIn.stop()
+        padOut.restart()
+      }
+      return
+    }
+    root.closeNow()
+  }
+  NumberAnimation {
+    id: padIn
+    target: root; property: "padShift"; to: 0
+    duration: Style.duration(180); easing.type: Easing.OutCubic
+  }
+  NumberAnimation {
+    id: padOut
+    target: root; property: "padShift"; to: root.padWidth + root.padGap * 2
+    duration: Style.duration(140); easing.type: Easing.InCubic
+    onFinished: if (root.padLeaving) root.closeNow()
+  }
+  // The pad comes in from the edge each time it opens, or back while it
+  // was on its way out.
+  function padArrive() {
+    padOut.stop()
+    root.padLeaving = false
+    if (Style.duration(180) <= 0) { root.padShift = 0; return }
+    if (!padIn.running && root.padShift === 0) root.padShift = root.padWidth + root.padGap * 2
+    padIn.restart()
+  }
+  function closeNow() {
+    padOut.stop()
+    root.padLeaving = false
+    root.padShift = 0
     // Kept as a window, the sheet is the same sheet in the other shape: the
     // keys or settings open in it stay open, and the keys stay where they
     // were (togglePin puts them back). On Windows the shell's hide calls
@@ -7644,7 +7738,7 @@ Item {
   // closing it is not a step for Back, as a side pane's is not.
   property var beside: null            // { kind: "pdf"|"note", rel, name, page, heading }
   property string besideText: ""
-  readonly property bool besideOn: root.beside !== null && root.centerView === "note" && !root.pdfShown && !root.exportOpen
+  readonly property bool besideOn: root.beside !== null && root.centerView === "note" && !root.pdfShown && !root.exportOpen && !root.pad
   readonly property int besideGap: root.alongside ? 0 : root.sp(14)
   readonly property var besidePlace: {
     if (!root.besideOn) return null
@@ -17544,15 +17638,30 @@ Item {
 
   // ------------------------------------------------------------ window
 
+  // The pad (2026-12-10): a layer in the screen's bottom-right corner,
+  // the size of the pad, so the windows around it stay in view and take
+  // the pointer; the keys stay in it until it is put away.
   PanelWindow {
     id: panel
     visible: root.overlayOpen
-    anchors { top: true; bottom: true; left: true; right: true }
+    anchors { bottom: true; right: true }
+    margins { bottom: root.padGap; right: root.padGap }
+    implicitWidth: root.padWidth
+    implicitHeight: root.padHeight
     color: "transparent"
     WlrLayershell.namespace: "longhand-page"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
     exclusionMode: ExclusionMode.Ignore
+
+    // Where the overlay covers the screen (shim PanelWindow on GNOME, KDE,
+    // Sway), around the pad: lightly dimmed, and a click there puts it away.
+    Rectangle {
+      anchors.fill: parent
+      visible: root.padInScreen
+      color: Qt.rgba(0, 0, 0, 0.16 * (1 - root.padShift / Math.max(1, root.padWidth + root.padGap * 2)))
+      MouseArea { anchors.fill: parent; onClicked: root.dismiss() }
+    }
   }
 
   // The alongside shape: an ordinary window, tiled and moved with the
@@ -17601,7 +17710,14 @@ Item {
   FocusScope {
     id: content
     parent: root.overlayOpen ? panel.contentItem : win.contentItem
-    anchors.fill: parent
+    // The pad fills its layer, or stands in the corner of an overlay that
+    // covers the screen; it slides in from the right edge (padShift).
+    x: root.padInScreen ? parent.width - root.padWidth - root.padGap : 0
+    y: root.padInScreen ? parent.height - root.padHeight - root.padGap : 0
+    width: root.padInScreen ? root.padWidth : parent ? parent.width : 0
+    height: root.padInScreen ? root.padHeight : parent ? parent.height : 0
+    z: 1
+    transform: Translate { x: root.overlayOpen ? root.padShift : 0 }
     focus: true
     onWidthChanged: if (!root.canBothPanes && root.sidebarOpen && root.rightView !== "") root.ensureRoomFor(root.here === "left" ? "left" : "right")
     // Ctrl let go, wherever the keys are: a release no pane takes comes
@@ -17630,11 +17746,8 @@ Item {
       else if (Sc.hit(event, "close")) { root.dismiss(); event.accepted = true }
     }
 
-    Rectangle {
-      anchors.fill: parent
-      visible: !root.alongside
-      color: root.scrim
-    }
+    // Nothing is dimmed behind the pad (2026-12-10): the scrim that faded
+    // the screen behind the overlay went with the overlay's middle.
 
     // A PDF or a Markdown note dragged from Finder, Explorer or a file
     // manager onto the page: opened as the page opens a file given to it
@@ -17709,7 +17822,7 @@ Item {
     MouseArea {
       anchors.fill: parent
       onClicked: function (mouse) {
-        if (root.alongside || root.amongCards(mouse.x, mouse.y)) root.focusCenter()
+        if (root.alongside || root.pad || root.amongCards(mouse.x, mouse.y)) root.focusCenter()
         else root.dismiss()
       }
     }
@@ -17796,13 +17909,13 @@ Item {
       id: sheet
       visible: !root.dashOpen && !root.keysOpen && !root.settingsOpen && !(root.besidePlace && root.besidePlace.alone && besideSheet.front)
       x: root.sheetX
-      y: (root.alongside ? 0 : root.sheetMargin) + root.tabsH
+      y: (root.alongside || root.pad ? 0 : root.sheetMargin) + root.tabsH
       width: root.sheetWidth
       // Recentring for a pane slides, quickly. The width snaps: text
       // reflowing every frame reads as shaking. While the pane's edge is
       // dragged the note follows the hand directly, with no lag behind it.
       Behavior on x { enabled: root.paneLive <= 0; NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
-      height: (root.alongside ? content.height : content.height - root.sheetMargin * 2) - root.tabsH
+      height: (root.alongside || root.pad ? content.height : content.height - root.sheetMargin * 2) - root.tabsH
       radius: root.alongside ? 0 : root.overlayRadius
       color: root.sheetColor
       Behavior on color { ColorAnimation { duration: 240 } }

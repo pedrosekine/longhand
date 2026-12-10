@@ -43,7 +43,18 @@ ShellRoot {
     target: "page"
     function summon(payload: string): void { page.open(payload) }
     function toggle(payload: string): void { if (page.opened) fakeShell.hide("longhand.page"); else page.open(payload) }
-    function closeAll(): void { page.windowOpen = false; page.close() }
+    function closeAll(): void { page.windowOpen = false; page.closeNow() }
+    // The pad (2026-12-10): its layer's size and place, the screen's room
+    // it stands on (offscreen: the shim's PanelWindow), and the note's
+    // place in it.
+    function padBox(): string {
+      var w = page.padPanel, c = page.contentItemRef
+      return JSON.stringify({ shown: w.visible, x: w.x, y: w.y, w: w.width, h: w.height,
+                              padW: page.padWidth, padH: page.padHeight, gap: page.padGap,
+                              screen: w.screen ? { w: w.screen.width, h: w.screen.height } : null, inScreen: page.padInScreen, leaving: page.padLeaving,
+                              opened: page.opened, beyond: page.beyondNote,
+                              sheet: { x: page.sheetX, w: page.sheetWidth, cw: c.width, ch: c.height } })
+    }
     function state(): string { return JSON.stringify({ overlay: page.overlayOpen, window: page.windowOpen, active: page.windowActive, ready: page.editorItem.enabled }) }
     // The first run (SetupSheet.qml): where it is, and a key to it.
     function setupState(): string {

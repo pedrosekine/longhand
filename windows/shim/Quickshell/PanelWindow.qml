@@ -13,10 +13,21 @@ import LonghandHost
 // screen on the screen the pointer was last seen on, in front and with the
 // keys until it is put away (2026-11-29). Offscreen (the tests) it is as
 // on Windows.
+//
+// Anchored to some edges only, with a size of its own (the page's pad,
+// 2026-12-10): on Windows and macOS it is that size, in that corner of the
+// room the screen leaves (the taskbar, the Dock and the menu bar left
+// out), `margins` from its edges. Where it must cover the screen, the page
+// draws the pad in the corner itself (Page.qml, padInScreen).
 Window {
   id: panel
 
   readonly property PanelAnchors anchors: PanelAnchors {}
+  readonly property PanelMargins margins: PanelMargins {}
+  property real implicitWidth: 0
+  property real implicitHeight: 0
+  readonly property bool sized: implicitWidth > 0 && implicitHeight > 0
+    && !(anchors.left && anchors.right) && !(anchors.top && anchors.bottom)
   property int exclusionMode: 0
   readonly property bool fullScreenHere: Qt.platform.os === "linux" && Qt.platform.pluginName !== "offscreen"
 
@@ -30,6 +41,7 @@ Window {
   }
 
   function cover(s) {
+    if (panel.sized) { panel.place(s); return }
     if (s) {
       panel.screen = s
       x = s.virtualX
@@ -43,6 +55,22 @@ Window {
       height = Screen.height
     }
   }
+
+  // Its corner of the room the screen leaves (Host.workArea: the screen
+  // the pointer is on, the one the overlay opens on).
+  function place(s) {
+    var a = Host.workArea()
+    if (!a || !(a.width > 0)) a = s ? { x: s.virtualX, y: s.virtualY, width: s.width, height: s.height }
+                                    : { x: Screen.virtualX, y: Screen.virtualY, width: Screen.width, height: Screen.height }
+    if (s) panel.screen = s
+    width = Math.min(panel.implicitWidth, a.width - panel.margins.left - panel.margins.right)
+    height = Math.min(panel.implicitHeight, a.height - panel.margins.top - panel.margins.bottom)
+    x = anchors.right ? a.x + a.width - width - panel.margins.right
+      : anchors.left ? a.x + panel.margins.left : a.x + Math.round((a.width - width) / 2)
+    y = anchors.bottom ? a.y + a.height - height - panel.margins.bottom
+      : anchors.top ? a.y + panel.margins.top : a.y + Math.round((a.height - height) / 2)
+  }
+  onImplicitHeightChanged: if (panel.visible && panel.sized && !panel.fullScreenHere) panel.place(panel.screen)
 
   onVisibleChanged: {
     // Put away: the keys back to the app that had them, unless another

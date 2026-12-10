@@ -107,6 +107,12 @@ function monthLabel(d) {
 }
 
 // "Friday 9 October", with the year when it is not this one.
+// The pad's (2026-12-10): "Thu 10 Dec", where the long one has no room.
+function shortLabel(stem, fmt) {
+  var l = longLabel(stem, fmt), m = l.match(/^(\w{3})\w* (\d+) (\w{3})\w*(.*)$/)
+  return m ? m[1] + " " + m[2] + " " + m[3] + m[4] : l
+}
+
 function longLabel(stem, fmt) {
   var p = parse(stem, fmt)
   if (!p) return stem
