@@ -26,6 +26,14 @@ a group with nothing in it.
 
 ## Unreleased
 
+### New
+- **Quick capture is a notepad by the side.** `Super+Alt+=` now slides
+  today's note in from the bottom-right corner, at most 760 px tall, and
+  dims nothing, so the paper you are reading stays in view. It holds the
+  note alone: the sidebar, the chat or the dashboard asked for there
+  (`Ctrl+1`, `Ctrl+3`, or "window" in its header) open Longhand's window
+  instead. `Esc` slides it away.
+
 ## v0.9.0 — 2026-12-09
 
 Find, replace and paste; your reading in Zotero; smoother by hand and by mouse
