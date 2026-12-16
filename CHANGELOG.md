@@ -42,8 +42,9 @@ a group with nothing in it.
 
 - **A task's card says what the agent asks about it.** Opening a task
   (`Enter`) shows the agent's question or proposal about it, whole, at the
-  top of its conversation, with its recommended answer and "accept" or
-  "decline" to click.
+  top of its conversation, with its recommended answer. The card's keys
+  start on it, the board's keys: `Space` accepts, `Del` declines, `Tab`
+  answers in your words. Each answer is also a word to click.
 - **See what the agent asks without the board moving.** On the board, a ◇
   line or a card from the agent keeps its size while the keys or the mouse
   pass over it. `Alt+Enter` or a click shows it whole beside it, with its
