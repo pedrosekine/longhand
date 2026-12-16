@@ -1,8 +1,10 @@
 import QtQuick
 import QtQuick.Controls as QC
 import QtQuick.Shapes
+import QtQuick.Pdf
 import qs.Commons
 import "Say.js" as Say
+import "Links.js" as Links
 import "Next.js" as Next
 
 // The board (2026-12-01, docs/explorations/dashboard-week): the next seven
@@ -21,6 +23,19 @@ Item {
   Later { id: later }   // Qt.callLater that goes with this when it is taken away (Later.qml)
   id: board
   required property Item page
+  // The card or line whose peek is shown (page.askPeek), if any.
+  property Item peekFrom: null
+  readonly property Item askPeekRef: askPeekCard
+  function esc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
+  // An answer from the peek: as the keys give it on the row (Space, Del,
+  // Enter).
+  function peekAnswer(i, act) {
+    dash.dashKeysRef.forceActiveFocus()
+    dash.pointAt(i)
+    if (act === "dashDone") page.tickFocused()
+    else if (act === "dashDrop") page.dropFocused()
+    else page.activateTask()
+  }
   required property Item dash
   readonly property var pal: page.palette
   clip: true
@@ -481,6 +496,18 @@ Item {
     readonly property string kind: row.kind
     readonly property bool asks: kind === "proposal" || kind === "question" || kind === "told"
     readonly property bool sel: page.taskFocus === index && page.here === "center" && page.stripAt < 0
+    // A document to file says the thing first, by its own name, then the
+    // ask in a few words (2026-12-16: "file “2026-12-10 05 ITU HF…” in
+    // Human Factors…" read as "a file", its course cut short).
+    readonly property bool fileAsk: asks && !!row.item && row.item.kind === "file"
+    readonly property string docName: !fileAsk ? "" : String(row.item.name || "").replace(/\.pdf$/i, "").replace(/^\d{4}-\d\d-\d\d /, "")
+    // Its peek: asked for (Alt+Enter, a click), never by passing over it.
+    readonly property int peekIndex: index
+    readonly property bool peekMe: asks && sel && page.askPeek
+    onPeekMeChanged: {
+      if (peekMe) board.peekFrom = card
+      else if (board.peekFrom === card) board.peekFrom = null
+    }
     // The agent's lines about this box, and the one the keys are on.
     readonly property var asksIn: modelData.asks || []
     readonly property bool askSel: page.here === "center" && page.stripAt < 0
@@ -630,6 +657,8 @@ Item {
         if (mouse.button !== Qt.LeftButton || board.justDragged) return
         dash.dashKeysRef.forceActiveFocus()
         dash.pointAt(card.index)
+        // What the agent asks: a click shows it whole; its peek opens it.
+        if (card.asks) { page.askPeek = true; return }
         page.openFocused()
       }
       Tip {
@@ -645,9 +674,10 @@ Item {
                       .concat([["Done", "dashDone"]])
                       .concat(card.lineOf ? [["The day to work on it", "dashWhen"], ["Drag it to another day, or carry it", "dashUnfoldAll"]] : [])
                       .concat([["—"], ["Every key here", "keysHere"]]))
-          : card.kind === "told" ? page.tips([["Keep it", "dashDone"], ["Undo it", "dashDrop"], ["Chat about it", "dashOpen"]])
-          : card.kind === "question" ? page.tips([["Accept the recommended answer", "dashDone"], ["Chat about it", "dashOpen"], ["Decline", "dashDrop"]])
-          : page.tips([["Accept", "dashDone"], ["Decline", "dashDrop"], ["Chat about it", "dashOpen"]])
+          : card.fileAsk ? page.tips([["Click: see it whole", "dashFollow"], ["File it", "dashDone"], ["Decline", "dashDrop"], ["Read it", "dashOpen"]])
+          : card.kind === "told" ? page.tips([["Click: see it whole", "dashFollow"], ["Keep it", "dashDone"], ["Undo it", "dashDrop"], ["Chat about it", "dashOpen"]])
+          : card.kind === "question" ? page.tips([["Click: see it whole", "dashFollow"], ["Accept the recommended answer", "dashDone"], ["Chat about it", "dashOpen"], ["Decline", "dashDrop"]])
+          : page.tips([["Click: see it whole", "dashFollow"], ["Accept", "dashDone"], ["Decline", "dashDrop"], ["Chat about it", "dashOpen"]])
       }
     }
 
@@ -742,7 +772,7 @@ Item {
           width: Math.max(0, parent.width - cardBox.width - cardHead.spacing
                           - (cardPrio.visible ? cardPrio.implicitWidth + cardHead.spacing : 0)
                           - (cardLock.visible ? cardLock.width + cardHead.spacing : 0))
-          text: board.title(card.row)
+          text: card.fileAsk ? card.docName : board.title(card.row)
           textFormat: Text.PlainText
           wrapMode: Text.Wrap   // a word longer than a narrow column breaks, not under the bar
           maximumLineCount: 3
@@ -804,8 +834,13 @@ Item {
           visible: card.asks
           width: parent.width
           elide: Text.ElideRight
-          textFormat: Text.PlainText
-          text: card.kind === "question" ? ("recommended: " + (card.row.item.recommended || ""))
+          textFormat: card.fileAsk ? Text.StyledText : Text.PlainText
+          // A document: "◇ file it in hf? · PDF · 38 pages", its course as
+          // the other cards say it; its whole why is in its peek.
+          text: card.fileAsk
+            ? "<font color=\"" + page.accent + "\">◇ " + (card.kind === "told" ? "filed in " : "file it in ") + board.esc(card.row.item.project || "")
+              + (card.kind === "told" ? "" : "?") + "</font> · PDF" + (card.row.item.pages > 0 ? " · " + card.row.item.pages + (card.row.item.pages === 1 ? " page" : " pages") : "")
+            : card.kind === "question" ? ("recommended: " + (card.row.item.recommended || ""))
             : (card.row.item && card.row.item.why ? card.row.item.why : "")
           color: page.faint
           font.family: page.fontFamily
@@ -814,8 +849,10 @@ Item {
         }
       }
       // What the agent proposes or asks about it: a line each, in the
-      // accent, its why and its two answers when the keys or the mouse are
-      // on it (the same acts as the list's row: Space, Del).
+      // accent. Passing over it changes nothing (2026-12-16, Pedro: it
+      // opened under the keys and pushed the cards below down); Alt+Enter
+      // or a click shows it whole beside it, with its answers. Only a card
+      // of the chat about it (`lit`) still opens it in place.
       Repeater {
         model: card.asksIn
         Rectangle {
@@ -826,13 +863,21 @@ Item {
           readonly property string askKind: modelData.row.kind
           readonly property bool on: page.taskFocus === modelData.i && modelData.i >= 0 && page.here === "center" && page.stripAt < 0
           readonly property bool lit: !!page.boardPreview && item.id === page.boardPreview.id
-          readonly property bool open: on || lit || askArea.containsMouse && page.handOn
+          readonly property bool open: lit
+          readonly property var row: modelData.row
+          readonly property string docName: ""
+          readonly property int peekIndex: modelData.i
+          readonly property bool peekMe: on && page.askPeek
+          onPeekMeChanged: {
+            if (peekMe) board.peekFrom = ask
+            else if (board.peekFrom === ask) board.peekFrom = null
+          }
           x: cardBox.width + cardHead.spacing - page.sp(5)
           width: cardCol.width - x
           height: askCol.implicitHeight + page.sp(6)
           radius: Style.cornerRadius
           color: on ? page.selectedFill
-            : open ? page.hoverFill
+            : open || askArea.containsMouse && page.handOn ? page.hoverFill
             : Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.07))
           MouseArea {
             id: askArea
@@ -844,6 +889,7 @@ Item {
               dash.dashKeysRef.forceActiveFocus()
               dash.pointAt(ask.modelData.i)
               if (mouse.button === Qt.RightButton) page.dashMenu(ask.modelData.i, ask, mouse.x, mouse.y)
+              else page.askPeek = true
             }
           }
           Column {
@@ -1366,6 +1412,202 @@ Item {
       color: "transparent"
       border.width: 1
       border.color: page.accent
+    }
+  }
+  // What the agent asks, whole, beside its card or line (page.askPeek),
+  // drawn as the note's peek (PeekCard.qml) says a paper: what it is
+  // about; a document's first page, what filing it does and why; a
+  // question's recommended answer; its keys at its foot, each a click.
+  Rectangle {
+    id: askPeekCard
+    readonly property var it: board.peekFrom ? board.peekFrom.row.item : null
+    readonly property bool isFile: !!it && it.kind === "file"
+    readonly property var about: board.peekFrom && board.peekFrom.row.task ? board.peekFrom.row.task : null
+    readonly property int small: page.fs(Style.font.caption)
+    property point at: Qt.point(0, 0)
+    function place() {
+      if (!board.peekFrom) return
+      var p = board.peekFrom.mapToItem(board, board.peekFrom.width, 0)
+      var x = p.x + page.sp(10)
+      if (x + width > board.width) x = Math.max(0, p.x - board.peekFrom.width - width - page.sp(10))
+      at = Qt.point(x, Math.max(0, Math.min(p.y - page.sp(4), board.height - height - page.sp(8))))
+    }
+    Connections { target: board; function onPeekFromChanged() { askPeekCard.place() } }
+    onHeightChanged: place()
+    visible: !!it
+    x: at.x
+    y: at.y
+    z: 6
+    width: page.sp(470)
+    height: askPeekCol.implicitHeight + page.sp(22)
+    radius: Style.cornerRadius
+    color: page.background
+    border.width: 1
+    border.color: page.border
+    Column {
+      id: askPeekCol
+      x: page.sp(16)
+      y: page.sp(12)
+      width: askPeekCard.width - page.sp(32)
+      spacing: page.sp(8)
+      Row {
+        width: parent.width
+        spacing: page.sp(10)
+        Text {
+          id: askPeekKind
+          anchors.baseline: askPeekName.baseline
+          text: askPeekCard.isFile ? "PDF" : "FROM THE AGENT"
+          color: page.faint
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.letterSpacing: page.sp(0.6)
+          font.pixelSize: Math.round(askPeekCard.small * 0.85)
+        }
+        Text {
+          id: askPeekName
+          width: parent.width - askPeekKind.width - parent.spacing
+          wrapMode: Text.Wrap
+          textFormat: Text.PlainText
+          text: !board.peekFrom ? "" : askPeekCard.isFile ? board.peekFrom.docName : askPeekCard.about ? "about " + Say.taskTitle(askPeekCard.about) : ""
+          color: page.foreground
+          font.family: page.fontFamily
+          font.styleName: page.fontStyle
+          font.weight: Font.DemiBold
+          font.pixelSize: page.fs(Style.font.bodySmall)
+        }
+      }
+      Text {
+        visible: askPeekCard.isFile
+        width: parent.width
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        text: !askPeekCard.it ? "" : [askPeekCard.it.pages > 0 ? askPeekCard.it.pages + " pages" : "", askPeekCard.it.made || "",
+                                  "in " + String(askPeekCard.it.place || "").replace(/\/[^/]*$/, "")].filter(function (b) { return b }).join(" · ")
+        color: page.faint
+        font.family: page.fontFamily
+        font.styleName: page.fontStyle
+        font.pixelSize: askPeekCard.small
+      }
+      Row {
+        width: parent.width
+        spacing: page.sp(14)
+        Rectangle {
+          id: askPeekThumb
+          property real ratio: 1.3
+          visible: askPeekCard.isFile
+          width: !visible ? 0 : ratio < 1 ? page.sp(150) : page.sp(92)
+          height: Math.round(width * ratio)
+          radius: 2
+          color: "white"
+          border.width: 1
+          border.color: page.border
+          Loader {
+            anchors.fill: parent
+            anchors.margins: 1
+            active: askPeekCard.isFile
+            sourceComponent: Component {
+              Item {
+                PdfDocument {
+                  id: askPeekDoc
+                  source: Links.fileUrl(askPeekCard.it.src)
+                  onStatusChanged: if (status === PdfDocument.Ready) { var z = pagePointSize(0); if (z.width > 0) askPeekThumb.ratio = z.height / z.width }
+                }
+                PdfPageImage {
+                  anchors.fill: parent
+                  document: askPeekDoc
+                  currentFrame: 0
+                  asynchronous: true
+                  fillMode: Image.PreserveAspectFit
+                  sourceSize.width: Math.round(width * 2)
+                }
+              }
+            }
+          }
+        }
+        Column {
+          width: parent.width - askPeekThumb.width - (askPeekThumb.visible ? parent.spacing : 0)
+          spacing: page.sp(6)
+          Text {
+            width: parent.width
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: !askPeekCard.it ? "" : !askPeekCard.isFile ? "◇ " + (askPeekCard.it.question || Say.sayAsk(askPeekCard.it, true))
+              : board.peekFrom.row.kind === "told" ? "◇ Filed in " + (askPeekCard.it.title || askPeekCard.it.project)
+              : "◇ File it in " + (askPeekCard.it.title || askPeekCard.it.project) + "?"
+            color: page.accent
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.bodySmall)
+          }
+          Text {
+            width: parent.width
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            visible: text !== ""
+            text: !askPeekCard.it ? "" : !askPeekCard.isFile ? (askPeekCard.it.recommended ? "Recommended: " + askPeekCard.it.recommended : "")
+              : "Moves it out of " + String(askPeekCard.it.place || "").replace(/\/[^/]*$/, "")
+              + " into the course's documents, as “" + String(askPeekCard.it.name || "") + "”."
+            color: page.dim
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: askPeekCard.small
+          }
+          Text {
+            width: parent.width
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            visible: text !== ""
+            text: !askPeekCard.it || !askPeekCard.it.why ? "" : "Why: " + askPeekCard.it.why
+            color: page.faint
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: askPeekCard.small
+          }
+        }
+      }
+      Flow {
+        width: parent.width
+        spacing: page.sp(16)
+        Repeater {
+          readonly property bool told: !!board.peekFrom && board.peekFrom.row.kind === "told"
+          model: [{ act: "dashDone", say: told ? "keep it" : askPeekCard.isFile ? "file it"
+                                        : askPeekCard.it && askPeekCard.it.recommended ? "accept the recommended" : "accept" },
+                  { act: "dashDrop", say: told ? (askPeekCard.isFile ? "put it back" : "undo it") : "decline" },
+                  { act: "dashOpen", say: askPeekCard.isFile ? "read it" : "talk about it" },
+                  { act: "dashBack", say: "close" }]
+          Row {
+            id: askPeekHint
+            required property var modelData
+            spacing: page.sp(6)
+            KeyCaps {
+              page: board.page
+              size: Math.round(askPeekCard.small * 0.92)
+              key: page.keyName(askPeekHint.modelData.act)
+              anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: askPeekHint.modelData.say
+              color: askPeekHintArea.containsMouse ? page.accent : page.dim
+              MouseArea {
+                id: askPeekHintArea
+                anchors.fill: parent
+                anchors.margins: -page.sp(3)
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                  if (askPeekHint.modelData.act === "dashBack") { page.askPeek = false; return }
+                  if (board.peekFrom) board.peekAnswer(board.peekFrom.peekIndex, askPeekHint.modelData.act)
+                }
+              }
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: askPeekCard.small
+            }
+          }
+        }
+      }
     }
   }
 }

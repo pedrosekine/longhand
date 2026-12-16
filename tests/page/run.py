@@ -3679,6 +3679,142 @@ def laptop_pass() -> None:
         p.close()
 
 
+def agent_asks_pass() -> None:
+    """What the agent asks, read whole without the board moving (2026-12-16,
+    Pedro's pick F on the canvas, docs/explorations/agent-asks.md): a
+    document's card says the thing first ("◇ file it in hf?"); a card or a
+    ◇ line keeps its height while the keys or the mouse pass over it;
+    Alt+Enter or a click shows it whole beside it, Esc or moving on puts it
+    away; and a task's card says what the agent asks about it, with its
+    answers."""
+    ALT = 0x08000000
+    ENTER, ESC, DOWN, LEFT, UP, DEL, RIGHT = 0x01000004, 0x01000000, 0x01000015, 0x01000012, 0x01000013, 0x01000007, 0x01000014
+    day = lambda n: (dt.date.today() + dt.timedelta(days=n)).isoformat()  # noqa: E731
+    sys.path.insert(0, str(ROOT / "tests"))
+    from test_documents import pdf
+    p = Page()
+    try:
+        pd = p.vault / "agents" / "longhand" / "knowledge" / "projects"
+        pd.mkdir(parents=True, exist_ok=True)
+        (pd / "hf.md").write_text("# Human Factors & Ergonomics\n\n- Tag: `#hf`\n")
+        (pd / "oeh.md").write_text("# Students Union\n\n- Tag: `#oeh`\n")
+        (p.daily / f"{YDAY}.md").write_text(header(YDAY) + "## Errands\n\n- [ ] Call the landlord\n"
+                                            f"- [ ] Read Wickens ch. 3 #hf ⏳ {day(0)}\n"
+                                            f"- [ ] ÖH Christmas Party #oeh ⏳ {day(1)}\n")
+        (p.daily / f"{TODAY}.md").write_text(header(TODAY) + "Morning notes.\n")
+        pdf(p.tmp / "Downloads" / "05_ITU_HF_Experimental_Design_Performance_and_Physiology.pdf",
+            ["Human Factors & Ergonomics", "Lecture 05"], pages=38, creator="PowerPoint")
+        p.open_fresh()
+        p.resize(1406, 850)
+        p.call("dash")
+        p.call("setOrder", "board")
+        rows = lambda: json.loads(p.call("dashRows"))  # noqa: E731
+        at = lambda f: next((n for n, r in enumerate(rows()) if f(r)), -1)  # noqa: E731
+        check(p.wait(lambda: at(lambda r: r.get("text") == "ÖH Christmas Party") >= 0, 10), f"the board ({rows()})")
+        check(p.wait(lambda: p.call("taskKey", "ÖH Christmas Party") != "", 10), "…the party's box has its key")
+        key = p.call("taskKey", "ÖH Christmas Party")
+        question = ("Are ‘ÖH Christmas Party’ tomorrow and ‘Students Union: end-of-term evening’ on Friday the same event? "
+                    "If so I'd keep one line and drop the other.")
+        led = p.state / "longhand" / "proposals.json"
+        led.parent.mkdir(parents=True, exist_ok=True)
+        led.write_text(json.dumps({"next": 9200, "items": [{
+            "kind": "question", "id": 9101, "key": key, "status": "open", "at": f"{day(0)}T07:30:00",
+            "question": question, "recommended": "Yes, the same: keep tomorrow's"}]}))
+        p.call("refreshProposals")
+        doc = lambda: next((r for r in rows() if r["kind"] == "proposal" and r.get("file")), None)  # noqa: E731
+        check(p.wait(lambda: at(lambda r: r["kind"] == "question") >= 0 and doc() is not None, 20),
+              f"the agent asks about the party, and proposes to file the document ({[r['kind'] for r in rows()]})")
+        fid = doc()["id"]
+
+        # The document's card: the thing first, then the ask in few words.
+        words = p.call("boardAskWords", fid)
+        check("05 ITU HF Experimental Design Performance and Physiology" in words and "file it in hf?" in words
+              and f"{TODAY_ISO} 05" not in words and ".pdf" not in words,
+              f"the document's card: its own name, then “◇ file it in hf?” ({words!r})")
+        check("38 pages" in words, f"…and what it is ({words!r})")
+
+        # The keys onto it: nothing grows, nothing opens.
+        h0 = json.loads(p.call("boardAsk", fid))["h"]
+        p.call("dashFocus", at(lambda r: r.get("file")))
+        time.sleep(0.4)
+        check(json.loads(p.call("boardAsk", fid))["h"] == h0 and not json.loads(p.call("askPeekState"))["shown"],
+              f"the keys on the document's card: it keeps its height, and nothing opens ({p.call('boardAsk', fid)}, {h0})")
+        check("see it whole" in p.call("dashKeysLine"), f"…the foot says how to see it whole ({p.call('dashKeysLine')!r})")
+        check(p.call("dashKey", ENTER, ALT) == "true" and p.wait(lambda: json.loads(p.call("askPeekState"))["shown"], 3),
+              "Alt+Enter: its peek opens")
+        st = json.loads(p.call("askPeekState"))
+        check(st["id"] == fid and "File it in Human Factors & Ergonomics?" in st["words"] and "read it" in st["words"]
+              and "38 pages" in st["words"], f"…saying it whole, with its answers ({st['words']!r})")
+        p.call("dashKey", ESC, 0)
+        check(p.wait(lambda: not json.loads(p.call("askPeekState"))["shown"], 3) and p.call("dashOpen") == "true",
+              "Esc puts the peek away, the dashboard stays")
+
+        # The ◇ line under the party: the same.
+        qid = 9101
+        q0 = json.loads(p.call("boardAsk", qid))["h"]
+        p.call("dashFocus", at(lambda r: r.get("text") == "ÖH Christmas Party"))
+        p.call("dashKey", DOWN, 0)
+        check(p.wait(lambda: rows()[int(p.call("dashFocusAt"))]["kind"] == "question", 3), "↓ from the task: on its ◇ line")
+        time.sleep(0.4)
+        check(json.loads(p.call("boardAsk", qid))["h"] == q0 and not json.loads(p.call("askPeekState"))["shown"],
+              f"…which keeps its height: the cards below stay put ({p.call('boardAsk', qid)}, {q0})")
+        p.call("dashKey", ENTER, ALT)
+        check(p.wait(lambda: json.loads(p.call("askPeekState"))["id"] == qid, 3), "Alt+Enter on it: its peek")
+        st = json.loads(p.call("askPeekState"))
+        check(question in st["words"] and "Recommended: Yes, the same: keep tomorrow's" in st["words"]
+              and "about ÖH Christmas Party" in st["words"], f"…the whole question, its recommendation, its box ({st['words']!r})")
+        p.call("dashFocus", at(lambda r: "Wickens" in str(r.get("text"))))
+        check(p.wait(lambda: not json.loads(p.call("askPeekState"))["shown"], 3), "the keys moving on put it away")
+        check(p.call("boardAskClick", qid) == "true" and p.wait(lambda: json.loads(p.call("askPeekState"))["id"] == qid, 3),
+              "a click on the ◇ line shows it whole too")
+        p.call("dashKey", ESC, 0)
+
+        # The task's card says it, and answers it.
+        p.call("dashFocus", at(lambda r: r.get("text") == "ÖH Christmas Party"))
+        p.call("dashKey", ENTER, 0)
+        check(p.wait(lambda: p.call("cardOpen") == "true", 5), "Enter on the task: its card")
+        check(p.wait(lambda: [x["question"] for x in json.loads(p.call("cardAskState"))] == [question], 5),
+              f"…saying what the agent asks about it ({p.call('cardAskState')})")
+        # Its keys start on it, and are the board's: Space, Del; Tab into the chat.
+        ck = lambda: json.loads(p.call("cardAskKeys"))  # noqa: E731
+        check(p.wait(lambda: ck()["on"] == 0, 3), f"…with the card's keys on it ({ck()})")
+        w = ck()["words"]
+        check("Space | accept the recommended" in w and "Del | decline" in w and "Tab | answer in your words" in w,
+              f"…its answers saying their keys ({w!r})")
+        if SHOTS:
+            SHOTS.mkdir(parents=True, exist_ok=True)
+            time.sleep(1)
+            p.call("shot", str(SHOTS / "agent-asks-card.png"))
+        # The arrows go through the card as drawn: → the fields, ← back,
+        # ↓ the chat box, and ↑ from the start of the box back up.
+        check(p.call("cardKey", RIGHT, 0) == "true" and ck()["on"] == -1 and ck()["field"] == 0
+              and p.call("cardKey", LEFT, 0) == "true" and ck()["on"] == 0, f"→ to its fields, ← back onto the ask ({ck()})")
+        check(p.call("cardKey", DOWN, 0) == "true" and p.wait(lambda: p.call("chatHasKeys") == "true", 3),
+              f"↓ from the ask: into the chat box ({ck()})")
+        p.call("chatBoxType", "maybe")
+        p.call("chatBoxKey", UP)
+        time.sleep(0.2)
+        check(p.call("chatHasKeys") == "true", "↑ with the caret after words stays in the box")
+        p.call("chatBoxCaret", 0)
+        p.call("chatBoxKey", UP)
+        check(p.wait(lambda: ck()["on"] == 0, 3) and p.call("chatBoxText") == "maybe",
+              f"↑ from the box's start: back onto the ask, the words kept ({ck()})")
+        p.call("chatBoxClear")
+        p.call("cardKey", DOWN, 0)
+        check(p.call("cardAskClick", "answer in your words") == "true" and p.wait(lambda: ck()["away"], 3),
+              f"“answer in your words”: the keys in its chat ({ck()})")
+        check("answer by keys" in ck()["words"] and "Space" not in ck()["words"],
+              f"…and the box says how to answer by keys again ({ck()['words']!r})")
+        check(p.call("cardAskClick", "answer by keys") == "true" and p.wait(lambda: ck()["on"] == 0, 3),
+              f"…which puts the keys back on it ({ck()})")
+        check(p.call("cardKey", DEL, 0) == "true"
+              and p.wait(lambda: next(x for x in json.loads(led.read_text())["items"] if x["id"] == qid)["status"] == "declined", 8),
+              f"Del there declines it ({led.read_text()[:300]})")
+        check(p.wait(lambda: json.loads(p.call("cardAskState")) == [], 8), "…and the card no longer shows it")
+    finally:
+        p.close()
+
+
 def pad_pass() -> None:
     """The overlay as a pad (2026-12-10, Pedro's A2; sketches in the
     project's notepad/ folder): Super+Alt+= brings the note alone, 430 px

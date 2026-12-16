@@ -1065,6 +1065,27 @@ Item {
   // among the recent files: it is about to move. One already filed (told)
   // opens the same way, from where it went, with nothing to answer.
   property var pdfAsk: null
+  // The board's peek at what the agent asks (2026-12-16, Pedro's pick F on
+  // the canvas, docs/explorations/agent-asks.md): its card or line stays as
+  // it is while the keys or the mouse pass over it; Alt+Enter or a click
+  // shows it whole beside it, until Esc, an answer, or the keys move on.
+  property bool askPeek: false
+  function isAsk(row) { return !!row && (row.kind === "proposal" || row.kind === "question" || row.kind === "told") }
+  // An answer to what the agent asks, from its row or from a task's card:
+  // "accept" (a question: its recommended answer; told: let it stand) or
+  // "decline" (told: undo it). `task`, the box it is about, if known.
+  function answerAsk(item, how, task) {
+    var kind = Say.askKind(item)
+    if (how === "accept") {
+      if (item.kind !== "file") root.rememberSettled(item, kind === "told" ? "let stand" : kind === "question" ? "answered" : "accepted")
+      root.acceptPlanned({ kind: kind, item: item, task: task || null })
+      return
+    }
+    if (kind === "told") { root.rememberSettled(item, "undone"); root.undoProposal(item); return }
+    root.rememberSettled(item, "declined")
+    root.resolveProposal(item, "decline", "")
+    root.showHint("declined")
+  }
   function peekDocument(row) {
     var it = row.item, path = it.filed || it.src
     root.used("document", "open")
@@ -1746,6 +1767,7 @@ Item {
   property int dashSeenId: 0         // the highest id on the list when the dashboard was last left
   property int newAfterId: 0         // …as it was when this visit began
   onDashOpenChanged: {
+    root.askPeek = false
     if (root.dashOpen) {
       root.newAfterId = root.dashSeenId; root.dashNow = Date.now()
       if (root.dashOrder === "board") Qt.callLater(root.settleBoardFocus)
@@ -3878,6 +3900,9 @@ Item {
         list = list.concat([act("dashFoldAll", "Collapse every band", function () { root.foldAll(false) }),
                             act("dashUnfoldAll", "Expand every band", function () { root.foldAll(true) })])
     } else return
+    // On the board, what the agent asks can be seen whole (its peek).
+    if (root.isAsk(row) && root.dashOrder === "board")
+      list = [act("dashFollow", "See it whole", function () { root.askPeek = true })].concat(list)
     editMenu.openAt(over, x, y, list)
   }
 
@@ -4102,7 +4127,22 @@ Item {
   readonly property var cardTask: !root.cardOpen ? null
     : root.taskOfKey(root.talkData ? root.talkData.thread : "") || root.taskOfKey(root.talkTask)
   property bool cardToChat: false     // opened with C: the keys start in its chat, not on its fields
-  property int cardField: 0           // the field the keys are on (TaskCard.fields)
+  // What the agent asks or proposes about the task in the card, said whole
+  // at the top of its conversation (2026-12-16, Pedro: "I wanted to see
+  // what the agent 'message' was about": the card showed none of it).
+  readonly property var cardAsks: {
+    var t = root.cardTask
+    if (!t || root.talkItem) return []
+    var keys = t.keys && t.keys.length > 0 ? t.keys : (t.key ? [t.key] : [])
+    return (root.proposals || []).filter(function (x) { return x.kind !== "file" && keys.indexOf(x.key) >= 0 })
+  }
+  property int cardField: 0           // the field the keys are on (TaskCard.fields); below 0, an ask of cardAsks (counted from its end)
+  // The ask the card's keys are on (its index in cardAsks), or -1
+  // (2026-12-16, Pedro: in the card "what should I do to accept the
+  // agent? … I cannot find it gracefully": its answers were clicks only).
+  readonly property int cardAskOn: root.cardOpen && root.cardField < 0 && taskCard.keysRef.activeFocus
+    ? root.cardAsks.length + root.cardField : -1
+  readonly property bool cardKeysAway: root.cardOpen && !taskCard.keysRef.activeFocus
   readonly property var taskCardItem: taskCard
   readonly property var talkTurns: {
     var t = root.talkData ? root.talkData.turns.slice() : []
@@ -4608,6 +4648,7 @@ Item {
   property string taskFocusKey: ""
   onTaskFocusChanged: {
     root.taskFocusKey = root.rowKey(root.taskRows[root.taskFocus])
+    root.askPeek = false
     if (root.dashOrder === "board") Qt.callLater(root.settleBoardFocus)
   }
   onDashOrderChanged: if (root.dashOrder === "board") Qt.callLater(root.settleBoardFocus)
@@ -13284,6 +13325,9 @@ Item {
     root.talkId = -1
     root.talkTask = key
     root.talkThread = "task:" + key
+    // What the agent asks about it is where the keys start: Space accepts,
+    // Del declines, Tab answers in words — the board's keys.
+    if (!toChat && root.cardAsks.length > 0) root.cardField = -root.cardAsks.length
     root.startTalk("task")
   }
 
@@ -13523,7 +13567,27 @@ Item {
     root.marginFocus = 1
     margin.chatFieldRef.forceActiveFocus()
   }
-  function cardKeys() { if (root.cardOpen) { root.talkCardFocus = -1; root.marginFocus = -1; taskCard.keysRef.forceActiveFocus() } }
+  function cardKeys() {
+    if (!root.cardOpen) return
+    if (root.cardAsks.length > 0) root.cardField = -root.cardAsks.length   // back on what the agent asks first
+    root.talkCardFocus = -1; root.marginFocus = -1; taskCard.keysRef.forceActiveFocus()
+  }
+  // ↑ from the start of the card's chat: the agent's last card in it, else
+  // what the agent asks, else the fields.
+  function cardKeysOnFields() { root.marginFocus = -1; taskCard.keysRef.forceActiveFocus() }
+  function cardUpFromChat() {
+    if (!root.cardOpen) return
+    if (root.talkCards.length > 0) { root.focusTalkCard(root.talkCards.length - 1); return }
+    if (root.cardAsks.length > 0) { root.cardOnAsk(root.cardAsks.length - 1); return }
+    root.cardField = 0
+    root.talkCardFocus = -1; root.marginFocus = -1; taskCard.keysRef.forceActiveFocus()
+  }
+  // The card's keys onto an ask of it (a click on its box).
+  function cardOnAsk(i) {
+    if (!root.cardOpen || i < 0 || i >= root.cardAsks.length) return
+    root.cardField = i - root.cardAsks.length
+    root.talkCardFocus = -1; root.marginFocus = -1; taskCard.keysRef.forceActiveFocus()
+  }
   // A date on a line bound as a deadline is the store's too, and moving it
   // has rules of its own (docs/tasks.md): not from here yet.
   function startCardDue(t) {
@@ -13576,11 +13640,43 @@ Item {
     var t = root.cardTask
     if (!t) return false
     var n = root.cardFields.length + taskCard.items.length
-    if (root.cardField >= n) root.cardField = 0
+    var k = root.cardAsks.length
+    if (root.cardField >= n || root.cardField < -k) root.cardField = k > 0 ? -k : 0
     if (Sc.hit(e, "dashLine")) { root.goToSpaceTask(t); return true }
     if (Sc.hit(e, "cardChat") || Sc.hit(e, "dashTalk")) { root.cardChat(); return true }
-    if (Sc.hit(e, "cardNext")) { root.cardField = (root.cardField + 1) % n; return true }
-    if (Sc.hit(e, "cardPrev")) { root.cardField = (root.cardField + n - 1) % n; return true }
+    // Two columns, as drawn (2026-12-16, Pedro: arrows through every part
+    // of the card): on the left what the agent asks, its cards in the chat,
+    // the chat box; on the right the fields and the shelf. Up and Down move
+    // in a column, Left and Right between them.
+    if (root.cardField < 0) {
+      if (Sc.hit(e, "cardPrev")) { if (root.cardField > -k) root.cardField--; return true }
+      if (Sc.hit(e, "cardNext")) {
+        if (root.cardField < -1) root.cardField++
+        else if (root.talkCards.length > 0) root.focusTalkCard(0)
+        else root.cardChat()
+        return true
+      }
+      if (Sc.hit(e, "cardRight")) { root.cardField = 0; return true }
+    } else {
+      if (Sc.hit(e, "cardNext")) { root.cardField = (root.cardField + 1) % n; return true }
+      if (Sc.hit(e, "cardPrev")) { root.cardField = (root.cardField + n - 1) % n; return true }
+      if (Sc.hit(e, "cardLeft")) {
+        if (k > 0) root.cardField = -k
+        else if (root.talkCards.length > 0) root.focusTalkCard(root.talkCards.length - 1)
+        else root.cardChat()
+        return true
+      }
+    }
+    if (root.cardField < 0) {
+      var ask = root.cardAsks[k + root.cardField]
+      var how = Sc.hit(e, "dashDone") ? "accept" : Sc.hit(e, "cardUnlink") ? "decline" : ""
+      if (how !== "") {
+        root.answerAsk(ask, how, t)
+        root.cardField = k > 1 ? -(k - 1) : 0
+        return true
+      }
+      if (Sc.hit(e, "cardAct")) { root.cardChat(); return true }   // Enter: answer it in words
+    }
     if (Sc.hit(e, "cardAct")) {
       if (root.cardField < root.cardFields.length) root.cardAct(root.cardFields[root.cardField])
       else root.cardOpenItem(taskCard.items[root.cardField - root.cardFields.length])
@@ -14000,8 +14096,10 @@ Item {
       if (Sc.hit(e, "marginUp")) {
         if (root.talkCardFocus > 0) root.focusTalkCard(root.talkCardFocus - 1)
         else if (root.talkItem) { root.talkCardFocus = -1; root.marginFocus = 0 }
+        else if (root.cardOpen && root.cardAsks.length > 0) root.cardOnAsk(root.cardAsks.length - 1)
         return true
       }
+      if (root.cardOpen && Sc.hit(e, "cardRight")) { root.talkCardFocus = -1; root.cardField = 0; root.cardKeysOnFields(); return true }
       if (Sc.hit(e, "marginDown")) {
         if (root.talkCardFocus < n - 1) root.focusTalkCard(root.talkCardFocus + 1)
         else { root.talkCardFocus = -1; root.marginFocus = 1; margin.chatFieldRef.forceActiveFocus() }
@@ -15054,6 +15152,11 @@ Item {
     if (root.copyChatSelection(e, null)) return true
     if (root.stripAt >= 0) return root.stripKey(e)
     if (Sc.hit(e, "menu")) { root.menuKey(); return true }
+    if (root.askPeek && Sc.hit(e, "dashBack")) { root.askPeek = false; return true }
+    if (root.dashOrder === "board" && root.isAsk(root.taskRows[root.taskFocus]) && Sc.hit(e, "dashFollow")) {
+      root.askPeek = !root.askPeek
+      return true
+    }
     // Esc backs out one step, as in the files and the PDF: the words
     // typed first, then the dashboard itself (the courses picked are kept
     // on purpose, and 0 shows all).

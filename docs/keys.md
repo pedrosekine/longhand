@@ -191,7 +191,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | On the board: carry the task down its day | `Shift+↓` · `Shift+J` | in the dashboard |
 | Open the task: its card over the page, with its dates, its priority, what the note says under it and its conversation; on what the agent proposes, asks or did, its chat | `Enter` | in the dashboard |
 | Go to its line, in its note | `Shift+Enter` | in the dashboard, in a task's card |
-| Done (again: not done); on the agent's proposal, accept | `Space` · `e` · `Ctrl+L` | in the dashboard, in a task's card |
+| Done (again: not done); on the agent's proposal, accept (in a card: what the agent asks, when the keys are on it) | `Space` · `e` · `Ctrl+L` | in the dashboard, in a task's card |
 | Do on: set the day you mean to work on it (⏳) | `t` · `Ctrl+D` | in the dashboard, in a task's card |
 | Take its date off (the day to work on it) | `Shift+T` | in the dashboard, in a task's card |
 | Every task shown whose day to work on it has gone by: to today (one Ctrl+Z takes them all back) | `Alt+T` | in the dashboard |
@@ -205,18 +205,20 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Ask the agent to plan now | `Ctrl+R` | in the dashboard |
 | Next thing from the agent to settle (round again at the end) | `n` | in the dashboard |
 | The one before it | `Shift+N` | in the dashboard |
-| Follow the link in its line (a paper: open it where it was left) | `Alt+Enter` | in the dashboard |
+| Follow the link in its line (a paper: open it where it was left); on the board, what the agent asks or proposes: see it whole beside it (Esc puts it away) | `Alt+Enter` | in the dashboard |
 | Chat about it (its card opens, the keys in its chat) | `c` · `Ctrl+Enter` | in the dashboard, in a task's card |
 | Into the card's chat | `Tab` | in a task's card |
-| In a task's card: from its chat back to its fields | `Shift+Tab` | in the chat's box |
-| The next field of the card | `↓` · `j` | in a task's card |
-| The field before | `↑` · `k` | in a task's card |
+| In a task's card: from its chat back to its keys (onto what the agent asks first) | `Shift+Tab` | in the chat's box |
+| Down the card: what the agent asks, its cards in the chat, the chat box; on the right, the next field | `↓` · `j` | in a task's card |
+| Up the card (from the start of its chat box too); on the right, the field before | `↑` · `k` | in a task's card |
+| From the fields over to what the agent asks, or the chat | `←` | in a task's card |
+| Over to the fields | `→` | in a task's card |
 | Change the field the keys are on | `Enter` | in a task's card |
 | Due: the day it is owed (📅) | `d` | in a task's card |
 | Take its due date off | `Shift+D` | in a task's card |
 | Write a line under the task, in its note | `n` | in a task's card |
 | Link a note or a paper under the task, picked by its name | `l` | in a task's card |
-| Take a link the agent added (◇) off the card | `Del` · `Backspace` | in a task's card |
+| Take a link the agent added (◇) off the card; on what the agent asks, decline it | `Del` · `Backspace` | in a task's card |
 | The version before | `←` · `h` | in a document of a task's card |
 | The version after | `→` · `l` | in a document of a task's card |
 | Back to the version shown, as a new version (nothing after it is lost) | `r` | in a document of a task's card |
@@ -379,7 +381,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 
 | | Keys | Works |
 |---|---|---|
-| Previous proposal (from an empty box: into the proposals, or the other chats' lines) | `↑` | in the margin, in the chat's box |
+| Previous proposal (from the start of the box: into the proposals, or the other chats' lines; in a task's card, up the card) | `↑` | in the margin, in the chat's box |
 | Next proposal, then the box | `↓` | in the margin |
 | Do what the proposal says | `Enter` · `Space` | in the margin |
 | Decline what you are talking about (a question: set it aside; a thing done: undo it) | `Del` · `Backspace` | in the margin |

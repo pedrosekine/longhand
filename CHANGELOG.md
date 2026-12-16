@@ -40,6 +40,21 @@ a group with nothing in it.
   day off. Inside a day the card stays where you put it. `Ctrl+Z` puts it
   back.
 
+- **A task's card says what the agent asks about it.** Opening a task
+  (`Enter`) shows the agent's question or proposal about it, whole, at the
+  top of its conversation, with its recommended answer. The card's keys
+  start on it, the board's keys: `Space` accepts, `Del` declines, `Tab`
+  answers in your words. Each answer is also a word to click. The arrows
+  go through the whole card as it is drawn: ↑ ↓ down its left side (what
+  the agent asks, its cards in the chat, the chat box, and ↑ from the start
+  of the box back up), ← → between that and the fields.
+- **See what the agent asks without the board moving.** On the board, a ◇
+  line or a card from the agent keeps its size while the keys or the mouse
+  pass over it. `Alt+Enter` or a click shows it whole beside it, with its
+  answers, until `Esc` or the keys move on. A document to file now says
+  its own name first, then "◇ file it in hf? · PDF · 38 pages", and its
+  peek shows its first page.
+
 ### Keys
 - **Carry a task with Shift and the arrows.** On the board, `Shift+←` and
   `Shift+→` carry the task the cursor is on a day earlier or later, and

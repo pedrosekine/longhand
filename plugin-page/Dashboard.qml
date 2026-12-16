@@ -45,6 +45,7 @@ BorderSurface {
   property alias dashWhenRowRef: dashWhenRow   // a press outside it closes it (Page.pressedAt)
   property alias dashColumnRef: dashColumn    // the drawn rows, for the tests
   property alias weekBoardRef: weekBoard      // the board, for the tests
+  property alias dashHintRef: dashHint        // the keys' line, for the tests
   // The week and the board (2026-12-01, docs/explorations/dashboard-week):
   // the head says the week's dates where it said "DASHBOARD".
   readonly property bool weekly: page.dashOrder === "week" || page.dashOrder === "board"
@@ -1813,6 +1814,10 @@ BorderSurface {
                                                                                     : " pick (shown at once) · " + page.keyName("stripAdd") + " keep it, to add another · ")
             + page.keyName("stripUnfold") + " unfold · " + page.keyName("stripDown") + " the list · " + page.keyName("dashOrder") + " order · "
             + page.keyName("stripClear") + " clear"
+          // On the board, on what the agent asks: its peek's key first.
+          : page.dashOrder === "board" && page.isAsk(page.taskRows[page.taskFocus]) && !page.askPeek
+          ? page.keyName("dashFollow") + " see it whole  ·  " + page.keyName("dashDone") + " accept  ·  " + page.keyName("dashDrop") + " decline  ·  "
+            + viewBit + "  ·  " + page.keyName("keysHere") + " keys"
           // The few keys the list is worked with, never clipped mid-key.
           : (showLineKey ? fullKeys : coreKeys)
         color: page.faint

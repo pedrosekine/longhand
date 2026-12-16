@@ -701,6 +701,122 @@ BorderSurface {
         }
       }
 
+      // What the agent asks or proposes about the task in the card, whole,
+      // at the top of its conversation, with its answers (2026-12-16,
+      // Pedro: "I wanted to see what the agent 'message' was about": the
+      // board's line was cut short and the card showed none of it).
+      Repeater {
+        model: margin.talk && page.cardOpen ? page.cardAsks : []
+        Rectangle {
+          id: cardAsk
+          objectName: "cardAskBox"
+          required property var modelData
+          required property int index
+          readonly property string kind: Say.askKind(modelData)
+          // The card's keys on it (where they start): its answers say their keys.
+          readonly property bool keysOn: page.cardAskOn === index
+          width: parent.width
+          height: cardAskCol.implicitHeight + page.sp(20)
+          radius: Style.cornerRadius
+          color: Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.08))
+          border.width: cardAsk.keysOn ? 2 : 1
+          border.color: cardAsk.keysOn ? page.accent : Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.35))
+          // A click on the box puts the card's keys on it.
+          MouseArea {
+            anchors.fill: parent
+            onClicked: page.cardOnAsk(cardAsk.index)
+          }
+          Column {
+            id: cardAskCol
+            x: page.sp(14)
+            y: page.sp(10)
+            width: parent.width - page.sp(28)
+            spacing: page.sp(6)
+            Text {
+              text: cardAsk.kind === "question" ? "THE AGENT ASKS" : cardAsk.kind === "told" ? "THE AGENT DID" : "THE AGENT PROPOSES"
+              color: page.faint
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.letterSpacing: page.sp(0.6)
+              font.pixelSize: Math.round(page.fs(Style.font.caption) * 0.85)
+            }
+            Text {
+              width: parent.width
+              wrapMode: Text.Wrap
+              textFormat: Text.PlainText
+              text: "◇ " + (cardAsk.modelData.question || Say.sayAsk(cardAsk.modelData, true))
+              color: page.accent
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.bodySmall)
+            }
+            Text {
+              visible: text !== ""
+              width: parent.width
+              wrapMode: Text.Wrap
+              textFormat: Text.PlainText
+              text: cardAsk.modelData.recommended ? "Recommended: " + cardAsk.modelData.recommended : (cardAsk.modelData.why || "")
+              color: page.dim
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.caption)
+            }
+            Flow {
+              width: parent.width
+              spacing: page.sp(18)
+              Repeater {
+                // Each answer with its key while the keys are on the box (the
+                // board's keys: Space, Del; Tab into the chat); from the chat,
+                // the key that comes back to them.
+                model: [{ how: "accept", act: "dashDone", say: cardAsk.kind === "told" ? "keep it" : cardAsk.modelData.recommended ? "accept the recommended" : "accept" },
+                        { how: "decline", act: "cardUnlink", say: cardAsk.kind === "told" ? "undo it" : "decline" },
+                        { how: "words", act: "cardChat", say: "answer in your words" },
+                        { how: "keys", act: "cardFields", say: "answer by keys" }]
+                Row {
+                  id: cardAskWord
+                  required property var modelData
+                  readonly property Item cardAskAreaRef: cardAskArea
+                  readonly property string text: modelData.say
+                  visible: modelData.how !== "keys" || (page.cardKeysAway && cardAsk.index === 0)
+                  spacing: page.sp(6)
+                  KeyCaps {
+                    page: margin.page
+                    visible: cardAsk.keysOn || cardAskWord.modelData.how === "keys"
+                    size: Math.round(page.fs(Style.font.caption) * 0.92)
+                    key: page.keyName(cardAskWord.modelData.act)
+                    anchors.verticalCenter: parent.verticalCenter
+                  }
+                  Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: cardAskWord.modelData.say
+                    textFormat: Text.PlainText
+                    color: cardAskArea.containsMouse ? page.accent
+                      : cardAskWord.modelData.how === "accept" ? page.foreground
+                      : cardAskWord.modelData.how === "decline" ? page.dim : page.faint
+                    font.family: page.fontFamily
+                    font.styleName: page.fontStyle
+                    font.pixelSize: page.fs(Style.font.caption)
+                    MouseArea {
+                      id: cardAskArea
+                      anchors.fill: parent
+                      anchors.margins: -page.sp(3)
+                      hoverEnabled: true
+                      cursorShape: Qt.PointingHandCursor
+                      onClicked: {
+                        var how = cardAskWord.modelData.how
+                        if (how === "words") page.cardChat()
+                        else if (how === "keys") page.cardOnAsk(cardAsk.index)
+                        else page.answerAsk(cardAsk.modelData, how, page.cardTask)
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
       Text {
         width: parent.width
         visible: margin.talk && page.talkTurns.length === 0 && !page.talking
@@ -1005,6 +1121,8 @@ BorderSurface {
 
     ChatField {
       id: chatField
+      // The caret at the very start, nothing selected: ↑ leaves the box.
+      readonly property bool atStart: cursorPosition === 0 && selectedText === ""
       page: margin.page
       anchors.left: parent.left
       anchors.right: parent.right
@@ -1058,8 +1176,12 @@ BorderSurface {
           else if (Sc.hit(event, "marginBack")) page.leaveTalk()
           // The card's Ctrl+Z, said on it, done here too (2026-11-28).
           else if (Sc.hit(event, "undo") && text === "" && page.undoLastCard()) {}
-          else if (Sc.hit(event, "marginUp") && text === "" && page.talkCards.length > 0) page.focusTalkCard(page.talkCards.length - 1)
-          else if (Sc.hit(event, "marginUp") && text === "" && page.talkItem) { page.marginFocus = 0; marginKeys.forceActiveFocus() }
+          // ↑ with the caret at the box's start (2026-12-16, Pedro: "if my
+          // cursor is in the text box, but in the beginning of it … arrow
+          // up … navigate the elements"): up into what is above it.
+          else if (Sc.hit(event, "marginUp") && chatField.atStart && page.talkCards.length > 0) page.focusTalkCard(page.talkCards.length - 1)
+          else if (Sc.hit(event, "marginUp") && chatField.atStart && page.talkItem) { page.marginFocus = 0; marginKeys.forceActiveFocus() }
+          else if (Sc.hit(event, "marginUp") && chatField.atStart && margin.inCard) page.cardUpFromChat()
           else return
           event.accepted = true
           return
@@ -1068,7 +1190,7 @@ BorderSurface {
         else if (Sc.hit(event, "marginBack") && page.stopAgent("margin")) {}
         else if (Sc.hit(event, "marginBack")) page.closeRight()
         else if (Sc.hit(event, "undo") && text === "" && page.undoLastCard()) {}
-        else if (Sc.hit(event, "marginUp") && text === "" && page.marginLiveCards.length > 0) page.moveMarginFocus(-1)
+        else if (Sc.hit(event, "marginUp") && chatField.atStart && page.marginLiveCards.length > 0) page.moveMarginFocus(-1)
         else return
         event.accepted = true
       }
