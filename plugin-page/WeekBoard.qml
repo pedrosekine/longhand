@@ -3,6 +3,7 @@ import QtQuick.Controls as QC
 import QtQuick.Shapes
 import qs.Commons
 import "Say.js" as Say
+import "Next.js" as Next
 
 // The board (2026-12-01, docs/explorations/dashboard-week): the next seven
 // days a column each, at the left a rail of what has no day (Unplanned), and
@@ -173,6 +174,303 @@ Item {
   }
   function late(row) { return page.rowLate(row) }
 
+  // ------------------------------------------ carrying a card (2026-12-10)
+  // A card dragged to another day, or up and down its own (Pedro's pick A:
+  // it stays where it is put). What a move writes is the page's
+  // (Page.moveCard: the line's ⏳ and nothing else); the board draws the
+  // carrying: the card lifts with a small tilt and takes the width of the
+  // column it is over, a room opens where it would land and the cards
+  // around it make way, the column's head says what a drop does there,
+  // and it glides into place and lights once. Shift and the arrows carry
+  // it the same way (Page.carryKey), flying from where it was.
+  property var drag: null          // { row, cardKey, i, from, fromPos, over, at, v }: the pointer holds it
+  property var lift: null          // { cardKey }: the lifted card drawn over the board, held or flying
+  property var liftRow: null       // the row the lifted card draws (kept past it, for the copy's bindings)
+  property string hiding: ""       // the card drawn as lifted: its own place is empty meanwhile
+  property real liftH: 0           // the card's height where it was
+  property real grabX: 0           // where in the card it was taken
+  property real grabY: 0
+  property real dragX: 0           // the pointer, in the board
+  property real dragY: 0
+  property int edgeDir: 0         // over the days past an edge: -1 / 1
+  property bool justDragged: false
+  readonly property int cardGap: page.sp(5)
+  readonly property alias dayRepRef: dayRep        // for the tests
+  readonly property alias railFlickRef: railFlick
+  readonly property real gapH: lifted.height + cardGap
+  // Where the room is: where the card would land, else where it was.
+  readonly property bool slotHome: !drag || drag.at < 0 || drag.over === "" || drag.over === "tab" || drag.over === "later"
+  readonly property string slotCol: !drag ? "" : slotHome ? drag.from : drag.over
+  readonly property int slotAt: !drag ? -1 : slotHome ? drag.fromPos : drag.at
+
+  function cardsOf(colId) {
+    var out = []
+    function walk(item) {
+      if (!item) return
+      if (item.cardKey !== undefined && item.colId === colId && item.pos >= 0) { out.push(item); return }
+      var kids = item.children || []
+      for (var i = 0; i < kids.length; i++) walk(kids[i])
+    }
+    walk(boardRow)
+    out.sort(function (a, b) { return a.pos - b.pos })
+    return out
+  }
+  function cardByKey(key) {
+    function walk(item) {
+      if (!item) return null
+      if (item.cardKey === key && item.pos >= 0 && item.visible) return item
+      var kids = item.children || []
+      for (var i = 0; i < kids.length; i++) { var got = walk(kids[i]); if (got) return got }
+      return null
+    }
+    return key === "" ? null : walk(boardRow)
+  }
+  // A card's place in its column (a model's items reach a delegate as
+  // copies: found by the row's place in the list, or a copy's by its key).
+  function placeOf(items, m) {
+    for (var i = 0; i < items.length; i++)
+      if (items[i].i === m.i && (m.i >= 0 || Next.keyOf(items[i].row) === Next.keyOf(m.row))) return i
+    return -1
+  }
+  // A card's place in its column were the carried one not there.
+  function qOf(c) { return board.drag && c.colId === board.drag.from && c.pos > board.drag.fromPos ? c.pos - 1 : c.pos }
+  // How far a card makes way: down for the room, up where the carried one
+  // left (its own place stays empty while the room is elsewhere).
+  function shiftOf(c) {
+    var d = board.drag
+    if (!d || c.cardKey === d.cardKey || c.pos < 0) return 0
+    var below = c.colId === d.from && c.pos > d.fromPos
+    var home = board.liftH + board.cardGap
+    var want = c.colId === board.slotCol && board.qOf(c) >= board.slotAt ? (board.slotHome ? home : board.gapH) : 0
+    return want - (below ? home : 0)
+  }
+  function topIn(c, item) { return c.parent.mapToItem(item, 0, c.y).y }
+  // Where in a column the pointer would put it: before the first card whose
+  // middle is below the pointer; never among the closed, which stay last.
+  function gapAt(colId, y) {
+    var d = board.drag, at = 0
+    var list = board.cardsOf(colId).filter(function (c) { return c.cardKey !== d.cardKey })
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i]
+      if (c.shut) break
+      var top = board.topIn(c, board) - (c.colId === d.from && c.pos > d.fromPos ? board.liftH + board.cardGap : 0)
+      if (y < top + c.height / 2) return board.qOf(c)
+      at = board.qOf(c) + 1
+    }
+    return at
+  }
+  // The room's top in a column's scrolled content.
+  function slotY(colId, flick) {
+    if (!board.drag || board.slotCol !== colId || !flick) return 0
+    var list = board.cardsOf(colId).filter(function (c) { return c.cardKey !== board.drag.cardKey })
+    for (var i = 0; i < list.length; i++)
+      if (board.qOf(list[i]) === board.slotAt) return board.topIn(list[i], flick.contentItem) + board.shiftOf(list[i]) - (board.slotHome ? board.liftH + board.cardGap : board.gapH)
+    var last = list[list.length - 1]
+    return last ? board.topIn(last, flick.contentItem) + board.shiftOf(last) + last.height + board.cardGap : 0
+  }
+  // The column under the pointer: the rail (or its folded heading), a day,
+  // After, or the edge where more days wait.
+  function hitCol(x) {
+    var half = board.gap / 2
+    if (railTab.visible && x < railTab.x + railTab.width + half) return { id: "tab" }
+    if (railFlick.visible && x < railFlick.x + railFlick.width + half) return { id: "none" }
+    if (leftEdge.visible && x < leftEdge.x + leftEdge.width + half) return { id: "", edge: -1 }
+    if (rightEdge.visible && x >= rightEdge.x - half) return { id: "", edge: 1 }
+    for (var i = 0; i < dayRep.count; i++) {
+      var it = dayRep.itemAt(i)
+      if (it && x >= it.x - half && x < it.x + it.width + half) return { id: it.colId, flick: it.flick }
+    }
+    return { id: "" }
+  }
+  // The pointer took a card past the threshold.
+  function liftCard(c, gx, gy) {
+    landing.stop()   // a carry by the keys still landing: this one wins
+    flight.stop()
+    fade.stop()
+    lifted.opacity = 1
+    var p = c.mapToItem(board, 0, 0)
+    board.grabX = gx
+    board.grabY = gy
+    board.liftH = c.height
+    board.liftRow = c.row
+    lifted.width = c.width
+    board.lift = { cardKey: c.cardKey }
+    board.hiding = c.cardKey
+    board.drag = { row: c.row, cardKey: c.cardKey, i: c.index, from: c.colId, fromPos: c.pos, over: c.colId, at: c.pos, v: null }
+    lifted.x = p.x
+    lifted.y = p.y
+    page.carrying = ""
+    dash.dashKeysRef.forceActiveFocus()
+    if (c.index >= 0) dash.pointAt(c.index)
+  }
+  function dragTo(x, y) {
+    var d = board.drag
+    if (!d) return
+    board.dragX = x
+    board.dragY = y
+    lifted.x = x - board.grabX * lifted.width / Math.max(1, board.liftW0)
+    lifted.y = y - board.grabY
+    var hit = board.hitCol(x)
+    board.edgeDir = hit.edge || 0
+    var over = hit.id, at = -1, v = null
+    if (over !== "") {
+      v = page.moveTarget(d.row, over === "tab" ? "none" : over)
+      if (v.no === undefined && over !== "tab" && over !== "later") at = board.gapAt(over, y)
+    }
+    var w = over === "none" ? railCol.width : over !== "" && over !== "tab" && hit.flick ? hit.flick.width : -1
+    if (w > 0) lifted.width = w
+    if (over !== d.over || at !== d.at) board.drag = Object.assign({}, d, { over: over, at: at, v: v })
+  }
+  property real liftW0: 1
+  onLiftChanged: if (board.lift) liftW0 = Math.max(1, lifted.width)
+  // Let go: where the room is, the move; anywhere else, back home.
+  function drop() {
+    var d = board.drag
+    if (!d) return
+    board.justDragged = true
+    later.call(function () { board.justDragged = false })
+    var target = d.over === "tab" ? "none" : d.over
+    var v = target !== "" ? page.moveTarget(d.row, target) : { no: "" }
+    if (target === "" || v.no !== undefined) {
+      if (v.no) page.showHint(v.no)
+      board.flyHome()
+      return
+    }
+    if (v.ask) { board.flyHome(); page.moveCard(d.row, "later", 0, "drag"); return }
+    if (target === d.from && d.at === d.fromPos) { board.flyHome(); return }
+    // Its place among the open tasks of the day, as the page counts them.
+    var at = 0
+    if (d.at >= 0)
+      board.cardsOf(target).forEach(function (c) {
+        if (c.cardKey !== d.cardKey && !c.shut && (c.kind === "task" || c.kind === "deadline") && board.qOf(c) < d.at) at++
+      })
+    board.drag = null
+    if (!page.moveCard(d.row, target, at, "drag")) { board.flyHome(); return }
+    board.landOn(d.cardKey)
+  }
+  function putBack() { if (board.drag) board.flyHome() }
+  function flyHome() {
+    var d = board.drag
+    board.drag = null
+    board.edgeDir = 0
+    if (d) board.landOn(d.cardKey)
+  }
+  // Shift and the arrows (Page.carryKey), or Ctrl+Z: the card lifts where
+  // it is before the move, and flies to where it is drawn after it.
+  function takeOff(key) {
+    if (!board.visible) return
+    var c = board.cardByKey(key)
+    if (board.lift && board.lift.cardKey === key) { board.landOn(key); return }   // in flight: on from where it is
+    if (!c) return
+    flight.stop()
+    fade.stop()
+    lifted.opacity = 1
+    var p = c.mapToItem(board, 0, 0)
+    board.liftH = c.height
+    board.liftRow = c.row
+    lifted.width = c.width
+    lifted.x = p.x
+    lifted.y = p.y
+    board.lift = { cardKey: key }
+    board.hiding = key
+    board.landOn(key)
+  }
+  // Once the board is drawn again, the lifted card glides to its card.
+  function landOn(key) {
+    landing.key = key
+    landing.restart()
+  }
+  Timer {
+    id: landing
+    property string key: ""
+    interval: 40
+    onTriggered: {
+      if (board.drag) return   // taken up by the pointer meanwhile
+      var c = board.cardByKey(key)
+      flight.stop()
+      if (!c || !board.lift) { fade.restart(); return }
+      var p = c.mapToItem(board, 0, 0)
+      flyX.to = p.x
+      flyY.to = p.y
+      flyW.to = c.width
+      flight.start()
+    }
+  }
+  ParallelAnimation {
+    id: flight
+    NumberAnimation { id: flyX; target: lifted; property: "x"; duration: 190; easing.type: Easing.OutCubic }
+    NumberAnimation { id: flyY; target: lifted; property: "y"; duration: 190; easing.type: Easing.OutCubic }
+    NumberAnimation { id: flyW; target: lifted; property: "width"; duration: 190; easing.type: Easing.OutCubic }
+    onFinished: board.landed()
+  }
+  SequentialAnimation {
+    id: fade
+    NumberAnimation { target: lifted; property: "opacity"; to: 0; duration: 160 }
+    ScriptAction { script: { board.landed(); lifted.opacity = 1 } }
+  }
+  function landed() {
+    var key = board.lift ? board.lift.cardKey : ""
+    if (board.drag) return   // taken again on its way
+    board.lift = null
+    board.hiding = ""
+    var c = board.cardByKey(key)
+    if (c) c.settle()
+  }
+  // Over the days past an edge, the board turns to them; near a column's
+  // top or bottom, the column scrolls.
+  Timer {
+    interval: 420
+    repeat: true
+    running: !!board.drag && board.edgeDir !== 0
+    onTriggered: {
+      board.first = Math.max(0, Math.min(board.days.length - board.nCols, board.first + board.edgeDir))
+      board.dragTo(board.dragX, board.dragY)
+    }
+  }
+  Timer {
+    interval: 30
+    repeat: true
+    running: !!board.drag
+    onTriggered: {
+      var hit = board.hitCol(board.dragX)
+      var f = hit.id === "none" ? railFlick : hit.flick
+      if (!f) return
+      var top = f.mapToItem(board, 0, 0).y, edge = page.sp(28), step = 0
+      if (board.dragY < top + edge) step = -page.sp(8)
+      else if (board.dragY > top + f.height - edge) step = page.sp(8)
+      if (step === 0) return
+      var y = Math.max(0, Math.min(f.contentHeight - f.height, f.contentY + step))
+      if (y === f.contentY) return
+      f.contentY = y
+      board.dragTo(board.dragX, board.dragY)
+    }
+  }
+
+  // The room a carried card would land in: dashed, as what is not yet so;
+  // dim where it was, the accent where it is going.
+  component Slot: Item {
+    id: slot
+    required property string colId
+    required property Flickable flick
+    visible: board.slotCol === colId && board.slotAt >= 0
+    z: -1
+    height: board.slotHome ? board.liftH : lifted.height
+    y: visible ? board.slotY(colId, flick) : 0
+    Behavior on y { enabled: slot.visible; NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
+    Shape {
+      anchors.fill: parent
+      preferredRendererType: Shape.CurveRenderer
+      ShapePath {
+        strokeColor: board.slotHome ? page.faint : page.accent
+        strokeWidth: 1
+        strokeStyle: ShapePath.DashLine
+        dashPattern: [3, 3]
+        fillColor: board.slotHome ? "transparent" : Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.05)
+        PathRectangle { x: 0.5; y: 0.5; width: Math.max(0, slot.width - 1); height: Math.max(0, slot.height - 1); radius: Style.cornerRadius }
+      }
+    }
+  }
+
   component Card: Rectangle {
     id: card
     required property var modelData
@@ -210,6 +508,16 @@ Item {
     readonly property bool shut: board.done(row)
     readonly property bool dropped: board.cancelled(row)
     readonly property bool isLate: board.late(row)
+    // Its column and place in it, as the board draws them, and whether the
+    // pointer may carry it (a closed one stays where it was closed; a copy
+    // of the chat's, and a deadline no line holds yet, are not tasks here).
+    property string colId: ""
+    property int pos: -1
+    readonly property string cardKey: kind === "task" || kind === "deadline" ? Next.keyOf(row) : ""
+    readonly property bool canDrag: ghost === "" && !shut && index >= 0 && cardKey !== "" && !page.boardPreview
+      && (kind === "task" || !!lineOf)
+    readonly property real dragShift: board.drag ? board.shiftOf(card) : 0
+    function settle() { settleRing.opacity = 1; settleFade.restart() }
     readonly property bool hasMeta: !shut && (asks
       ? (kind === "question" && !!(row.item && row.item.recommended)) || (!!(row.item && row.item.why))
       : (courseText !== "" || pills.length > 0 || chatCards > 0 || ghost !== ""))
@@ -217,7 +525,12 @@ Item {
     width: parent ? parent.width : 0
     height: cardCol.implicitHeight + page.sp(12)
     radius: Style.cornerRadius
-    opacity: ghost === "on" ? 0.45 : 1
+    opacity: ghost === "on" ? 0.45 : board.hiding !== "" && board.hiding === cardKey && pos >= 0 ? 0 : 1
+    // Making way for a card carried past it (shiftOf).
+    transform: Translate {
+      y: card.dragShift
+      Behavior on y { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
+    }
     color: ghost === "lit" ? Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.1))
       : ghost !== "" ? "transparent"
       : sel ? page.selectedFill
@@ -274,32 +587,63 @@ Item {
       color: card.sel || card.previewed || card.chatState === "unread" || card.chatState === "thinking" ? page.accent : page.dim
     }
 
+    // Lit once where it lands (Page.moveCard, the board's flight).
+    Rectangle {
+      id: settleRing
+      anchors.fill: parent
+      radius: parent.radius
+      color: Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.08)
+      border.width: 1
+      border.color: page.accent
+      opacity: 0
+      NumberAnimation { id: settleFade; target: settleRing; property: "opacity"; from: 1; to: 0; duration: 750; easing.type: Easing.InQuad }
+    }
+
     MouseArea {
       id: cardArea
+      property real downX: 0
+      property real downY: 0
       anchors.fill: parent
-      enabled: card.ghost === ""
+      enabled: card.ghost === "" && card.pos >= 0
       hoverEnabled: true
+      preventStealing: true
       acceptedButtons: Qt.LeftButton | Qt.RightButton
-      cursorShape: Qt.PointingHandCursor
-      onPressed: function (mouse) { if (mouse.button === Qt.RightButton) page.dashMenu(card.index, card, mouse.x, mouse.y) }
+      cursorShape: board.drag ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+      onPressed: function (mouse) {
+        if (mouse.button === Qt.RightButton) { page.dashMenu(card.index, card, mouse.x, mouse.y); return }
+        downX = mouse.x
+        downY = mouse.y
+      }
+      // Carried past a few pixels, it lifts and goes with the pointer.
+      onPositionChanged: function (mouse) {
+        if (!(mouse.buttons & Qt.LeftButton)) return
+        if (!board.drag) {
+          if (!card.canDrag || Math.abs(mouse.x - downX) + Math.abs(mouse.y - downY) < page.sp(6)) return
+          board.liftCard(card, downX, downY)
+        }
+        var p = cardArea.mapToItem(board, mouse.x, mouse.y)
+        board.dragTo(p.x, p.y)
+      }
+      onReleased: function (mouse) { if (mouse.button === Qt.LeftButton && board.drag && board.drag.cardKey === card.cardKey) board.drop() }
+      onCanceled: if (board.drag && board.drag.cardKey === card.cardKey) board.putBack()
       onClicked: function (mouse) {
-        if (mouse.button !== Qt.LeftButton) return
+        if (mouse.button !== Qt.LeftButton || board.justDragged) return
         dash.dashKeysRef.forceActiveFocus()
         dash.pointAt(card.index)
         page.openFocused()
       }
       Tip {
         host: page
-        shown: parent.containsMouse
+        shown: parent.containsMouse && !board.drag
         text: card.kind === "task"
           ? page.tips((card.chatCan ? [["Open task", "dashOpen"], ["Go to its line", "dashLine"]] : [["Go to its line", "dashOpen"]])
-                      .concat([["Done", "dashDone"], ["Reschedule", "dashWhen"], ["—"], ["Every key here", "keysHere"]]))
+                      .concat([["Done", "dashDone"], ["Reschedule", "dashWhen"], ["Drag it to another day, or carry it", "dashUnfoldAll"], ["—"], ["Every key here", "keysHere"]]))
           : card.kind === "deadline"
           ? page.tips((card.row.deadline && card.row.deadline.link === "" ? [["Write it into today's note", "dashOpen"]]
                        : card.chatCan ? [["Open task", "dashOpen"], ["Go to its line", "dashLine"]]
                        : [["Go to its line", "dashOpen"]])
                       .concat([["Done", "dashDone"]])
-                      .concat(card.lineOf ? [["The day to work on it", "dashWhen"]] : [])
+                      .concat(card.lineOf ? [["The day to work on it", "dashWhen"], ["Drag it to another day, or carry it", "dashUnfoldAll"]] : [])
                       .concat([["—"], ["Every key here", "keysHere"]]))
           : card.kind === "told" ? page.tips([["Keep it", "dashDone"], ["Undo it", "dashDrop"], ["Chat about it", "dashOpen"]])
           : card.kind === "question" ? page.tips([["Accept the recommended answer", "dashDone"], ["Chat about it", "dashOpen"], ["Decline", "dashDrop"]])
@@ -370,7 +714,7 @@ Item {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: { dash.dashKeysRef.forceActiveFocus(); dash.pointAt(card.index); page.tickFocused() }
-            Tip { host: page; shown: parent.containsMouse; text: page.tip(card.asks ? "Accept" : "Done (again: not done)", "dashDone") }
+            Tip { host: page; shown: parent.containsMouse && !board.drag; text: page.tip(card.asks ? "Accept" : "Done (again: not done)", "dashDone") }
           }
         }
         // Priority mark (▲ / ▽) beside the box, as in the week view.
@@ -626,7 +970,7 @@ Item {
           text: (board.railCount > 0 || board.railAsks === 0 ? "UNPLANNED  <font color=\"" + page.faint + "\">" + board.railCount + "</font>" : "")
             + (board.railNamed > 0 ? "  <font color=\"" + page.accent + "\">◇ " + board.railNamed + "</font>" : "")
             + (board.railAsks > 0 ? (board.railCount > 0 ? "   " : "") + "FROM THE AGENT  <font color=\"" + page.faint + "\">" + board.railAsks + "</font>" : "")
-          color: tabArea.containsMouse && page.handOn ? page.accent : page.dim
+          color: tabArea.containsMouse && page.handOn || board.drag && board.drag.over === "tab" ? page.accent : page.dim
           font.family: page.fontFamily
           font.styleName: page.fontStyle
           font.pixelSize: page.fs(Style.font.caption)
@@ -646,6 +990,10 @@ Item {
     // The rail: what has no day, scrolled within.
     Flickable {
       id: railFlick
+      readonly property var verdict: board.drag ? page.moveTarget(board.drag.row, "none") : null
+      readonly property bool over: !!board.drag && board.drag.over === "none"
+      opacity: verdict && verdict.no !== undefined ? 0.45 : 1
+      Behavior on opacity { NumberAnimation { duration: 140 } }
       visible: board.hasRail
       width: board.railW
       height: parent.height
@@ -656,6 +1004,16 @@ Item {
       acceptedButtons: Qt.NoButton
       QC.ScrollBar.vertical: ScrollMark { id: railBar; page: board.page }
       TouchScroll { flickable: railFlick }
+      Rectangle {
+        z: -2
+        width: railFlick.width
+        height: Math.max(railFlick.height, railCol.implicitHeight)
+        radius: Style.cornerRadius
+        color: Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.06)
+        opacity: railFlick.over && railFlick.verdict && railFlick.verdict.no === undefined ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 140 } }
+      }
+      Slot { colId: "none"; flick: railFlick; width: railCol.width }
       Column {
         id: railCol
         width: parent.width - railBar.lane   // the bar's room, when it is drawn
@@ -666,6 +1024,7 @@ Item {
         Repeater {
           model: board.rail.length
           Column {
+            id: railGroup
             required property int index
             readonly property var modelData: board.rail[index] || { band: { text: "" }, items: [] }
             width: parent.width
@@ -711,7 +1070,14 @@ Item {
                 font.pixelSize: page.fs(Style.font.caption)
               }
             }
-            Repeater { model: modelData.items; Card { hostFlick: railFlick } }
+            Repeater {
+              model: modelData.items
+              Card {
+                hostFlick: railFlick
+                colId: railGroup.modelData.band.id === "none" ? "none" : "agent"
+                pos: board.placeOf(railGroup.modelData.items, modelData)
+              }
+            }
           }
         }
       }
@@ -727,6 +1093,7 @@ Item {
 
     // Earlier days button, clickable when days sit off the left edge.
     Rectangle {
+      id: leftEdge
       visible: board.hasLeft
       width: board.edge
       height: page.sp(42)
@@ -755,12 +1122,30 @@ Item {
     // again. (Made anew at every change until 2026-12-02, each column's
     // scroll bar drew a line down it for a moment, and lost its place.)
     Repeater {
+      id: dayRep
       model: Math.min(board.nCols, Math.max(0, board.days.length - board.first))
       Item {
         id: dayCol
         required property int index
         readonly property var modelData: board.days[board.first + index] || { band: { ms: 0, today: false }, items: [] }
         readonly property bool after: modelData.band.id === "later"
+        readonly property string colId: after ? "later" : Qt.formatDate(new Date(modelData.band.ms), "yyyy-MM-dd")
+        readonly property alias flick: dayFlick
+        readonly property alias dropWordRef: dropWord
+        // A card carried: what a drop here would do, said in the head.
+        readonly property var verdict: board.drag ? page.moveTarget(board.drag.row, colId) : null
+        readonly property bool over: !!board.drag && board.drag.over === colId
+        readonly property bool refused: !!verdict && verdict.no !== undefined
+        opacity: over && refused ? 0.5 : 1
+        Behavior on opacity { NumberAnimation { duration: 140 } }
+        Rectangle {
+          anchors.fill: parent
+          anchors.margins: -page.sp(4)
+          radius: Style.cornerRadius
+          color: Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.06)
+          opacity: dayCol.over && !dayCol.refused ? 1 : 0
+          Behavior on opacity { NumberAnimation { duration: 140 } }
+        }
         readonly property int open: modelData.items.filter(function (x) { return (x.row.kind === "task" && !x.row.task.ghost || x.row.kind === "deadline") && !board.done(x.row) }).length
         width: board.colW
         height: parent.height
@@ -771,10 +1156,32 @@ Item {
           anchors.left: parent.left
           anchors.right: parent.right
           height: dayName.implicitHeight + page.sp(10)
+          // While a card is carried: over this column, what a drop does
+          // ("do Fri 11", "on its due day", "which day?"); past a
+          // deadline's day, faintly on every column, "after it is due".
+          Text {
+            id: dropWord
+            readonly property var v: dayCol.verdict
+            readonly property bool late: !!v && !!v.late
+            visible: !!v && (dayCol.over || late || v.word === "on its due day")
+            anchors.right: parent.right
+            anchors.verticalCenter: dayName.verticalCenter
+            width: Math.min(implicitWidth, Math.max(0, parent.width - dayName.implicitWidth - page.sp(10)))
+            elide: Text.ElideRight
+            text: !v ? "" : v.no !== undefined ? v.no.split(":")[0]
+              : dayCol.over ? (late ? "after it is due" : v.word)
+              : late ? "after it is due" : "due"
+            textFormat: Text.PlainText
+            color: !v || v.no !== undefined ? page.dim : late ? (pal.yellow || page.accent) : page.accent
+            opacity: dayCol.over || v && v.no !== undefined ? 1 : 0.6
+            font.family: page.fontFamily
+            font.styleName: page.fontStyle
+            font.pixelSize: page.fs(Style.font.caption)
+          }
           Text {
             id: dayName
             anchors.left: parent.left
-            anchors.right: loadPips.left
+            anchors.right: dropWord.visible ? dropWord.left : loadPips.left
             anchors.rightMargin: page.sp(6)
             elide: Text.ElideRight
             text: dayCol.after ? dayCol.modelData.band.text
@@ -790,7 +1197,7 @@ Item {
           // with "+N" past five so heavy days stay honest.
           // Past the week, how many instead: a load is a day's.
           Text {
-            visible: dayCol.after
+            visible: dayCol.after && !dropWord.visible
             anchors.right: parent.right
             anchors.verticalCenter: dayName.verticalCenter
             text: String(board.boxes(dayCol.modelData.items).length)
@@ -802,7 +1209,7 @@ Item {
           }
           Row {
             id: loadPips
-            visible: !dayCol.after
+            visible: !dayCol.after && !dropWord.visible
             anchors.right: parent.right
             anchors.verticalCenter: dayName.verticalCenter
             spacing: page.sp(2)
@@ -833,8 +1240,9 @@ Item {
             anchors.bottom: parent.bottom
             width: parent.width
             height: 1
-            color: dayCol.modelData.band.today ? page.accent : page.faint
-            opacity: dayCol.modelData.band.today ? 0.8 : 0.35
+            color: dayCol.over && !dayCol.refused ? (dropWord.late ? (pal.yellow || page.accent) : page.accent)
+              : dayCol.modelData.band.today ? page.accent : page.faint
+            opacity: dayCol.over && !dayCol.refused ? 1 : dayCol.modelData.band.today ? 0.8 : 0.35
           }
         }
 
@@ -852,14 +1260,18 @@ Item {
           acceptedButtons: Qt.NoButton
           QC.ScrollBar.vertical: ScrollMark { id: dayBar; page: board.page }
           TouchScroll { flickable: dayFlick }
+          Slot { colId: dayCol.colId; flick: dayFlick; width: dayCards.width }
           Column {
             id: dayCards
             width: parent.width - dayBar.lane   // the bar's room, when it is drawn
             spacing: page.sp(5)
             bottomPadding: page.sp(8)
-            Repeater { model: dayCol.modelData.items; Card { hostFlick: dayFlick } }
+            Repeater {
+              model: dayCol.modelData.items
+              Card { hostFlick: dayFlick; colId: dayCol.colId; pos: board.placeOf(dayCol.modelData.items, modelData) }
+            }
             Text {
-              visible: dayCol.modelData.items.length === 0
+              visible: dayCol.modelData.items.length === 0 && board.slotCol !== dayCol.colId
               topPadding: page.sp(2)
               text: "free"
               color: page.faint
@@ -874,6 +1286,7 @@ Item {
 
     // Later days button, clickable when days sit off the right edge.
     Rectangle {
+      id: rightEdge
       visible: board.hasRight
       width: board.edge
       height: page.sp(42)
@@ -907,6 +1320,52 @@ Item {
                          + (after ? (moreDays > 0 ? ", then a" : "A") + last.band.text.slice(1) : ""), "dashUnfold")
         }
       }
+    }
+  }
+
+  // The card carried: drawn over the board, lifted a little (a tilt, a
+  // shadow), the width of the column it is over.
+  Item {
+    id: lifted
+    visible: !!board.lift
+    z: 100
+    height: liftedCard.item ? liftedCard.item.height : board.liftH
+    rotation: board.drag ? 1.2 : 0
+    scale: board.drag ? 1.03 : 1
+    Behavior on rotation { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+    Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+    Behavior on width { enabled: !!board.drag; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+    Repeater {
+      model: [[page.sp(2), 0.22], [page.sp(6), 0.12], [page.sp(12), 0.06]]
+      Rectangle {
+        required property var modelData
+        x: -modelData[0] / 2
+        y: modelData[0] / 2
+        width: lifted.width + modelData[0]
+        height: lifted.height + modelData[0]
+        radius: Style.cornerRadius + modelData[0] / 2
+        color: Qt.rgba(0, 0, 0, modelData[1])
+        opacity: board.drag ? 1 : 0.4
+      }
+    }
+    Rectangle {
+      anchors.fill: parent
+      radius: Style.cornerRadius
+      color: Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.08))
+    }
+    Loader {
+      id: liftedCard
+      width: parent.width
+      active: !!board.lift && !!board.liftRow
+      enabled: false
+      sourceComponent: Card { modelData: ({ row: board.liftRow, i: -2 }) }
+    }
+    Rectangle {
+      anchors.fill: parent
+      radius: Style.cornerRadius
+      color: "transparent"
+      border.width: 1
+      border.color: page.accent
     }
   }
 }

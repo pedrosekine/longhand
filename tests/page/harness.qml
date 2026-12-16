@@ -20,6 +20,18 @@ ShellRoot {
     id: fakeShell
     function hide(id) { page.close(); return true }
     property var seenRows: []    // dashDrawn's: the drawn rows seen so far
+    property var held: null      // the board's card a pointer holds (boardPress)
+    function boardCard(words) {
+      var b = page.dashItem.weekBoardRef
+      function walk(it) {
+        if (!it) return null
+        if (it.cardKey !== undefined && it.pos >= 0 && it.visible && b.title(it.row) === words) return it
+        var kids = it.children || []
+        for (var i = 0; i < kids.length; i++) { var f = walk(kids[i]); if (f) return f }
+        return null
+      }
+      return walk(b)
+    }
     // The first run's sheet, or the one Settings asks again with.
     function sheetOf(sheet) { return sheet === "model" ? page.modelItem.setupRef : sheet === "notes" ? page.notesItem.setupRef : page.setupItem }
     // What keys put in a line's field. A key inserts characters; `insert`
@@ -1417,6 +1429,71 @@ ShellRoot {
     function noteRel(): string { return page.noteRel }
     function closePanes(): void { if (page.sidebarOpen) page.toggleSidebar(); page.closeRight(); if (page.dashOpen) page.toggleDash() }
     // As the dashboard's own handler does: the global keys first.
+    // The board's columns (2026-12-10, carrying cards): each column's id
+    // ("none", a day, "later") and its tasks' words, as the page counts them.
+    function boardCols(): string {
+      var rows = page.taskRows
+      return JSON.stringify(page.boardCols().map(function (c) {
+        return { id: c.id, titles: c.rows.map(function (i) { var r = rows[i]; return r.kind === "deadline" ? r.deadline.title : Say.taskTitle(r.task) }) }
+      }))
+    }
+    // A card carried by a real pointer, through the window: pressed on the
+    // card with these words, moved over a column (`col`: "none", a day,
+    // "later"), before its `before`th card (-1: below the last), and let go
+    // unless `hold`.
+    function boardPress(words: string): bool {
+      var c = fakeShell.boardCard(words)
+      if (!c) return false
+      fakeShell.held = c
+      pointer.mousePress(c, c.width / 2, page.sp(8), Qt.LeftButton)
+      return true
+    }
+    function boardMove(col: string, before: int): bool {
+      var b = page.dashItem.weekBoardRef, c = fakeShell.held
+      if (!c) return false
+      var list = b.cardsOf(col).filter(function (x) { return x !== c })
+      var x = -1, y = page.sp(20)
+      if (col === "none") { var rf = b.railFlickRef; x = rf.x + rf.width / 2 }
+      for (var i = 0; i < b.dayRepRef.count; i++) {
+        var it = b.dayRepRef.itemAt(i)
+        if (it && it.colId === col) x = it.x + it.width / 2
+      }
+      if (x < 0) return false
+      if (list.length > 0) {
+        var t = before >= 0 && before < list.length ? list[before] : list[list.length - 1]
+        var top = t.parent.mapToItem(b, 0, t.y).y + t.dragShift
+        y = before >= 0 && before < list.length ? top + page.sp(3) : top + t.height + page.sp(6)
+      } else {
+        y = b.dayRepRef.count > 0 ? b.dayRepRef.itemAt(0).flick.mapToItem(b, 0, 0).y + page.sp(10) : page.sp(40)
+      }
+      var from = c.mapToItem(b, c.width / 2, page.sp(8))
+      for (var k = 1; k <= 10; k++) {
+        var p = b.mapToItem(c, from.x + (x - from.x) * k / 10, from.y + (y - from.y) * k / 10)
+        pointer.mouseMove(c, p.x, p.y, 5, Qt.LeftButton)
+      }
+      return true
+    }
+    function boardRelease(): bool {
+      var b = page.dashItem.weekBoardRef, c = fakeShell.held
+      if (!c) return false
+      var p = b.mapToItem(c, b.dragX, b.dragY)
+      pointer.mouseRelease(c, p.x, p.y, Qt.LeftButton)
+      fakeShell.held = null
+      return true
+    }
+    function boardDrag(words: string, col: string, before: int): bool {
+      return boardPress(words) && boardMove(col, before) && boardRelease()
+    }
+    function boardState(): string {
+      var b = page.dashItem.weekBoardRef, d = b.drag, words = {}
+      for (var i = 0; i < b.dayRepRef.count; i++) {
+        var it = b.dayRepRef.itemAt(i)
+        if (it) words[it.colId] = it.dropWordRef.visible ? it.dropWordRef.text : ""
+      }
+      return JSON.stringify({ over: d ? d.over : null, at: d ? d.at : null, from: d ? d.from : null,
+                              slotCol: b.slotCol, slotAt: b.slotAt, lifted: !!b.lift, hiding: b.hiding, words: words,
+                              order: page.dayOrder, carrying: page.carrying })
+    }
     function dashKey(key: int, mods: int): bool { var e = { key: key, text: "", modifiers: mods }; return page.anywhereKey(e) || page.dashKey(e) }
     function dashType(ch: string): bool { return page.dashKey({ key: ch.toUpperCase().charCodeAt(0), text: ch, modifiers: 0 }) }
     function strip(): string {

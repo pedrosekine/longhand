@@ -376,6 +376,8 @@ BorderSurface {
       if (page.anywhereKey(event)) { event.accepted = true; return }
       if (page.dashKey(event)) event.accepted = true
     }
+    // Shift let go: a carry on the board ends, its steps one Ctrl+Z.
+    Keys.onReleased: function (event) { if (event.key === Qt.Key_Shift) page.carrying = "" }
     // The keys given back to the dashboard while the strip's cursor is on
     // ⌕ (the pane keys, a sheet closed): on to its line of text.
     onActiveFocusChanged: if (activeFocus) later.call(dash.syncSearchFocus)

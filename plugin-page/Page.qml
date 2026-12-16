@@ -1696,7 +1696,7 @@ Item {
   property string archiveAsking: ""  // the project Del (or "archive") asked about, until Enter or Esc
   property string archiveUndoHint: "" // the hint saying it was archived: while it shows, "undo" beside the fold
   // The dashboard's boxes, an archived project's undated ones left out.
-  readonly property var dashTasks: Next.leaveArchived(root.tasks, root.archivedTags)
+  readonly property var dashTasks: Next.leaveArchived(root.withMoves(root.tasks), root.archivedTags)
   property int pendingGoto: 0        // a deadline whose line to land on once its note is open
   property var pendingTask: null     // { text, line }: a task's line to land on, the same way
   // Settings takes the whole window (2026-11-30, the settings page): the
@@ -2028,6 +2028,7 @@ Item {
   onTasksChanged: {
     if (root.cardOpen) cardRefetch.restart()
     if (root.dayMention) root.updateDayMention(!!root.dayMention.margin)
+    root.movesRead()
   }
   property var raised: []
   // What the dashboard changed, newest last, for Ctrl+Z: a tick, a drop, a
@@ -2036,7 +2037,7 @@ Item {
   // came back. Until 2026-11-27 only ticks, drops and filing were kept,
   // and Ctrl+Z after anything else silently took back an older tick.
   property var tickHistory: []
-  function rememberUndo(entry) { root.tickHistory = root.tickHistory.concat([entry]).slice(-100) }
+  function rememberUndo(entry) { root.carrying = ""; root.tickHistory = root.tickHistory.concat([entry]).slice(-100) }
   property bool showShelf: false      // the "set aside" band unfolded
   // A tick from the dashboard is drawn at once, before the note is written
   // and the list read again (rowKey → true), and the row that was just
@@ -3560,8 +3561,9 @@ Item {
     var pv = root.boardPreview
     if (!pv) return root.taskRows
     var tasks = []
-    for (var i = 0; i < root.tasks.length; i++) {
-      var t = root.tasks[i]
+    var moved = root.withMoves(root.tasks)
+    for (var i = 0; i < moved.length; i++) {
+      var t = moved[i]
       tasks.push(t)
       var g = pv.ghosts[t.key]
       if (!g || t.done || t.cancelled || String(t.when || "").slice(0, 10) === g.date) continue
@@ -3570,7 +3572,7 @@ Item {
     return Next.rows({ deadlines: dl.items, tasks: Next.leaveArchived(tasks, root.archivedTags), projects: root.allProjects, raised: root.raised,
                        proposals: root.proposals, showShelf: root.showShelf, showGrading: root.showGrading,
                        lens: root.dashLens, query: root.dashQuery, order: root.dashOrder,
-                       folds: root.dashFolds, weekStart: root.firstDow, now: new Date(root.dashNow) })
+                       folds: root.dashFolds, weekStart: root.firstDow, now: new Date(root.dashNow), dayOrder: root.dayOrder })
   }
 
   // The board's column of what has no day (Unplanned) folds to its
@@ -4180,7 +4182,7 @@ Item {
   property string dashFieldStart: ""      // the words a rename starts from
   property string dashWhenError: ""       // why Enter did not take what is typed, said beside it
   onDashWhenTextChanged: root.dashWhenError = ""
-  onDashWhenForChanged: root.dashWhenError = ""
+  onDashWhenForChanged: { root.dashWhenError = ""; if (!root.dashWhenFor) root.dashWhenOffer = false }
   property int taskFocus: 0
   property string currentHash: ""
   property string currentTrigger: ""   // the sign on the block under the cursor, for the header's "ask"
@@ -4551,7 +4553,7 @@ Item {
   readonly property var taskRows: Next.rows({ deadlines: dl.items, tasks: root.dashTasks, projects: root.allProjects, raised: root.raised,
                                               proposals: root.proposals, showShelf: root.showShelf, showGrading: root.showGrading,
                                               lens: root.dashLens, query: root.dashQuery, order: root.dashOrder,
-                                              folds: root.dashFolds, weekStart: root.firstDow, now: new Date(root.dashNow) })
+                                              folds: root.dashFolds, weekStart: root.firstDow, now: new Date(root.dashNow), dayOrder: root.dayOrder })
 
   // The dashboard's minute (2026-11-27, as the note's since the editor
   // pass): what the clock changes — a deadline's hour passing, so its row
@@ -5247,6 +5249,7 @@ Item {
                                       dashLens: root.dashLens, dashOrder: root.dashOrder, dashFolds: root.dashFolds, dashViews: 1,
                                       railBeside: root.railBeside ? true : undefined,
                                       railFolded: root.railFolded ? true : undefined,
+                                      dayOrder: root.keptDayOrder(),
                                       recent: root.recentRels.length > 0 ? root.recentRels : undefined,
                                       welcome: root.welcome ? true : undefined }) + "\n")
   }
@@ -14724,6 +14727,192 @@ Item {
     root.showHint("written into today's note" + (tag !== "" ? ", under #" + tag : ""))
     root.used("dash-add")
   }
+  // ----------------------------------------- moving a card (2026-12-10)
+  // A card on the board carried to another day, by the mouse (WeekBoard.qml)
+  // or by Shift and the arrows (docs/tasks.md, "Moving a card"). A card is
+  // its line in the note it was written in, so a move changes one fact on
+  // it, ⏳, the day to work on it, and nothing else: not its words, its
+  // box, its project or its note, and never a deadline's own date (📅).
+  // Inside a day a card stays where it was put (Pedro's pick A): the order
+  // is the page's, kept beside the notes as a view is (`dayOrder`, in
+  // page.json), never written into them.
+  property var dayOrder: ({})          // "yyyy-MM-dd" or "none" -> [Next.keyOf], as put by hand
+  property var movedWhen: ({})         // key -> ⏳: a move drawn at once, before the list is read again
+  property string carrying: ""         // the card Shift is carrying: its steps are one Ctrl+Z
+  Timer { id: movedLetGo; interval: 6000; onTriggered: root.movedWhen = ({}) }
+  function movesRead() {
+    // A move the list has read now needs no drawing of its own.
+    var keys = Object.keys(root.movedWhen)
+    if (keys.length === 0) return
+    var left = {}, n = 0
+    keys.forEach(function (k) {
+      var t = root.tasks.find(function (x) { return Next.keyOf({ kind: "task", task: x }) === k })
+      if (t && String(t.when || "") !== root.movedWhen[k]) { left[k] = root.movedWhen[k]; n++ }
+    })
+    if (n !== keys.length) root.movedWhen = left
+  }
+  function withMoves(tasks) {
+    var m = root.movedWhen
+    if (Object.keys(m).length === 0) return tasks
+    return tasks.map(function (t) {
+      var w = m[Next.keyOf({ kind: "task", task: t })]
+      return w === undefined || String(t.when || "") === w ? t : Object.assign({}, t, { when: w })
+    })
+  }
+  // Only what is still to come is kept: a day gone by takes its order.
+  function keptDayOrder() {
+    var today = Qt.formatDate(new Date(), "yyyy-MM-dd"), out = {}, any = false
+    for (var k in root.dayOrder) if (k === "none" || k >= today) { out[k] = root.dayOrder[k]; any = true }
+    return any ? out : undefined
+  }
+  // The board's columns as the rows have them: Unplanned, the days, After;
+  // each with its rows (indices in taskRows) and the keys of its open cards.
+  function boardCols() {
+    var out = [], cur = null, rows = root.taskRows
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i]
+      if (r.kind === "band") {
+        var b = String(r.id)
+        var id = b === "none" ? "none" : b === "later" ? "later" : /^d\d+$/.test(b) ? Qt.formatDate(new Date(r.ms), "yyyy-MM-dd") : ""
+        cur = id ? { id: id, rows: [], keys: [] } : null
+        if (cur) out.push(cur)
+        continue
+      }
+      if (r.kind === "head") { cur = null; continue }
+      if (!cur || r.nested || (r.kind !== "task" && r.kind !== "deadline")) continue
+      cur.rows.push(i)
+      if (!root.rowShut(r)) cur.keys.push(Next.keyOf(r))
+    }
+    return out
+  }
+  function dayWords(iso) {
+    var today = Qt.formatDate(new Date(), "yyyy-MM-dd")
+    if (iso === today) return "today"
+    var d = new Date(Say.taskMs({ when: iso }))
+    var tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1)
+    if (iso === Qt.formatDate(tomorrow, "yyyy-MM-dd")) return "tomorrow"
+    return Qt.formatDate(d, "ddd d") + (Say.taskMs({ when: iso }) - new Date().getTime() > 6 * 864e5 ? " " + Qt.formatDate(d, "MMM") : "")
+  }
+  // What a card moved to a column (`col`: "none", "later", or a day) would
+  // write, or why it cannot go: { t, when, word, late } | { ask } | { no }.
+  function moveTarget(row, col) {
+    if (!row || (row.kind !== "task" && row.kind !== "deadline") || row.nested) return { no: "" }
+    if (row.kind === "task" && row.task.ghost) return { no: "" }
+    if (root.rowShut(row)) return { no: "a closed task stays where it was closed" }
+    // A deadline's line as last moved, not as last read (a move in flight).
+    var t = row.kind === "task" ? row.task : root.withMoves([root.lineTaskOf(row.deadline)].filter(Boolean))[0]
+    if (!t) return { no: "not in a note yet: " + root.keyName("dashOpen") + " writes it into today's note" }
+    // A day it is owed: a deadline's, or a 📅 on a box not bound yet. It
+    // keeps that day, so it never goes to Unplanned, and on that day it
+    // needs no ⏳ of its own.
+    var due = row.kind === "deadline" ? Qt.formatDate(new Date(row.deadline.due * 1000), "yyyy-MM-dd") : String(t.due || "").slice(0, 10)
+    if (col === "none") return due !== "" ? { no: "a deadline keeps its day: its date changes on its line, or " + root.keyName("cardDue") + " on its card" }
+                                          : { t: t, when: "", word: "no day" }
+    if (col === "later") return { t: t, ask: true, word: "which day?" }
+    if (due !== "" && col === due) return { t: t, when: "", word: "on its due day" }
+    return { t: t, when: col, word: col === Qt.formatDate(new Date(), "yyyy-MM-dd") ? "do today" : "do " + root.dayWords(col),
+             late: due !== "" && col > due, due: due }
+  }
+  // The move itself: its ⏳ written (drawn at once), its place in the day
+  // kept, one step for Ctrl+Z. `at` is its place among the open cards of
+  // `col`; `how` is "drag" or "key" (Shift held: one step for all of it).
+  function moveCard(row, col, at, how) {
+    var v = root.moveTarget(row, col)
+    if (v.no !== undefined) { if (v.no !== "") root.showHint(v.no); return false }
+    // The card's key orders its day; its line's key draws its ⏳ at once
+    // (a deadline's card is its number, its line a box).
+    var key = Next.keyOf(row), tkey = Next.keyOf({ kind: "task", task: v.t })
+    if (v.ask) { root.askMoveDay(v.t); return true }
+    var target = root.boardCols().find(function (c) { return c.id === col })
+    var was = target ? target.keys.indexOf(key) : -1
+    var keys = target ? target.keys.filter(function (k) { return k !== key }) : []
+    if (at < 0 || at > keys.length) at = keys.length
+    var changes = String(v.t.when || "") !== v.when
+    if (!changes && was === at) return false
+    keys.splice(at, 0, key)
+    var grouped = how === "key" && root.carrying === key
+    if (!grouped)
+      root.rememberUndo({ move: { task: v.t, key: key, tkey: tkey, when: String(v.t.when || ""), order: root.dayOrder },
+                          say: "moving “" + Say.taskTitle(v.t) + "”" })
+    root.carrying = how === "key" ? key : ""
+    if (target && col !== "later") {
+      var o = Object.assign({}, root.dayOrder)
+      o[col] = keys
+      root.dayOrder = o
+    }
+    if (changes) {
+      var m = Object.assign({}, root.movedWhen)
+      m[tkey] = v.when
+      root.movedWhen = m
+      movedLetGo.restart()
+      root.editTask(v.t, "when", v.when)
+    }
+    root.savePageState()
+    var back = root.keyName("dashUndo") + (grouped ? " takes the whole carry back" : " takes it back")
+    root.showHint((!changes ? "its place in " + (col === "none" ? "Unplanned" : root.dayWords(col)) + " is kept (not in the note)"
+                  : v.word === "no day" ? "no day now" + (dash && !dash.boardRail && root.dashOrder === "board" ? ", in Unplanned (" + root.keyName("dashRail") + " shows it)" : "")
+                  : v.word === "on its due day" ? "back on its due day, " + root.dayWords(col)
+                  : v.word + (v.late ? ", after it is due " + root.dayWords(v.due) : ""))
+                  + " · " + back)
+    root.used("move", how + (changes ? "" : "-order"))
+    return true
+  }
+  // Dropped past the week: which day, in the field `t` opens, the day after
+  // the week offered (Enter takes it; words like "next friday" too).
+  property bool dashWhenOffer: false
+  function askMoveDay(t) {
+    root.startDashWhen(t)
+    var after = new Date(); after.setHours(0, 0, 0, 0); after.setDate(after.getDate() + 7)
+    root.dashFieldStart = Qt.formatDate(after, "d MMM")
+    root.dashWhenText = root.dashFieldStart
+    root.dashWhenOffer = true
+    root.showHint("which day? " + root.keyName("dashOpen") + " takes " + Qt.formatDate(after, "ddd d MMM") + " · words like “next friday” too · Esc puts it back")
+  }
+  // Shift and the arrows on the board: the card the cursor is on carried a
+  // day earlier or later, or up and down its day.
+  function carryKey(e) {
+    if (root.dashOrder !== "board") return false
+    var dx = Sc.hit(e, "dashFoldAll") ? -1 : Sc.hit(e, "dashUnfoldAll") ? 1 : 0
+    var dy = Sc.hit(e, "dashCarryUp") ? -1 : Sc.hit(e, "dashCarryDown") ? 1 : 0
+    if (dx === 0 && dy === 0) { root.carrying = ""; return false }
+    var row = root.taskRows[root.taskFocus]
+    if (!row || (row.kind !== "task" && row.kind !== "deadline") || row.nested) {
+      root.showHint("Shift and the arrows carry a task; this is not one")
+      return true
+    }
+    if (root.rowShut(row)) { root.showHint("a closed task stays where it was closed"); return true }
+    var key = Next.keyOf(row), cols = root.boardCols()
+    var col = cols.find(function (c) { return c.rows.indexOf(root.taskFocus) >= 0 })
+    if (!col) return true
+    var pos = col.keys.indexOf(key)
+    if (dy !== 0) {
+      if (col.id === "later") { root.showHint("after the week, tasks stay in date order"); return true }
+      if (pos + dy < 0 || pos + dy >= col.keys.length) return true
+      root.boardTakeOff(key)
+      root.moveCard(row, col.id, pos + dy, "key")
+      return true
+    }
+    var today = Qt.formatDate(new Date(), "yyyy-MM-dd"), to = ""
+    var t = row.kind === "task" ? row.task : root.withMoves([root.lineTaskOf(row.deadline)].filter(Boolean))[0]
+    if (col.id === "none") { if (dx < 0) return true; to = today }
+    else {
+      var base = col.id !== "later" ? col.id
+        : String((t && t.when) || "").slice(0, 10) || (row.kind === "deadline" ? Qt.formatDate(new Date(row.deadline.due * 1000), "yyyy-MM-dd") : String((t && t.due) || "").slice(0, 10))
+      var d = new Date(Say.taskMs({ when: base }))
+      d.setDate(d.getDate() + dx)
+      to = Qt.formatDate(d, "yyyy-MM-dd")
+      if (to < today) to = "none"
+    }
+    root.boardTakeOff(key)
+    root.moveCard(row, to, Math.max(0, pos), "key")
+    return true
+  }
+  // The card about to move lifts off where it is, and flies to where the
+  // move puts it (WeekBoard.qml), so the eye follows it.
+  function boardTakeOff(key) {
+    if (root.dashOrder === "board" && root.dashOpen && dash && dash.weekBoardRef) dash.weekBoardRef.takeOff(key)
+  }
+
   // Every do-on day gone by, on the rows shown, to today, in one step that
   // one Ctrl+Z takes back (2026-12-09, for a week that got away). A
   // deadline's own date is not moved: it is the store's, changed on its line.
@@ -14767,7 +14956,7 @@ Item {
     }
     var t = root.dashWhenFor
     var phrase = root.dashWhenText.trim()
-    if (!t || phrase === "" || phrase === root.dashFieldStart) {
+    if (!t || phrase === "" || (phrase === root.dashFieldStart && !root.dashWhenOffer)) {
       // Emptied, on one with a day: the day stays — taking it off is its
       // own key, said here rather than done by an Enter in passing.
       if (t && phrase === "" && t.when) root.showHint("its day stays · " + root.keyName("dashNoDate") + " takes it off")
@@ -14885,6 +15074,7 @@ Item {
     if (Sc.hit(e, "dashAfter") && root.jumpBand("later")) return true
     if (Sc.hit(e, "dayPrev")) { root.stepDay(-1); return true }
     if (Sc.hit(e, "dayNext")) { root.stepDay(1); return true }
+    if (root.carryKey(e)) return true
     if (root.weekKey(e)) return true
     if (Sc.hit(e, "dashUp")) {
       // Up from the first row: onto the strip, on the course shown.
@@ -15446,6 +15636,23 @@ Item {
     if (t.box) { root.touchBox(t.box, t.how); return }
     if (t.field) { root.editTask(t.task, t.field, t.arg); return }
     if (t.batch) { t.batch.forEach(function (b) { root.editTask(b.task, "when", b.arg) }); return }
+    if (t.move) {
+      // Back where it was: its day, drawn at once, and the day's order.
+      var mv = root.taskRows.map(function (r) { return r.kind === "task" ? r.task : r.kind === "deadline" ? root.lineTaskOf(r.deadline) : null })
+        .find(function (x) { return x && Next.keyOf({ kind: "task", task: x }) === t.move.tkey })
+      root.boardTakeOff(t.move.key)
+      if (!mv || String(mv.when || "") !== t.move.when) {
+        var m = Object.assign({}, root.movedWhen)
+        m[t.move.tkey] = t.move.when
+        root.movedWhen = m
+        movedLetGo.restart()
+        root.editTask(t.move.task, "when", t.move.when)
+      }
+      root.dayOrder = t.move.order
+      root.carrying = ""
+      root.savePageState()
+      return
+    }
     if (t.retitle) { dl.set(t.retitle, ["--title", t.arg]); return }
     if (t.regrade) { dl.grade(t.regrade, t.arg); return }
     if (t.shelfRestore) { root.restoreRemovedDoc(t.shelfRestore); return }
@@ -17649,6 +17856,7 @@ Item {
         if (st.welcome === true) root.welcome = true     // never put out by a read: only by typing
         root.railBeside = st.railBeside === true
         root.railFolded = st.railFolded === true
+        if (st.dayOrder && typeof st.dayOrder === "object") root.dayOrder = st.dayOrder
         if (Array.isArray(st.recent)) root.recentRels = st.recent.filter(function (r) { return typeof r === "string" }).slice(0, 12)
         // A month gone by takes its band's fold with it.
         if (st.dashFolds && typeof st.dashFolds === "object") {
