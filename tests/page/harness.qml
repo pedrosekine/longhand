@@ -1484,6 +1484,67 @@ ShellRoot {
     function boardDrag(words: string, col: string, before: int): bool {
       return boardPress(words) && boardMove(col, before) && boardRelease()
     }
+    // What the agent asks, on the board (2026-12-16): its card or line by
+    // the ask's id; its peek, and the words it says.
+    function askOnBoard(id: int): var {
+      function walk(it) {
+        if (!it) return null
+        if (it.peekIndex !== undefined && it.row && it.row.item && it.row.item.id === id && it.visible) return it
+        var kids = it.children || []
+        for (var i = 0; i < kids.length; i++) { var f = walk(kids[i]); if (f) return f }
+        return null
+      }
+      return walk(page.dashItem.weekBoardRef)
+    }
+    function boardAsk(id: int): string {
+      var a = askOnBoard(id)
+      return a ? JSON.stringify({ h: Math.round(a.height), at: a.peekIndex }) : "null"
+    }
+    function taskKey(t: string): string {
+      var r = page.taskRows.find(function (r) { return r.kind === "task" && Say.taskTitle(r.task) === t })
+      return r ? r.task.key : ""
+    }
+    function cardOpen(): bool { return page.cardOpen }
+    function dashKeysLine(): string { return page.dashItem.dashHintRef.text }
+    function boardAskWords(id: int): string {
+      var a = askOnBoard(id)
+      return a ? textsIn(a, []).join(" | ") : ""
+    }
+    function boardAskClick(id: int): bool {
+      var a = askOnBoard(id)
+      if (!a) return false
+      pointer.mouseClick(a, Math.min(a.width / 2, page.sp(40)), page.sp(6), Qt.LeftButton)
+      return true
+    }
+    function textsIn(it, out) {
+      if (!it || !it.visible) return out
+      if (it.text !== undefined && typeof it.text === "string" && it.text !== "") out.push(it.text)
+      var kids = it.children || []
+      for (var i = 0; i < kids.length; i++) textsIn(kids[i], out)
+      return out
+    }
+    function askPeekState(): string {
+      var b = page.dashItem.weekBoardRef, c = b.askPeekRef
+      return JSON.stringify({ open: page.askPeek, shown: c.visible, id: b.peekFrom ? b.peekFrom.row.item.id : -1,
+                              words: c.visible ? textsIn(c, []).join(" | ") : "" })
+    }
+    function cardAskState(): string {
+      return JSON.stringify(page.cardAsks.map(function (x) { return { id: x.id, question: x.question || "", recommended: x.recommended || "" } }))
+    }
+    // A word of the card's "the agent asks", clicked for real.
+    function cardAskClick(words: string): bool {
+      function walk(it) {
+        if (!it || !it.visible) return null
+        if (it.text === words && it.cardAskAreaRef !== undefined) return it
+        var kids = it.children || []
+        for (var i = 0; i < kids.length; i++) { var f = walk(kids[i]); if (f) return f }
+        return null
+      }
+      var w = walk(page.contentItem)
+      if (!w) return false
+      pointer.mouseClick(w, w.width / 2, w.height / 2, Qt.LeftButton)
+      return true
+    }
     function boardState(): string {
       var b = page.dashItem.weekBoardRef, d = b.drag, words = {}
       for (var i = 0; i < b.dayRepRef.count; i++) {

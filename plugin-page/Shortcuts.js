@@ -469,7 +469,7 @@ var actions = [
   { id: "dashPrevAsk", group: "dash", places: ["dash"], does: "The one before it", keys: ["Shift+N"] },
   // C is Todoist's comment key, and the word on the row; Ctrl+Enter is
   // the note's key for the same chat (2026-10-27, no longer done here).
-  { id: "dashFollow", group: "dash", places: ["dash"], does: "Follow the link in its line (a paper: open it where it was left)", keys: ["Alt+Enter"] },
+  { id: "dashFollow", group: "dash", places: ["dash"], does: "Follow the link in its line (a paper: open it where it was left); on the board, what the agent asks or proposes: see it whole beside it (Esc puts it away)", keys: ["Alt+Enter"] },
   { id: "dashTalk", group: "dash", places: ["dash", "card"], does: "Chat about it (its card opens, the keys in its chat)", keys: ["C", "Ctrl+Enter"] },
   { id: "cardChat", group: "dash", places: ["card"], does: "Into the card's chat", keys: ["Tab"] },
   { id: "cardFields", group: "dash", places: ["chat"], does: "In a task's card: from its chat back to its fields", keys: ["Shift+Tab"] },

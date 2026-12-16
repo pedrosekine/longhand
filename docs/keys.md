@@ -205,7 +205,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Ask the agent to plan now | `Ctrl+R` | in the dashboard |
 | Next thing from the agent to settle (round again at the end) | `n` | in the dashboard |
 | The one before it | `Shift+N` | in the dashboard |
-| Follow the link in its line (a paper: open it where it was left) | `Alt+Enter` | in the dashboard |
+| Follow the link in its line (a paper: open it where it was left); on the board, what the agent asks or proposes: see it whole beside it (Esc puts it away) | `Alt+Enter` | in the dashboard |
 | Chat about it (its card opens, the keys in its chat) | `c` · `Ctrl+Enter` | in the dashboard, in a task's card |
 | Into the card's chat | `Tab` | in a task's card |
 | In a task's card: from its chat back to its fields | `Shift+Tab` | in the chat's box |

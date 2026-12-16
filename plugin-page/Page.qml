@@ -1065,6 +1065,27 @@ Item {
   // among the recent files: it is about to move. One already filed (told)
   // opens the same way, from where it went, with nothing to answer.
   property var pdfAsk: null
+  // The board's peek at what the agent asks (2026-12-16, Pedro's pick F on
+  // the canvas, docs/explorations/agent-asks.md): its card or line stays as
+  // it is while the keys or the mouse pass over it; Alt+Enter or a click
+  // shows it whole beside it, until Esc, an answer, or the keys move on.
+  property bool askPeek: false
+  function isAsk(row) { return !!row && (row.kind === "proposal" || row.kind === "question" || row.kind === "told") }
+  // An answer to what the agent asks, from its row or from a task's card:
+  // "accept" (a question: its recommended answer; told: let it stand) or
+  // "decline" (told: undo it). `task`, the box it is about, if known.
+  function answerAsk(item, how, task) {
+    var kind = Say.askKind(item)
+    if (how === "accept") {
+      if (item.kind !== "file") root.rememberSettled(item, kind === "told" ? "let stand" : kind === "question" ? "answered" : "accepted")
+      root.acceptPlanned({ kind: kind, item: item, task: task || null })
+      return
+    }
+    if (kind === "told") { root.rememberSettled(item, "undone"); root.undoProposal(item); return }
+    root.rememberSettled(item, "declined")
+    root.resolveProposal(item, "decline", "")
+    root.showHint("declined")
+  }
   function peekDocument(row) {
     var it = row.item, path = it.filed || it.src
     root.used("document", "open")
@@ -1746,6 +1767,7 @@ Item {
   property int dashSeenId: 0         // the highest id on the list when the dashboard was last left
   property int newAfterId: 0         // …as it was when this visit began
   onDashOpenChanged: {
+    root.askPeek = false
     if (root.dashOpen) {
       root.newAfterId = root.dashSeenId; root.dashNow = Date.now()
       if (root.dashOrder === "board") Qt.callLater(root.settleBoardFocus)
@@ -3878,6 +3900,9 @@ Item {
         list = list.concat([act("dashFoldAll", "Collapse every band", function () { root.foldAll(false) }),
                             act("dashUnfoldAll", "Expand every band", function () { root.foldAll(true) })])
     } else return
+    // On the board, what the agent asks can be seen whole (its peek).
+    if (root.isAsk(row) && root.dashOrder === "board")
+      list = [act("dashFollow", "See it whole", function () { root.askPeek = true })].concat(list)
     editMenu.openAt(over, x, y, list)
   }
 
@@ -4102,6 +4127,15 @@ Item {
   readonly property var cardTask: !root.cardOpen ? null
     : root.taskOfKey(root.talkData ? root.talkData.thread : "") || root.taskOfKey(root.talkTask)
   property bool cardToChat: false     // opened with C: the keys start in its chat, not on its fields
+  // What the agent asks or proposes about the task in the card, said whole
+  // at the top of its conversation (2026-12-16, Pedro: "I wanted to see
+  // what the agent 'message' was about": the card showed none of it).
+  readonly property var cardAsks: {
+    var t = root.cardTask
+    if (!t || root.talkItem) return []
+    var keys = t.keys && t.keys.length > 0 ? t.keys : (t.key ? [t.key] : [])
+    return (root.proposals || []).filter(function (x) { return x.kind !== "file" && keys.indexOf(x.key) >= 0 })
+  }
   property int cardField: 0           // the field the keys are on (TaskCard.fields)
   readonly property var taskCardItem: taskCard
   readonly property var talkTurns: {
@@ -4608,6 +4642,7 @@ Item {
   property string taskFocusKey: ""
   onTaskFocusChanged: {
     root.taskFocusKey = root.rowKey(root.taskRows[root.taskFocus])
+    root.askPeek = false
     if (root.dashOrder === "board") Qt.callLater(root.settleBoardFocus)
   }
   onDashOrderChanged: if (root.dashOrder === "board") Qt.callLater(root.settleBoardFocus)
@@ -15054,6 +15089,11 @@ Item {
     if (root.copyChatSelection(e, null)) return true
     if (root.stripAt >= 0) return root.stripKey(e)
     if (Sc.hit(e, "menu")) { root.menuKey(); return true }
+    if (root.askPeek && Sc.hit(e, "dashBack")) { root.askPeek = false; return true }
+    if (root.dashOrder === "board" && root.isAsk(root.taskRows[root.taskFocus]) && Sc.hit(e, "dashFollow")) {
+      root.askPeek = !root.askPeek
+      return true
+    }
     // Esc backs out one step, as in the files and the PDF: the words
     // typed first, then the dashboard itself (the courses picked are kept
     // on purpose, and 0 shows all).

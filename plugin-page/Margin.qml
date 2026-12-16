@@ -701,6 +701,91 @@ BorderSurface {
         }
       }
 
+      // What the agent asks or proposes about the task in the card, whole,
+      // at the top of its conversation, with its answers (2026-12-16,
+      // Pedro: "I wanted to see what the agent 'message' was about": the
+      // board's line was cut short and the card showed none of it).
+      Repeater {
+        model: margin.talk && page.cardOpen ? page.cardAsks : []
+        Rectangle {
+          id: cardAsk
+          required property var modelData
+          readonly property string kind: Say.askKind(modelData)
+          width: parent.width
+          height: cardAskCol.implicitHeight + page.sp(20)
+          radius: Style.cornerRadius
+          color: Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.08))
+          border.width: 1
+          border.color: Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.35))
+          Column {
+            id: cardAskCol
+            x: page.sp(14)
+            y: page.sp(10)
+            width: parent.width - page.sp(28)
+            spacing: page.sp(6)
+            Text {
+              text: cardAsk.kind === "question" ? "THE AGENT ASKS" : cardAsk.kind === "told" ? "THE AGENT DID" : "THE AGENT PROPOSES"
+              color: page.faint
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.letterSpacing: page.sp(0.6)
+              font.pixelSize: Math.round(page.fs(Style.font.caption) * 0.85)
+            }
+            Text {
+              width: parent.width
+              wrapMode: Text.Wrap
+              textFormat: Text.PlainText
+              text: "◇ " + (cardAsk.modelData.question || Say.sayAsk(cardAsk.modelData, true))
+              color: page.accent
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.bodySmall)
+            }
+            Text {
+              visible: text !== ""
+              width: parent.width
+              wrapMode: Text.Wrap
+              textFormat: Text.PlainText
+              text: cardAsk.modelData.recommended ? "Recommended: " + cardAsk.modelData.recommended : (cardAsk.modelData.why || "")
+              color: page.dim
+              font.family: page.fontFamily
+              font.styleName: page.fontStyle
+              font.pixelSize: page.fs(Style.font.caption)
+            }
+            Flow {
+              width: parent.width
+              spacing: page.sp(18)
+              Repeater {
+                model: [{ how: "accept", say: cardAsk.kind === "told" ? "keep it" : cardAsk.modelData.recommended ? "accept the recommended" : "accept" },
+                        { how: "decline", say: cardAsk.kind === "told" ? "undo it" : "decline" },
+                        { how: "", say: "or answer in your words below" }]
+                Text {
+                  id: cardAskWord
+                  required property var modelData
+                  readonly property Item cardAskAreaRef: cardAskArea
+                  text: modelData.say
+                  textFormat: Text.PlainText
+                  color: modelData.how === "" ? page.faint : cardAskArea.containsMouse ? page.accent
+                    : modelData.how === "accept" ? page.foreground : page.dim
+                  font.family: page.fontFamily
+                  font.styleName: page.fontStyle
+                  font.pixelSize: page.fs(Style.font.caption)
+                  MouseArea {
+                    id: cardAskArea
+                    anchors.fill: parent
+                    anchors.margins: -page.sp(3)
+                    enabled: cardAskWord.modelData.how !== ""
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: page.answerAsk(cardAsk.modelData, cardAskWord.modelData.how, page.cardTask)
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
       Text {
         width: parent.width
         visible: margin.talk && page.talkTurns.length === 0 && !page.talking
