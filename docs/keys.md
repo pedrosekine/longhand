@@ -209,8 +209,10 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 | Chat about it (its card opens, the keys in its chat) | `c` · `Ctrl+Enter` | in the dashboard, in a task's card |
 | Into the card's chat | `Tab` | in a task's card |
 | In a task's card: from its chat back to its keys (onto what the agent asks first) | `Shift+Tab` | in the chat's box |
-| The next field of the card | `↓` · `j` | in a task's card |
-| The field before | `↑` · `k` | in a task's card |
+| Down the card: what the agent asks, its cards in the chat, the chat box; on the right, the next field | `↓` · `j` | in a task's card |
+| Up the card (from the start of its chat box too); on the right, the field before | `↑` · `k` | in a task's card |
+| From the fields over to what the agent asks, or the chat | `←` | in a task's card |
+| Over to the fields | `→` | in a task's card |
 | Change the field the keys are on | `Enter` | in a task's card |
 | Due: the day it is owed (📅) | `d` | in a task's card |
 | Take its due date off | `Shift+D` | in a task's card |
@@ -379,7 +381,7 @@ The keys that work **everywhere** (in a box you are typing in too) are the ones 
 
 | | Keys | Works |
 |---|---|---|
-| Previous proposal (from an empty box: into the proposals, or the other chats' lines) | `↑` | in the margin, in the chat's box |
+| Previous proposal (from the start of the box: into the proposals, or the other chats' lines; in a task's card, up the card) | `↑` | in the margin, in the chat's box |
 | Next proposal, then the box | `↓` | in the margin |
 | Do what the proposal says | `Enter` · `Space` | in the margin |
 | Decline what you are talking about (a question: set it aside; a thing done: undo it) | `Del` · `Backspace` | in the margin |

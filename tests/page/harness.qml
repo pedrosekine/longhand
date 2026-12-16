@@ -1156,6 +1156,7 @@ ShellRoot {
     function checkinKey(key: int): bool { return page.checkinKey({ key: key, modifiers: 0, text: "" }) }
     function checkinFocus(i: int): void { page.checkinFocus = i }
     function chatBoxClear(): void { page.marginItem.chatFieldRef.text = "" }
+    function chatBoxCaret(at: int): void { page.marginItem.chatFieldRef.cursorPosition = at }
     function clickStop(): void { page.marginItem.chatFieldRef.stop() }
     function stopShown(): string { var f = page.marginItem.chatFieldRef; return JSON.stringify({ square: f.busy, placeholder: f.placeholderText }) }
     function thinkingSays(): string { return page.marginItem.thinkingText }

@@ -1121,6 +1121,8 @@ BorderSurface {
 
     ChatField {
       id: chatField
+      // The caret at the very start, nothing selected: ↑ leaves the box.
+      readonly property bool atStart: cursorPosition === 0 && selectedText === ""
       page: margin.page
       anchors.left: parent.left
       anchors.right: parent.right
@@ -1174,8 +1176,12 @@ BorderSurface {
           else if (Sc.hit(event, "marginBack")) page.leaveTalk()
           // The card's Ctrl+Z, said on it, done here too (2026-11-28).
           else if (Sc.hit(event, "undo") && text === "" && page.undoLastCard()) {}
-          else if (Sc.hit(event, "marginUp") && text === "" && page.talkCards.length > 0) page.focusTalkCard(page.talkCards.length - 1)
-          else if (Sc.hit(event, "marginUp") && text === "" && page.talkItem) { page.marginFocus = 0; marginKeys.forceActiveFocus() }
+          // ↑ with the caret at the box's start (2026-12-16, Pedro: "if my
+          // cursor is in the text box, but in the beginning of it … arrow
+          // up … navigate the elements"): up into what is above it.
+          else if (Sc.hit(event, "marginUp") && chatField.atStart && page.talkCards.length > 0) page.focusTalkCard(page.talkCards.length - 1)
+          else if (Sc.hit(event, "marginUp") && chatField.atStart && page.talkItem) { page.marginFocus = 0; marginKeys.forceActiveFocus() }
+          else if (Sc.hit(event, "marginUp") && chatField.atStart && margin.inCard) page.cardUpFromChat()
           else return
           event.accepted = true
           return
@@ -1184,7 +1190,7 @@ BorderSurface {
         else if (Sc.hit(event, "marginBack") && page.stopAgent("margin")) {}
         else if (Sc.hit(event, "marginBack")) page.closeRight()
         else if (Sc.hit(event, "undo") && text === "" && page.undoLastCard()) {}
-        else if (Sc.hit(event, "marginUp") && text === "" && page.marginLiveCards.length > 0) page.moveMarginFocus(-1)
+        else if (Sc.hit(event, "marginUp") && chatField.atStart && page.marginLiveCards.length > 0) page.moveMarginFocus(-1)
         else return
         event.accepted = true
       }

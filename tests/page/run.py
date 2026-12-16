@@ -3688,7 +3688,7 @@ def agent_asks_pass() -> None:
     away; and a task's card says what the agent asks about it, with its
     answers."""
     ALT = 0x08000000
-    ENTER, ESC, DOWN, LEFT, UP, DEL = 0x01000004, 0x01000000, 0x01000015, 0x01000012, 0x01000013, 0x01000007
+    ENTER, ESC, DOWN, LEFT, UP, DEL, RIGHT = 0x01000004, 0x01000000, 0x01000015, 0x01000012, 0x01000013, 0x01000007, 0x01000014
     day = lambda n: (dt.date.today() + dt.timedelta(days=n)).isoformat()  # noqa: E731
     sys.path.insert(0, str(ROOT / "tests"))
     from test_documents import pdf
@@ -3785,8 +3785,22 @@ def agent_asks_pass() -> None:
             SHOTS.mkdir(parents=True, exist_ok=True)
             time.sleep(1)
             p.call("shot", str(SHOTS / "agent-asks-card.png"))
-        check(p.call("cardKey", DOWN, 0) == "true" and ck()["on"] == -1 and ck()["field"] == 0
-              and p.call("cardKey", UP, 0) == "true" and ck()["on"] == 0, f"↓ to its fields, ↑ back onto the ask ({ck()})")
+        # The arrows go through the card as drawn: → the fields, ← back,
+        # ↓ the chat box, and ↑ from the start of the box back up.
+        check(p.call("cardKey", RIGHT, 0) == "true" and ck()["on"] == -1 and ck()["field"] == 0
+              and p.call("cardKey", LEFT, 0) == "true" and ck()["on"] == 0, f"→ to its fields, ← back onto the ask ({ck()})")
+        check(p.call("cardKey", DOWN, 0) == "true" and p.wait(lambda: p.call("chatHasKeys") == "true", 3),
+              f"↓ from the ask: into the chat box ({ck()})")
+        p.call("chatBoxType", "maybe")
+        p.call("chatBoxKey", UP)
+        time.sleep(0.2)
+        check(p.call("chatHasKeys") == "true", "↑ with the caret after words stays in the box")
+        p.call("chatBoxCaret", 0)
+        p.call("chatBoxKey", UP)
+        check(p.wait(lambda: ck()["on"] == 0, 3) and p.call("chatBoxText") == "maybe",
+              f"↑ from the box's start: back onto the ask, the words kept ({ck()})")
+        p.call("chatBoxClear")
+        p.call("cardKey", DOWN, 0)
         check(p.call("cardAskClick", "answer in your words") == "true" and p.wait(lambda: ck()["away"], 3),
               f"“answer in your words”: the keys in its chat ({ck()})")
         check("answer by keys" in ck()["words"] and "Space" not in ck()["words"],

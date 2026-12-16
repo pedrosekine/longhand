@@ -13572,6 +13572,16 @@ Item {
     if (root.cardAsks.length > 0) root.cardField = -root.cardAsks.length   // back on what the agent asks first
     root.talkCardFocus = -1; root.marginFocus = -1; taskCard.keysRef.forceActiveFocus()
   }
+  // ↑ from the start of the card's chat: the agent's last card in it, else
+  // what the agent asks, else the fields.
+  function cardKeysOnFields() { root.marginFocus = -1; taskCard.keysRef.forceActiveFocus() }
+  function cardUpFromChat() {
+    if (!root.cardOpen) return
+    if (root.talkCards.length > 0) { root.focusTalkCard(root.talkCards.length - 1); return }
+    if (root.cardAsks.length > 0) { root.cardOnAsk(root.cardAsks.length - 1); return }
+    root.cardField = 0
+    root.talkCardFocus = -1; root.marginFocus = -1; taskCard.keysRef.forceActiveFocus()
+  }
   // The card's keys onto an ask of it (a click on its box).
   function cardOnAsk(i) {
     if (!root.cardOpen || i < 0 || i >= root.cardAsks.length) return
@@ -13634,9 +13644,29 @@ Item {
     if (root.cardField >= n || root.cardField < -k) root.cardField = k > 0 ? -k : 0
     if (Sc.hit(e, "dashLine")) { root.goToSpaceTask(t); return true }
     if (Sc.hit(e, "cardChat") || Sc.hit(e, "dashTalk")) { root.cardChat(); return true }
-    // Up and Down go round what the agent asks, then the fields, then the shelf.
-    if (Sc.hit(e, "cardNext")) { root.cardField = (root.cardField + k + 1) % (n + k) - k; return true }
-    if (Sc.hit(e, "cardPrev")) { root.cardField = (root.cardField + k + n + k - 1) % (n + k) - k; return true }
+    // Two columns, as drawn (2026-12-16, Pedro: arrows through every part
+    // of the card): on the left what the agent asks, its cards in the chat,
+    // the chat box; on the right the fields and the shelf. Up and Down move
+    // in a column, Left and Right between them.
+    if (root.cardField < 0) {
+      if (Sc.hit(e, "cardPrev")) { if (root.cardField > -k) root.cardField--; return true }
+      if (Sc.hit(e, "cardNext")) {
+        if (root.cardField < -1) root.cardField++
+        else if (root.talkCards.length > 0) root.focusTalkCard(0)
+        else root.cardChat()
+        return true
+      }
+      if (Sc.hit(e, "cardRight")) { root.cardField = 0; return true }
+    } else {
+      if (Sc.hit(e, "cardNext")) { root.cardField = (root.cardField + 1) % n; return true }
+      if (Sc.hit(e, "cardPrev")) { root.cardField = (root.cardField + n - 1) % n; return true }
+      if (Sc.hit(e, "cardLeft")) {
+        if (k > 0) root.cardField = -k
+        else if (root.talkCards.length > 0) root.focusTalkCard(root.talkCards.length - 1)
+        else root.cardChat()
+        return true
+      }
+    }
     if (root.cardField < 0) {
       var ask = root.cardAsks[k + root.cardField]
       var how = Sc.hit(e, "dashDone") ? "accept" : Sc.hit(e, "cardUnlink") ? "decline" : ""
@@ -14066,8 +14096,10 @@ Item {
       if (Sc.hit(e, "marginUp")) {
         if (root.talkCardFocus > 0) root.focusTalkCard(root.talkCardFocus - 1)
         else if (root.talkItem) { root.talkCardFocus = -1; root.marginFocus = 0 }
+        else if (root.cardOpen && root.cardAsks.length > 0) root.cardOnAsk(root.cardAsks.length - 1)
         return true
       }
+      if (root.cardOpen && Sc.hit(e, "cardRight")) { root.talkCardFocus = -1; root.cardField = 0; root.cardKeysOnFields(); return true }
       if (Sc.hit(e, "marginDown")) {
         if (root.talkCardFocus < n - 1) root.focusTalkCard(root.talkCardFocus + 1)
         else { root.talkCardFocus = -1; root.marginFocus = 1; margin.chatFieldRef.forceActiveFocus() }
