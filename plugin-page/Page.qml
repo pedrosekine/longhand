@@ -4136,7 +4136,13 @@ Item {
     var keys = t.keys && t.keys.length > 0 ? t.keys : (t.key ? [t.key] : [])
     return (root.proposals || []).filter(function (x) { return x.kind !== "file" && keys.indexOf(x.key) >= 0 })
   }
-  property int cardField: 0           // the field the keys are on (TaskCard.fields)
+  property int cardField: 0           // the field the keys are on (TaskCard.fields); below 0, an ask of cardAsks (counted from its end)
+  // The ask the card's keys are on (its index in cardAsks), or -1
+  // (2026-12-16, Pedro: in the card "what should I do to accept the
+  // agent? … I cannot find it gracefully": its answers were clicks only).
+  readonly property int cardAskOn: root.cardOpen && root.cardField < 0 && taskCard.keysRef.activeFocus
+    ? root.cardAsks.length + root.cardField : -1
+  readonly property bool cardKeysAway: root.cardOpen && !taskCard.keysRef.activeFocus
   readonly property var taskCardItem: taskCard
   readonly property var talkTurns: {
     var t = root.talkData ? root.talkData.turns.slice() : []
@@ -13319,6 +13325,9 @@ Item {
     root.talkId = -1
     root.talkTask = key
     root.talkThread = "task:" + key
+    // What the agent asks about it is where the keys start: Space accepts,
+    // Del declines, Tab answers in words — the board's keys.
+    if (!toChat && root.cardAsks.length > 0) root.cardField = -root.cardAsks.length
     root.startTalk("task")
   }
 
@@ -13558,7 +13567,17 @@ Item {
     root.marginFocus = 1
     margin.chatFieldRef.forceActiveFocus()
   }
-  function cardKeys() { if (root.cardOpen) { root.talkCardFocus = -1; root.marginFocus = -1; taskCard.keysRef.forceActiveFocus() } }
+  function cardKeys() {
+    if (!root.cardOpen) return
+    if (root.cardAsks.length > 0) root.cardField = -root.cardAsks.length   // back on what the agent asks first
+    root.talkCardFocus = -1; root.marginFocus = -1; taskCard.keysRef.forceActiveFocus()
+  }
+  // The card's keys onto an ask of it (a click on its box).
+  function cardOnAsk(i) {
+    if (!root.cardOpen || i < 0 || i >= root.cardAsks.length) return
+    root.cardField = i - root.cardAsks.length
+    root.talkCardFocus = -1; root.marginFocus = -1; taskCard.keysRef.forceActiveFocus()
+  }
   // A date on a line bound as a deadline is the store's too, and moving it
   // has rules of its own (docs/tasks.md): not from here yet.
   function startCardDue(t) {
@@ -13611,11 +13630,23 @@ Item {
     var t = root.cardTask
     if (!t) return false
     var n = root.cardFields.length + taskCard.items.length
-    if (root.cardField >= n) root.cardField = 0
+    var k = root.cardAsks.length
+    if (root.cardField >= n || root.cardField < -k) root.cardField = k > 0 ? -k : 0
     if (Sc.hit(e, "dashLine")) { root.goToSpaceTask(t); return true }
     if (Sc.hit(e, "cardChat") || Sc.hit(e, "dashTalk")) { root.cardChat(); return true }
-    if (Sc.hit(e, "cardNext")) { root.cardField = (root.cardField + 1) % n; return true }
-    if (Sc.hit(e, "cardPrev")) { root.cardField = (root.cardField + n - 1) % n; return true }
+    // Up and Down go round what the agent asks, then the fields, then the shelf.
+    if (Sc.hit(e, "cardNext")) { root.cardField = (root.cardField + k + 1) % (n + k) - k; return true }
+    if (Sc.hit(e, "cardPrev")) { root.cardField = (root.cardField + k + n + k - 1) % (n + k) - k; return true }
+    if (root.cardField < 0) {
+      var ask = root.cardAsks[k + root.cardField]
+      var how = Sc.hit(e, "dashDone") ? "accept" : Sc.hit(e, "cardUnlink") ? "decline" : ""
+      if (how !== "") {
+        root.answerAsk(ask, how, t)
+        root.cardField = k > 1 ? -(k - 1) : 0
+        return true
+      }
+      if (Sc.hit(e, "cardAct")) { root.cardChat(); return true }   // Enter: answer it in words
+    }
     if (Sc.hit(e, "cardAct")) {
       if (root.cardField < root.cardFields.length) root.cardAct(root.cardFields[root.cardField])
       else root.cardOpenItem(taskCard.items[root.cardField - root.cardFields.length])

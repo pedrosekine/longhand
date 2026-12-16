@@ -1531,6 +1531,19 @@ ShellRoot {
     function cardAskState(): string {
       return JSON.stringify(page.cardAsks.map(function (x) { return { id: x.id, question: x.question || "", recommended: x.recommended || "" } }))
     }
+    // Where the card's keys are, and what its first ask box says (its keys too).
+    function cardAskKeys(): string {
+      function walk(it) {
+        if (!it || !it.visible) return null
+        if (it.objectName === "cardAskBox") return it
+        var kids = it.children || []
+        for (var i = 0; i < kids.length; i++) { var f = walk(kids[i]); if (f) return f }
+        return null
+      }
+      var box = walk(page.contentItem)
+      return JSON.stringify({ on: page.cardAskOn, field: page.cardField, away: page.cardKeysAway,
+                              words: box ? textsIn(box, []).join(" | ") : "" })
+    }
     // A word of the card's "the agent asks", clicked for real.
     function cardAskClick(words: string): bool {
       function walk(it) {
@@ -1542,7 +1555,8 @@ ShellRoot {
       }
       var w = walk(page.contentItem)
       if (!w) return false
-      pointer.mouseClick(w, w.width / 2, w.height / 2, Qt.LeftButton)
+      var a = w.cardAskAreaRef
+      pointer.mouseClick(a, a.width / 2, a.height / 2, Qt.LeftButton)
       return true
     }
     function boardState(): string {

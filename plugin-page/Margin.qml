@@ -709,14 +709,23 @@ BorderSurface {
         model: margin.talk && page.cardOpen ? page.cardAsks : []
         Rectangle {
           id: cardAsk
+          objectName: "cardAskBox"
           required property var modelData
+          required property int index
           readonly property string kind: Say.askKind(modelData)
+          // The card's keys on it (where they start): its answers say their keys.
+          readonly property bool keysOn: page.cardAskOn === index
           width: parent.width
           height: cardAskCol.implicitHeight + page.sp(20)
           radius: Style.cornerRadius
           color: Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.08))
-          border.width: 1
-          border.color: Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.35))
+          border.width: cardAsk.keysOn ? 2 : 1
+          border.color: cardAsk.keysOn ? page.accent : Qt.tint(page.background, Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.35))
+          // A click on the box puts the card's keys on it.
+          MouseArea {
+            anchors.fill: parent
+            onClicked: page.cardOnAsk(cardAsk.index)
+          }
           Column {
             id: cardAskCol
             x: page.sp(14)
@@ -756,28 +765,50 @@ BorderSurface {
               width: parent.width
               spacing: page.sp(18)
               Repeater {
-                model: [{ how: "accept", say: cardAsk.kind === "told" ? "keep it" : cardAsk.modelData.recommended ? "accept the recommended" : "accept" },
-                        { how: "decline", say: cardAsk.kind === "told" ? "undo it" : "decline" },
-                        { how: "", say: "or answer in your words below" }]
-                Text {
+                // Each answer with its key while the keys are on the box (the
+                // board's keys: Space, Del; Tab into the chat); from the chat,
+                // the key that comes back to them.
+                model: [{ how: "accept", act: "dashDone", say: cardAsk.kind === "told" ? "keep it" : cardAsk.modelData.recommended ? "accept the recommended" : "accept" },
+                        { how: "decline", act: "cardUnlink", say: cardAsk.kind === "told" ? "undo it" : "decline" },
+                        { how: "words", act: "cardChat", say: "answer in your words" },
+                        { how: "keys", act: "cardFields", say: "answer by keys" }]
+                Row {
                   id: cardAskWord
                   required property var modelData
                   readonly property Item cardAskAreaRef: cardAskArea
-                  text: modelData.say
-                  textFormat: Text.PlainText
-                  color: modelData.how === "" ? page.faint : cardAskArea.containsMouse ? page.accent
-                    : modelData.how === "accept" ? page.foreground : page.dim
-                  font.family: page.fontFamily
-                  font.styleName: page.fontStyle
-                  font.pixelSize: page.fs(Style.font.caption)
-                  MouseArea {
-                    id: cardAskArea
-                    anchors.fill: parent
-                    anchors.margins: -page.sp(3)
-                    enabled: cardAskWord.modelData.how !== ""
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: page.answerAsk(cardAsk.modelData, cardAskWord.modelData.how, page.cardTask)
+                  readonly property string text: modelData.say
+                  visible: modelData.how !== "keys" || (page.cardKeysAway && cardAsk.index === 0)
+                  spacing: page.sp(6)
+                  KeyCaps {
+                    page: margin.page
+                    visible: cardAsk.keysOn || cardAskWord.modelData.how === "keys"
+                    size: Math.round(page.fs(Style.font.caption) * 0.92)
+                    key: page.keyName(cardAskWord.modelData.act)
+                    anchors.verticalCenter: parent.verticalCenter
+                  }
+                  Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: cardAskWord.modelData.say
+                    textFormat: Text.PlainText
+                    color: cardAskArea.containsMouse ? page.accent
+                      : cardAskWord.modelData.how === "accept" ? page.foreground
+                      : cardAskWord.modelData.how === "decline" ? page.dim : page.faint
+                    font.family: page.fontFamily
+                    font.styleName: page.fontStyle
+                    font.pixelSize: page.fs(Style.font.caption)
+                    MouseArea {
+                      id: cardAskArea
+                      anchors.fill: parent
+                      anchors.margins: -page.sp(3)
+                      hoverEnabled: true
+                      cursorShape: Qt.PointingHandCursor
+                      onClicked: {
+                        var how = cardAskWord.modelData.how
+                        if (how === "words") page.cardChat()
+                        else if (how === "keys") page.cardOnAsk(cardAsk.index)
+                        else page.answerAsk(cardAsk.modelData, how, page.cardTask)
+                      }
+                    }
                   }
                 }
               }

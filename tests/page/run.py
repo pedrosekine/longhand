@@ -3688,7 +3688,7 @@ def agent_asks_pass() -> None:
     away; and a task's card says what the agent asks about it, with its
     answers."""
     ALT = 0x08000000
-    ENTER, ESC, DOWN, LEFT = 0x01000004, 0x01000000, 0x01000015, 0x01000012
+    ENTER, ESC, DOWN, LEFT, UP, DEL = 0x01000004, 0x01000000, 0x01000015, 0x01000012, 0x01000013, 0x01000007
     day = lambda n: (dt.date.today() + dt.timedelta(days=n)).isoformat()  # noqa: E731
     sys.path.insert(0, str(ROOT / "tests"))
     from test_documents import pdf
@@ -3775,13 +3775,27 @@ def agent_asks_pass() -> None:
         check(p.wait(lambda: p.call("cardOpen") == "true", 5), "Enter on the task: its card")
         check(p.wait(lambda: [x["question"] for x in json.loads(p.call("cardAskState"))] == [question], 5),
               f"…saying what the agent asks about it ({p.call('cardAskState')})")
+        # Its keys start on it, and are the board's: Space, Del; Tab into the chat.
+        ck = lambda: json.loads(p.call("cardAskKeys"))  # noqa: E731
+        check(p.wait(lambda: ck()["on"] == 0, 3), f"…with the card's keys on it ({ck()})")
+        w = ck()["words"]
+        check("Space | accept the recommended" in w and "Del | decline" in w and "Tab | answer in your words" in w,
+              f"…its answers saying their keys ({w!r})")
         if SHOTS:
             SHOTS.mkdir(parents=True, exist_ok=True)
             time.sleep(1)
             p.call("shot", str(SHOTS / "agent-asks-card.png"))
-        check(p.call("cardAskClick", "decline") == "true"
+        check(p.call("cardKey", DOWN, 0) == "true" and ck()["on"] == -1 and ck()["field"] == 0
+              and p.call("cardKey", UP, 0) == "true" and ck()["on"] == 0, f"↓ to its fields, ↑ back onto the ask ({ck()})")
+        check(p.call("cardAskClick", "answer in your words") == "true" and p.wait(lambda: ck()["away"], 3),
+              f"“answer in your words”: the keys in its chat ({ck()})")
+        check("answer by keys" in ck()["words"] and "Space" not in ck()["words"],
+              f"…and the box says how to answer by keys again ({ck()['words']!r})")
+        check(p.call("cardAskClick", "answer by keys") == "true" and p.wait(lambda: ck()["on"] == 0, 3),
+              f"…which puts the keys back on it ({ck()})")
+        check(p.call("cardKey", DEL, 0) == "true"
               and p.wait(lambda: next(x for x in json.loads(led.read_text())["items"] if x["id"] == qid)["status"] == "declined", 8),
-              f"…and “decline” there declines it ({led.read_text()[:300]})")
+              f"Del there declines it ({led.read_text()[:300]})")
         check(p.wait(lambda: json.loads(p.call("cardAskState")) == [], 8), "…and the card no longer shows it")
     finally:
         p.close()
